@@ -1,5 +1,5 @@
 import { RequestValidator } from "../../framework/validation/requestValidator.js";
-import { salesError } from "../../modules/sales/salesErrors.js";
+import { salesBodyValidationError, salesError } from "../../modules/sales/salesErrors.js";
 import { quotationActorClaims as salesActorClaims } from "../sales-quotations/salesQuotationSchemas.js";
 export { EMPTY, quotationActorClaims as salesActorClaims } from "../sales-quotations/salesQuotationSchemas.js";
 const ID = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, STRING = { type: "string" };
@@ -40,7 +40,7 @@ const orderInput = update => ({type:"object",additionalProperties:false,required
 export const SALES_ORDER_CREATE_INPUT=orderInput(false),SALES_ORDER_UPDATE_INPUT=orderInput(true);
 const bodyValidator=new RequestValidator({config:{enabled:true,allErrors:true,coerceTypes:false,useDefaults:false,removeAdditional:false,maxErrors:20,includeErrorDetailsInResponse:false}});
 const orderValidators=[SALES_ORDER_CREATE_INPUT,SALES_ORDER_UPDATE_INPUT].map(body=>bodyValidator.compile({body},"Sales Order editable body"));
-export function validateSalesOrderInput(body,update=false){try{orderValidators[update?1:0]({body});}catch(error){if(error.code==="REQUEST_VALIDATION_FAILED")throw salesError("SALES_INPUT_INVALID");throw error;}return body;}
+export function validateSalesOrderInput(body,update=false){try{orderValidators[update?1:0]({body});}catch(error){throw salesBodyValidationError(error);}return body;}
 export const SALES_ORDER_ID_PARAMS={type:"object",additionalProperties:false,required:["id"],properties:{id:ID}};
 export const SALES_ORDER_WRITE_POLICY={name:"hasPermission",options:{permissions:["sales.view","sales.mgmt"]}};
 const timestamp={type:"integer",minimum:0},baseQuantity={type:"string",pattern:"^\\d+$"},money={type:"string",pattern:"^\\d+\\.\\d{4}$"},quantity={type:"string",pattern:"^\\d+\\.\\d{6}$"};

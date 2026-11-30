@@ -1,7 +1,8 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 import appConfig from "@config/app.js";
 import DataTable from "@/framework/ui/DataTable.vue";
+import { formatMoney, formatQuantity } from "@/framework/ui/numberFormat.js";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import { addressText, timestamp } from "./purchaseOrderPresentation.js";
 
@@ -18,9 +19,11 @@ const emit = defineEmits(["decide", "reload"]);
 const WARNINGS = Object.freeze({ ZERO_PRICE: "有零價明細", NO_PAYMENT_TERM: "未選擇付款條款" });
 // 重建後顯示返原本提交、重試會再送嘅原因。
 const reason = ref(props.pendingReason), password = ref(""), localError = ref(""), clicked = ref(null);
+const reasonInput = ref(null), reasonMessage = ref(""), reasonHelpId = useId();
 watch(() => props.pendingReason, (value) => { if (props.uncertainAction) reason.value = value; });
-const message = computed(() => localError.value || props.errorMessage);
+const message = computed(() => reasonMessage.value ? "" : localError.value || props.errorMessage);
 const snapshot = computed(() => props.approval.snapshot);
+const orderAmount = (value) => formatMoney(value, snapshot.value.currency.code, snapshot.value.currency.decimalPlaces);
 const canDecide = computed(() => props.actions.includes("approve") || props.actions.includes("reject"));
 const reasonError = (required) => {
   const length = reason.value.trim().length;
@@ -33,7 +36,7 @@ const overview = computed(() => {
     ["供應商", `${value.supplier.code} — ${value.supplier.name}`], ["訂購地址", addressText(value.orderingAddress)],
     ["貨幣", `${value.currency.code} — ${value.currency.name}`], ["付款條款", value.paymentTerm ? `${value.paymentTerm.code} — ${value.paymentTerm.name}` : "未設定"],
     ["訂單日期", value.orderDate], ["預計交貨日", value.expectedDeliveryDate || "未設定"], ["預設收貨倉", value.defaultWarehouseCode || "未設定"],
-    ["採購員", value.buyerLabel || "未設定"], ["供應商參考", value.supplierReference || "—"], ["小計／總額", `${value.currency.code} ${value.subtotalAmount}／${value.totalAmount}`],
+    ["採購員", value.buyerLabel || "未設定"], ["供應商參考", value.supplierReference || "—"], ["小計／總額", `${value.currency.code} ${orderAmount(value.subtotalAmount)}／${orderAmount(value.totalAmount)}`],
     ["提交人", `${props.approval.requestedByLabel}，${timestamp(props.approval.requestedAt)}`], ["審批人", props.approval.approverLabel], ["提交備註", props.approval.requestNote || "—"]
   ];
 });
@@ -41,16 +44,22 @@ const columns = [
   { name: "lineNumber", label: "行", field: "lineNumber", align: "left" },
   { name: "sku", label: "SKU", field: "skuName", align: "left" },
   { name: "ordered", label: "訂購", field: "orderedQuantity", align: "right" },
-  { name: "base", label: "數量（Base）", field: "orderedBaseQuantity", align: "right" },
+  { name: "base", label: "數量（基本單位）", field: "orderedBaseQuantity", align: "right" },
   { name: "unitPrice", label: "單價", field: "unitPrice", align: "right" },
-  { name: "lineAmount", label: "明細總額", field: "lineAmount", align: "right" },
+  { name: "lineAmount", label: "明細總額", field: "lineAmount", format: orderAmount, align: "right" },
   { name: "expectedDeliveryDate", label: "預計交貨", field: "expectedDeliveryDate", align: "left" },
   { name: "lineNote", label: "備註", field: "lineNote", align: "left" }
 ];
 
-function decide(action) {
+async function decide(action) {
   if (props.busy || (props.uncertainAction && props.uncertainAction !== action)) return;
-  localError.value = reasonError(action === "reject") || (password.value ? "" : "請輸入密碼");
+  reasonMessage.value = reasonError(action === "reject");
+  localError.value = !reasonMessage.value && !password.value ? "請輸入密碼" : "";
+  if (reasonMessage.value) {
+    await nextTick();
+    reasonInput.value?.focus();
+    return;
+  }
   if (localError.value) return;
   clicked.value = action;
   emit("decide", { action, reason: reason.value.trim(), password: password.value });
@@ -73,16 +82,20 @@ function decide(action) {
     </q-card-section>
     <DataTable :rows="snapshot.lines" :columns="columns" row-key="lineNumber" :initial-pagination="{ page: 1, rowsPerPage: appConfig.defaultPageSize, sortBy: null, descending: false }">
       <template #body-cell-sku="{ row }"><EllipsisCell :text="`${row.skuCode} — ${row.skuName}`" max-width="160px" /></template>
-      <template #body-cell-ordered="{ row }"><q-td class="text-right">{{ row.orderedQuantity }} {{ row.purchaseUomCode }}</q-td></template>
+      <template #body-cell-ordered="{ row }"><q-td class="text-right">{{ formatQuantity(row.orderedQuantity) }} {{ row.purchaseUomCode }}</q-td></template>
       <template #body-cell-base="{ row }"><q-td class="text-right">{{ row.orderedBaseQuantity }} {{ row.baseUomCode }}</q-td></template>
-      <template #body-cell-unitPrice="{ row }"><q-td class="text-right">{{ row.unitPrice }}<div v-if="row.zeroPriceReason" class="text-caption break-word">零價：{{ row.zeroPriceReason }}</div></q-td></template>
+      <template #body-cell-unitPrice="{ row }"><q-td class="text-right">{{ formatMoney(row.unitPrice) }}<div v-if="row.zeroPriceReason" class="text-caption break-word">零價：{{ row.zeroPriceReason }}</div></q-td></template>
       <template #body-cell-expectedDeliveryDate="{ row }"><q-td>{{ row.expectedDeliveryDate || "未設定" }}</q-td></template>
       <template #body-cell-lineNote="{ row }"><EllipsisCell :text="row.lineNote" /></template>
     </DataTable>
     <q-card-section v-if="canDecide">
       <h2 class="text-h6 q-ma-none q-mb-sm">審批決定</h2>
       <q-banner v-if="message" role="alert" class="bg-negative text-white q-mb-sm">{{ message }}<template v-if="stale && !localError" #action><q-btn flat label="重新載入" @click="emit('reload')" /></template></q-banner>
-      <q-input v-model="reason" label="原因（批准選填，拒絕必填）" type="textarea" autogrow maxlength="500" counter :readonly="!!uncertainAction || busy" outlined dense />
+      <q-input ref="reasonInput" v-model="reason" label="原因（批准選填，拒絕必填）" type="textarea" autogrow maxlength="500" counter
+        :aria-describedby="reasonMessage ? undefined : reasonHelpId" :error="!!reasonMessage" :error-message="reasonMessage"
+        :readonly="!!uncertainAction || busy" outlined dense @update:model-value="reasonMessage = ''">
+        <template #hint><span :id="reasonHelpId">如填寫原因，請輸入 5 至 500 字。</span></template>
+      </q-input>
       <q-input v-model="password" label="密碼 *" type="password" autocomplete="current-password" class="q-mt-sm" outlined dense />
       <div class="row q-gutter-sm q-mt-sm">
         <q-btn v-if="actions.includes('approve')" color="primary" label="批准" :loading="busy && clicked === 'approve'" :disable="busy || (!!uncertainAction && uncertainAction !== 'approve')" @click="decide('approve')" />
