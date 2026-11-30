@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration of Sales M-S1/M-S2 and renewal of affected receipts. CI owner a2954036 identified the required full-group renewal of sharedfeatures-bt-h1-sales-owner.json, retaining the legacy decision and the other eleven exact input pins. Trusted administrator verifies and registers the new digest.",
-  "purpose": "Renew the existing twelve-pin Sales Active Inquiry workload group on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and reviewed source d30837c7e16ec150e98a111f8b2d2b9945e01b20. Only the SalesOrdersPage.vue support pin changes for the approved display formatting and terminology. The previously admitted functional files, fixtures, APIs, assertions, run triggers, and volumes in this group are unchanged.",
+  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration of Sales M-S1/M-S2 and renewal of affected receipts. CI owner a2954036 identified the required full-group renewal of sharedfeatures-bt-h1-sales-owner.json, retaining the legacy decision and the other eleven exact input pins. Trusted administrator verifies and registers the new digest. PM 02ccc84c approved preserving exact Sales monetary precision after TL review.",
+  "purpose": "Renew the existing twelve-pin Sales Active Inquiry workload group on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and product source ca3651e3103962af1cc706f4efd49695ccc00be4. Only the SalesOrdersPage.vue support pin changes for the approved terminology, thousands separators, and original monetary precision. The previously admitted functional files, fixtures, APIs, assertions, run triggers, and volumes in this group are unchanged.",
   "data": "Isolated synthetic fixtures. Unit case uses constant query inputs. Two native cases use two test orders each, with up to two lines per order and one mixed-unit order. Browser uses one confirmed order and two synthetic actors. Reused fixture blobs 6f97cb44ff4e1d586c5c146bbb39f61789e1f10c and b18562d275504202b7a21525d773fe9c870091ca are already pinned by fulfillment-task036-event-recovery-functional.json. The report case uses one synthetic draft and one confirmed order, with three lines total, in the existing Sales fixture. The extra SKU uses a different synthetic unit.",
   "concurrency": "Existing server shards and workers unchanged. Local Playwright config uses one worker.",
   "repetitions": "One routine execution of each new server case per candidate. Browser configuration is for one separate local functional flow. The Sales report server case runs once under existing discovery.",
@@ -36,7 +36,7 @@
     {
       "path": "client/src/pages/sales/SalesOrdersPage.vue",
       "mode": "100644",
-      "blob": "8eff023ef65f72e461559efb7172464c7964f1b9",
+      "blob": "602ae3b7b15e259b804d7929c67526cfaaeda35a",
       "kind": "support"
     },
     {

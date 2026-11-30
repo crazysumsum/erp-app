@@ -1,54 +1,27 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM a4928901 approved retaining the exact 6.6667 calculation assertion in the existing summary case while updating its displayed HKD 6.67 expectation. PM 1948898b assigned integration on 9f7d1eb5 and current admission. Registration is performed by the trusted CI administrator.",
-  "purpose": "Bind the reviewed Sales M-S1 and M-S2 display changes on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and source d30837c7e16ec150e98a111f8b2d2b9945e01b20. Update existing expectations for localized copy and presented amounts. Preserve the exact per-line rounding assertion on its original fixture.",
-  "data": "Zero new or removed cases. Existing fixture inputs and data volumes are identical. Fifteen existing cases receive assertion text updates or the approved equivalent display plus exact calculation check. Customer and warehouse reference search is outside this candidate.",
+  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator.",
+  "purpose": "Bind the reviewed Sales M-S1 and M-S2 display changes on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and product source ca3651e3103962af1cc706f4efd49695ccc00be4. Retain all stored decimal digits and verify that displayed quotation print line amounts sum to its displayed total.",
+  "data": "Zero new or removed cases. Existing fixture inputs and volumes are identical. Twelve existing cases receive reviewed text expectations or the additive check that 25 existing printed lines reconcile exactly to the displayed total. Customer and warehouse reference search is outside this candidate.",
   "concurrency": "Existing client test workers and existing functional CI configuration.",
   "repetitions": "Existing functional discovery. No new runs, jobs or retry policy.",
-  "thresholds": "Existing business, permission, calculation, and browser assertions and coverage floors apply. The rounding case retains its original exact 6.6667 expectation on the calculation.",
+  "thresholds": "Existing business, permission, calculation, and browser assertions and coverage floors apply. The unchanged summary case checks 6.6667 exactly. The quotation print case checks the displayed line sum in ten-thousandths.",
   "trigger": "Existing functional CI after the PM opens the reviewed PR and the trusted administrator registers this receipt. No workflow edits or manual dispatch.",
-  "cost": "Zero added cases or infrastructure. One additional synchronous calculation of two existing lines inside an existing client case. Resulting CI duration and billed cost have not been measured.",
+  "cost": "Zero added cases or infrastructure. One synchronous sum of 25 values already rendered by an existing client case. Resulting CI duration and billed cost have not been measured.",
   "files": [
-    {
-      "path": "client/test/components/sales/salesOrderLineEditor.test.js",
-      "mode": "100644",
-      "blob": "77026c90c98a30e6552ac7524700ab251e3b4d0e",
-      "kind": "functional",
-      "cases": [
-        "rounds each line with exact decimals and reports invalid preview as unavailable"
-      ]
-    },
-    {
-      "path": "client/test/pages/sales/quotationEditor.test.js",
-      "mode": "100644",
-      "blob": "f2352eb97ce54a85bb4c9ccc5c49b3dc7cc8a481",
-      "kind": "functional",
-      "cases": [
-        "retains exact editable decimal strings and existing IDs, excludes server-owned fields"
-      ]
-    },
     {
       "path": "client/test/pages/sales/quotationPrint.test.js",
       "mode": "100644",
-      "blob": "1b31d73bfb4e216b6d03c0b34c4e28c5b5d26d04",
+      "blob": "473097c5b055a9b3047b6e92821ea29769ca03b7",
       "kind": "functional",
       "cases": [
         "renders every protected line as semantic print rows and escapes user text"
       ]
     },
     {
-      "path": "client/test/pages/sales/quotationRead.test.js",
-      "mode": "100644",
-      "blob": "bf1f8218a2aca171d177ec03e99c1babfd843ef7",
-      "kind": "functional",
-      "cases": [
-        "keeps read routes view-only and lists safe server totals with pagination"
-      ]
-    },
-    {
       "path": "client/test/pages/sales/salesOrderConfirmation.test.js",
       "mode": "100644",
-      "blob": "7429b5dd896f2d1c7a19abbf775e26219ec1f83e",
+      "blob": "35356adbf4beeb8e5ca4a489fea304019e1571a4",
       "kind": "functional",
       "cases": [
         "TC-022 confirmation dialog shows Customer/Warehouse/lines/total and zero price/credit/master warnings",
@@ -70,7 +43,7 @@
     {
       "path": "client/test/pages/sales/salesOrderRead.test.js",
       "mode": "100644",
-      "blob": "4574d621a2381ce92325485a5b6dbb23d0eecee9",
+      "blob": "bcc704ef83226093cda76fbbc8f1762c9e9e94e1",
       "kind": "functional",
       "cases": [
         "keeps menus and direct read routes view-only, hides management actions from Viewer",
@@ -83,7 +56,7 @@
     {
       "path": "client/src/pages/sales/SalesOrderDetailPage.vue",
       "mode": "100644",
-      "blob": "2911e67fcb0d2227f7f19f65307b796aeacd7622",
+      "blob": "010f40b2b545fc035ba2534893d54b10f035d6cd",
       "kind": "support"
     }
   ]
