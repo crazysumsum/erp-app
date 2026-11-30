@@ -43,6 +43,7 @@ before(async()=>{
   const [[environment]]=await pool.query("SELECT VERSION() AS version,DATABASE() AS schema_name,@@skip_networking AS isolated");
   assert.equal(environment.version,"26.7.0");assert.equal(environment.schema_name,process.env.DB_NAME);assert.equal(Number(environment.isolated),1);assert.equal((await pool.query("SHOW TABLES"))[0].length,0,"fresh owned schema, never reset shared data");
   for(const ddl of [
+    "CREATE TABLE fr_schema_migrations (name VARCHAR(190) NOT NULL PRIMARY KEY, applied_at BIGINT UNSIGNED NOT NULL)",
     "CREATE TABLE users (id BIGINT UNSIGNED PRIMARY KEY,username VARCHAR(190),status VARCHAR(20)) ENGINE=InnoDB",
     "CREATE TABLE roles (id BIGINT UNSIGNED PRIMARY KEY,name VARCHAR(190)) ENGINE=InnoDB",
     "CREATE TABLE user_roles (user_id BIGINT UNSIGNED,role_id BIGINT UNSIGNED) ENGINE=InnoDB",
@@ -319,4 +320,56 @@ integrationTest("ST038-D34 100 nonzero plus100 zero functional transactions reta
     const [[mov]]=await pool.execute("SELECT COUNT(*) AS count,COUNT(DISTINCT movement_group_id) AS group_count FROM inventory_movements WHERE stocktake_id=?",[f.header.id]);assert.equal(Number(mov.count),changed?100:0);assert.equal(Number(mov.group_count),changed?1:0);
     assert.equal((await rows("inventory_bin_locks",f.header.id)).filter(row=>row.released_at===null).length,0);
   }
+});
+
+integrationTest("Costed Stocktake posts gain and loss to the same SKU pool atomically", async () => {
+  const { up: installCost } = await import("../../database/migrations/0130_create_inventory_cost.js");
+  await installCost(pool);
+  await pool.query("INSERT INTO fr_schema_migrations VALUES ('migrations/0130_create_inventory_cost.js',1)");
+  await pool.query(`INSERT INTO item_skus (id,item_id,sku_code,sku_name,status,tracking_policy)
+    VALUES (90,1,'SKU-90','Costed Stocktake','active','none'),(91,1,'SKU-91','First Cost','active','none')`);
+  for (const sku of [90, 91]) await pool.execute(`INSERT INTO item_sku_uoms
+    (sku_id,uom_id,to_base_factor,is_base,is_default_purchase,is_default_sale) VALUES (?,1,1,1,1,1)`, [sku]);
+  const f = await readyFixture([{sku: 90, quantity: 4}, {sku: 90, quantity: 4, status: "DAMAGED"}], [6,1]);
+  await pool.query("INSERT INTO inventory_cost_pools(sku_id,costed_quantity,value_hkd,updated_at) VALUES (90,8,'10.0000',1)");
+  await submit("post", f);
+  const [entries] = await pool.query(`SELECT entry_kind, quantity_delta, value_delta_hkd, pool_quantity_after,
+    pool_value_after_hkd FROM inventory_cost_entries WHERE sku_id=90 ORDER BY id`);
+  assert.deepEqual(entries.map(Object.values), [
+    ["ADJUSTMENT_IN", 2, "2.5000", 10, "12.5000"],
+    ["ADJUSTMENT_OUT", -3, "-3.7500", 7, "8.7500"]
+  ]);
+  const [[current]] = await pool.query("SELECT costed_quantity,value_hkd FROM inventory_cost_pools WHERE sku_id=90");
+  assert.deepEqual(Object.values(current), [7, "8.7500"]);
+
+  const batch = await counting(Array.from({length: 101}, () => ({sku: 91, quantity: 0})));
+  for (let offset = 0; offset < batch.lines.length; offset += 100) {
+    const lines = batch.lines.slice(offset, offset + 100).map(line => ({
+      lineId: Number(line.id), expectedVersion: Number(line.version), countedQuantity: 1
+    }));
+    await service.saveCounts(command("count", {stocktakeId: batch.header.id, lines}));
+  }
+  batch.header = await service.ready(workflow("ready", batch));
+  const firstLineId = Number(batch.lines[0].id);
+  await unchanged(() => submit("post", batch), {
+    code: "INVENTORY_INPUT_INVALID", details: {field: "unitCostHkd", skuId: 91, skuCode: "SKU-91", lineId: firstLineId}
+  });
+  assert.deepEqual((await pool.query("SELECT sku_id FROM inventory_cost_pools WHERE sku_id=91"))[0], []);
+  const input = workflow("post", batch, {unitCosts: [{lineId: firstLineId, unitCostHkd: "2.0000"}]});
+  let inserts = 0;
+  const failing = transactionDatabase({beforeExecute(sql) {
+    if (sql.includes("INSERT INTO inventory_cost_entries") && ++inserts === 2) throw new Error("synthetic second cost batch failure");
+  }});
+  await unchanged(() => submit("post", batch, {input, db: failing}), /synthetic second cost batch failure/u);
+  assert.equal(inserts, 2);
+  assert.deepEqual((await pool.query("SELECT sku_id FROM inventory_cost_entries WHERE sku_id=91"))[0], []);
+  const posted = await submit("post", batch, {input});
+  assert.equal(posted.rowCount, 101);
+  assert.deepEqual(await submit("post", batch, {input}), posted);
+  const [costs] = await pool.execute(`SELECT e.unit_cost_source,e.pool_quantity_after,e.pool_value_after_hkd,
+    m.stocktake_line_id FROM inventory_cost_entries e
+    JOIN inventory_movements m ON m.id=e.movement_id WHERE m.stocktake_id=? ORDER BY e.id`, [batch.header.id]);
+  assert.deepEqual(costs.map(row => Number(row.stocktake_line_id)), batch.lines.map(row => Number(row.id)));
+  assert.equal(costs[0].unit_cost_source, "ENTERED");
+  assert.deepEqual(Object.values(costs.at(-1)).slice(0,3), ["POOL", 101, "202.0000"]);
 });

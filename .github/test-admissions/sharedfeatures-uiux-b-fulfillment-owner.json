@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "decision": "Sam's 2026-11-19 seven-day ordinary functional CI arrangement, together with Fulfillment-owner fixture scope directed by TL b28203ee and PM 65d36c6d. Non-author Claude TL 8ad414ca accepted the exact two-file binary patch SHA256 4a31c04ca797bfe201a0febc44d30a027306bab11c11e692470dffdb5e758fdc. CI administrator independently verifies and registers the digest. Inventory cost exact source 46d9685ac843094bc82d8193850e106f704b0f5a on merged main 9245e738dd946576e4097d3f4c89a43119dd5736 (PR #415). PM 9e41f325 and 834836b1 directed the common-base integrations, focused functional validation and receipt rebind. Sam directly approved the two costed Fulfillment cases in patch SHA-256 3f41665921abb6c8eb8b972a7fca7ea1474ed95f1b0c614ddad310d21a74ae90 and delegated comparable functional approvals to PM. TL cb68b5d2 reviewed that two-case patch. Trusted CI administrator registration is required for the exact candidate. Independent merge-only review: ed380775 applies to b8f386fa and its identical cost patch; the 46d9685a combined source was submitted to Claude TL in d1c7812a. Sam extended the functional-case suspension through go-live in PR #395. PM 07edcfa6 selected the registered cost-aware Recovery case on 2026-11-26 and PM 0b316242 directed the exact receipt rebind for source e88e94f59e676ce1b803053422779232729bf57b on main a79d737682525021b6acfb40f534e3a84e0b484e. 依 TL 安全審核 S-05（PM 711aaf1e、26da249d）。Exact functional source ca060d9f80654bc6f6c93c31797c4ab58680be31. Existing registered cases and routine workflow unchanged. Sam 2026-11-24 continued ordinary functional PRs through go-live. BT-H1 scheduled by PM 72f037c5 after PR #427 and independently reviewed at cd759a9fff347e7e622404a17aa3d0279481bd71 by TL f04bd4ce. Continued exact binding of fulfillment-fixture-permission-catalogue.json. Continued for shared UI plan B under Sam’s 2026-11-27 decision and PM 1e291210. Product and test source e0c89f02861b566bf4b9a609d8e00e2208f5e503 on main a1aa82ff0e3cb9b3d304936ca4b95f49be3435e2. Only the existing inventory stocktake browser spec pin changes to bind translated pager labels; data, repetition, trigger and assertions are preserved.",
+  "decision": "Sam's 2026-11-19 seven-day ordinary functional CI arrangement, together with Fulfillment-owner fixture scope directed by TL b28203ee and PM 65d36c6d. Non-author Claude TL 8ad414ca accepted the exact two-file binary patch SHA256 4a31c04ca797bfe201a0febc44d30a027306bab11c11e692470dffdb5e758fdc. CI administrator independently verifies and registers the digest. Inventory cost exact source 46d9685ac843094bc82d8193850e106f704b0f5a on merged main 9245e738dd946576e4097d3f4c89a43119dd5736 (PR #415). PM 9e41f325 and 834836b1 directed the common-base integrations, focused functional validation and receipt rebind. Sam directly approved the two costed Fulfillment cases in patch SHA-256 3f41665921abb6c8eb8b972a7fca7ea1474ed95f1b0c614ddad310d21a74ae90 and delegated comparable functional approvals to PM. TL cb68b5d2 reviewed that two-case patch. Trusted CI administrator registration is required for the exact candidate. Independent merge-only review: ed380775 applies to b8f386fa and its identical cost patch; the 46d9685a combined source was submitted to Claude TL in d1c7812a. Sam extended the functional-case suspension through go-live in PR #395. PM 07edcfa6 selected the registered cost-aware Recovery case on 2026-11-26 and PM 0b316242 directed the exact receipt rebind for source e88e94f59e676ce1b803053422779232729bf57b on main a79d737682525021b6acfb40f534e3a84e0b484e. 依 TL 安全審核 S-05（PM 711aaf1e、26da249d）。Exact functional source ca060d9f80654bc6f6c93c31797c4ab58680be31. Existing registered cases and routine workflow unchanged. Sam 2026-11-24 continued ordinary functional PRs through go-live. BT-H1 scheduled by PM 72f037c5 after PR #427 and independently reviewed at cd759a9fff347e7e622404a17aa3d0279481bd71 by TL f04bd4ce. Continued exact binding of fulfillment-fixture-permission-catalogue.json. Continued for shared UI plan B under Sam’s 2026-11-27 decision and PM 1e291210. Product and test source e0c89f02861b566bf4b9a609d8e00e2208f5e503 on main a1aa82ff0e3cb9b3d304936ca4b95f49be3435e2. Only the existing inventory stocktake browser spec pin changes to bind translated pager labels; data, repetition, trigger and assertions are preserved. Inventory costing follow-up 3a3cb06e, 5bd8c816, 2af1f0f5, 5986a29e and 32c951c0, plus the AGENTS.md functional suspension through go-live.",
   "purpose": "A partial-migration isolated fixture fills only missing canonical permission names and descriptions before the existing application startup verification. Preserve the existing permission-fixture and lifecycle registration coverage. Rebind five existing pins for public shipment reversal, its registered Recovery job and the inquiry projection.",
-  "data": "Existing fixtures, schemas, business rows, users, roles and grants unchanged. Only catalogue permission rows absent from the disposable partial-migration database are inserted. The new Recovery case uses one private warehouse, one SKU and one shipped line of three units with opening cost. The client contract uses synthetic request and response objects. BT-H1 adds one case using the existing isolated fixture, one quotation and one order, with eight sequential authenticated GETs.",
+  "data": "Existing fixtures, schemas, business rows, users, roles and grants unchanged. Only catalogue permission rows absent from the disposable partial-migration database are inserted. The new Recovery case uses one private warehouse, one SKU and one shipped line of three units with opening cost. The client contract uses synthetic request and response objects. BT-H1 adds one case using the existing isolated fixture, one quotation and one order, with eight sequential authenticated GETs. Inventory cost variance checks two synthetic stocktake buckets and one 101-line transaction across the existing 100-row boundary; functional assertions only.",
   "concurrency": "Existing functional runner, shard and case concurrency unchanged.",
-  "repetitions": "Preserve the existing registrations and retry counts. Add one client contract case and one registered cost-aware Recovery case with two bounded dispatches of the same event. Keep the existing inquiry fixture and verify its reversal action.",
+  "repetitions": "Preserve the existing registrations and retry counts. Add one client contract case and one registered cost-aware Recovery case with two bounded dispatches of the same event. Keep the existing inquiry fixture and verify its reversal action. The same synthetic stocktake is attempted once without a first cost, once with the injected second-batch failure, then once successfully and once as a replay. No CI/workflow/worker change. Existing PB16/PU12 explicitly verify the two constant installation queries while keeping the old business SQL limit and exact sequence. The other legacy fixtures model an uninstalled costing schema.",
   "thresholds": "All existing startup, recovery and rollback assertions, access checks, coverage and time limits unchanged. The production permission catalogue/migration convention and read-only startup guard remain asserted independently. BT-H1 requires HTTP 200 and the exact identifier or an empty result for each test query.",
   "trigger": "Existing ordinary PR, main and scheduled functional CI. No workflow, trigger or capacity execution changes.",
   "cost": "Preserve the existing permission-fixture workload. The added Recovery case took 3.55 seconds on the UTC author run, including setup. The added client contract is in-memory. The CI critical-path change is unmeasured. BT-H1 adds one fixture/application startup in the existing test file. Incremental CI duration is unmeasured.",
@@ -157,7 +157,7 @@
     {
       "path": "client/test/pages/inventory/inventoryStocktakes.test.js",
       "mode": "100644",
-      "blob": "12e598c235116fd440f3681de888865f3ac7a177",
+      "blob": "4ab5f7b99b672dcf9f6d6b751fa2ada346c634f4",
       "kind": "functional",
       "cases": [
         "ST040-C19 freezes a single original body/source/key, records only minimal identity and refuses superseding",
@@ -197,7 +197,8 @@
         "ST040-C10 uses frozen line version7, never parent workflow version2",
         "ST040-C11 retains original input/version on409 and performs no automatic retry or merge",
         "ST040-C04 reads every Draft scope page before replace and blocks partial/duplicate/drifting scope",
-        "DEF012 client $label"
+        "DEF012 client $label",
+        "Stocktake replaces a missing-cost intent with a signed Post using a new key and the operator's price"
       ]
     },
     {
@@ -921,7 +922,7 @@
     {
       "path": "server/test/integration/inventoryStocktakeFlow.integration.test.js",
       "mode": "100644",
-      "blob": "7387a164a45f676079024ac3bc83c2e0d93b26a0",
+      "blob": "a35ecb9c7df82708b37f7c29fa1086a91f59e6e4",
       "kind": "functional",
       "cases": [
         "ST038-D01 Ready stores three counted forms and only workflow metadata/scalar Audit",
@@ -957,7 +958,8 @@
         "ST038-D31 Post-first/Cancel-first actual waits have one terminal effect and no partial unlock",
         "ST038-D32 Post real source replay after unrelated write is original, current-authorized, effect-free",
         "ST038-D33 terminal Ready/Count/Add/Cancel/NewPost mutations reject, original Count replay survives",
-        "ST038-D34 100 nonzero plus100 zero functional transactions retain exact Movement/Audit/link absence"
+        "ST038-D34 100 nonzero plus100 zero functional transactions retain exact Movement/Audit/link absence",
+        "Costed Stocktake posts gain and loss to the same SKU pool atomically"
       ]
     },
     {
@@ -983,7 +985,7 @@
     {
       "path": "server/test/integration/inventoryStocktakePostBatch.integration.test.js",
       "mode": "100644",
-      "blob": "b363e9aff905f29cc6fc2345a13b072fb23b2a27",
+      "blob": "9a4ef61b6923aad08c2a8691073f23a52cb9e34b",
       "kind": "functional",
       "cases": [
         "ST041-DB01 100 changed rows retain single-row effects and complete exact own unlock",
@@ -1009,7 +1011,7 @@
     {
       "path": "server/test/integration/inventoryStocktakeProfileBatch.integration.test.js",
       "mode": "100644",
-      "blob": "1fc186125413945ea4f7b9eaa8563f1fbaca67f4",
+      "blob": "f69b94ebfbb4067fc29d54389aec3da4a7306975",
       "kind": "functional",
       "cases": [
         "PBD01 100-SKU single reads and 101-SKU bulk Post retain complete native effects",
@@ -1550,7 +1552,7 @@
     {
       "path": "server/test/inventoryStocktakeFlow.test.js",
       "mode": "100644",
-      "blob": "dbf8132b5f4373b0961feea12359c5cc0bb7b8d5",
+      "blob": "84362cb4565fdc42fa356dee2995079fc7421422",
       "kind": "functional",
       "cases": [
         "ST038-U01 Ready freezes positive, zero and notFound signed variances without line-version or stock effects",
@@ -1576,7 +1578,8 @@
         "ST038-U21 later Movement/Audit/release/complete/commit faults roll back all original READY data",
         "ST038-U22 Post real stored scalar replay cannot duplicate stock/audit/unlock or accept altered source intent",
         "ST038-U23 current workflow/owned scope dominates discovery; Ready audit/completion faults rollback",
-        "ST038-U24 legacy high-risk actions retain strict device proof and cross-action binding"
+        "ST038-U24 legacy high-risk actions retain strict device proof and cross-action binding",
+        "Existing ST038 disabled-cost fixture recognizes the installation probe"
       ]
     },
     {
@@ -1632,7 +1635,7 @@
     {
       "path": "server/test/inventoryStocktakePostBatch.test.js",
       "mode": "100644",
-      "blob": "66f42d976a0ebc110f8327765380b107ad6f6cec",
+      "blob": "9c490e3afed470732b3c9bef24983d729d392d93",
       "kind": "functional",
       "cases": [
         "ST041-PB01 100 changed legs retain the original single-row SQL, complete scalar receipt and replay",
@@ -1656,7 +1659,7 @@
     {
       "path": "server/test/inventoryStocktakePostLookup.test.js",
       "mode": "100644",
-      "blob": "1671d9747296dec3e050480ffc765686db193bfc",
+      "blob": "9e119fdcfa8001c0fe7706afd104451528b38db0",
       "kind": "functional",
       "cases": [
         "ST041-PU01 empty and all-zero Post preserve strong proof, scalar replay and own unlock without stock effects",
@@ -1678,7 +1681,7 @@
     {
       "path": "server/test/inventoryStocktakeProfileBatch.test.js",
       "mode": "100644",
-      "blob": "ee0d6b00b3e5652b6551eb7528aaeb26a0ca45bf",
+      "blob": "9af53d7af341f56fa1972b25d2b33ad298fd1394",
       "kind": "functional",
       "cases": [
         "ST041-PBU01 strategy uses unique SKU threshold including 100k rows with only 100 SKUs",

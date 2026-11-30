@@ -31,6 +31,13 @@ function roundHalfUp(numerator, denominator) {
   return (numerator + denominator / 2n) / denominator;
 }
 
+export function averageCost(value, quantity, movementQuantity) {
+  bounded(value, 0n, MAX_COST, "amount");
+  bounded(quantity, 1n, MAX_POOL_QUANTITY, "basis quantity");
+  bounded(movementQuantity, 1n, MAX_ENTRY_QUANTITY, "quantity");
+  return bounded(roundHalfUp(value * movementQuantity, quantity), 0n, MAX_COST, "allocated amount");
+}
+
 export function receiptCost(baseQuantity, unitPrice, toBaseFactor) {
   bounded(baseQuantity, 1n, MAX_ENTRY_QUANTITY, "quantity");
   bounded(unitPrice, 0n, MAX_COST, "unit price");
