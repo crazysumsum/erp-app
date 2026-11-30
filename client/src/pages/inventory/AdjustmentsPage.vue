@@ -161,7 +161,13 @@ async function submit(password) {
   } catch (cause) {
     if (!active(own)) return;
     const definitive = sent && cause.status >= 400 && cause.status < 500 && !/IN_PROGRESS/u.test(cause.code || "");
-    if (definitive && !owned.unknown) { status.value = "REJECTED"; error.value = `${cause.message || '過帳遭拒'}。未自動重送；請核對原結果再重新準備。`; }
+    if (definitive && !owned.unknown) {
+      status.value = "REJECTED";
+      const costMissing = cause.code === "INVENTORY_COST_SOURCE_MISSING";
+      const skuCode = costMissing && typeof cause.details?.skuCode === "string" ? cause.details.skuCode : "";
+      const message = costMissing ? "缺少可用成本，無法過帳" : cause.message || "過帳遭拒";
+      error.value = `${skuCode ? `SKU ${skuCode}：` : ""}${message}。未自動重送；請核對原結果再重新準備。`;
+    }
     else { if (sent) owned.unknown = true; status.value = owned.unknown ? "UNKNOWN" : "CONFIRM"; error.value = "結果未可確定；保留原意圖，請查詢原結果。未自動重送或建立新事件。"; }
     if (owned.unknown && sent && !posted) {
       try { await lookupResult(owned.record, own, controller.signal); }
@@ -239,6 +245,7 @@ onUnmounted(() => { live = false; generation++; controller?.abort(); intent = nu
     <InventoryHighRiskDialog :model-value="modal" :execute="submit" :busy="busy" :disabled="!canAdjust || !!storageError" :title="`${labels[action]}：確認目前事實及整組效果`" @update:model-value="closeConfirmation" @hidden="restoreFocus">
       <template v-if="preview">
         <p>原因：{{ preview.reasonCategory || '—' }} · {{ preview.reasonText }}</p>
+        <p v-if="preview.unitCostHkd">首次每基本單位成本：HKD {{ preview.unitCostHkd }}</p>
         <ul class="review-legs"><li v-for="(leg, index) in preview.legs" :key="index">
           {{ leg.bucket.sku.code }} · {{ leg.bucket.sku.name }} · {{ leg.bucket.warehouse.code }}/{{ leg.bucket.bin.code }} · {{ leg.bucket.lot?.number || '無批次' }} · {{ leg.bucket.lot?.expiryDate || '無效期' }} · {{ leg.bucket.stockStatus }}
           <br>{{ leg.direction }} {{ leg.quantity }} {{ leg.bucket.baseUom.uomCode }} · On Hand {{ leg.bucket.onHand }} → 預計 {{ leg.projected }} · Allocated {{ leg.bucket.allocated }} · Free {{ leg.bucket.bucketFree }} · 目前 v{{ leg.bucket.version ?? '不存在' }}

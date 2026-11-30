@@ -18,6 +18,15 @@ export function stocktakeError(error) {
   const safe = new Error(known ? ERROR_CODE_MESSAGES[error.code] : "無法完成操作；請核對原結果，未自動重送。");
   if (known) safe.code = error.code;
   if (Number.isSafeInteger(error?.status) && error.status >= 400 && error.status <= 599) safe.status = error.status;
+  if (error?.status === 409 && error.code === "INVENTORY_COST_SOURCE_MISSING") {
+    safe.code = error.code;
+    safe.message = "盤點缺少可用成本，無法過帳。";
+  }
+  if (safe.code === "INVENTORY_COST_SOURCE_MISSING" && positive(error.details?.lineId) &&
+      positive(error.details?.skuId) && typeof error.details.skuCode === "string") {
+    safe.details = { lineId: error.details.lineId, skuId: error.details.skuId, skuCode: error.details.skuCode };
+    safe.message = `SKU ${safe.details.skuCode}（盤點行 ${safe.details.lineId}）須補填首次單位成本。`;
+  }
   const conflictMessage = known ? stocktakeConflict(error, safe) : null;
   if (conflictMessage) safe.message = conflictMessage;
   // Validation details still use only the existing translation whitelist.

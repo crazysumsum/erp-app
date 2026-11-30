@@ -14,6 +14,7 @@ import { InventoryTransferService } from "../../src/modules/inventory/InventoryT
 import { InventoryOperationService } from "../../src/modules/inventory/InventoryOperationService.js";
 import { InventoryReservationService } from "../../src/modules/inventory/InventoryReservationService.js";
 import { InventoryPostingService } from "../../src/modules/inventory/InventoryPostingService.js";
+import { lockInventoryCostPools, readLatestInventoryCosts } from "../../src/modules/inventory/inventoryCostLedger.js";
 import { InventoryLockService } from "../../src/modules/inventory/InventoryLockService.js";
 import { normalizeAdjustmentCommand } from "../../src/modules/inventory/inventoryAdjustmentPosting.js";
 import { normalizeReversalCommand } from "../../src/modules/inventory/inventoryReversalPosting.js";
@@ -40,6 +41,7 @@ before(async () => {
   assert.equal((await pool.query("SHOW TABLES"))[0].length, 0, "requires fresh task-owned synthetic schema");
   // Minimal synthetic parents, but real Inventory migrations, auth, Item lookup and transactions.
   for (const ddl of [
+    "CREATE TABLE fr_schema_migrations (name VARCHAR(190) NOT NULL PRIMARY KEY, applied_at BIGINT UNSIGNED NOT NULL)",
     "CREATE TABLE users (id BIGINT UNSIGNED PRIMARY KEY, username VARCHAR(190), status VARCHAR(20)) ENGINE=InnoDB",
     "CREATE TABLE roles (id BIGINT UNSIGNED PRIMARY KEY, name VARCHAR(190)) ENGINE=InnoDB",
     "CREATE TABLE user_roles (user_id BIGINT UNSIGNED, role_id BIGINT UNSIGNED) ENGINE=InnoDB",
@@ -121,7 +123,7 @@ async function fixture({ onHand = 10, allocated = 0, status = 'AVAILABLE', expir
   }
   const [balance] = await pool.execute(`INSERT INTO inventory_stock_balances
     (warehouse_id,bin_id,sku_id,lot_id,stock_status,on_hand_quantity,allocated_quantity,fifo_anchor_date,version,created_at,updated_at)
-    VALUES (1,1,?,?,?, ?,?,'2026-01-01',1,1,1)`, [skuId, lotId, status, onHand, allocated]);
+    VALUES (1,1,?,?,?, ?,?,?,1,1,1)`, [skuId, lotId, status, onHand, allocated, onHand ? '2026-01-01' : null]);
   let destinationId = null;
   if (destination !== null) {
     const [row] = await pool.execute(`INSERT INTO inventory_stock_balances
@@ -1189,4 +1191,47 @@ integrationTest("REV032-REVOKE-ORDER native final security locks block revocatio
       kind==="deadline" ? "DEVICE_SIGNATURE_STALE" : kind==="abort" ? "REQUEST_TIMEOUT" : "CONCURRENT_OPERATION");
     assert.equal(entered,true,kind);
   }
+});
+
+integrationTest("Costed Adjustment requires a first price, posts pool and last known costs, and reverses at original cost", async () => {
+  const { up: installCost } = await import("../../database/migrations/0130_create_inventory_cost.js");
+  await installCost(pool);
+  await pool.query("INSERT INTO fr_schema_migrations VALUES ('migrations/0130_create_inventory_cost.js',1)");
+  const f = await fixture({ onHand: 0 });
+  await rejectsUnchanged(() => submitAdjustment(increase(f)), "INVENTORY_COST_SOURCE_MISSING");
+  assert.deepEqual((await pool.query("SELECT * FROM inventory_cost_pools"))[0], []);
+  const stale = await pool.getConnection();
+  try {
+    await stale.beginTransaction();
+    await stale.query("SELECT id FROM item_skus");
+    const other = await fixture({ onHand: 0 });
+    await submitAdjustment(increase(other, { unitCostHkd: "3.0000" }));
+    await submitAdjustment(adjustment({ direction: "OUT", balanceId: other.balanceId, expectedBalanceVersion: 2,
+      quantity: 2, reasonCategory: "DAMAGE" }));
+    const locked = await lockInventoryCostPools(stale, [other.skuId], time.nowMs());
+    await assert.rejects(readLatestInventoryCosts(stale, locked, [String(other.skuId)]), { code: "CONCURRENT_OPERATION" });
+  } finally {
+    await stale.rollback();
+    stale.release();
+  }
+  const entered = increase(f, { unitCostHkd: "1.2500" });
+  const first = await submitAdjustment(entered);
+  assert.deepEqual(await submitAdjustment(entered), first);
+  const pooled = await submitAdjustment(increase(f, { expectedBalanceVersion: 2, unitCostHkd: "9.9900" }));
+  await submitAdjustment(await reversal(pooled));
+  await submitAdjustment(adjustment({ direction: "OUT", balanceId: f.balanceId, expectedBalanceVersion: 4,
+    quantity: 2, reasonCategory: "DAMAGE" }));
+  await submitAdjustment(increase(f, { expectedBalanceVersion: 5 }));
+  const [entries] = await pool.execute(`SELECT entry_kind, unit_cost_source, quantity_delta, value_delta_hkd, original_value_hkd,
+    pool_quantity_after, pool_value_after_hkd FROM inventory_cost_entries WHERE sku_id = ? ORDER BY id`, [f.skuId]);
+  assert.deepEqual(entries.map(row => Object.values(row)), [
+    ["ADJUSTMENT_IN", "ENTERED", 2, "2.5000", null, 2, "2.5000"],
+    ["ADJUSTMENT_IN", "POOL", 2, "2.5000", null, 4, "5.0000"],
+    ["ADJUSTMENT_IN_REVERSAL", "ORIGINAL", -2, "-2.5000", "2.5000", 2, "2.5000"],
+    ["ADJUSTMENT_OUT", "POOL", -2, "-2.5000", null, 0, "0.0000"],
+    ["ADJUSTMENT_IN", "LAST_KNOWN", 2, "2.5000", null, 2, "2.5000"]
+  ]);
+  const [[current]] = await pool.execute(`SELECT b.on_hand_quantity,p.costed_quantity,p.value_hkd FROM inventory_stock_balances b
+    JOIN inventory_cost_pools p ON p.sku_id=b.sku_id WHERE b.id=?`, [f.balanceId]);
+  assert.deepEqual(Object.values(current), [2, 2, "2.5000"]);
 });
