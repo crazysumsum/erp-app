@@ -159,7 +159,7 @@ integrationTest("AP no-PO expenses preserve supplier number uniqueness and requi
   const f = await fixture();
   const party = await f.supplier(), other = await f.supplier();
   const request = { supplierId: party.id, currencyCode: "HKD", supplierInvoiceNumber: " Service-a ", invoiceDate,
-    dueDate: "2026-11-30", noPoReason: "Service fee", expenses: [{ description: "Freight", lineAmount: "24.005" }] };
+    dueDate: "2026-11-30", noPoReason: "Service fee", expenses: [{ description: "Freight", lineAmount: "24.0100" }] };
   denied(await f.post("", request, f.viewer), 403);
   denied(await f.post("", { ...request, dueDate: undefined }), 409, "AP_DUE_DATE_REQUIRED");
   const draft = ok(await f.post("", request));
@@ -177,6 +177,38 @@ integrationTest("AP no-PO expenses preserve supplier number uniqueness and requi
   ok(await f.post(`/${draft.id}/cancel`, { version: 2 }));
   await f.db.query("UPDATE suppliers SET status = 'active' WHERE id = ?", [party.id]);
   ok(await f.post("", request));
+});
+
+integrationTest("AP enforces currency precision on expense drafts and before confirming legacy drafts", async () => {
+  const f = await fixture();
+  const party = await f.supplier();
+  const now = Date.now();
+  await f.db.query(`INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at)
+    VALUES ('JPY', 'Japanese Yen', 0, 'ACTIVE', 1, ?, ?)`, [now, now]);
+  const expenses = (lineAmount) => [{ description: "Freight", lineAmount }];
+  const request = { supplierId: party.id, invoiceDate, dueDate: "2026-11-30", noPoReason: "Service fee" };
+  const hkd = { ...request, currencyCode: "HKD", supplierInvoiceNumber: "PRECISION-HKD" };
+  const jpy = { ...request, currencyCode: "JPY", supplierInvoiceNumber: "PRECISION-JPY" };
+  function invalidExpense(result) {
+    denied(result, 400, "AP_INPUT_INVALID");
+    assert.equal(result.body.error.details.field, "expenses.0.lineAmount");
+  }
+
+  invalidExpense(await f.post("", { ...hkd, supplierTotalAmount: "0.00", expenses: expenses("0.001") }));
+  invalidExpense(await f.post("", { ...jpy, supplierTotalAmount: "2", expenses: expenses("1.5") }));
+  const yenDraft = ok(await f.post("", { ...jpy, supplierTotalAmount: "2", expenses: expenses("2.0000") }));
+  invalidExpense(await f.post(`/${yenDraft.id}/update`, { version: 1, expenses: expenses("1.5") }));
+  assert.equal(ok(await f.read(yenDraft.id)).lines[0].lineAmount, "2.0000");
+  assert.equal(ok(await f.post(`/${yenDraft.id}/confirm`, { version: 1 })).totalAmount, "2.0000");
+
+  const legacy = ok(await f.post("", { ...hkd, supplierTotalAmount: "0.01", expenses: expenses("0.0100") }));
+  await f.db.query("UPDATE ap_invoice_lines SET line_amount = '0.0010' WHERE invoice_id = ?", [legacy.id]);
+  await f.db.query("UPDATE ap_invoices SET total_amount = 0, outstanding_amount = 0, supplier_total_amount = 0 WHERE id = ?", [legacy.id]);
+  invalidExpense(await f.post(`/${legacy.id}/confirm`, { version: 1 }));
+  const unchanged = ok(await f.read(legacy.id));
+  assert.deepEqual([unchanged.status, unchanged.number, unchanged.version], ["DRAFT", null, 1]);
+  ok(await f.post(`/${legacy.id}/update`, { version: 1, supplierTotalAmount: "0.01", expenses: expenses("0.01") }));
+  assert.equal(ok(await f.post(`/${legacy.id}/confirm`, { version: 2 })).totalAmount, "0.0100");
 });
 
 integrationTest("AP restricts receipt price overrides while preserving PO amounts and mixed-term manual due dates", async () => {

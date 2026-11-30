@@ -28,7 +28,7 @@ test("TC-009 Sales error catalogue exposes stable codes and only safe field meta
   for (const [code, statusCode] of Object.entries(SALES_ERROR_STATUS)) {
     const error = salesError(code, { field: "lines[0].quantity" });
     assert.equal(error.publicCode, code); assert.equal(error.statusCode, statusCode);
-    assert.deepEqual(error.publicDetails, { field: "lines[0].quantity" });
+    assert.deepEqual(error.publicDetails, { field: "lines[0].quantity", lineNo: 1 });
   }
   assert.throws(() => salesError("UNKNOWN"));
   assert.throws(() => salesError("SALES_INPUT_INVALID", { field: "SQL: synthetic" }));
