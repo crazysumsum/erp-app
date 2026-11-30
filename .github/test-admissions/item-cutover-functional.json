@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "decision": "Sam 2026-11-24 continued ordinary functional PRs through go-live (#395). Item cutover fixes requested by PM ad1f726e; CUT-02 decision TL 254a5316; independent review by TL ad06d0be at 51572ea7d0f9417662914cb07fbd908e1317c1d1; the 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee integration preserves all five pinned blobs.",
+  "purpose": "Accept ordinary CSV price precision exactly, activate draft Items with their draft SKUs atomically, and prevent updates from removing the base unit of an active SKU.",
+  "data": "One parser case with seven valid/blank and six invalid prices. One existing one-row import lifecycle case now uses a two-decimal price. Three bulk activation cases use respectively one Item with two SKUs, two Items with three SKUs in total, and one inactive Item with one SKU. One existing-fixture HTTP update case uses one active SKU, one base UOM and one barcode.",
+  "concurrency": "Existing functional shard topology and execution. The new test actions issue one request at a time. No workers, concurrency, fixtures or scale across jobs changed.",
+  "repetitions": "Once per case in existing functional CI discovery. The private negative-control mutation and Chrome journey are not registered in CI.",
+  "thresholds": "Exact normalized price and invalid-format checks. Require exact status and audit rows on success; 409 with specific reasons and no state/version/audit writes on rollback; 400 with unchanged base UOM, barcode, SKU version and audit on invalid update. Existing tests and coverage floors are preserved; the old exact-four-decimal expectation is superseded by the new CSV input contract and four decimals are still tested.",
+  "trigger": "Existing routine functional CI discovery. No new CI jobs, changes to triggers or capacity work.",
+  "cost": "No new job. The four added HTTP cases totaled about 4.3 seconds in one isolated UTC functional run including fixture/application setup. Changed CSV unit case took under 1 ms in that run. CI critical-path increase is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/pages/items/ItemsPage.vue",
+      "mode": "100644",
+      "blob": "ae56ba9d2b01f4643d7fa7b0d533490044ccf3f6",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/itemBulkStatus.integration.test.js",
+      "mode": "100644",
+      "blob": "0597d8a58339d1023210ec84314006103f10c9fd",
+      "kind": "functional",
+      "cases": [
+        "CUT-02 批量啟用草稿商品與兩個草稿 SKU，並各自稽核",
+        "CUT-02 批量啟用有不合格 SKU 時顯示原因並回滾所有商品、SKU 及稽核",
+        "CUT-02 已停用商品仍須明示要同時啟用的 SKU"
+      ]
+    },
+    {
+      "path": "server/test/integration/itemImport.integration.test.js",
+      "mode": "100644",
+      "blob": "77a12eb89f4f2c9b03ec28f855257ebdaec565ae",
+      "kind": "functional",
+      "cases": [
+        "TC-009 Confirm＋execution 全流程：create-only job 完成後真係建咗一個 Item＋SKU，結果 CSV 下載得到"
+      ]
+    },
+    {
+      "path": "server/test/integration/itemUpdate.integration.test.js",
+      "mode": "100644",
+      "blob": "23b1e70eae65e721971730d924c374b09c0fbc3c",
+      "kind": "functional",
+      "cases": [
+        "CUT-04 啟用中的 SKU 更新不得移除基本單位，資料與稽核不變"
+      ]
+    },
+    {
+      "path": "server/test/itemImportProcessor.test.js",
+      "mode": "100644",
+      "blob": "c1916507f15d78eab27dba9bf576daf865a20270",
+      "kind": "functional",
+      "cases": [
+        "CUT-01 CSV 建議零售價接受 0 至 4 位小數，並保留精確值和格式限制"
+      ]
+    }
+  ]
+}

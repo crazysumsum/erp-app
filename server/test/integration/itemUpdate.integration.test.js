@@ -334,6 +334,40 @@ test("TC-007 更新 SKU：淨係改 RRP，唔使填 reason，audit 保存前後 
   assert.equal(auditRows[0].detail.suggestedRetailPrice.after.taxBasis, "tax_not_applicable");
 });
 
+test("CUT-04 啟用中的 SKU 更新不得移除基本單位，資料與稽核不變", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSku(db, catalog);
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const { url } = await application.start();
+  const { status, body } = await post(
+    `${url}/api/v1/skus/${fixture.skuId}/update`, token,
+    baseSkuPayload(fixture, catalog, {
+      skuName: "不應儲存的新名稱",
+      reason: "整合測試：更新單位",
+      uoms: [{ id: fixture.skuUomId, uomId: catalog.uomId, toBaseFactor: 1, isDefaultSale: true }]
+    })
+  );
+  assert.equal(status, 400, JSON.stringify(body));
+  assert.equal(body.error.code, "UOM_CONVERSION_INVALID");
+  assert.match(body.error.message, /基本單位/);
+
+  const [[sku]] = await db.query("SELECT sku_name, status, version FROM item_skus WHERE id = ?", [fixture.skuId]);
+  assert.deepEqual(sku, { sku_name: "Integration test SKU", status: "active", version: 1 });
+  const [[uom]] = await db.query("SELECT is_base, to_base_factor, version FROM item_sku_uoms WHERE id = ?", [fixture.skuUomId]);
+  assert.deepEqual(uom, { is_base: 1, to_base_factor: 1, version: 1 });
+  const [barcodes] = await db.query("SELECT id FROM item_sku_barcodes WHERE sku_id = ?", [fixture.skuId]);
+  assert.deepEqual(barcodes, [{ id: fixture.barcodeId }]);
+  const [audit] = await db.query("SELECT id FROM item_audit_logs WHERE target_type = 'sku' AND target_id = ?", [fixture.skuId]);
+  assert.deepEqual(audit, []);
+});
+
 test("Sales UOM references permit price/default swaps but protect conversion/removal and rollback", { skip }, async (t) => {
   const application = await startApplication();
   const { db, token } = await withManager(t, application);
