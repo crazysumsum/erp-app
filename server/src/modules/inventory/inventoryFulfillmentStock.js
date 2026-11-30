@@ -205,7 +205,7 @@ async function prepareFulfillmentCosts(tx, members, reverse, at) {
       cost = { ...inboundCost(pool, quantity, share),kind:"ISSUE_REVERSAL",source:"ORIGINAL",
         originalEntryId:original.id,originalValue:share };
     } else {
-      if (quantity > pool.quantity) fail("INVENTORY_DEPENDENCY_UNAVAILABLE");
+      if (quantity > pool.quantity) throw inventoryError("INVENTORY_COST_SOURCE_MISSING", { skuId: Number(skuId) });
       cost = { ...outboundCost(pool, quantity),kind:"ISSUE",source:"POOL" };
     }
     working.set(skuId,cost);

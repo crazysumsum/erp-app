@@ -106,6 +106,7 @@ before(async () => {
   assert.equal((await pool.query("SHOW TABLES"))[0].length, 0, "Require a fresh owned schema; never erase an existing schema");
   // Minimal Item/authorization tables are the established TASK038 fixture schema.
   for (const ddl of [
+    "CREATE TABLE fr_schema_migrations (name VARCHAR(190) NOT NULL PRIMARY KEY, applied_at BIGINT UNSIGNED NOT NULL) ENGINE=InnoDB",
     "CREATE TABLE users (id BIGINT UNSIGNED PRIMARY KEY,username VARCHAR(190),status VARCHAR(20)) ENGINE=InnoDB",
     "CREATE TABLE roles (id BIGINT UNSIGNED PRIMARY KEY,name VARCHAR(190)) ENGINE=InnoDB",
     "CREATE TABLE user_roles (user_id BIGINT UNSIGNED,role_id BIGINT UNSIGNED) ENGINE=InnoDB",
