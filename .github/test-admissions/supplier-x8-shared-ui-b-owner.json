@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX plan B on 2026-11-27. PM dcfcfd7e assigned these display changes and authorized updating existing text assertions. This proposal requires independent review and CI administrator registration. TL 5cf940d2 requested automated financial display checks. PM 080004c3 approved their inclusion and the dialog and 404 copy changes. Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved.",
+  "decision": "Sam approved UI/UX plan B on 2026-11-27. PM dcfcfd7e assigned these display changes and authorized updating existing text assertions. This proposal requires independent review and CI administrator registration. TL 5cf940d2 requested automated financial display checks. PM 080004c3 approved their inclusion and the dialog and 404 copy changes. Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved. PM 625abba7 assigned Item X-8 alignment to ff8aedd6. Only the Item search selector pin is renewed under the 2026-11-24 functional testing decision. The Supplier and other test pins, case names and workloads are unchanged.",
   "purpose": "Update expectations for Traditional Chinese labels, role and device wording and shared table pagination. Pin the affected test inputs.",
   "data": "Existing UI fixtures remain the same. Five new Vitest cases use inline decimal strings only.",
   "concurrency": "Existing worker configuration and request concurrency.",
@@ -49,7 +49,7 @@
     {
       "path": "client/e2e/item-management/item-management.spec.js",
       "mode": "100644",
-      "blob": "afe7f8811a1483b12dc360cefde5837863bc79a2",
+      "blob": "31fb26e5be9f909b6c432e8928e5d2c9edf2c43f",
       "kind": "functional",
       "cases": [
         "UAT-001 search state survives refresh and empty results remain usable"

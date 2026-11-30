@@ -5,6 +5,7 @@ import { RequestValidator } from "../src/framework/validation/requestValidator.j
 import { ResponseValidator } from "../src/framework/validation/responseValidator.js";
 import { PostInventoryIssueHandler, PostInventoryReceiptHandler } from "../src/handlers/inventory/postingHandlers.js";
 import * as postingHandlers from "../src/handlers/inventory/postingHandlers.js";
+import { InventoryLockService } from "../src/modules/inventory/InventoryLockService.js";
 import { InventoryPostingService } from "../src/modules/inventory/InventoryPostingService.js";
 
 const SIGNED_AT = Date.parse("2026-10-07T04:00:00.000Z");
@@ -195,6 +196,40 @@ test("ADJ031-HTTP-BOUNDARY both fixed high-risk routes strictly validate single-
       inputUom: { id: 8, code: "CASE" }, baseQuantity: 24, baseUom: { id: 5, code: "EA" }
     });
   }
+});
+
+test("Adjustment validates the Unicode lot limit before locking and preserves its field error", async () => {
+  const Handler = postingHandlers.PostInventoryAdjustmentHandler;
+  const fixture = highRiskHandler(Handler);
+  const validate = new RequestValidator().compile(Handler.api.requestSchema, Handler.api.path, { coerceTypes: false });
+  const prepare = async lotNumber => {
+    const req = fixture.request({ ...fixture.body, lotNumber });
+    Object.assign(req, { body: req.input.body, params: {}, query: {}, headers: {} });
+    validate(req);
+    return fixture.handler.prepareIdempotency(req);
+  };
+  const valid = "批".repeat(99) + "𠮷";
+  const { input } = await prepare(valid);
+  assert.equal(input.body.lotNumber, valid);
+
+  const lotLocks = new InventoryLockService();
+  const queries = [];
+  const lock = normalizedLotNumber => lotLocks.lockForCommand({
+    async query(sql, params) { queries.push({ sql, params }); return [[]]; },
+    execute() { assert.fail("Lot lock validation does not write"); }
+  }, { lots: [{ skuId: fixture.body.skuId, normalizedLotNumber }] });
+  await lock(input.body.lotNumber);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0].sql, /FROM inventory_lots/u);
+  assert.deepEqual(queries[0].params, [fixture.body.skuId, valid]);
+
+  const long = valid + "批";
+  const fieldError = { code: "INVENTORY_INPUT_INVALID", statusCode: 400, publicDetails: { field: "lotNumber" } };
+  const before = fixture.calls.length;
+  await assert.rejects(() => prepare(long), fieldError);
+  await assert.rejects(() => lock(long), fieldError);
+  assert.equal(fixture.calls.length, before);
+  assert.equal(queries.length, 1);
 });
 
 test("ADJ031-HTTP-REPLAY preparation owns credential-free immutable input and sends only inside current security locks", async () => {

@@ -48,6 +48,20 @@ export function salesError(code, { field, currentVersion } = {}) {
   if (!Object.hasOwn(SALES_ERROR_STATUS, code)) throw new TypeError("Unknown Sales error code");
   if (field !== undefined && (typeof field !== "string" || !/^[a-zA-Z][a-zA-Z0-9.[\]]{0,99}$/.test(field))) throw new TypeError("Invalid Sales error field");
   if (currentVersion !== undefined && (code !== "VERSION_CONFLICT" || !Number.isSafeInteger(currentVersion) || currentVersion < 1)) throw new TypeError("Invalid Sales conflict version");
-  return new ApplicationError(code, { code, statusCode: SALES_ERROR_STATUS[code],
-    publicMessage: code === "FULFILLMENT_HISTORY_BLOCKS_WITHDRAWAL" ? "此訂單已有履約歷史，不能撤回草稿；請先處理未完成履約，再取消未履約訂單並另建正確訂單" : "銷售操作未能完成，請檢查輸入或重新讀取資料", publicDetails: currentVersion !== undefined ? { currentVersion } : field ? { field } : undefined });
+  const row = /^(?:order\.)?lines\[(\d+)\](?:\.|$)/u.exec(field ?? "");
+  const publicDetails = field ? { field, ...(row ? { lineNo: Number(row[1]) + 1 } : {}) } : undefined;
+  const publicMessage = code === "FULFILLMENT_HISTORY_BLOCKS_WITHDRAWAL"
+    ? "此訂單已有履約歷史，不能撤回草稿；請先處理未完成履約，再取消未履約訂單並另建正確訂單"
+    : code === "SALES_UOM_CONVERSION_INVALID"
+      ? "數量無法換算成有效的整數基本單位，請檢查數量及銷售單位。"
+      : "銷售操作未能完成，請檢查輸入或重新讀取資料";
+  return new ApplicationError(code, { code, statusCode: SALES_ERROR_STATUS[code], publicMessage,
+    publicDetails: currentVersion !== undefined ? { currentVersion } : publicDetails });
+}
+
+export function salesBodyValidationError(error) {
+  if (error.code !== "REQUEST_VALIDATION_FAILED") return error;
+  const path = error.details[0]?.path;
+  const field = path && path !== "/" ? path.slice(1).replace(/\/(\d+)(?=\/|$)/gu, "[$1]").replaceAll("/", ".") : undefined;
+  return salesError("SALES_INPUT_INVALID", { field });
 }
