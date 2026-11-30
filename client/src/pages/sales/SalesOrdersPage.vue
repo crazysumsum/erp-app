@@ -59,7 +59,7 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
   <template #body-cell-warehouseName="{row}"><EllipsisCell :text="`${row.warehouseCode} — ${row.warehouseName}`" /></template>
   <template #body-cell-sourceType="{row}"><q-td>{{ sourceLabels[row.sourceType] }}</q-td></template>
   <template #body-cell-status="{row}"><q-td><q-badge :color="statusColors[row.status]" :label="statusLabels[row.status]" /></q-td></template>
-  <template #body-cell-totalAmount="{row}"><q-td class="text-right">{{ row.currencyCode }} {{ formatMoney(row.totalAmount, row.currencyCode) }}</q-td></template>
+  <template #body-cell-totalAmount="{row}"><q-td class="text-right">{{ row.currencyCode }} {{ formatMoney(row.totalAmount) }}</q-td></template>
   <template #body-cell-hasBackorder="{row}"><q-td><q-badge v-if="row.hasBackorder" color="warning" text-color="dark" :label="`有欠貨（${row.backorderLineCount} 行）`" /><span v-else>沒有</span></q-td></template>
   <template #body-cell-updatedAt="{row}"><q-td>{{ timestamp(row.updatedAt) }}</q-td></template>
   <template #body-cell-actions="{row}"><q-td class="text-right"><q-btn flat :label="`查看 ${row.number}`" :to="`/sales/orders/${row.id}`" /><div v-if="outstanding&&!row.quantities" class="text-caption">數量請見明細</div></q-td></template>
