@@ -1,4 +1,5 @@
 import { ApplicationError } from "../../framework/errors/ApplicationError.js";
+import { formatDateForFile } from "../../services/time/timeFormat.js";
 import { permissionStaleError } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { purchasingError } from "./purchasingErrors.js";
@@ -17,6 +18,9 @@ const DETAIL_COLUMNS = ["goods_receipt_id", "goods_receipt_line_id", "purchase_o
   "actual_remaining_life_days", "expiry_override_by", "created_at", "updated_at"];
 
 const invalid = (field) => purchasingError("PURCHASING_INPUT_INVALID", { field });
+function assertBusinessReceiptDate(date, orderDate, nowMs) {
+  if (date < orderDate || date > formatDateForFile(nowMs, "Asia/Hong_Kong")) throw invalid("businessReceiptDate");
+}
 const optionalText = (value, check, field) => (value === undefined ? "" : check(value, field));
 /** 一般原因（§5.1）：Draft 可以留空，唔係空就要合法；Confirm 先決定係咪必填。 */
 const optionalReason = (value, field) => (value === undefined || value.trim() === "" ? "" : validReason(value, field));
@@ -140,7 +144,8 @@ export class GoodsReceiptService {
 
   /** §8.5：只有 CONFIRMED／PARTIALLY_RECEIVED 而且最少一行仍有 outstanding 嘅 PO 先可以收貨。 */
   async #receivablePurchaseOrder(tx, purchaseOrderId, lock = "FOR SHARE") {
-    const [[po]] = await tx.query(`SELECT id, status, version, supplier_id, supplier_code_snapshot, supplier_name_snapshot, currency_code
+    const [[po]] = await tx.query(`SELECT id, status, version, supplier_id, supplier_code_snapshot, supplier_name_snapshot, currency_code,
+      DATE_FORMAT(order_date, '%Y-%m-%d') AS order_date
       FROM purchase_orders WHERE id = ? ${lock}`, [purchaseOrderId]);
     if (!po) throw purchasingError("PURCHASE_ORDER_NOT_FOUND");
     if (!RECEIVABLE_PO.includes(po.status)) throw purchasingError("PO_STATE_CONFLICT");
@@ -160,6 +165,7 @@ export class GoodsReceiptService {
     const number = await this.sequences.nextNumberInTransaction(tx, { documentType: "GR", localDate: this.time.fileDate(this.time.at(nowMs)), nowMs });
     const { po, lines } = await this.#receivablePurchaseOrder(tx, request.purchaseOrderId);
     if (!lines.some((line) => Number(line.has_outstanding) === 1 && line.closed_at === null)) throw purchasingError("PO_STATE_CONFLICT");
+    assertBusinessReceiptDate(request.businessReceiptDate, po.order_date, nowMs);
     const [result] = await tx.query("INSERT INTO goods_receipts SET ?", [{
       gr_number: number.number, document_year_month: number.yearMonth, sequence_no: number.sequenceNo, purchase_order_id: request.purchaseOrderId,
       supplier_id: po.supplier_id, supplier_code_snapshot: po.supplier_code_snapshot, supplier_name_snapshot: po.supplier_name_snapshot,
@@ -177,6 +183,7 @@ export class GoodsReceiptService {
     if (replay) return { ...replay, warnings: [], replayed: true };
 
     const { po, poLines, gr } = await this.#lockForReplace(tx, id, request.version, "FOR SHARE");
+    assertBusinessReceiptDate(request.businessReceiptDate, po.order_date, nowMs);
     const rows = await this.#prepare(tx, request, poLines, DRAFT_BLOCKING_CODES);
     const version = request.version + 1;
     await this.#write(tx, { id, po, rows, request, version, actor, nowMs, confirm: null });
@@ -191,6 +198,7 @@ export class GoodsReceiptService {
     if (replay) return { ...replay, warnings: [], replayed: true };
 
     const { po, poLines, gr } = await this.#lockForReplace(tx, id, request.version, "FOR UPDATE");
+    assertBusinessReceiptDate(request.businessReceiptDate, po.order_date, nowMs);
     // 冇任何 detail 嘅 Confirm 喺任何寫入之前擋（TL 25041383 R1）；Draft 仍然准空。
     if (!request.lines.length) throw invalid("lines");
     const rows = await this.#prepare(tx, request, poLines, null);

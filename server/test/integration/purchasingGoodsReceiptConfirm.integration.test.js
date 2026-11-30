@@ -23,7 +23,7 @@ import { readPostedSupplierReturnQuantitiesInTransaction } from "../../src/modul
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
-const MONTH = "209812", RECEIPT_DATE = "2098-12-02";
+const MONTH = "209812", ORDER_DATE = "2025-12-01", RECEIPT_DATE = "2025-12-02";
 let shared = null;
 
 async function runCleanups(cleanups) {
@@ -87,7 +87,7 @@ async function setup() {
         supplier_id: supplierId, supplier_code_snapshot: vendor.supplier_code, supplier_name_snapshot: vendor.supplier_name,
         currency_code: currencyCode, currency_name_snapshot: currency.name, currency_decimal_places_snapshot: currency.decimal_places,
         payment_term_id: paymentTerm?.id ?? null, payment_term_snapshot: paymentTerm ? JSON.stringify(paymentTerm.snapshot) : null,
-        order_date: "2098-12-01", buyer_id: receiver.id, buyer_label: "Buyer", total_amount: "34.0000", subtotal_amount: "34.0000",
+        order_date: ORDER_DATE, buyer_id: receiver.id, buyer_label: "Buyer", total_amount: "34.0000", subtotal_amount: "34.0000",
         has_outstanding: 1, created_at: now, updated_at: now, created_by: receiver.id, created_by_label: "receiver", updated_by: receiver.id, updated_by_label: "receiver" });
       const line = (number, fields) => insert("purchase_order_lines", { purchase_order_id: id, line_number: number, inventory_tracked_snapshot: 1,
         base_uom_id: each, base_uom_code_snapshot: `E${tag}`, unit_price: "1.0000", line_amount: "1.0000", has_outstanding: 1, created_at: now, updated_at: now, ...fields });
@@ -166,6 +166,36 @@ async function assertUntouched(f, id, poRow, before) {
   assert.deepEqual([await f.progress(poRow.id), await f.po(poRow.id), await f.stock()], before);
 }
 const snapshot = async (f, poRow) => [await f.progress(poRow.id), await f.po(poRow.id), await f.stock()];
+
+integrationTest("BT-M4 收貨日期介於採購單日期至香港今日，建立、儲存與確認拒絕越界", async () => {
+  const f = await fixture(), order = await f.order();
+  const tomorrow = new Date(Date.parse(`${f.today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const outside = [tomorrow, "2025-11-30", "0001-01-01"];
+  const invalidDate = [400, "PURCHASING_INPUT_INVALID", "businessReceiptDate"];
+  const create = businessReceiptDate => f.send("/api/v1/goods-receipts/create", {
+    body: { eventId: randomUUID(), purchaseOrderId: order.id, businessReceiptDate }
+  });
+  for (const date of outside) assert.deepEqual(failure(await create(date)), invalidDate);
+
+  const created = await create(ORDER_DATE);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { id } = created.body.data;
+  const lines = [{ purchaseOrderLineId: order.lineA, details: [detail(f, { inputUomId: f.box })] }];
+  const update = businessReceiptDate => f.send(`/api/v1/goods-receipts/${id}/update`, {
+    body: { eventId: randomUUID(), version: 1, businessReceiptDate, lines }
+  });
+  const before = await snapshot(f, order);
+  for (const date of outside) {
+    assert.deepEqual(failure(await update(date)), invalidDate);
+    assert.deepEqual(failure(await f.confirm(id, 1, lines, { businessReceiptDate: date })), invalidDate);
+    await assertUntouched(f, id, order, before);
+  }
+  const updated = await update(f.today);
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  const confirmed = await f.confirm(id, 2, lines, { businessReceiptDate: f.today });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  assert.equal((await f.read(`/api/v1/goods-receipts/${id}`)).body.data.businessReceiptDate, f.today);
+});
 
 async function reversalRaceFixture(f) {
   const order = await f.order(), id = await f.draft(order.id);
@@ -675,7 +705,7 @@ integrationTest("收貨單最小 list／detail GET：Draft 有編輯動作、確
   assert.deepEqual([before.body.data.status, before.body.data.allowedActions, before.body.data.lines], ["DRAFT", ["update", "cancel", "confirm"], []]);
   assert.equal((await f.confirm(id, 1, twoLines(f, poRow))).status, 200);
   const after = (await f.read(`/api/v1/goods-receipts/${id}`)).body.data;
-  assert.deepEqual([after.status, after.version, after.allowedActions, after.purchaseOrderId, after.businessReceiptDate], ["CONFIRMED", 2, [], poRow.id, "2098-12-02"]);
+  assert.deepEqual([after.status, after.version, after.allowedActions, after.purchaseOrderId, after.businessReceiptDate], ["CONFIRMED", 2, [], poRow.id, RECEIPT_DATE]);
   assert.deepEqual(after.lines.map((line) => [line.purchaseOrderLineId, line.receivedBaseQuantity, line.details.length]), [[poRow.lineA, "12", 1], [poRow.lineB, "10", 1]]);
   const [a, b] = after.lines.map((line) => line.details[0]);
   assert.deepEqual([a.inputUomId, a.receivedQuantity, a.binId, b.lotNumber, b.stockStatus], [f.box, "1.000000", f.b1, "L1", "AVAILABLE"]);
