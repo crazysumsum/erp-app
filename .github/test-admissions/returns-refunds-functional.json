@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "decision": "Sam's 2026-11-24 extension 「延續到上線」 in AGENTS.md (#395) applies to ordinary functional cases. PM 2c39d09c and ed4aa0bb directed rebuild on actual main a1aa82ff0e3cb9b3d304936ca4b95f49be3435e2, source 2a96bd536c118618bbe507e0f13de03466c724d2. Independent review and trusted administrator registration apply. The three local refund browser cases are the Refunds subset of Sam's separate 2026-11-25 approval 「都照建議批准」 (PM 65c74e1d, decision dc903209); the future browser workflow is outside this change.",
+  "purpose": "Verify refunds against real customer and supplier credit notes. Draft cancellation, credit caps, locking, event replay, permissions, exact reversal, and the real browser path for resolving a lost rejection.",
+  "data": "Two MySQL cases, each on one confirmed HKD 10.00 credit note, one cancelled and two competing HKD 7.50 drafts. Eight unit cases use bounded inline fixtures. Browser cases use synthetic customer and supplier data in one disposable UUID schema per run.",
+  "concurrency": "Two confirmation callers against one credit in each HTTP case; existing Node functional runner unchanged. Browser uses one worker.",
+  "repetitions": "Once per applicable functional CI run. Local browser suite once per selected time zone, no retries.",
+  "thresholds": "One success, one REFUND_EXCEEDS_CREDIT, exact four-place balance and one audit event; void restores exactly the same credit. Test assertions for permission, replay, visible state, console and network must pass. Coverage floors unchanged.",
+  "trigger": "Existing admitted PR and ordinary main/scheduled functional discovery. The three browser cases require explicit local config in this change. Existing workflow, jobs and capacity remain unchanged.",
+  "cost": "Estimated one small MySQL fixture per side in the existing shard; preview suite elapsed 21–23 seconds including 33 other backend cases. Hosted increment unmeasured. No new CI job.",
+  "files": [
+    {
+      "path": "client/e2e/refunds/playwright.config.js",
+      "mode": "100644",
+      "blob": "9fe2750f283a5c5093cd5d8e41206ecebd1d7a2a",
+      "kind": "functional",
+      "cases": [
+        "customer can create, confirm, refresh, and void a refund",
+        "supplier can cancel a draft and confirm another refund",
+        "a lost rejection can be resolved by replay, then the amount can be corrected"
+      ]
+    },
+    {
+      "path": "client/e2e/refunds/refund-workspace.spec.js",
+      "mode": "100644",
+      "blob": "1d2f102e3cd57d28278d12af692f07330564ee6c",
+      "kind": "functional",
+      "cases": [
+        "customer can create, confirm, refresh, and void a refund",
+        "supplier can cancel a draft and confirm another refund",
+        "a lost rejection can be resolved by replay, then the amount can be corrected"
+      ]
+    },
+    {
+      "path": "server/test/integration/refunds.integration.test.js",
+      "mode": "100644",
+      "blob": "0d1865bac109c78b2b25c618cdcf266f910fc2db",
+      "kind": "functional",
+      "cases": [
+        "AR refund API creates from a real credit, serializes confirmations, and restores funds on void",
+        "AP refund API creates from a real credit, serializes confirmations, and restores funds on void",
+        "${side} refund API creates from a real credit, serializes confirmations, and restores funds on void"
+      ]
+    },
+    {
+      "path": "server/test/refunds/refundBalance.test.js",
+      "mode": "100644",
+      "blob": "62648bc0c6cc8cc833b113cc827221e0a048dad1",
+      "kind": "functional",
+      "cases": [
+        "a confirmed refund consumes only the available credit and preserves four-place precision",
+        "voiding a confirmed refund restores exactly its amount without unwinding other refunded amounts",
+        "refund commands reject zero as an invalid amount in either direction"
+      ]
+    },
+    {
+      "path": "server/test/refunds/refundCommands.test.js",
+      "mode": "100644",
+      "blob": "adac78cdb9b1b3646664c9f6cee83e40738b9cb8",
+      "kind": "functional",
+      "cases": [
+        "refund confirmation locks the credit before the refund and takes the number after updating the exact credit balance",
+        "a refund draft cannot consume credit and derives party and currency from its source",
+        "credit already spent or a different party prevents all writes on confirmation",
+        "void restores only this refund to the credit and keeps the document number",
+        "cancelling a draft still works after the source credit was voided and leaves funds untouched"
+      ]
+    },
+    {
+      "path": "server/test/refunds/refundCreditFixture.js",
+      "mode": "100644",
+      "blob": "26a21ce136b943386e933a532ae45b8fcfb2ab64",
+      "kind": "functional",
+      "cases": [
+        "AR refund API creates from a real credit, serializes confirmations, and restores funds on void",
+        "AP refund API creates from a real credit, serializes confirmations, and restores funds on void",
+        "customer can create, confirm, refresh, and void a refund",
+        "supplier can cancel a draft and confirm another refund",
+        "a lost rejection can be resolved by replay, then the amount can be corrected"
+      ]
+    }
+  ]
+}
