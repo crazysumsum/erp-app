@@ -1,5 +1,5 @@
 import { RequestValidator } from "../../framework/validation/requestValidator.js";
-import { salesError } from "../../modules/sales/salesErrors.js";
+import { salesBodyValidationError, salesError } from "../../modules/sales/salesErrors.js";
 
 export const EMPTY = { type: "object", properties: {}, additionalProperties: false };
 const ID = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
@@ -21,7 +21,7 @@ const validateCreate = validator.compile({ body: QUOTATION_CREATE_INPUT }, "Sale
 const validateUpdate = validator.compile({ body: QUOTATION_UPDATE_INPUT }, "Sales Quotation update body");
 export function validateQuotationInput(body, update = false) {
   try { (update ? validateUpdate : validateCreate)({ body }); }
-  catch (error) { if (error.code === "REQUEST_VALIDATION_FAILED") throw salesError("SALES_INPUT_INVALID"); throw error; }
+  catch (error) { throw salesBodyValidationError(error); }
   return body;
 }
 const RESULT = { type: "object", required: ["id", "number", "status", "version"], additionalProperties: false,
@@ -60,7 +60,7 @@ const lifecycleValidators = Object.fromEntries(Object.entries({ ISSUE: QUOTATION
   .map(([event, body]) => [event, validator.compile({ body }, `Sales Quotation ${event} body`)]));
 export function quotationLifecycleRequest(req, event) {
   try { lifecycleValidators[event]({ body: req.input.body }); }
-  catch (error) { if (error.code === "REQUEST_VALIDATION_FAILED") throw salesError("SALES_INPUT_INVALID"); throw error; }
+  catch (error) { throw salesBodyValidationError(error); }
   return { claims: quotationActorClaims(req), id: Number(req.input.params.id), input: req.input.body,
     trace: { requestId: req.requestId ?? "", correlationId: req.correlationId ?? "", ipAddress: req.ip ?? "" } };
 }
