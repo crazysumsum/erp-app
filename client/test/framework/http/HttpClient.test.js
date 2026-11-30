@@ -353,12 +353,13 @@ describe("HttpClient", () => {
     it("signed 嘅請求會簽 pathname 同真正送出嗰個 body 字串", async () => {
       fetchImpl.mockResolvedValue(jsonResponse({ success: true, data: null, meta: {} }));
       const signRequest = vi.fn(async () => ({ "X-Device-Id": "abc" }));
-      const client = new HttpClient({ fetchImpl, getToken: () => null, signRequest });
+      const client = new HttpClient({ fetchImpl, getToken: () => "previous-session", signRequest });
 
       await client.post("/api/v1/user/login", {
         body: { username: "sam" },
         params: { lang: "zh" },
         signed: true,
+        useSessionToken: false,
         includePublicKey: true
       });
 
@@ -370,6 +371,8 @@ describe("HttpClient", () => {
       // 簽嘅要係真正送出去嗰個字串。重新 stringify 一次可能得出唔同嘅 bytes，
       // 令簽章時好時壞。
       const [, init] = fetchImpl.mock.calls[0];
+      expect(init.headers).not.toHaveProperty("Authorization");
+      expect(signed.token).toBeUndefined();
       expect(signed.body).toBe(init.body);
       expect(signed.includePublicKey).toBe(true);
       expect(init.headers["X-Device-Id"]).toBe("abc");
