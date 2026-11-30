@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "decision": "PM f75418ea assigned the Sales UI B R4 copy alignment for the existing Phase 2 browser cases under the pre-go-live functional admission suspension.",
+  "purpose": "Preserve the existing confirmation, lifecycle, and backorder browser assertions with current Traditional Chinese UI copy.",
+  "data": "Existing isolated Phase 2 synthetic MySQL fixture and case data are unchanged.",
+  "concurrency": "Existing single Playwright worker.",
+  "repetitions": "Existing case frequencies; pre-release verification runs once in UTC and once in Asia/Hong_Kong.",
+  "thresholds": "Same 17 cases, assertions, data, deadlines and checks, with equivalent rendered text for affected assertions.",
+  "trigger": "Existing standalone Playwright Phase 2 profile, no regular CI discovery or workflow change.",
+  "cost": "Existing case duration; no new case or runner.",
+  "files": [
+    {
+      "path": "client/e2e/sales-order-management/sales-phase2.spec.js",
+      "mode": "100644",
+      "blob": "d0eb1c637ee4b3212f7e0739a6f7e402d9c2e1e2",
+      "kind": "functional",
+      "cases": [
+        "TC-022 real confirmation200 keeps zero price and exact Inventory commitment",
+        "TC-021 real partial ATP reports Backorder without negative stock",
+        "TC-024 actual credit ON_HOLD is shown before submission",
+        "TC-024 changed current master warning freezes the actual latest snapshot",
+        "TC-029 real withdraw then Draft cancel reloads quantities/history and validates accessible reason dialog",
+        "TC-030 real close preserves committed synthetic fulfilled projection; Viewer cannot run lifecycle",
+        "TC-028 real inactive Warehouse release400 retains confirmed quantities and original UUID until explicit recovery",
+        "TC-027 real manual wake202 preserves FIFO and quantities while pending, then refresh shows partial native allocation",
+        "TC-027 real zero ATP is non-error, disabled Scheduler503 retains facts and Viewer has no manual wake"
+      ]
+    }
+  ]
+}
