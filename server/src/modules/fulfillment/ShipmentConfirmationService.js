@@ -65,7 +65,13 @@ export class ShipmentConfirmationService {
   try{
    const result=await context.storage.run({auth:{claims:{sub:String(actor.id),roles:[...actor.roles],permissions:[...actor.permissions]}},signal,databaseTransaction:null},()=>this.completeConfirmation(started,{signal}));
    return {state:result.outcome==="SHIPPED"?"SUCCEEDED":"UNKNOWN"};
-  }catch{
+  }catch(error){
+   const code=typeof error?.code==="string"&&/^[A-Z][A-Z0-9_]{0,63}$/u.test(error.code)?error.code:"FULFILLMENT_DEPENDENCY_UNAVAILABLE";
+   try{
+    await this.logger?.error?.("fulfillment.confirmation_recovery_phase_b_failed","Shipment confirmation recovery attempt failed",{code,correlationId:started.correlationId});
+   }catch{
+    // A logging failure must leave the original outcome readable or safely deferred.
+   }
    return await context.storage.run({auth:{claims:{sub:String(actor.id),roles:[...actor.roles],permissions:[...actor.permissions]}},signal,databaseTransaction:null},()=>this.#observeOrDeferRecovery(started,token,signal));
   }finally{this.#recoveryStarts.delete(started);}
  }
