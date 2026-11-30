@@ -84,7 +84,8 @@ function isTemplateMetadata(values, headerIndex) {
 
 async function readCsv(source, { maxRows, maxBytes, batchSize, onBatch }) {
   const parser = parse({ bom: true, skip_empty_lines: true, relax_column_count: false, max_record_size: 65_536 });
-  const completed = pipeline(Readable.from(decodeUtf8(source, maxBytes)), parser);
+  // The source can fail while onBatch is waiting for the database.
+  const completed = pipeline(Readable.from(decodeUtf8(source, maxBytes)), parser).catch((error) => error);
   let headers;
   let headerIndex;
   let headerError;
@@ -116,9 +117,10 @@ async function readCsv(source, { maxRows, maxBytes, batchSize, onBatch }) {
         }
       }
     }
-    await completed;
+    const pipelineError = await completed;
+    if (pipelineError) throw pipelineError;
   } catch (error) {
-    try { await completed; } catch { /* preserve the first safe classification */ }
+    await completed;
     if (callbackError) throw callbackError;
     if (error.code === "SOURCE_FILE_UNAVAILABLE") throw error;
     if (error.code === "CSV_FILE_TOO_LARGE") return jobError("CSV_FILE_TOO_LARGE", "CSV 檔案超過大小上限");
