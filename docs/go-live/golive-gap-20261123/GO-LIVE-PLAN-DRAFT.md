@@ -130,3 +130,25 @@ UAT 後的合併（Claude TL 的建議，待 CI 管理員確認）：
 | 容量基線（每天 1,000 張單、20 人同時使用） | 需 Sam 批准，UAT 之後做 | 未開始 |
 
 以上演練都用合成資料，在私人環境進行，正式部署環境的步驟由部署負責人確認。
+
+## 部署演練補充（上線演練 agent，11-30 私人環境結果）
+
+結論：通過，沒有阻礙上線的問題；以下各項要補進部署步驟。
+
+- **MySQL：**
+  - 開啟 binlog 時，要先 `SET PERSIST log_bin_trust_function_creators=1`，否則 migrate 會失敗。半途失敗後可以重跑。
+  - migrate 帳號固定為同一個，例如 `erp_migrate@<app 主機>`，因為 trigger 的 DEFINER 就是這個帳號，還原時同名帳號必須存在。
+  - 應用帳號只需 SELECT、INSERT、UPDATE、DELETE 權限；DDL 權限只給 migrate 帳號。
+- **環境變數**（補進清單）：
+  - `SALES_IMPORT_CHANNEL_CODES`：未設定時，銷售匯入會全部被拒，錯誤訊息也看不出原因。
+  - `AR_INVOICE_PAYMENT_INSTRUCTIONS`：發票列印必填。
+  - clamd 三項：客戶附件掃描用。
+- **共享儲存是硬性要求：** 必須掛整個 `server/storage`。程式內的 `storage/sales-imports` 及 `storage/uploads/tmp` 是寫死的相對路徑；如果只把各 `*_ROOT` 放上共享儲存，多機下銷售匯入會隨機失敗（已重現）。所有 app 主機的安裝路徑要相同。`server/logs` 也要放在持久目錄。
+- **回滾：** 只能回退程式，沒有 down migration。目前已有的 migration 都只是加表或加欄，舊版程式可以在新 schema 上運作；新增功能則會隨回滾消失。
+- **權限變更：**
+  - 寫入請求會即時以 `PERMISSION_STALE` 拒絕，用戶要重新登入。
+  - 讀取則最多約 15 分鐘才會失效。
+  - 要即時收回權限，就停用帳號（實測 0.2 秒生效）。
+- **共享儲存上的檔案缺失：** 部分下載會回 500。運維遇到「檔案類操作回 500」時，先檢查共享儲存。
+- **時鐘：** 伺服器時鐘向前跳超過 60 秒（例如 VM 恢復、NTP 大幅校正）時，登入類 API 會 fail-closed 回 503，最多約 30 秒。NTP 偏差須保持在 1 秒以內。
+- **未驗：** nginx 設定；客戶附件（演練環境沒有 clamd）。
