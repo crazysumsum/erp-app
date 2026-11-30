@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "decision": "Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved.",
+  "purpose": "Keep existing Supplier tests aligned with the reviewed Traditional Chinese labels, route behavior and shared UI components.",
+  "data": "Existing client fixtures and browser/UAT fixtures. No new cases, records or workers.",
+  "concurrency": "Existing functional and opt-in browser runner settings.",
+  "repetitions": "Existing case repetitions and discovery.",
+  "thresholds": "Retain the existing workflow, navigation, permission and lifecycle assertions while matching the reviewed visible labels. Existing coverage floors apply.",
+  "trigger": "Existing client functional discovery; Supplier browser/UAT configs run with their existing invocations.",
+  "cost": "No added runner or test registration. Hosted elapsed-time change is unmeasured.",
+  "files": [
+    {
+      "path": "client/e2e/supplier-management/supplier-approvals.spec.js",
+      "kind": "functional",
+      "mode": "100644",
+      "blob": "3397f89fa0aa24a40592e6c453606a31363a7901",
+      "cases": [
+        "@technical the queue opens on mine and switches scope",
+        "@technical a stale request shows the difference and cannot be approved",
+        "@technical approving by keyboard sends the password and the request version",
+        "@technical rejecting demands a reason alongside the password",
+        "@technical the requester withdraws through the Supplier route, and the approver has no such button",
+        "@technical an unassigned request can be reassigned, excluding the requester",
+        "@technical the create page offers an approver only when the policy is on, and sends it",
+        "@technical with the policy off the create page shows no selector and sends no approver"
+      ]
+    },
+    {
+      "path": "client/e2e/supplier-management/supplier-detail-route-reuse.spec.js",
+      "kind": "functional",
+      "mode": "100644",
+      "blob": "de0e6ddb832e826795249a4d5fcd18d8cb2a6aae",
+      "cases": [
+        "@technical a router.push between two supplier ids refetches on the reused instance",
+        "@technical a half-edited form does not survive the move to another supplier",
+        "@technical refusing the prompt keeps both the supplier and the draft",
+        "@technical a non-numeric id lands on not-found instead of an endless skeleton"
+      ]
+    },
+    {
+      "path": "client/e2e/supplier-management/uat/uat-phase-004.spec.js",
+      "kind": "functional",
+      "mode": "100644",
+      "blob": "d0ae8a3c59994d7644632ebfbb23070b3b248f1e",
+      "cases": [
+        "@uat UAT-032 a Supplier with no relation to the SKU is still offered to the Buyer; there is no whitelist",
+        "@uat UAT-033 a Supplier with a preferred relation is ranked first with its reason; other Active Suppliers stay selectable",
+        "@uat UAT-034 a preferred Supplier that is Suspended cannot be selected; preference does not bypass the status",
+        "@uat UAT-035 a completed purchase creates a soft relation and last-supplied information without changing the Supplier's status",
+        "@uat UAT-036 an old purchase order keeps its Currency and Term snapshot after the Supplier's defaults change",
+        "@uat UAT-037 a CLERK uploads a mixed CSV, prechecks, confirms and downloads the result; valid rows are written, error rows are not, and the counts agree",
+        "@uat UAT-038 a CSV with a Bank column is refused outright, and no Bank data is written anywhere",
+        "@uat UAT-043 an export holds no full Bank data or ciphertext, guards formula cells, and is audited",
+        "@uat UAT-044 search, SKU selection and a 10k import stay usable at representative volume",
+        "@uat UAT-045 an isolated restore matches the source, keeps Bank masked and Audit, and is not declared a success without the keys",
+        "@uat UAT-039 confirming twice, by double click or by resending the same confirmation, writes the rows once and answers with the same outcome",
+        "@uat UAT-046 replayed operations do not duplicate, an unavailable dependency opens nothing it should not, and work continues after recovery"
+      ]
+    },
+    {
+      "path": "client/test/pages/suppliers/coreFlow.test.js",
+      "kind": "functional",
+      "mode": "100644",
+      "blob": "dc31688e49f351e3a7041802aaa234ddb2592342",
+      "cases": [
+        "TC-013 (LIST-006): lets a view-only user move from the bounded list projection to detail without exposing write actions"
+      ]
+    },
+    {
+      "path": "client/test/pages/suppliers/detail.test.js",
+      "kind": "functional",
+      "mode": "100644",
+      "blob": "bedfc32a937d7cca98d88e0fe34c491456f9584d",
+      "cases": [
+        "a pending Supplier names its approver, and only its requester can withdraw from the detail (DEF-043, HD-138 A)",
+        "a requester without supplier.mgmt sees no withdraw, and cancelling the confirmation withdraws nothing (REV-119 L-4)",
+        "tells the identifier panel that the Supplier is Pending, so its dialogs warn of the invalidation (DEF-044, HD-139 A)",
+        "requires supplier.view and shows status, completeness and masked bank data",
+        "shows the new Supplier's bank rows after the route id changes",
+        "distinguishes not-found and generic loading failures",
+        "shows a not-found error instead of an endless skeleton for a non-numeric id",
+        "refetches and renders the new supplier when the route id changes on a reused instance",
+        "drops a half-edited form instead of carrying it onto the next supplier",
+        "TC-123 (UI-003): keeps the user on the current supplier when they refuse to discard the draft",
+        "ignores a load response that a newer navigation has superseded",
+        "shows 100+ on the address and contact tabs when the detail holds its 100-row page (HD-107 G5)",
+        "labels missing optional data as a non-blocking hint (PARTY-007 UI)"
+      ]
+    },
+    {
+      "path": "client/test/pages/suppliers/editor.test.js",
+      "kind": "functional",
+      "mode": "100644",
+      "blob": "20c5052e06a8bc558b1d2259fc6cec5fa2e9cd5e",
+      "cases": [
+        "updates editable root fields while keeping Supplier Code outside the normal payload",
+        "offers the Active currencies and payment terms from the Supplier lookups, not Business Master (DEF-036)",
+        "marks the payment-term field when the stored term is no longer active, instead of a bare banner (DEF-041, HD-134 A)",
+        "names the payment term by code and name, and keeps a deactivated one readable in the editor without offering it (DEF-038)",
+        "shows an Active payment term plainly, once, in the overview and the editor (REV-116 L-1)",
+        "does not call an Active term inactive while the options are loading or failed to load (REV-116 M-1)",
+        "shows — rather than the ID when a stored term cannot be named (REV-116 L-1)",
+        "says 未設定 when there is no payment term (DEF-038)",
+        "TC-123 (UI-003): keeps the user's draft visible when a stale update reloads the latest Supplier",
+        "uses a separate password-and-reason flow for controlled Supplier Code correction",
+        "TC-029 (CORE-013): prompts before leaving a dirty general editor",
+        "TC-123 (UI-003): asks the browser to confirm closing the tab only while the general editor is dirty",
+        "warns before editing a Pending Supplier and says the request was invalidated after the save (DEF-044, HD-139 A)",
+        "keeps the plain messages, and shows no warning, when nothing was Pending (DEF-044)"
+      ]
+    },
+    {
+      "path": "client/test/pages/suppliers/identifier.test.js",
+      "kind": "functional",
+      "mode": "100644",
+      "blob": "c67c0e6c373035e05a11444f96f3435c20d59914",
+      "cases": [
+        "renders type/country/value, hides writes from viewers and hides delete for referenced rows",
+        "creates an Identifier and emits refresh with a Supplier-identifying success message",
+        "requires a reason for updates and preserves the draft on unique/version conflicts",
+        "collects a reason before confirmed deletion",
+        "warns a Pending Supplier's create, edit and delete dialogs, and says so when each write invalidated the request (DEF-044, HD-139 A)",
+        "says nothing about the approval for a Supplier that is not Pending (DEF-044)"
+      ]
+    },
+    {
+      "path": "client/test/pages/suppliers/settings.test.js",
+      "kind": "functional",
+      "mode": "100644",
+      "blob": "e46167eb7783ed626f5418925d2ec3711f2559df",
+      "cases": [
+        "TC-121 (UI-001): is gated on supplier.settings alone and sits in the supplier menu",
+        "shows the stored value, the default and the non-retroactive wording",
+        "saving the toggle demands a reason and a password, and sends the loaded version",
+        "cancelling the confirmation writes nothing",
+        "a version conflict shows the server's value, not the one the user just clicked",
+        "a failed settings read renders an error and a retry, not a crash",
+        "shows Business Master readiness read-only, with no catalog write control",
+        "names what is missing when the provider is not ready",
+        "links to Business Master only when the actor may open it",
+        "a readiness failure does not take the toggle down with it",
+        "a failed reload after a version conflict still tells the user, instead of losing the page"
+      ]
+    },
+    {
+      "path": "client/src/components/suppliers/SupplierAuditTimeline.vue",
+      "kind": "support",
+      "mode": "100644",
+      "blob": "e1953a31bfef3083cb7f87605c6ee09191dcf325"
+    },
+    {
+      "path": "client/src/pages/suppliers/SupplierApprovalsPage.vue",
+      "kind": "support",
+      "mode": "100644",
+      "blob": "da4bb3a976d4b13cd28b4201687f52727fe6d27e"
+    },
+    {
+      "path": "client/src/pages/suppliers/SupplierDetailPage.vue",
+      "kind": "support",
+      "mode": "100644",
+      "blob": "433ac9159bc18b426a3214d80baf3cb37d661a47"
+    },
+    {
+      "path": "client/src/pages/suppliers/SupplierSettingsPage.vue",
+      "kind": "support",
+      "mode": "100644",
+      "blob": "de7c2c9af1ef8664db338985e31c8c0e0910defc"
+    },
+    {
+      "path": "client/src/pages/suppliers/SuppliersPage.vue",
+      "kind": "support",
+      "mode": "100644",
+      "blob": "15c8fbeaf7b6718530e8a30ed2709972a12b3891"
+    }
+  ]
+}
