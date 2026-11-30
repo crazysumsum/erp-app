@@ -214,7 +214,7 @@ async function shipConfirmedOrder(page, { db, orderId, orderNumber, skuId }) {
   await expect(page.getByText("版本 2", { exact: true })).toBeVisible();
 
   await button("載入完整揀貨明細").click();
-  await expect(page.getByRole("textbox", { name: /^實揀數量：分配/u })).toHaveValue("3");
+  await expect(page.getByRole("textbox", { name: /^實揀數量：第 1 行 · /u })).toHaveValue("3");
   await button("提交確認揀貨").click();
   await button("確認揀貨").click();
   await expect(page.getByText("版本 3", { exact: true })).toBeVisible();
