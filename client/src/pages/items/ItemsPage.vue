@@ -175,11 +175,15 @@ async function submitBulkAction() {
     return;
   }
 
+  const draftActivationNotice = view.value === "item" && bulkAction.value === "activate" &&
+    selectedRows.value.some((row) => row.status === "draft")
+    ? "草稿商品會連同其草稿 SKU 一併啟用。"
+    : "";
   const outcome = await promptPassword({
     title: "批量狀態操作",
     message: `對 ${selectedRows.value.length} 筆${view.value === "item" ? "商品" : "SKU"}執行「${
       BULK_ACTION_LABEL[bulkAction.value]
-    }」？全部成功先會套用，任何一筆失敗都唔會有任何改動。`,
+    }」？${draftActivationNotice}全部成功先會套用，任何一筆失敗都唔會有任何改動。`,
     okLabel: "確認執行",
     requireReason: true
   });

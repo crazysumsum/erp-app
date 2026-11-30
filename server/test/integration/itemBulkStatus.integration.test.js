@@ -143,14 +143,14 @@ async function seedCatalog(db) {
 
 /** 一個 Item 連同 `count` 粒指定狀態嘅 SKU（各自有一個 Base UOM，符合
  * `#assertSkuRowActivatable()` 嘅要求）。 */
-async function seedItemWithSkus(db, catalog, { itemStatus = "draft", skuStatus = "draft", count = 1 } = {}) {
+async function seedItemWithSkus(db, catalog, { itemStatus = "draft", skuStatus = "draft", count = 1, productType = "standard" } = {}) {
   const nowMs = Date.now();
   const suffix = randomUUID().slice(0, 8);
 
   const [item] = await db.query(
     `INSERT INTO items (name, category_id, brand_id, product_type, status, created_at, updated_at)
-     VALUES (?, ?, ?, 'standard', ?, ?, ?)`,
-    [`it-bulk-item-${suffix}`, catalog.categoryId, catalog.brandId, itemStatus, nowMs, nowMs]
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [`it-bulk-item-${suffix}`, catalog.categoryId, catalog.brandId, productType, itemStatus, nowMs, nowMs]
   );
   const itemId = item.insertId;
 
@@ -159,9 +159,10 @@ async function seedItemWithSkus(db, catalog, { itemStatus = "draft", skuStatus =
     const [sku] = await db.query(
       `INSERT INTO item_skus
          (item_id, sku_code, sku_name, tracking_policy, purchasable, sellable, inventory_tracked,
-          suggested_price_amount, status, created_at, updated_at)
-       VALUES (?, ?, ?, 'none', 1, 1, 1, '100.0000', ?, ?, ?)`,
-      [itemId, `IT-BULK-${suffix}-${index}`, `Integration test SKU ${index}`, skuStatus, nowMs, nowMs]
+          suggested_price_amount, variant_signature, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'none', 1, 1, 1, '100.0000', ?, ?, ?, ?)`,
+      [itemId, `IT-BULK-${suffix}-${index}`, `Integration test SKU ${index}`,
+        productType === "variant" ? `bulk-test-variant-${index}` : null, skuStatus, nowMs, nowMs]
     );
     const skuId = sku.insertId;
 
@@ -188,6 +189,86 @@ async function seedItemWithSkus(db, catalog, { itemStatus = "draft", skuStatus =
     }
   };
 }
+
+async function withBulkItemActivation(t, fixtureOptions) {
+  const application = await startApplication();
+  const { db, token, actorId } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixtures = [];
+  t.after(async () => {
+    for (const fixture of fixtures) await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+  for (const options of fixtureOptions) fixtures.push(await seedItemWithSkus(db, catalog, options));
+  const { url } = await application.start();
+  return {
+    db, actorId, fixtures,
+    activate: () => post(`${url}/api/v1/item-bulk/status/change`, token, {
+      targetType: "item", action: "activate",
+      targets: fixtures.map(({ itemId }) => ({ id: itemId, version: 1 })),
+      reason: "整合測試：批量啟用草稿商品", password: PASSWORD
+    })
+  };
+}
+
+test("CUT-02 批量啟用草稿商品與兩個草稿 SKU，並各自稽核", { skip }, async (t) => {
+  const { db, actorId, fixtures: [{ itemId, skuIds }], activate } = await withBulkItemActivation(t, [
+    { productType: "variant", count: 2 }
+  ]);
+
+  const { status, body } = await activate();
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.deepEqual(body.data.results, [{ id: itemId, status: "ok" }]);
+  const [[item]] = await db.query("SELECT status, version FROM items WHERE id = ?", [itemId]);
+  const [skus] = await db.query("SELECT status, version FROM item_skus WHERE item_id = ? ORDER BY id", [itemId]);
+  assert.deepEqual(item, { status: "active", version: 2 });
+  assert.deepEqual(skus, skuIds.map(() => ({ status: "active", version: 2 })));
+  const [audit] = await db.query("SELECT action, target_id FROM item_audit_logs WHERE actor_user_id = ? ORDER BY action, target_id", [actorId]);
+  assert.deepEqual(audit, [
+    { action: "item.activate", target_id: itemId },
+    ...skuIds.map((id) => ({ action: "sku.activate", target_id: id }))
+  ]);
+});
+
+test("CUT-02 批量啟用有不合格 SKU 時顯示原因並回滾所有商品、SKU 及稽核", { skip }, async (t) => {
+  const { db, actorId, fixtures: [valid, invalid], activate } = await withBulkItemActivation(t, [{}, {}]);
+  await db.execute("UPDATE item_skus SET tracking_policy = 'batch_expiry' WHERE id = ?", [invalid.skuIds[0]]);
+  await db.execute("UPDATE item_sku_uoms SET is_base = 0 WHERE sku_id = ?", [invalid.skuIds[0]]);
+
+  const { status, body } = await activate();
+  assert.equal(status, 409, JSON.stringify(body));
+  assert.equal(body.error.code, "BULK_STATUS_CHANGE_REJECTED");
+  assert.equal(body.error.details.issues.length, 1);
+  const [issue] = body.error.details.issues;
+  assert.equal(issue.id, invalid.itemId);
+  assert.equal(issue.code, "ITEM_NOT_ACTIVATABLE");
+  assert.match(issue.message, /必須恰好指定一個 Base 單位/);
+  assert.match(issue.message, /追蹤政策為效期時，保存期限必須是正整數/);
+
+  const [items] = await db.query("SELECT status, version FROM items WHERE id IN (?, ?) ORDER BY id", [valid.itemId, invalid.itemId]);
+  const [skus] = await db.query("SELECT status, version FROM item_skus WHERE id IN (?, ?) ORDER BY id", [valid.skuIds[0], invalid.skuIds[0]]);
+  const unchanged = [{ status: "draft", version: 1 }, { status: "draft", version: 1 }];
+  assert.deepEqual(items, unchanged);
+  assert.deepEqual(skus, unchanged);
+  const [audit] = await db.query("SELECT id FROM item_audit_logs WHERE actor_user_id = ?", [actorId]);
+  assert.deepEqual(audit, []);
+});
+
+test("CUT-02 已停用商品仍須明示要同時啟用的 SKU", { skip }, async (t) => {
+  const { db, fixtures: [{ itemId, skuIds }], activate } = await withBulkItemActivation(t, [
+    { itemStatus: "inactive", skuStatus: "inactive" }
+  ]);
+
+  const { status, body } = await activate();
+  assert.equal(status, 409, JSON.stringify(body));
+  assert.equal(body.error.code, "BULK_STATUS_CHANGE_REJECTED");
+  assert.equal(body.error.details.issues.length, 1);
+  assert.equal(body.error.details.issues[0].id, itemId);
+  assert.equal(body.error.details.issues[0].code, "ITEM_ACTIVATION_REQUIRES_SKU");
+  const [[sku]] = await db.query("SELECT status, version FROM item_skus WHERE id = ?", [skuIds[0]]);
+  assert.deepEqual(sku, { status: "inactive", version: 1 });
+});
 
 test("Bulk archive：3 粒 draft SKU 全部成功，各自有一筆 sku.archive audit", { skip }, async (t) => {
   const application = await startApplication();

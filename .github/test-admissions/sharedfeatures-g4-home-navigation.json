@@ -12,13 +12,13 @@
     {
       "path": "client/src/framework/auth/ForbiddenView.vue",
       "mode": "100644",
-      "blob": "5fa447870368e6110f1d574c8f255df9e73f2573",
+      "blob": "6d24891668e7c581f3959bb229886e8a12fa4396",
       "kind": "support"
     },
     {
       "path": "client/src/framework/routing/NotFoundView.vue",
       "mode": "100644",
-      "blob": "725572efa800a52323ca88ffe0321487fdfc61f4",
+      "blob": "3604d27394b2401eb97517c475976a601269e5f5",
       "kind": "support"
     },
     {
