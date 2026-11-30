@@ -58,7 +58,7 @@
     {
       "path": "client/e2e/sales-order-management/sales-phase1.spec.js",
       "mode": "100644",
-      "blob": "4ac0cbb45b1ff3a558af3bba4e7eb6b0acdc7ac2",
+      "blob": "09a86b44621d30c1f030c28380b1970957803147",
       "kind": "functional",
       "cases": [
         "TC-019 Viewer reads snapshots/current masters and cannot open Draft writes"

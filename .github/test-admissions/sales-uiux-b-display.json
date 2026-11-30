@@ -69,6 +69,54 @@
       "mode": "100644",
       "blob": "010f40b2b545fc035ba2534893d54b10f035d6cd",
       "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/BackorderAllocationDialog.vue",
+      "mode": "100644",
+      "blob": "8e03a7b2ba12db6d4046aa3570f70f5ca3e77ea9",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/SalesOrderForm.vue",
+      "mode": "100644",
+      "blob": "c8afd0fe8b7e7b1410c577c94c8638880437b2f2",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/SalesOrderQuantitySummary.vue",
+      "mode": "100644",
+      "blob": "60d0867b632294a13832529470ab2bcc0db9cd76",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/SalesQuotationForm.vue",
+      "mode": "100644",
+      "blob": "7da9c65c0952ffdf91e964136a93752d0eda27c5",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SalesQuotationCreatePage.vue",
+      "mode": "100644",
+      "blob": "3d71f0922c744f0d3cedbe9e4d74e66c69d2fbb1",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SalesQuotationDetailPage.vue",
+      "mode": "100644",
+      "blob": "3f38053327eb4ceab8309b1f7b31fa683e49057e",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SalesQuotationPrintPage.vue",
+      "mode": "100644",
+      "blob": "206f74d041c7b721bfc3d0290f9d47b40b1c7b5f",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SalesQuotationsPage.vue",
+      "mode": "100644",
+      "blob": "1cd59bb73d03ac4bfd95564293ca058d4d1a43b8",
+      "kind": "support"
     }
   ]
 }
