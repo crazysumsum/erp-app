@@ -1,4 +1,4 @@
-import { eventId, nextDocumentNumber, onlyFields, positiveId, reason, storedUnits } from "./apCommand.js";
+import { amountUnits, eventId, nextDocumentNumber, onlyFields, positiveId, reason, storedUnits } from "./apCommand.js";
 import { apError } from "./apErrors.js";
 import { draftFields, editedDueDate, initialDueDate, invoiceTotal, MAX_RECEIPTS, receiptAmounts, requiredText, sourceId } from "./apInvoiceDraft.js";
 
@@ -38,6 +38,12 @@ function receiptLines(receipts) {
       amount_override_reason: ""
     };
   }));
+}
+
+function validateExpensePrecision(expenses, decimalPlaces) {
+  for (const [index, expense] of expenses.entries()) {
+    amountUnits(expense.line_amount, `expenses.${index}.lineAmount`, decimalPlaces);
+  }
 }
 
 function applyOverrides(lines, overrides, permissions) {
@@ -117,6 +123,7 @@ export class ApInvoiceService {
         const receipts = source.goodsReceiptIds ? await this.readSources(tx, { goodsReceiptIds: source.goodsReceiptIds }) : [];
         const party = receipts.length ? this.#receiptParty(receipts[0]) : await this.#noPoParty(tx, source);
         const adjusted = applyOverrides(receiptLines(receipts), fields.overrides, actor.permissions);
+        validateExpensePrecision(fields.expenses, party.currency_decimal_places);
         const lines = [...adjusted.lines, ...fields.expenses];
         const total = invoiceTotal(lines, party.currency_decimal_places);
         const [result] = await writeInvoice(() => tx.query("INSERT INTO ap_invoices SET ?", [{
@@ -148,6 +155,8 @@ export class ApInvoiceService {
       }
       if (fields.supplierTotal !== undefined) changes.supplier_total_amount = fields.supplierTotal;
       if (fields.notes !== undefined) changes.notes = fields.notes;
+      const decimalPlaces = Number(invoice.currency_decimal_places);
+      if (fields.expenses !== undefined) validateExpensePrecision(fields.expenses, decimalPlaces);
       if (fields.overrides !== undefined || fields.expenses !== undefined) {
         const [lines] = await tx.query(`
           SELECT id, line_type, CAST(goods_receipt_line_id AS CHAR) AS goods_receipt_line_id, po_line_amount, line_amount, amount_override_reason
@@ -156,7 +165,7 @@ export class ApInvoiceService {
         const adjusted = applyOverrides(receiptRows, fields.overrides ?? [], command.actor.permissions);
         adjustments = adjusted.adjustments;
         const expenseRows = fields.expenses ?? lines.filter(({ line_type }) => line_type === "EXPENSE");
-        const total = invoiceTotal([...adjusted.lines, ...expenseRows], Number(invoice.currency_decimal_places));
+        const total = invoiceTotal([...adjusted.lines, ...expenseRows], decimalPlaces);
         for (const [index, line] of adjusted.lines.entries()) {
           const previous = receiptRows[index];
           if (line.line_amount !== previous.line_amount || line.amount_override_reason !== previous.amount_override_reason) {
@@ -192,6 +201,10 @@ export class ApInvoiceService {
         throw apError("AP_STATE_CONFLICT");
       }
       this.#notInFuture(invoice.invoice_date, nowMs);
+      // Drafts saved before currency validation can still be corrected or cancelled.
+      const [expenses] = await tx.query(`SELECT line_amount FROM ap_invoice_lines
+        WHERE invoice_id = ? AND line_type = 'EXPENSE' ORDER BY line_no`, [id]);
+      validateExpensePrecision(expenses, Number(invoice.currency_decimal_places));
       if (invoice.supplier_total_amount === null || storedUnits(invoice.supplier_total_amount) !== storedUnits(invoice.total_amount)) {
         throw apError("AP_INVOICE_TOTAL_MISMATCH", { field: "supplierTotalAmount" });
       }
