@@ -48,15 +48,6 @@
       ]
     },
     {
-      "path": "server/test/fulfillment/inventoryNativeFixture.js",
-      "mode": "100644",
-      "blob": "0faa280b6380013edb4ccf866ccf23f9277d56f0",
-      "kind": "functional",
-      "cases": [
-        "Unchanged minimal Inventory seed and SQL service for the routine costing case"
-      ]
-    },
-    {
       "path": "server/test/fulfillment/nativeDatabase.js",
       "mode": "100644",
       "blob": "a82da8730da1fbd09396b118f6815fbc6a8a705e",
