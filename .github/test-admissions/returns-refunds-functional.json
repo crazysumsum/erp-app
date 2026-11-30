@@ -38,7 +38,8 @@
       "kind": "functional",
       "cases": [
         "AR refund API creates from a real credit, serializes confirmations, and restores funds on void",
-        "AP refund API creates from a real credit, serializes confirmations, and restores funds on void"
+        "AP refund API creates from a real credit, serializes confirmations, and restores funds on void",
+        "${side} refund API creates from a real credit, serializes confirmations, and restores funds on void"
       ]
     },
     {
