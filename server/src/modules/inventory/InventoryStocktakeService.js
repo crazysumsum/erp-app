@@ -274,9 +274,10 @@ export class InventoryStocktakeService {
       return { skuId: leg.row.sku_id, skuCode: leg.profile.skuCode, lineId, delta: leg.variance, unitCostHkd };
     });
     if (entered.size) throw inventoryError("INVENTORY_INPUT_INVALID", { field: "unitCosts" });
+    context.actorLabel = (await guard.check(tx, { locking: true })).username;
     const costs = await prepareInventoryVarianceCosts(tx, costLegs, context.now);
     const movementIds = costs ? new Map() : null;
-    context.actorLabel = (await guard.check(tx, { locking: true })).username; context.now = this.time.nowMs();
+    guard.assertTime(); context.now = this.time.nowMs();
     if (this.time.fileDate() !== date) throw inventoryError("CONCURRENT_OPERATION");
     await this.#bindFlowActor(tx, context, claim.operationId, "STOCKTAKE_POST");
     if (changed.length > 100) {

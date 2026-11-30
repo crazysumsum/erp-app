@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Inventory costing follow-up 3a3cb06e, 5bd8c816, 2af1f0f5, a58aa9ab and AGENTS.md functional suspension through go-live.",
+  "decision": "Inventory costing follow-up 3a3cb06e, 5bd8c816, 2af1f0f5, 5986a29e and AGENTS.md functional suspension through go-live.",
   "purpose": "Prevent quantity-changing adjustment, stocktake and adjustment reversal from leaving shipped inventory without cost or cost quantity out of sync.",
   "data": "Two synthetic SKUs for priced adjustments and stale-snapshot rejection; one historical unpriced receipt for the reversal refusal. Existing posting handler and disabled-cost fixtures keep their command and assertion scope.",
   "concurrency": "One DB snapshot overlapped with short serial commands; one browser worker; unchanged runner workers and limits.",

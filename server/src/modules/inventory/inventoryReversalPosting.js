@@ -240,6 +240,7 @@ async function post(service, tx, command, guard) {
     if (calculateInventoryAvailability({ eligibleOnHand: after, reserved }).uncoveredReserved >
         calculateInventoryAvailability({ eligibleOnHand: before, reserved }).uncoveredReserved) throw denied();
   }
+  actor = await guard.check(tx, { locking: true });
   let adjustmentCost;
   if (originals[0].movement_type === "ADJUSTMENT" && await readInventoryCostInstallation(tx)) {
     const { original, direction, amount } = legs[0];
@@ -256,7 +257,7 @@ async function post(service, tx, command, guard) {
     adjustmentCost = { pools, entry: { ...cost, skuId, kind: kind + "_REVERSAL", source: "ORIGINAL",
       originalEntryId: priced.id, originalValue: share } };
   }
-  actor = await guard.check(tx, { locking: true });
+  guard.assertTime();
   if (date !== service.time.fileDate()) throw inventoryError("CONCURRENT_OPERATION");
   const [bound] = await tx.execute(`UPDATE inventory_operation_requests SET actor_user_id = ?
     WHERE id = ? AND command_type = ? AND actor_user_id IS NULL AND completed_at IS NULL`, [actor.id, claim.operationId, "MOVEMENT_REVERSE"]);
