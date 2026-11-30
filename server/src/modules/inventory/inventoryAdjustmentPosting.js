@@ -1,3 +1,5 @@
+import { persistInventoryCostBatch } from "./inventoryCostLedger.js";
+import { normalizeInventoryUnitCost, prepareInventoryVarianceCosts } from "./inventoryVarianceCosts.js";
 import { INVENTORY_ADJUSTMENT_REASON_CATEGORIES } from "./inventoryConstants.js";
 import { inventoryError } from "./inventoryErrors.js";
 import { consumeInventoryHighRiskContext } from "./inventoryHighRiskContext.js";
@@ -6,7 +8,7 @@ import { calculateInventoryAvailability, inventoryPositiveInteger, isInventoryLo
 
 const COMMON = ["quantity", "uomId", "reasonText"];
 const IN_FIELDS = new Set([...COMMON, "direction", "warehouseId", "binId", "skuId", "stockStatus",
-  "expectedBalanceVersion", "reasonCategory", "lotNumber", "expiryDate", "manufactureDate"]);
+  "expectedBalanceVersion", "reasonCategory", "lotNumber", "expiryDate", "manufactureDate", "unitCostHkd"]);
 const OUT_FIELDS = new Set([...COMMON, "direction", "balanceId", "expectedBalanceVersion", "reasonCategory"]);
 const STATUS_FIELDS = new Set([...COMMON, "sourceBalanceId", "destinationStatus", "expectedSourceVersion", "expectedDestinationVersion"]);
 
@@ -50,6 +52,7 @@ export function normalizeAdjustmentCommand(tx, command, action) {
     else {
       Object.assign(payload, { warehouseId: id(source.warehouseId, "warehouseId"), binId: id(source.binId, "binId"),
         skuId: id(source.skuId, "skuId"), stockStatus: validateInventoryStockStatus(source.stockStatus) });
+      if (source.unitCostHkd !== undefined) payload.unitCostHkd = normalizeInventoryUnitCost(source.unitCostHkd);
       if (source.lotNumber !== undefined) {
         if (typeof source.lotNumber !== "string" || !source.lotNumber.trim() || [...source.lotNumber.trim()].length > 100 || /[\p{Cc}]/u.test(source.lotNumber)) {
           throw inventoryError("INVENTORY_INPUT_INVALID", { field: "lotNumber" });
@@ -227,6 +230,10 @@ async function post(service, tx, command, guard, action) {
         calculateInventoryAvailability({ eligibleOnHand: before, reserved }).uncoveredReserved) throw inventoryError("INSUFFICIENT_ATP");
   }
   actor = await guard.check(tx, { locking: true });
+  const costs = statusTransfer ? null : await prepareInventoryVarianceCosts(tx, [{
+    skuId, skuCode: profile.skuCode, delta: positive ? baseQuantity : -baseQuantity, unitCostHkd: payload.unitCostHkd
+  }], startedAt);
+  guard.assertTime();
   if (service.time.fileDate() !== date) throw inventoryError("CONCURRENT_OPERATION");
   const [bound] = await tx.execute(`UPDATE inventory_operation_requests SET actor_user_id = ?
     WHERE id = ? AND command_type = ? AND actor_user_id IS NULL AND completed_at IS NULL`,
@@ -259,6 +266,7 @@ async function post(service, tx, command, guard, action) {
       payload.reasonText, profile.skuCode, profile.skuName, warehouse.warehouse_code, bin.bin_code,
       lot?.lot_number ?? "", lot?.expiry_date ?? null, postedAt, requestedActor.userId, actorLabel]);
     tx.checkpoint?.("movement");
+    if (costs) await persistInventoryCostBatch(tx, costs.pools, [{ ...costs.entries[0], movementId: movement.insertId }], postedAt);
     await service.audit.recordSucceeded(tx, { actorUserId: requestedActor.userId, actorLabel, action,
       targetType: "movement_group", targetId: Number(movement.insertId), targetLabel: movementGroupId,
       reasonCategory: payload.reasonCategory ?? "", reasonText: payload.reasonText,
