@@ -86,7 +86,7 @@
     {
       "path": "client/e2e/supplier-management/uat/uat-phase-001.spec.js",
       "mode": "100644",
-      "blob": "6f1c36910060019f6d670a2ed2937c25dcde5126",
+      "blob": "bb55e354c698607d52390bc0b189ac09f50df810",
       "kind": "functional",
       "cases": [
         "@uat UAT-020 a CLERK permanently deletes a never-activated Draft after re-authentication, and the delete stays traceable",
