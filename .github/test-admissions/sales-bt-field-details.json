@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "decision": "PM 306adad0 and bcad91d3 assigned the pre-go-live BT-M1/M2 correction and two focused functional regressions under Sam's temporary suspension of per-case functional test admission, as recorded in AGENTS.md.",
+  "purpose": "Pin the original input row for a rejected UOM conversion and the field and row for rejected order, quotation, and conversion formats.",
+  "data": "One in-memory three-line draft with two product snapshots, and four in-memory request validations. Neither new case uses SQL, browser, network, or fixtures on disk.",
+  "concurrency": "Sequential assertions in the two cases; existing server functional worker settings.",
+  "repetitions": "Once per existing server functional discovery run.",
+  "thresholds": "Retain the verified 400 and Sales error codes; match the exact field and one-based line number for line failures, and the exact header field without a line number.",
+  "trigger": "Ordinary PR and main functional CI. Existing jobs and discovery.",
+  "cost": "Both case bodies complete in a few milliseconds locally; nominal CI effect on an existing shard. No new job.",
+  "files": [
+    {
+      "path": "server/test/sales/phase1/SalesOrderService.test.js",
+      "mode": "100644",
+      "blob": "42ea08c520da76b73e2ad9cb93ce8c6a641e4ff8",
+      "kind": "functional",
+      "cases": [
+        "BT-M1 UOM conversion identifies the original quantity row after compatible lines merge",
+        "BT-M2 invalid document formats identify the field and one-based line"
+      ]
+    },
+    {
+      "path": "client/src/components/sales/SalesOrderForm.vue",
+      "mode": "100644",
+      "blob": "dd07128b306cae94ed8cf3be80423de8cce34656",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/SalesOrderLineEditor.vue",
+      "mode": "100644",
+      "blob": "c3b55733ea114cd33127002d0339229bba9651ca",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/SalesQuotationForm.vue",
+      "mode": "100644",
+      "blob": "f39e66655109a952a7016f93b108f4e87d5af89d",
+      "kind": "support"
+    }
+  ]
+}

@@ -89,7 +89,7 @@ export class SalesOrderService {
         if(Number(before.version)!==document.version)throw salesError("VERSION_CONFLICT",{currentVersion:Number(before.version)});
         number=before.sales_order_number;version=document.version+1;
       }else{number??=await this.sequence.nextNumberInTransaction(tx,{documentType:"SALES_ORDER",nowMs});version=1;}
-      const prepared=await prepareSalesDocument(tx,document,nowMs,this);
+      const prepared=await prepareSalesDocument(tx,document,nowMs,this,input?.lines);
       if(update){
         const [existing]=await tx.query("SELECT id,sku_id,sku_uom_id FROM sales_order_lines WHERE sales_order_id=? ORDER BY id FOR UPDATE",[id]);
         for(const line of input.lines)if(line.id!==undefined && !existing.some(row=>Number(row.id)===line.id && Number(row.sku_id)===line.skuId && Number(row.sku_uom_id)===line.skuUomId))throw salesError("SALES_INPUT_INVALID",{field:"lines"});
