@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam extended the functional per-case suspension to production go-live in AGENTS.md (PR #395). CI administrator codex-erp-app-ci-01 requested the A2 scope, pinned cases and a new baseline review in agentmsg 092bc44d. Final exact review and digest registration remain with the CI administrator.",
-  "purpose": "Check supplier invoice numbers, purchase receipt amounts and due dates, reservation release after void, no-PO supplier rules, receipt price override permissions and audit history, and future date rejection before number issuance.",
-  "data": "Three unit cases and four integration cases. The integration file shares one scratch MySQL schema and one HTTP application with three synthetic users, five suppliers, four purchase orders and confirmed receipts, one SKU, two UOMs and one payment term.",
-  "concurrency": "Serial cases and existing CI workers. One pair of simultaneous requests checks that a released receipt can be reserved only once. No additional workers or repeated traffic.",
+  "decision": "Sam extended the functional per-case suspension to production go-live in AGENTS.md (PR #395). CI administrator codex-erp-app-ci-01 requested the A2 scope, pinned cases and a new baseline review in agentmsg 092bc44d. Final exact review and digest registration remain with the CI administrator. BT-L8: Sam's approval relayed by PM on 2026-11-30, agentmsg 2b25d1a5. Existing functional CI discovery and independent review are retained.",
+  "purpose": "Check supplier invoice numbers, purchase receipt amounts and due dates, reservation release after void, no-PO supplier rules, receipt price override permissions and audit history, and future date rejection before number issuance, and expense currency precision on creation, editing, and confirmation of legacy drafts.",
+  "data": "Three unit cases and five integration cases. The integration file shares one scratch MySQL schema and one HTTP application with three synthetic users, six suppliers, four purchase orders and confirmed receipts, one SKU, two UOMs, one payment term and one added JPY currency. BT-L8 uses one supplier and creates two expense drafts.",
+  "concurrency": "Serial cases and existing CI workers. One pair of simultaneous requests checks that a released receipt can be reserved only once. BT-L8 runs serial requests with no additional worker.",
   "repetitions": "1",
-  "thresholds": "All seven functional cases pass. Preserve the existing global 92/83/90 thresholds and the 39 per-file coverage floors.",
+  "thresholds": "All eight functional cases pass. Preserve the existing global 92/83/90 thresholds and the 39 per-file coverage floors.",
   "trigger": "Existing routine server functional test discovery and normal MySQL integration flags, schedules, and workers.",
-  "cost": "The seven case durations totaled approximately 2.53 seconds in UTC and 2.56 seconds in Asia/Hong_Kong in a private preview, including scratch schema setup within the first integration case. CI overhead is unmeasured.",
+  "cost": "The seven case durations totaled approximately 2.53 seconds in UTC and 2.56 seconds in Asia/Hong_Kong in a private preview, including scratch schema setup within the first integration case. CI overhead is unmeasured. BT-L8 adds approximately 0.06–0.09 seconds per private functional run, no new job or database setup. CI timing is unmeasured.",
   "files": [
     {
       "path": "server/test/accounts-payable/apInvoiceDraft.test.js",
@@ -23,11 +23,12 @@
     {
       "path": "server/test/integration/apInvoices.integration.test.js",
       "mode": "100644",
-      "blob": "9fccf62b7a9e386c5a02d52da9cc03b038b155dd",
+      "blob": "fe59706129b89fcce6203a7747b76cd842cdacbd",
       "kind": "functional",
       "cases": [
         "AP reserves full receipts, uses PO payment-term snapshots and reopens sources after void",
         "AP no-PO expenses preserve supplier number uniqueness and require an active supplier at confirmation",
+        "AP enforces currency precision on expense drafts and before confirming legacy drafts",
         "AP restricts receipt price overrides while preserving PO amounts and mixed-term manual due dates",
         "AP rejects future invoice dates before writing or issuing a number and allows cancelling legacy drafts"
       ]
