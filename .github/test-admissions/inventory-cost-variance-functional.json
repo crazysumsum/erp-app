@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "decision": "Inventory costing follow-up 3a3cb06e, 5bd8c816, 2af1f0f5, a58aa9ab and AGENTS.md functional suspension through go-live.",
+  "purpose": "Prevent quantity-changing adjustment, stocktake and adjustment reversal from leaving shipped inventory without cost or cost quantity out of sync.",
+  "data": "Two synthetic SKUs for priced adjustments and stale-snapshot rejection; one historical unpriced receipt for the reversal refusal. Existing posting handler and disabled-cost fixtures keep their command and assertion scope.",
+  "concurrency": "One DB snapshot overlapped with short serial commands; one browser worker; unchanged runner workers and limits.",
+  "repetitions": "Existing CI or opt-in suite counts; targeted local evidence in UTC and Asia/Hong_Kong.",
+  "thresholds": "Real MySQL immutable cost entries, exact pool reconciliation, missing input 400 without committed effects, stale snapshot rejected and replay without duplication. Pre-cost public compatibility retained by existing handler assertions.",
+  "trigger": "Existing functional CI discovery and existing opt-in local integration/Chromium configurations. No workflow, schedule, capacity or runner changes.",
+  "cost": "Measured the new native costing scenario under one second on owned MySQL. No new CI jobs.",
+  "files": [
+    {
+      "path": "server/test/inventoryPostingService.test.js",
+      "mode": "100644",
+      "blob": "c9f5ab4a4f3ac1c42d10084c2e872bf327fc4368",
+      "kind": "functional",
+      "cases": [
+        "ADJ031 and REV032 disabled-cost fixtures recognize the production installation probe"
+      ]
+    },
+    {
+      "path": "server/test/integration/inventoryMovement.integration.test.js",
+      "mode": "100644",
+      "blob": "0af02b07017254e10e6465be5cc134998bc9b635",
+      "kind": "functional",
+      "cases": [
+        "Costed Adjustment requires a first price, posts pool and last known costs, and reverses at original cost"
+      ]
+    },
+    {
+      "path": "server/test/inventoryPostingHandlers.test.js",
+      "mode": "100644",
+      "blob": "5c8972f3259f6a9b1d980405369c6d86a16590d4",
+      "kind": "functional",
+      "cases": [
+        "TASK-014 Receipt handler maps trusted actor and source into a fixed command context",
+        "TASK-023 direct Issue HTTP path uses Inventory operation, not Fulfillment internal permission"
+      ]
+    }
+  ]
+}

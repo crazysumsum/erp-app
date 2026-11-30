@@ -69,9 +69,12 @@ const varianceSummary = computed(() => {
 });
 const editable = computed(() => props.operate && status.value === "COUNTING" && currentKnown.value && settled.value && !props.blocked);
 const strong = computed(() => ["post", "cancel"].includes(action.value));
-const strongAllowed = computed(() => (action.value === "post" ? props.adjust : props.operate) && !props.intentState.busy &&
+// Price fields are an editable draft. The rejected signed intent stays immutable
+// until the operator confirms the original result and refreshes the stocktake.
+const replacingCostIntent = computed(() => costInputs.value.length > 0 && props.intentState.status === "REJECTED");
+const strongAllowed = computed(() => !replacingCostIntent.value && (action.value === "post" ? props.adjust : props.operate) && !props.intentState.busy &&
   (!props.blocked || (["UNKNOWN", "REJECTED"].includes(props.intentState.status) && props.intentState.record?.action === action.value)));
-const validCosts = computed(() => ["UNKNOWN", "REJECTED"].includes(props.intentState.status) || costInputs.value.every(row => /^\d{1,15}(?:\.\d{1,4})?$/u.test(row.unitCostHkd)));
+const validCosts = computed(() => props.intentState.status === "UNKNOWN" || costInputs.value.every(row => /^\d{1,15}(?:\.\d{1,4})?$/u.test(row.unitCostHkd)));
 const validReason = computed(() => validStocktakeText(reason.value, { required: true }));
 const lineColumns = [{ name: "bin", label: "庫位", field: "binCodeCurrent", align: "left" }, { name: "sku", label: "SKU／名稱", field: "skuCodeCurrent", align: "left" },
   { name: "lot", label: "批次／狀態", field: "lotNumberCurrent", align: "left" }, { name: "snapshot", label: "帳面 Base", field: "snapshotQuantity", align: "right" },
@@ -170,11 +173,13 @@ async function confirmStrong(password) {
       passwordModal.value = false;
       const error = stocktakeError(cause);
       const missing = error.details;
-      if (action.value === "post" && error.code === "INVENTORY_COST_SOURCE_MISSING" && missing?.lineId &&
+      if (action.value === "post" && error.code === "INVENTORY_INPUT_INVALID" && missing?.field === "unitCostHkd" && missing.lineId &&
           !costInputs.value.some(row => row.lineId === missing.lineId)) {
         costInputs.value.push({ lineId: missing.lineId, skuCode: missing.skuCode, unitCostHkd: "" });
       }
-      flowError.value = `${error.message} 原提交不會自動重送；請查詢原結果核對庫存及鎖。`;
+      flowError.value = replacingCostIntent.value
+        ? `${error.message} 請填成本，再核對原結果以準備新提交。`
+        : `${error.message} 原提交不會自動重送；請查詢原結果核對庫存及鎖。`;
     }
   }
   finally { password = null; }
@@ -323,7 +328,8 @@ onMounted(reload); onUnmounted(() => { alive = false; clear(); });
           </p>
           <template v-if="action === 'post'">
             <q-input v-for="entry in costInputs" :key="entry.lineId" v-model="entry.unitCostHkd" outlined inputmode="decimal" maxlength="20"
-              :name="`unit-cost-${entry.lineId}`" :label="`${entry.skuCode} 每基本單位成本（HKD）`" :disable="blocked || submitting"
+              :name="`unit-cost-${entry.lineId}`" :label="`${entry.skuCode} 每基本單位成本（HKD）`"
+              :disable="!adjust || (blocked && !replacingCostIntent) || intentState.busy || submitting"
               hint="首次成本必填，最多四位小數。" />
           </template>
           <q-input v-if="strong" v-model="reason" type="textarea" autogrow outlined label="Post／Cancel 原因" :disable="blocked || submitting" />
@@ -332,7 +338,9 @@ onMounted(reload); onUnmounted(() => { alive = false; clear(); });
             <p>原結果 {{ intentState.status }}；不自動重送。</p>
             <q-btn outline label="查詢原結果" :disable="intentState.busy" @click="queryOriginal" />
             <q-btn v-if="!strong && ['UNKNOWN', 'REJECTED'].includes(intentState.status)" outline label="明確重試原提交" :disable="intentState.busy" @click="retry()" />
-            <q-btn v-if="intentState.status === 'REJECTED'" flat label="查詢並重新準備被拒意圖" :disable="intentState.busy" @click="reprepare" />
+            <q-btn v-if="intentState.status === 'REJECTED'" flat
+              :label="replacingCostIntent ? '核對原結果並準備補成本' : '查詢並重新準備被拒意圖'"
+              :disable="intentState.busy || (replacingCostIntent && !validCosts)" @click="reprepare" />
           </section>
           <div class="row justify-end q-gutter-sm q-mt-md"><q-btn flat label="返回盤點" :disable="blocked || submitting" @click="closeFlow" />
             <q-btn v-if="strong" color="negative" label="確認原因並輸入密碼" :disable="!validReason || !validCosts || !strongAllowed || submitting" @click="confirmFlow" />

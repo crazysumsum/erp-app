@@ -22,9 +22,11 @@ export function stocktakeError(error) {
     safe.code = error.code;
     safe.message = "盤點缺少可用成本，無法過帳。";
   }
-  if (safe.code === "INVENTORY_COST_SOURCE_MISSING" && positive(error.details?.lineId) &&
+  if (error?.status === 400 && error.code === "INVENTORY_INPUT_INVALID" && error.details?.field === "unitCostHkd" &&
+      positive(error.details.lineId) &&
       positive(error.details?.skuId) && typeof error.details.skuCode === "string") {
-    safe.details = { lineId: error.details.lineId, skuId: error.details.skuId, skuCode: error.details.skuCode };
+    safe.code = error.code;
+    safe.details = { field: "unitCostHkd", lineId: error.details.lineId, skuId: error.details.skuId, skuCode: error.details.skuCode };
     safe.message = `SKU ${safe.details.skuCode}（盤點行 ${safe.details.lineId}）須補填首次單位成本。`;
   }
   const conflictMessage = known ? stocktakeConflict(error, safe) : null;

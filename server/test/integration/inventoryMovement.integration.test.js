@@ -1195,10 +1195,13 @@ integrationTest("REV032-REVOKE-ORDER native final security locks block revocatio
 
 integrationTest("Costed Adjustment requires a first price, posts pool and last known costs, and reverses at original cost", async () => {
   const { up: installCost } = await import("../../database/migrations/0130_create_inventory_cost.js");
+  const legacy = await receipt(await fixture());
+  const legacyReversal = await reversal(legacy);
   await installCost(pool);
   await pool.query("INSERT INTO fr_schema_migrations VALUES ('migrations/0130_create_inventory_cost.js',1)");
+  await rejectsUnchanged(() => submitAdjustment(legacyReversal), "INVENTORY_COST_SOURCE_MISSING");
   const f = await fixture({ onHand: 0 });
-  await rejectsUnchanged(() => submitAdjustment(increase(f)), "INVENTORY_COST_SOURCE_MISSING");
+  await rejectsUnchanged(() => submitAdjustment(increase(f)), "INVENTORY_INPUT_INVALID");
   assert.deepEqual((await pool.query("SELECT * FROM inventory_cost_pools"))[0], []);
   const stale = await pool.getConnection();
   try {

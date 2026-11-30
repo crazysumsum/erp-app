@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -42,7 +42,7 @@ async function seed() {
   const warehouseId = await insert("inventory_warehouses", {
     warehouse_code: warehouseCode, normalized_code: warehouseCode.toLowerCase(), warehouse_name: "Synthetic Flow Warehouse", status: "ACTIVE", ...stamps
   });
-  await insert("inventory_bins", {
+  const binId = await insert("inventory_bins", {
     warehouse_id: warehouseId, bin_code: "FLOW-BIN", normalized_code: "flow-bin", status: "ACTIVE", ...stamps
   });
   const role = "synthetic-sales-flow";
@@ -50,10 +50,10 @@ async function seed() {
   const password = randomBytes(24).toString("hex");
   const userId = await insert("users", { username: role, password_hash: await hashPassword(password), display_name: "Synthetic Sales Flow", ...stamps });
   await db.execute("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)", [userId, roleId]);
-  const permissions = ["sales.view", "sales.mgmt", "fulfillment.view", "fulfillment.operation", "inventory.view", "inventory.adjust"];
+  const permissions = ["sales.view", "sales.mgmt", "fulfillment.view", "fulfillment.operation", "inventory.view", "inventory.adjust", "inventory.operation"];
   await db.execute(`INSERT INTO role_permissions (role_id,permission_id)
-    SELECT ?,id FROM permissions WHERE name IN (?,?,?,?,?,?)`, [roleId, ...permissions]);
-  return { customerCode, skuCode, warehouseCode, warehouseId, skuId, currency, role, userId, permissions, now, password };
+    SELECT ?,id FROM permissions WHERE name IN (?,?,?,?,?,?,?)`, [roleId, ...permissions]);
+  return { customerCode, skuCode, warehouseCode, warehouseId, binId, skuId, uomId, currency, role, userId, permissions, now, password };
 }
 
 test.beforeAll(async () => {
@@ -114,6 +114,32 @@ async function authorizeBrowser(page) {
     const { setToken } = await import("/src/framework/auth/tokenStorage.js");
     setToken(value, 900, 3600);
   }, token);
+}
+
+async function rejectUnpricedEntryPoints(page) {
+  const source = documentType => ({ module: "INVENTORY", documentType, documentId: randomUUID(), eventId: randomUUID() });
+  const commands = [
+    ["receipts", { source: source("RECEIPT"), skuId: fixture.skuId, warehouseId: fixture.warehouseId,
+      binId: fixture.binId, uomId: fixture.uomId, stockStatus: "AVAILABLE", quantity: 1 }],
+    ["issues", { source: source("ISSUE"), reservationId: 1, version: 1,
+      lines: [{ allocationId: 1, expectedVersion: 1, balanceId: 1, expectedBalanceVersion: 1, quantity: 1 }] }]
+  ];
+  const tables = ["inventory_stock_balances", "inventory_movements", "inventory_operation_requests", "inventory_cost_pools", "inventory_cost_entries"];
+  async function snapshot() {
+    return Promise.all(tables.map(async table => (await db.query(`SELECT * FROM ${table}`))[0]));
+  }
+  const before = await snapshot();
+  const results = await page.evaluate(async commands => {
+    const { httpClient } = await import("/src/framework/http/HttpClient.js");
+    const results = [];
+    for (const [route, body] of commands) {
+      try { await httpClient.post(`/api/v1/inventory/${route}`, { body, idempotent: true }); results.push({ posted: true }); }
+      catch (error) { results.push({ status: error.status, code: error.code }); }
+    }
+    return results;
+  }, commands);
+  expect(results).toEqual(commands.map(() => ({ status: 409, code: "INVENTORY_COST_SOURCE_MISSING" })));
+  expect(await snapshot()).toEqual(before);
 }
 
 async function addInventoryThroughAdjustment(page) {
@@ -244,18 +270,23 @@ async function shipConfirmedOrder(page, { db, orderId, orderNumber, skuId }) {
 }
 
 test("A quoted order ships stock sourced solely from a costed adjustment", async ({ page }) => {
-  const errors = [];
+  const errors = [], refused = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => {
-    if (message.type() === "error" || message.text().startsWith("[Vue warn]")) errors.push(message.text());
+    if ((message.type() === "error" || message.text().startsWith("[Vue warn]")) &&
+        !/^Failed to load resource: the server responded with a status of 409/u.test(message.text())) errors.push(message.text());
   });
   page.on("requestfailed", request => {
     if (request.failure()?.errorText !== "net::ERR_ABORTED") errors.push(`${request.method()} ${new URL(request.url()).pathname}`);
   });
   page.on("response", response => {
-    if (response.status() >= 400) errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
+    const path = new URL(response.url()).pathname;
+    if (response.status() === 409 && ["/api/v1/inventory/receipts", "/api/v1/inventory/issues"].includes(path)) refused.push(path);
+    else if (response.status() >= 400) errors.push(`${response.status()} ${path}`);
   });
   await authorizeBrowser(page);
+  await rejectUnpricedEntryPoints(page);
+  expect(refused).toEqual(["/api/v1/inventory/receipts", "/api/v1/inventory/issues"]);
   await addInventoryThroughAdjustment(page);
 
   await page.goto(origin + "/sales/quotations");

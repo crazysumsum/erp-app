@@ -26,9 +26,9 @@ export function normalizeStocktakeCostInputs(value) {
   }).sort((a, b) => a.lineId - b.lineId);
 }
 
-export function missingInventoryCost({ skuId, skuCode, lineId }) {
+export function missingInventoryCost({ skuId, skuCode }) {
   return inventoryError("INVENTORY_COST_SOURCE_MISSING", { skuId: Number(skuId),
-    ...(skuCode ? { skuCode } : {}), ...(lineId === undefined ? {} : { lineId }) });
+    ...(skuCode ? { skuCode } : {}) });
 }
 
 // Price each movement before any stock update. In a Stocktake with repeated
@@ -57,8 +57,15 @@ export async function prepareInventoryVarianceCosts(tx, legs, at) {
         value = averageCost(last.value, last.quantity, quantity);
       } else {
         source = "ENTERED";
-        if (leg.unitCostHkd === undefined) throw missingInventoryCost(leg);
-        value = receiptCost(quantity, parseInventoryCost(leg.unitCostHkd), 1n);
+        const details = { field: "unitCostHkd", skuId: Number(skuId), skuCode: leg.skuCode,
+          ...(leg.lineId === undefined ? {} : { lineId: leg.lineId }) };
+        if (leg.unitCostHkd === undefined) throw inventoryError("INVENTORY_INPUT_INVALID", details);
+        try {
+          value = receiptCost(quantity, parseInventoryCost(leg.unitCostHkd), 1n);
+        } catch (error) {
+          if (error instanceof RangeError) throw inventoryError("INVENTORY_INPUT_INVALID", details);
+          throw error;
+        }
       }
       cost = inboundCost(pool, quantity, value);
     }

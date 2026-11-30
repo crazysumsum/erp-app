@@ -352,7 +352,7 @@ integrationTest("Costed Stocktake posts gain and loss to the same SKU pool atomi
   batch.header = await service.ready(workflow("ready", batch));
   const firstLineId = Number(batch.lines[0].id);
   await unchanged(() => submit("post", batch), {
-    code: "INVENTORY_COST_SOURCE_MISSING", details: {skuId: 91, skuCode: "SKU-91", lineId: firstLineId}
+    code: "INVENTORY_INPUT_INVALID", details: {field: "unitCostHkd", skuId: 91, skuCode: "SKU-91", lineId: firstLineId}
   });
   assert.deepEqual((await pool.query("SELECT sku_id FROM inventory_cost_pools WHERE sku_id=91"))[0], []);
   const input = workflow("post", batch, {unitCosts: [{lineId: firstLineId, unitCostHkd: "2.0000"}]});

@@ -305,6 +305,16 @@ test("TASK-014 Receipt route exposes the strict operation contract", () => {
   new ResponseValidator({ environment: "production" }).compile(api.responseSchema, api.path);
 });
 
+const uninstalledCostFixture = {
+  async withTransaction(work) {
+    return work({ async query(sql) {
+      if (sql.includes("FROM information_schema.tables")) return [[]];
+      assert.match(sql, /FROM fr_schema_migrations/u);
+      return [[{ installed: 0 }]];
+    } });
+  }
+};
+
 test("TASK-014 Receipt handler maps trusted actor and source into a fixed command context", async () => {
   const services = {
     require(name) {
@@ -316,7 +326,7 @@ test("TASK-014 Receipt handler maps trusted actor and source into a fixed comman
   };
   const handler = new PostInventoryReceiptHandler(services);
   let received;
-  handler.inventory = { async postReceipt(input) { received = input; return { status: "POSTED" }; } };
+  handler.inventory = { database: uninstalledCostFixture, async postReceiptInTransaction(tx, input) { received = input; return { status: "POSTED" }; } };
   const body = {
     source: {
       module: "RECEIVING", documentType: "PURCHASE_RECEIPT", documentId: "receipt-42",
@@ -365,7 +375,7 @@ test("TASK-023 direct Issue HTTP path uses Inventory operation, not Fulfillment 
     throw new Error(name);
   } });
   let received;
-  handler.inventory = { async postIssue(command) { received = command; return { status: "POSTED" }; } };
+  handler.inventory = { database: uninstalledCostFixture, async postIssueInTransaction(tx, command) { received = command; return { status: "POSTED" }; } };
   const source = { module: "FULFILLMENT", documentType: "SHIPMENT", documentId: "S-1", eventId: "post-1" };
   const lines = [{ allocationId: 8, expectedVersion: 2, balanceId: 4, expectedBalanceVersion: 3, quantity: 1 }];
   await handler.execute({

@@ -164,8 +164,10 @@ async function submit(password) {
     if (definitive && !owned.unknown) {
       status.value = "REJECTED";
       const costMissing = cause.code === "INVENTORY_COST_SOURCE_MISSING";
-      const skuCode = costMissing && typeof cause.details?.skuCode === "string" ? cause.details.skuCode : "";
-      const message = costMissing ? "缺少可用成本，無法過帳" : cause.message || "過帳遭拒";
+      const needsUnitCost = cause.code === "INVENTORY_INPUT_INVALID" && cause.details?.field === "unitCostHkd";
+      const skuCode = (costMissing || needsUnitCost) && typeof cause.details?.skuCode === "string" ? cause.details.skuCode : "";
+      const message = needsUnitCost ? "請填寫有效的首次每基本單位成本（HKD）"
+        : costMissing ? "缺少可用成本，無法過帳" : cause.message || "過帳遭拒";
       error.value = `${skuCode ? `SKU ${skuCode}：` : ""}${message}。未自動重送；請核對原結果再重新準備。`;
     }
     else { if (sent) owned.unknown = true; status.value = owned.unknown ? "UNKNOWN" : "CONFIRM"; error.value = "結果未可確定；保留原意圖，請查詢原結果。未自動重送或建立新事件。"; }

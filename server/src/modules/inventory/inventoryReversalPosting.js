@@ -139,6 +139,9 @@ async function post(service, tx, command, guard) {
   const groupId = anchor.movement_group_id;
   const [discovered] = await tx.query(GROUP_SELECT, [groupId]);
   assertOriginal(discovered, groupId, payload.movementId);
+  if (["RECEIPT", "ISSUE"].includes(discovered[0].movement_type) && await readInventoryCostInstallation(tx)) {
+    throw inventoryError("INVENTORY_COST_SOURCE_MISSING");
+  }
   const buckets = [...new Map(discovered.map(row => [key(row), dimension(row)])).values()]
     .sort((a, b) => a.warehouseId - b.warehouseId || a.skuId - b.skuId || a.binId - b.binId ||
       (a.lotId ?? 0) - (b.lotId ?? 0) || (a.stockStatus < b.stockStatus ? -1 : a.stockStatus > b.stockStatus ? 1 : 0));
