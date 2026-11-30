@@ -3,7 +3,7 @@ import { test,expect } from "@playwright/test";
 import { createServer } from "vite";
 import { randomUUID,randomInt } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { migrationFixture } from "../../../server/test/sales/phase1/fixtures.js";
+import { migrationFixture, enterSalesFixtureRequests } from "../../../server/test/sales/phase1/fixtures.js";
 import { createApplication } from "../../../server/src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../../server/src/framework/configuration/applicationConfiguration.js";
 import { SalesOrderConfirmationService } from "../../../server/src/modules/sales/SalesOrderConfirmationService.js";
@@ -103,17 +103,22 @@ test("TC-022 Viewer, responsive keyboard dialog and navigation preserve unresolv
 test("TC-022 actual uncommitted Phase A preserves the saved UUID despite visible Draft and lookup404",async({page})=>{
  const check=monitor(page,[[404,"/api/v1/sales-operations/"]]);await authenticate(page);const order=await seedOrder(page),eventId=randomUUID(),input={eventId,version:order.version};
  await page.evaluate(value=>sessionStorage.setItem(`sales.confirm:${value.actor}:${value.id}`,JSON.stringify(value.input)),{actor:operatorId,id:order.id,input});
- const service=new SalesOrderConfirmationService({database:app.services.require("mysqldatabase"),time:app.services.require("time"),logger:app.services.require("logging").logger});
+ const database=app.services.require("mysqldatabase");
+ const service=new SalesOrderConfirmationService({database,time:app.services.require("time"),logger:app.services.require("logging").logger});
+ const runDirect=async work=>{
+  const restore=enterSalesFixtureRequests(database);
+  try{return await work();}finally{restore();}
+ };
  let entered;const claimed=new Promise(resolve=>{entered=resolve;}),realClaim=service.operations.claimConfirmation.bind(service.operations);
  service.operations.claimConfirmation=async(...args)=>{const intent=await realClaim(...args);entered();return intent;};
  await f.db.query("START TRANSACTION");await f.db.query("SELECT id FROM sales_orders WHERE id=? FOR UPDATE",[order.id]);
- const phaseA=service.startConfirmation({claims:operatorClaims,id:order.id,input});let intent;
+ const phaseA=runDirect(()=>service.startConfirmation({claims:operatorClaims,id:order.id,input}));let intent;
  try{
   await claimed;await page.goto(origin+`/sales/orders/${order.id}`);await expect(page.getByRole("button",{name:"重查原操作並重試",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"放棄原操作並重載 Draft",exact:true})).toHaveCount(0);await expect(page.getByRole("button",{name:"確認訂單",exact:true})).toHaveCount(0);
   expect(await page.evaluate(value=>JSON.parse(sessionStorage.getItem(`sales.confirm:${value.actor}:${value.id}`)),{actor:operatorId,id:order.id})).toEqual(input);
  }finally{await f.db.query("ROLLBACK");intent=await phaseA;}
- await service.completeConfirmation({eventId,claims:operatorClaims,leaseOwner:intent.leaseOwner});await page.getByRole("button",{name:"重查原操作並重試",exact:true}).click();
+ await runDirect(()=>service.completeConfirmation({eventId,claims:operatorClaims,leaseOwner:intent.leaseOwner}));await page.getByRole("button",{name:"重查原操作並重試",exact:true}).click();
  await expect(page.getByRole("status").filter({hasText:"訂單已確認"})).toBeVisible();await assertCommit(order.id,"CONFIRMED");check.verify();
 });
 test("TC-022 actual rejected stale version reloads before a new successful intent",async({page})=>{
