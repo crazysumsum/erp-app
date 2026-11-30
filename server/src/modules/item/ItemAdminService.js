@@ -558,7 +558,7 @@ export class ItemAdminService {
         }
       }
 
-      this.#assertUomShapeValid(uoms);
+      this.#assertUomShapeValid(uoms, { requireBase: current.status === "active" });
       await this.#assertUomsExist(
         connection,
         uoms.map((uom) => uom.uomId)
@@ -2026,7 +2026,7 @@ export class ItemAdminService {
 
   /** 結構性檢查，唔管 activate 定 draft 都要成立：重複單位、多過一個
    * base／預設採購／預設銷售，係輸入本身格式錯，唔係「未完整」。 */
-  #assertUomShapeValid(uoms) {
+  #assertUomShapeValid(uoms, { requireBase = false } = {}) {
     const seenUomIds = new Set();
     let baseCount = 0;
     let purchaseCount = 0;
@@ -2044,6 +2044,9 @@ export class ItemAdminService {
 
     if (baseCount > 1) {
       throw uomConversionInvalid("Base 單位最多只可以有一個");
+    }
+    if (requireBase && baseCount === 0) {
+      throw uomConversionInvalid("an active SKU requires a base unit", "啟用中的 SKU 必須指定一個基本單位");
     }
     if (purchaseCount > 1) {
       throw uomConversionInvalid("預設採購單位最多只可以有一個");
@@ -2526,10 +2529,16 @@ export class ItemAdminService {
           });
           results.push({ id: target.id, status: "ok" });
         } catch (error) {
+          const code = error.publicCode ?? error.code ?? "UNKNOWN_ERROR";
+          const activationIssues = targetType === "item" && action === "activate" && code === "ITEM_NOT_ACTIVATABLE"
+            ? error.publicDetails?.issues
+            : null;
           issues.push({
             id: target.id,
-            code: error.publicCode ?? error.code ?? "UNKNOWN_ERROR",
-            message: error.publicMessage ?? error.message
+            code,
+            message: activationIssues?.length
+              ? activationIssues.map((issue) => issue.message).join("；")
+              : error.publicMessage ?? error.message
           });
         }
       }
@@ -2542,21 +2551,23 @@ export class ItemAdminService {
     }, { isolationLevel: action === "archive" ? "READ COMMITTED" : "REPEATABLE READ" });
   }
 
-  /** `bulkChangeStatus()` 逐個 target 嘅 dispatch：對應返單筆 `activateItem()`
-   * 等方法用緊嗰組 `fromStatuses`／`toStatus`／cascade 設定，一字不改咁
-   * 重用。`skuIds` 喺 bulk 入面固定係空陣列：bulk 冇位俾使用者為每個
-   * target 各自揀「連埋邊幾粒 SKU 一齊啟用」，所以 bulk 啟用一個仲未有
-   * active SKU 嘅 Item 會如常俾 `itemActivationRequiresSku()` 拒絕——呢個
-   * 唔係漏洞，係單筆規則本身喺冇指定 SKU 之下嘅正常行為；bulk activate
-   * 主要用喺 targetType=sku（逐粒啟用已經配置好嘅 SKU）。 */
+  /** 批量操作重用單筆狀態規則。批量啟用草稿商品時選取其草稿 SKU。 */
   async #applyBulkStatusTarget(connection, { targetType, action, target, actorId, actor, reason, requestId, ip, nowMs }) {
     const { id, version } = target;
     const common = { actorId, actor, reason, requestId, ip, nowMs };
 
     if (targetType === "item") {
       switch (action) {
-        case "activate":
-          return this.#activateItemCore(connection, { id, skuIds: [], version, ...common });
+        case "activate": {
+          const [draftSkus] = await connection.query(
+            `SELECT s.id FROM item_skus s
+               JOIN items i ON i.id = s.item_id
+              WHERE s.item_id = ? AND i.status = 'draft' AND s.status = 'draft'
+              ORDER BY s.id`,
+            [id]
+          );
+          return this.#activateItemCore(connection, { id, skuIds: draftSkus.map(({ id }) => Number(id)), version, ...common });
+        }
         case "deactivate":
           await this.#transitionItemStatus(connection, {
             id,

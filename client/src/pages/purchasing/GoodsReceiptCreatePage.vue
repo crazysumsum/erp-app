@@ -4,6 +4,7 @@ export const page = { name: "goods-receipt-create", path: "/purchasing/goods-rec
 <script setup>
 import { onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { withFieldDetails } from "@/components/purchasing/receiptForm.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import FormPanel from "@/framework/ui/FormPanel.vue";
 import { notifySuccess } from "@/framework/ui/notify.js";
@@ -49,7 +50,9 @@ function search(q, update) {
 async function save() {
   const body = { purchaseOrderId: form.purchaseOrder?.id, businessReceiptDate: form.businessReceiptDate,
     ...(form.supplierDeliveryNote ? { supplierDeliveryNote: form.supplierDeliveryNote } : {}), ...(form.notes ? { notes: form.notes } : {}) };
-  const created = await command.run(body, purchasing.createGoodsReceipt, "create", { action: "create" });
+  const created = await command.run(body, purchasing.createGoodsReceipt, "create", { action: "create" }).catch((error) => {
+    throw withFieldDetails(error);
+  });
   notifySuccess(`${created.number} 已建立，請加入收貨明細。`);
   await router.replace(`/purchasing/goods-receipts/${created.id}/edit`);
 }
@@ -61,7 +64,8 @@ async function save() {
     <div class="q-px-md q-pb-md">
       <q-banner v-if="command.isUncertain('create')" role="status" class="bg-warning text-dark q-mb-md">建立結果尚未確認；請按「建立收貨單」重試同一操作以確認結果，不會重複建立。</q-banner>
       <q-banner v-if="linkedOrderUnavailable && !form.purchaseOrder" role="alert" class="bg-warning text-dark q-mb-md">指定的採購單目前無法收貨，請選擇另一張採購單。</q-banner>
-      <FormPanel v-slot="{ submitting, fieldError }" :on-submit="save">
+      <FormPanel v-slot="{ submitting, fieldError }" :on-submit="save"
+        :format-field-error="(field, message) => `${field === 'businessReceiptDate' ? '收貨日期' : field}：${message}`">
         <div class="row q-col-gutter-md">
           <div class="col-12 col-md-6"><q-select v-model="form.purchaseOrder" label="採購單 *" :options="options" :option-label="row => `${row.number}${row.supplierName ? ` — ${row.supplierName}` : ''}`"
             use-input hide-selected fill-input input-debounce="0" :rules="[required]" :error="!!(fieldError('purchaseOrderId') || lookupError)" :error-message="fieldError('purchaseOrderId') || lookupError"

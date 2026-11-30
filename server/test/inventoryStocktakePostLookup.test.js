@@ -153,6 +153,8 @@ function fixture(initial = {}, options = {}) {
     if (sql.includes("FROM user_roles")) return [[{ name: "counter", role_id: 1 }]];
     if (sql.includes("FROM role_permissions")) return [(options.permissions ?? permissions).map(name => ({ name }))];
     if (sql.includes("FROM user_devices")) return [[{ ...binding, ...options.device }]];
+    if (sql.includes("FROM information_schema.tables")) return [[]];
+    if (sql.includes("FROM fr_schema_migrations")) return [[{ installed: 0 }]];
     if (sql.includes("FROM fr_token_versions")) return [[{ version: options.tokenVersion ?? 0 }]];
     if (sql.includes("FROM inventory_operation_requests")) return [state.operations.filter(row => row.source === JSON.stringify(params))];
     if (sql.includes("FROM inventory_stocktakes")) return [state.headers.filter(row => Number(row.id) === params[0]).map(row => ({ ...row, ...(sql.includes("FOR UPDATE") ? options.currentHeader : {}) }))];
@@ -448,6 +450,8 @@ const sqlOracle = {
   lines: "SELECT * FROM inventory_stocktake_lines WHERE stocktake_id = ? ORDER BY id",
   balances: "SELECT *,DATE_FORMAT(fifo_anchor_date,'%Y-%m-%d') AS fifo_anchor_date\n      FROM inventory_stock_balances WHERE warehouse_id = ? AND bin_id IN (?)\n      ORDER BY warehouse_id,sku_id,bin_id,lot_scope,stock_status FOR UPDATE",
   available: "SELECT b.*,DATE_FORMAT(l.expiry_date,'%Y-%m-%d') AS expiry_date FROM inventory_stock_balances b\n        LEFT JOIN inventory_lots l ON l.id = b.lot_id WHERE b.warehouse_id = ? AND b.sku_id = ? AND b.stock_status = 'AVAILABLE'\n        ORDER BY b.warehouse_id,b.sku_id,b.bin_id,b.lot_scope,b.stock_status FOR SHARE",
+  costTables: "SELECT table_name AS table_name, engine AS engine FROM information_schema.tables\n      WHERE table_schema = DATABASE() AND table_name IN (?,?) ORDER BY table_name",
+  costMigration: "SELECT EXISTS(SELECT 1 FROM fr_schema_migrations WHERE name = ?) AS installed",
   bind: "UPDATE inventory_operation_requests SET actor_user_id = ?\n      WHERE id = ? AND command_type = ? AND actor_user_id IS NULL AND completed_at IS NULL",
   update: "UPDATE inventory_stock_balances SET on_hand_quantity = ?,fifo_anchor_date = ?,version = version + 1,updated_at = ?\n        WHERE id = ? AND version = ?",
   movement: "INSERT INTO inventory_movements\n        (movement_group_id,operation_request_id,movement_type,location_kind,warehouse_id,bin_id,sku_id,lot_id,stock_status,direction,\n         quantity,balance_before,balance_after,balance_version_after,stocktake_id,stocktake_line_id,reason_text,\n         sku_code_snapshot,sku_name_snapshot,warehouse_code_snapshot,bin_code_snapshot,lot_number_snapshot,expiry_date_snapshot,posted_at,posted_by,posted_by_label)\n        VALUES (?,?,'STOCKTAKE_VARIANCE','BIN',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -468,7 +472,10 @@ test("ST041-PU12 exact SQL and parameter order, second Audit rollback and native
     inventoryOperationHash({ commandType: "STOCKTAKE_POST", payload: input.payload }), null, "synthetic", input.correlationId, input.correlationId, now]),
   q(sqlOracle.header, [41]), q(sqlOracle.scopes, [41]), q(sqlOracle.lines, [41]), q(sqlOracle.balances, [1, 1]),
   q(sqlOracle.header + " ORDER BY id FOR UPDATE", [41]), q(sqlOracle.scopes + " FOR UPDATE", [41]), q(sqlOracle.lines + " FOR UPDATE", [41]),
-  q(sqlOracle.available, [1, 12]), ...auth(" FOR SHARE"), e(sqlOracle.bind, [7, 21, "STOCKTAKE_POST"]),
+  q(sqlOracle.available, [1, 12]), ...auth(" FOR SHARE"),
+  q(sqlOracle.costTables, ["inventory_cost_entries", "inventory_cost_pools"]),
+  q(sqlOracle.costMigration, ["migrations/0130_create_inventory_cost.js"]),
+  e(sqlOracle.bind, [7, 21, "STOCKTAKE_POST"]),
   e(sqlOracle.update, [7, "2026-01-01", now, 301, 1]), e(sqlOracle.movement, [result.movementGroupId, 21, 1, 1, 12, null, "AVAILABLE", "IN", 3, 4, 7, 2, 41, 201,
     input.payload.reason, "SKU12", "synthetic", "W1", "B1", "", null, now, 7, "synthetic"]), e(sqlOracle.link, [801, 201, 41, 2]),
   audit({ id: 201, stocktakeId: 41, quantity: 4, version: 1, status: "AVAILABLE", movementId: null }, { id: 201, stocktakeId: 41, quantity: 7, version: 2, status: "AVAILABLE", movementId: 801 }),
