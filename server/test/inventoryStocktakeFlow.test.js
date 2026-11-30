@@ -28,6 +28,8 @@ function fixture(initial={},options={}) {
       if(sql.includes("FROM inventory_stocktakes")) return [state.headers.filter(row=>row.id===params[0]).map(row=>sql.includes("FOR UPDATE")?{...row,...options.currentHeader}:row)];
       if(sql.includes("FROM inventory_stocktake_bins")) return [state.scopes.filter(row=>row.stocktake_id===params[0])];
       if(sql.includes("FROM inventory_stocktake_lines")) return [state.lines.filter(row=>row.stocktake_id===params[0])];
+      if(sql.includes("FROM information_schema.tables")) return [[]];
+      if(sql.includes("FROM fr_schema_migrations")) return [[{installed:0}]];
       throw new Error(`unexpected flow unit read: ${sql}`);
     },execute:async({sql,params,state})=>{
       if(options.failSql?.test(sql)) throw new Error("intended flow fault");

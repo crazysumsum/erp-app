@@ -13,7 +13,7 @@ import { defaultConfigurationSource } from "../../../server/src/framework/config
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../server");
 const run = Date.now().toString(36);
 const PASSWORD_INVALID = "請確認你目前的密碼";
-const orderDate = "2098-10-01";
+const orderDate = "2025-10-01";
 const supplierCode = `PW-SUP-${run}`.toUpperCase();
 const skuCode = `PW-SKU-${run}`.toUpperCase();
 const warehouseCode = `PW-WH-${run}`.toUpperCase();

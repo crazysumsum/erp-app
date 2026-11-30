@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "decision": "PM ab1b1e14, following TL B1 bff71ba7, under Sam's temporary functional admission policy.",
+  "purpose": "Cover the existing first-cost rejection message with the affected SKU and reason.",
+  "data": "One synthetic Adjustment in the existing Vue component fixture, with a mocked 400 response and unitCostHkd field.",
+  "concurrency": "Existing Vitest execution and in-memory fixture. No new worker.",
+  "repetitions": "One new documented case in the existing test file.",
+  "thresholds": "The mounted page shows the SKU code and first-unit-cost instruction and submits only once. Existing checks stay unchanged.",
+  "trigger": "Existing ordinary client functional CI discovery. No workflow or capacity changes.",
+  "cost": "The entire 26-case file passed locally in 1.21 seconds. Incremental CI time is unmeasured.",
+  "files": [
+    {
+      "path": "client/test/pages/inventory/inventoryAdjustments.test.js",
+      "mode": "100644",
+      "blob": "37965a87f1296fc5e39dc5e9b784b034536a2e99",
+      "kind": "functional",
+      "cases": [
+        "shows the affected SKU and first-cost instruction when Adjustment rejects missing unit cost"
+      ]
+    }
+  ]
+}

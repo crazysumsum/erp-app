@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam 2026-11-24 continued ordinary functional PRs through go-live (#395). Item cutover fixes requested by PM ad1f726e; CUT-02 decision TL 254a5316; independent review by TL ad06d0be at 51572ea7d0f9417662914cb07fbd908e1317c1d1; the 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee integration preserves all five pinned blobs.",
+  "decision": "Sam 2026-11-24 continued ordinary functional PRs through go-live (#395). Item cutover fixes requested by PM ad1f726e; CUT-02 decision TL 254a5316; independent review by TL ad06d0be at 51572ea7d0f9417662914cb07fbd908e1317c1d1; the 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee integration preserves all five pinned blobs. PM e336ea11 assigned Item X-8 alignment to f70077ac. Renew only the Item display or selector pins below for that change under the 2026-11-24 functional test decision.",
   "purpose": "Accept ordinary CSV price precision exactly, activate draft Items with their draft SKUs atomically, and prevent updates from removing the base unit of an active SKU.",
   "data": "One parser case with seven valid/blank and six invalid prices. One existing one-row import lifecycle case now uses a two-decimal price. Three bulk activation cases use respectively one Item with two SKUs, two Items with three SKUs in total, and one inactive Item with one SKU. One existing-fixture HTTP update case uses one active SKU, one base UOM and one barcode.",
   "concurrency": "Existing functional shard topology and execution. The new test actions issue one request at a time. No workers, concurrency, fixtures or scale across jobs changed.",
@@ -12,7 +12,7 @@
     {
       "path": "client/src/pages/items/ItemsPage.vue",
       "mode": "100644",
-      "blob": "ae56ba9d2b01f4643d7fa7b0d533490044ccf3f6",
+      "blob": "add9b9ba8eb532acd0d97d3cb81d0036c4d02991",
       "kind": "support"
     },
     {
