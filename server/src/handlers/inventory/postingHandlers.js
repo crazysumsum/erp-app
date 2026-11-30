@@ -5,6 +5,8 @@ import { normalizeAdjustmentCommand } from "../../modules/inventory/inventoryAdj
 import { normalizeReversalCommand } from "../../modules/inventory/inventoryReversalPosting.js";
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
 import { checkInventoryHighRiskContext, consumeInventoryHighRiskContext, issueInventoryHighRiskContext } from "../../modules/inventory/inventoryHighRiskContext.js";
+import { inventoryEventAdmissionOptions } from "../../modules/inventory/InventoryOperationService.js";
+import { readInventoryCostInstallation } from "../../modules/inventory/inventoryCostLedger.js";
 import { InventoryPostingService } from "../../modules/inventory/InventoryPostingService.js";
 import {
   ADJUSTMENT_CREATE,
@@ -137,6 +139,17 @@ export class ReverseInventoryMovementHandler extends HighRiskPostingHandler {
     requestSchema: { params: REVERSAL_ID_PARAMS, query: EMPTY, body: REVERSAL_CREATE }, responseSchema: { 200: REVERSAL_RESPONSE } };
 }
 
+async function postUnpricedStock(inventory, method, command, guidance) {
+  return inventory.database.withTransaction(async tx => {
+    if (await readInventoryCostInstallation(tx)) {
+      const error = inventoryError("INVENTORY_COST_SOURCE_MISSING");
+      error.publicMessage = guidance;
+      throw error;
+    }
+    return inventory[method](tx, command);
+  }, inventoryEventAdmissionOptions(command.source));
+}
+
 export class PostInventoryReceiptHandler extends BaseRequestHandler {
   static handlerName = "postInventoryReceipt";
   static api = {
@@ -160,7 +173,7 @@ export class PostInventoryReceiptHandler extends BaseRequestHandler {
 
   async execute(req) {
     const { source, ...payload } = req.input.body;
-    return this.response(await this.inventory.postReceipt({
+    return this.response(await postUnpricedStock(this.inventory, "postReceiptInTransaction", {
       actor: {
         userId: Number(req.auth.claims.sub),
         serviceName: "",
@@ -171,7 +184,7 @@ export class PostInventoryReceiptHandler extends BaseRequestHandler {
       source,
       correlationId: req.requestId ?? "",
       payload
-    }));
+    }, "成本已啟用，請使用採購收貨、期初庫存或庫存調整過帳。"));
   }
 }
 
@@ -228,7 +241,7 @@ export class PostInventoryIssueHandler extends BaseRequestHandler {
 
   async execute(req) {
     const { source, version, ...payload } = req.input.body;
-    return this.response(await this.inventory.postIssue({
+    return this.response(await postUnpricedStock(this.inventory, "postIssueInTransaction", {
       actor: {
         userId: Number(req.auth.claims.sub), serviceName: "",
         claimedRoles: req.auth.claims.roles, claimedPermissions: req.auth.claims.permissions
@@ -236,6 +249,6 @@ export class PostInventoryIssueHandler extends BaseRequestHandler {
       authorization: { purpose: "issue.post", requiredCallerPermission: "inventory.operation" },
       source, correlationId: req.requestId ?? "",
       payload: { ...payload, expectedVersion: version }
-    }));
+    }, "成本已啟用，請使用履約出貨或庫存調整過帳。"));
   }
 }

@@ -166,6 +166,8 @@ async function reversalSetup(options = {}) {
         options.beforeBalances?.(state, currentProof);
         return [state.balances];
       }
+      if (sql.includes("FROM information_schema.tables")) return [[]];
+      if (sql.includes("FROM fr_schema_migrations")) return [[{ installed: 0 }]];
       return security.tx.query(sql, params);
     },
     async execute({ sql, params, state }) {
@@ -405,6 +407,8 @@ async function adjustmentSetup(options = {}) {
           .map(row => ({ ...row, expiry_date: state.lots.find(lot => lot.id === row.lot_id)?.expiry_date ?? null }))];
         return [state.balances.filter(row => params.some((_, offset) => offset % 5 === 0 && dimensionMatch(row, params, offset)))];
       }
+      if (sql.includes("FROM information_schema.tables")) return [[]];
+      if (sql.includes("FROM fr_schema_migrations")) return [[{ installed: 0 }]];
       return security.tx.query(sql, params);
     },
     async execute({ sql, params, state }) {

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, useId } from "vue";
 import { useRouter } from "vue-router";
 import { money, paymentMethodLabels, today, toUnits } from "@/components/ar/arPresentation.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
+import { formatMoney } from "@/framework/ui/numberFormat.js";
 import refunds, { REFUND_REJECTIONS } from "@/services/refunds.js";
 
 const props = defineProps({ area: { type: String, required: true }, base: { type: String, required: true } });
@@ -14,7 +15,8 @@ const refundDate = ref(today()), amount = ref(""), paymentMethod = ref(null), re
 const paymentMethods = Object.entries(paymentMethodLabels).map(([value, label]) => ({ label, value }));
 const busy = computed(() => command.isBusy());
 const pending = computed(() => command.pending());
-const formatCredit = row => `${row.number} · ${row.customerName ?? row.supplierName} · ${row.currencyCode} ${money(row.availableAmount, row.currencyDecimalPlaces)}`;
+const availableAmount = row => `${row.currencyCode} ${formatMoney(money(row.availableAmount, row.currencyDecimalPlaces))}`;
+const formatCredit = row => `${row.number} · ${row.customerName ?? row.supplierName} · ${availableAmount(row)}`;
 
 function amountRule(raw) {
   const value = (raw ?? "").trim();
@@ -101,7 +103,7 @@ onMounted(() => loadCredits());
       aria-label="貸項單頁次" class="q-mb-md" :disable="loading || busy || !!pending" @update:model-value="loadCredits" />
     <q-input v-model="refundDate" outlined type="date" :max="today()" label="退款日期 *" name="refundDate" stack-label required
       :disable="busy || !!pending" :rules="[value => !!value && value <= today() || '請輸入今日或之前的日期']" lazy-rules="ondemand" />
-    <p :id="amountHint" class="q-mb-xs">可退款金額 {{ credit ? `${credit.currencyCode} ${money(credit.availableAmount, credit.currencyDecimalPlaces)}` : "—" }}</p>
+    <p :id="amountHint" class="q-mb-xs">可退款金額 {{ credit ? availableAmount(credit) : "—" }}</p>
     <q-input v-model="amount" outlined label="退款金額 *" name="amount" inputmode="decimal" maxlength="20" required
       :aria-describedby="amountHint" :disable="busy || !!pending" :rules="[amountRule]" lazy-rules="ondemand" />
     <q-select v-model="paymentMethod" outlined label="退款方式 *" name="paymentMethod" aria-required="true" :options="paymentMethods" emit-value map-options
