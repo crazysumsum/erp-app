@@ -1,5 +1,6 @@
+import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -9,10 +10,11 @@ import { createApplication } from "../../../server/src/framework/application/cre
 import { defaultConfigurationSource } from "../../../server/src/framework/configuration/applicationConfiguration.js";
 import { formatDateForFile } from "../../../server/src/services/time/timeFormat.js";
 import { nativeDatabase } from "../../../server/test/fulfillment/nativeDatabase.js";
+import { hashPassword } from "../../../server/src/modules/user/passwordHash.js";
 import { createTestCurrency } from "../../../server/test/sales/phase1/fixtures.js";
 
 const cleanup = [];
-let app, vite, db, origin, token, fixture;
+let app, vite, db, origin, fixture;
 
 async function seed() {
   const now = Date.now();
@@ -43,18 +45,15 @@ async function seed() {
   const binId = await insert("inventory_bins", {
     warehouse_id: warehouseId, bin_code: "FLOW-BIN", normalized_code: "flow-bin", status: "ACTIVE", ...stamps
   });
-  const date = formatDateForFile(new Date(now), "Asia/Hong_Kong");
-  await insert("inventory_stock_balances", {
-    warehouse_id: warehouseId, bin_id: binId, sku_id: skuId, stock_status: "AVAILABLE", on_hand_quantity: 5, fifo_anchor_date: date, ...stamps
-  });
   const role = "synthetic-sales-flow";
   const roleId = await insert("roles", { name: role, created_at: now });
-  const userId = await insert("users", { username: role, password_hash: "synthetic-only", display_name: "Synthetic Sales Flow", ...stamps });
+  const password = randomBytes(24).toString("hex");
+  const userId = await insert("users", { username: role, password_hash: await hashPassword(password), display_name: "Synthetic Sales Flow", ...stamps });
   await db.execute("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)", [userId, roleId]);
-  const permissions = ["sales.view", "sales.mgmt", "fulfillment.view", "fulfillment.operation"];
+  const permissions = ["sales.view", "sales.mgmt", "fulfillment.view", "fulfillment.operation", "inventory.view", "inventory.adjust", "inventory.operation"];
   await db.execute(`INSERT INTO role_permissions (role_id,permission_id)
-    SELECT ?,id FROM permissions WHERE name IN (?,?,?,?)`, [roleId, ...permissions]);
-  return { customerCode, skuCode, warehouseCode, warehouseId, skuId, currency, role, userId, permissions, now };
+    SELECT ?,id FROM permissions WHERE name IN (?,?,?,?,?,?,?)`, [roleId, ...permissions]);
+  return { customerCode, skuCode, warehouseCode, warehouseId, binId, skuId, uomId, currency, role, userId, permissions, now, password };
 }
 
 test.beforeAll(async () => {
@@ -78,10 +77,6 @@ test.beforeAll(async () => {
     } },
     security: { ...source.security, cors: { ...source.security.cors, allowedOrigins: origin } }
   } });
-  const subject = String(fixture.userId);
-  token = await app.services.require("jwt").issue({ roles: [fixture.role], permissions: fixture.permissions }, {
-    subject, version: await app.services.require("tokenRevocation").currentVersion(subject), authTime: Math.floor(fixture.now / 1000)
-  });
   const { url } = await app.start();
   process.env.VITE_API_BASE_URL = url;
   vite = await createServer({ root: fileURLToPath(new URL("../..", import.meta.url)),
@@ -99,6 +94,77 @@ async function choose(page, label, code) {
   await expect(option).toBeVisible();
   await option.click();
   await expect(page.getByRole("listbox")).toBeHidden();
+}
+
+async function authorizeBrowser(page) {
+  await page.goto(origin + "/login");
+  const device = await page.evaluate(async () => {
+    const { ensureDeviceKey, exportPublicKey, deviceIdFor } = await import("/src/framework/auth/deviceKey.js");
+    const pair = await ensureDeviceKey(), publicKey = await exportPublicKey(pair);
+    return { publicKey: [...publicKey], id: await deviceIdFor(publicKey), privateExtractable: pair.privateKey.extractable };
+  });
+  expect(device.privateExtractable).toBe(false);
+  await db.execute(`INSERT INTO user_devices(user_id,device_id,public_key,status,requested_at)
+    VALUES (?,?,?,'approved',?)`, [fixture.userId, device.id, Buffer.from(device.publicKey), fixture.now]);
+  const subject = String(fixture.userId);
+  const token = await app.services.require("jwt").issue({ did: device.id, roles: [fixture.role], permissions: fixture.permissions }, {
+    subject, version: await app.services.require("tokenRevocation").currentVersion(subject), authTime: Math.floor(fixture.now / 1000)
+  });
+  await page.evaluate(async value => {
+    const { setToken } = await import("/src/framework/auth/tokenStorage.js");
+    setToken(value, 900, 3600);
+  }, token);
+}
+
+async function rejectUnpricedEntryPoints(page) {
+  const source = documentType => ({ module: "INVENTORY", documentType, documentId: randomUUID(), eventId: randomUUID() });
+  const commands = [
+    ["receipts", { source: source("RECEIPT"), skuId: fixture.skuId, warehouseId: fixture.warehouseId,
+      binId: fixture.binId, uomId: fixture.uomId, stockStatus: "AVAILABLE", quantity: 1 }],
+    ["issues", { source: source("ISSUE"), reservationId: 1, version: 1,
+      lines: [{ allocationId: 1, expectedVersion: 1, balanceId: 1, expectedBalanceVersion: 1, quantity: 1 }] }]
+  ];
+  const tables = ["inventory_stock_balances", "inventory_movements", "inventory_operation_requests", "inventory_cost_pools", "inventory_cost_entries"];
+  async function snapshot() {
+    return Promise.all(tables.map(async table => (await db.query(`SELECT * FROM ${table}`))[0]));
+  }
+  const before = await snapshot();
+  const results = await page.evaluate(async commands => {
+    const { httpClient } = await import("/src/framework/http/HttpClient.js");
+    const results = [];
+    for (const [route, body] of commands) {
+      try { await httpClient.post(`/api/v1/inventory/${route}`, { body, idempotent: true }); results.push({ posted: true }); }
+      catch (error) { results.push({ status: error.status, code: error.code }); }
+    }
+    return results;
+  }, commands);
+  expect(results).toEqual(commands.map(() => ({ status: 409, code: "INVENTORY_COST_SOURCE_MISSING" })));
+  expect(await snapshot()).toEqual(before);
+}
+
+async function addInventoryThroughAdjustment(page) {
+  await page.goto(origin + "/inventory/adjustments?action=IN");
+  await page.getByLabel("SKU Code", { exact: true }).fill(fixture.skuCode);
+  await page.getByRole("button", { name: "查找 SKU", exact: true }).click();
+  await expect(page.getByText(`${fixture.skuCode} · Synthetic Flow SKU`)).toBeVisible();
+  for (const [label, name] of [["倉庫", fixture.warehouseCode], ["庫位", "FLOW-BIN"]]) {
+    const field = page.getByLabel(label, { exact: true });
+    await field.click();
+    await page.getByRole("option", { name, exact: true }).click();
+  }
+  await page.getByLabel("數量（Base UOM）", { exact: true }).fill("5");
+  await page.getByLabel("原因說明", { exact: true }).fill("Synthetic starting stock for the browser flow");
+  const unitCost = page.getByLabel("每基本單位成本（HKD）", { exact: true });
+  await unitCost.fill("2.00001");
+  await page.getByRole("button", { name: "準備確認", exact: true }).click();
+  await expect(page.getByRole("link", { name: /最多四位小數/u })).toBeVisible();
+  await unitCost.fill("2.0000");
+  await page.getByRole("button", { name: "準備確認", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("首次每基本單位成本：HKD 2.0000")).toBeVisible();
+  await dialog.getByLabel("目前密碼（必填）", { exact: true }).fill(fixture.password);
+  await dialog.getByRole("button", { name: "確認過帳", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /已確認過帳/u })).toBeVisible();
 }
 
 async function shipConfirmedOrder(page, { db, orderId, orderNumber, skuId }) {
@@ -148,7 +214,7 @@ async function shipConfirmedOrder(page, { db, orderId, orderNumber, skuId }) {
   await expect(page.getByText("版本 2", { exact: true })).toBeVisible();
 
   await button("載入完整揀貨明細").click();
-  await expect(page.getByRole("textbox", { name: /^實揀數量：分配/u })).toHaveValue("3");
+  await expect(page.getByRole("textbox", { name: /^實揀數量：第 1 行 · /u })).toHaveValue("3");
   await button("提交確認揀貨").click();
   await button("確認揀貨").click();
   await expect(page.getByText("版本 3", { exact: true })).toBeVisible();
@@ -196,25 +262,32 @@ async function shipConfirmedOrder(page, { db, orderId, orderNumber, skuId }) {
   expect(String(issue.inventory_balance_id)).toBe(String(balance.id));
   expect(String(issue.issued_base_quantity)).toBe("3");
   expect(await onHand()).toBe("2");
+  const [journal] = await db.query(`SELECT entry_kind,quantity_delta,value_delta_hkd,pool_quantity_after,pool_value_after_hkd
+    FROM inventory_cost_entries WHERE sku_id=? ORDER BY id`, [skuId]);
+  expect(journal.map(row => Object.values(row).map(String))).toEqual([
+    ["ADJUSTMENT_IN", "5", "10.0000", "5", "10.0000"], ["ISSUE", "-3", "-6.0000", "2", "4.0000"]
+  ]);
 }
 
-test("A quoted order is reserved, picked and shipped through the browser", async ({ page }) => {
-  const errors = [];
+test("A quoted order ships stock sourced solely from a costed adjustment", async ({ page }) => {
+  const errors = [], refused = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => {
-    if (message.type() === "error" || message.text().startsWith("[Vue warn]")) errors.push(message.text());
+    if ((message.type() === "error" || message.text().startsWith("[Vue warn]")) &&
+        !/^Failed to load resource: the server responded with a status of 409/u.test(message.text())) errors.push(message.text());
   });
   page.on("requestfailed", request => {
     if (request.failure()?.errorText !== "net::ERR_ABORTED") errors.push(`${request.method()} ${new URL(request.url()).pathname}`);
   });
   page.on("response", response => {
-    if (response.status() >= 400) errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
+    const path = new URL(response.url()).pathname;
+    if (response.status() === 409 && ["/api/v1/inventory/receipts", "/api/v1/inventory/issues"].includes(path)) refused.push(path);
+    else if (response.status() >= 400) errors.push(`${response.status()} ${path}`);
   });
-  await page.goto(origin + "/login");
-  await page.evaluate(async value => {
-    const { setToken } = await import("/src/framework/auth/tokenStorage.js");
-    setToken(value, 900, 3600);
-  }, token);
+  await authorizeBrowser(page);
+  await rejectUnpricedEntryPoints(page);
+  expect(refused).toEqual(["/api/v1/inventory/receipts", "/api/v1/inventory/issues"]);
+  await addInventoryThroughAdjustment(page);
 
   await page.goto(origin + "/sales/quotations");
   await page.getByRole("link", { name: "新增報價", exact: true }).click();

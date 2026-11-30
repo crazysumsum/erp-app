@@ -17,11 +17,11 @@ function ids(values = [], label) {
   return [...new Set(values.map((value) => id(value, label)))].sort((left, right) => left - right);
 }
 
-function text(value, label) {
-  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 100 ||
-      inventoryStringHasInvalidCharacters(value)) {
-    throw new TypeError(`Invalid Inventory ${label}`);
+function lotLockKey(value) {
+  if (typeof value !== "string" || value.length === 0 || inventoryStringHasInvalidCharacters(value)) {
+    throw new TypeError("Invalid Inventory normalized lot number");
   }
+  if ([...value].length > 100) throw inventoryError("INVENTORY_INPUT_INVALID", { field: "lotNumber" });
   return value;
 }
 
@@ -61,7 +61,7 @@ function lotRows(values) {
     values,
     (value) => ({
       skuId: id(value?.skuId, "lot SKU id"),
-      normalizedLotNumber: text(value?.normalizedLotNumber, "normalized lot number")
+      normalizedLotNumber: lotLockKey(value?.normalizedLotNumber)
     }),
     (left, right) => left.skuId - right.skuId ||
       compareText(left.normalizedLotNumber, right.normalizedLotNumber),

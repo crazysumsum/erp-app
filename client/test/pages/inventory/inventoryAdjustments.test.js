@@ -180,6 +180,18 @@ describe("TASK033 high-risk form and confirmation", () => {
     const wrapper = await form("REVERSAL", 21); await input(wrapper, "原因說明").find("textarea").setValue("整組資料核對沖銷"); await prepare(wrapper);
     expect(wrapper.emitted("review")).toBeUndefined(); expect(wrapper.text()).toContain("異動組不完整");
   });
+  it("shows the affected SKU and first-cost instruction when Adjustment rejects missing unit cost", async () => {
+    inventory.postAdjustment.mockRejectedValueOnce(Object.assign(new Error("庫存輸入資料不正確"), {
+      status: 400,
+      code: "INVENTORY_INPUT_INVALID",
+      details: { field: "unitCostHkd", skuId: SKU.skuId, skuCode: SKU.skuCode }
+    }));
+    const { wrapper, body } = await openPage();
+    await review(wrapper);
+    await confirm(body);
+    expect(wrapper.text()).toContain(`SKU ${SKU.skuCode}：請填寫有效的首次每基本單位成本（HKD）`);
+    expect(inventory.postAdjustment).toHaveBeenCalledTimes(1);
+  });
   it("UI033-CONFIRM-SECRETS clears native password immediately, never emits it, and clears cancel/hide/disable", async () => {
     const { default: Dialog } = await component("InventoryHighRiskDialog");
     const execute = vi.fn().mockResolvedValue(undefined);

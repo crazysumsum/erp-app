@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "decision": "Inventory costing follow-up 3a3cb06e, 5bd8c816, 2af1f0f5 and 5986a29e. TL Required R3 586c53c5 and PM 3e4ff70f apply Sam’s recorded functional admission suspension through go-live. PM 25dadc03 approved one routine BT-M3 Adjustment boundary case. It uses the existing in-memory handler fixture and two synthetic lot strings (100 and 101 code points). No job, worker or timeout change.",
+  "purpose": "Prevent quantity-changing adjustment, stocktake and adjustment reversal from leaving shipped inventory without cost or cost quantity out of sync.",
+  "data": "Existing local adjustment and reversal evidence retains its original workload. Routine CI adds one native case with one synthetic actor/device, one SKU, one warehouse and two bins, one positive adjustment, one full reversal, and one two-line gain/loss stocktake. A handler unit case covers the two legacy endpoints with installed costing.",
+  "concurrency": "Serial transactions and assertions, one owned schema. Existing shard concurrency, workers and deadlines are unchanged.",
+  "repetitions": "One execution per registered routine case on the existing discovery path. Existing opt-in suites remain opt-in.",
+  "thresholds": "Exact cost rows, original reversal value/link, physical/pool quantity and value agreement after each operation, plus HTTP 409 before any write for both legacy handlers. Existing local 400, stale snapshot and replay assertions remain unchanged.",
+  "trigger": "Routine native and unit discovery on the current functional CI workflow, with the native case using DB_INTEGRATION_TESTS. No new job, schedule, browser workload or capacity.",
+  "cost": "New native case measured at 0.34–0.37 seconds locally including fixture DDL. Handler case was below 1 ms. Existing CI jobs are reused; critical-path impact is estimated under one second and has not been measured in CI.",
+  "files": [
+    {
+      "path": "server/test/inventoryPostingService.test.js",
+      "mode": "100644",
+      "blob": "c9f5ab4a4f3ac1c42d10084c2e872bf327fc4368",
+      "kind": "functional",
+      "cases": [
+        "ADJ031 and REV032 disabled-cost fixtures recognize the production installation probe"
+      ]
+    },
+    {
+      "path": "server/test/integration/inventoryMovement.integration.test.js",
+      "mode": "100644",
+      "blob": "0af02b07017254e10e6465be5cc134998bc9b635",
+      "kind": "functional",
+      "cases": [
+        "Costed Adjustment requires a first price, posts pool and last known costs, and reverses at original cost"
+      ]
+    },
+    {
+      "path": "server/test/inventoryPostingHandlers.test.js",
+      "mode": "100644",
+      "blob": "3ebc5639b20b37e60284e3b4907dbb6558f547fd",
+      "kind": "functional",
+      "cases": [
+        "TASK-014 Receipt handler maps trusted actor and source into a fixed command context",
+        "TASK-023 direct Issue HTTP path uses Inventory operation, not Fulfillment internal permission",
+        "Costed Inventory rejects direct receipts and issues before any write",
+        "Adjustment validates the Unicode lot limit before locking and preserves its field error"
+      ]
+    },
+    {
+      "path": "server/test/integration/inventoryCostVariance.integration.test.js",
+      "mode": "100644",
+      "blob": "6d1e24d52af89dcc963cad1bc9e464e8f5910576",
+      "kind": "functional",
+      "cases": [
+        "Inventory adjustment, reversal and Stocktake keep cost records aligned with physical stock"
+      ]
+    },
+    {
+      "path": "server/test/fulfillment/nativeDatabase.js",
+      "mode": "100644",
+      "blob": "a82da8730da1fbd09396b118f6815fbc6a8a705e",
+      "kind": "functional",
+      "cases": [
+        "Unchanged owned-database setup and cleanup for the routine costing case"
+      ]
+    },
+    {
+      "path": "server/test-support/inventoryFixtures.js",
+      "mode": "100644",
+      "blob": "df1d6f31623bb281fbd9a65e31504c4ce57b3d7d",
+      "kind": "functional",
+      "cases": [
+        "Unchanged Inventory command builder for the routine costing case"
+      ]
+    }
+  ]
+}

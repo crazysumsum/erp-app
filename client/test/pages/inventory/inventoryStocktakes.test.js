@@ -466,6 +466,49 @@ describe("TASK040 workflow review, field discovery and strong confirmation", () 
     input.closest("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await flushPromises();
     expect(httpClient.post).toHaveBeenCalledTimes(1); expect(document.body.querySelector('input[type="password"]')?.value || "").toBe("");
   });
+  it("Stocktake replaces a missing-cost intent with a signed Post using a new key and the operator's price", async () => {
+    const ready = { ...HEADER, status: "READY_TO_POST", varianceStage: "FROZEN" };
+    apiFixture(ready);
+    const { wrapper } = await openPage(["inventory.view", "inventory.adjust"]);
+    const { default: Wizard } = await component("StocktakeWizard");
+    const wizard = wrapper.findComponent(Wizard), documentBody = new DOMWrapper(document.body);
+    const submit = async () => {
+      await button(documentBody, "確認原因並輸入密碼").trigger("click"); await flushPromises();
+      const input = document.body.querySelector('input[type="password"]');
+      input.value = "fresh-password";
+      input.closest("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await flushPromises();
+    };
+    const post = { ...result, version: 3, status: "POSTED", movementGroupId: "12345678-1234-1234-1234-123456789abc" };
+    httpClient.post.mockRejectedValueOnce(Object.assign(new Error("cost missing"), {
+      status: 400, code: "INVENTORY_INPUT_INVALID", details: { field: "unitCostHkd", lineId: 3, skuId: 2, skuCode: "FIRST-COST" }
+    })).mockResolvedValueOnce(post);
+    await button(wrapper, "準備 Post").trigger("click"); await flushPromises();
+    await field(wizard, "Post／Cancel 原因").find("textarea").setValue("盤點實物對帳");
+    await submit();
+    expect(httpClient.post).toHaveBeenCalledTimes(1);
+    expect(button(documentBody, "確認原因並輸入密碼").attributes("disabled")).toBeDefined();
+    const cost = field(wizard, "FIRST-COST 每基本單位成本（HKD）").find("input");
+    expect(cost.attributes("disabled")).toBeUndefined();
+    await cost.setValue("3.1250");
+    expect(sessionStorage.getItem(key)).not.toMatch(/3\.1250|unitCosts|fresh-password/u);
+    expect(httpClient.post).toHaveBeenCalledTimes(1);
+
+    const read = httpClient.get.getMockImplementation();
+    httpClient.get.mockImplementation((path, options) => path.endsWith("/by-source") ? Promise.resolve(null) : read(path, options));
+    await button(documentBody, "核對原結果並準備補成本").trigger("click"); await flushPromises();
+    expect(cost.element.value).toBe("3.1250");
+    await submit();
+    expect(httpClient.post).toHaveBeenCalledTimes(2);
+    const [[, first], [path, next]] = httpClient.post.mock.calls;
+    expect(path).toBe("/api/v1/inventory/stocktakes/7/post");
+    expect(first.body.unitCosts).toBeUndefined();
+    expect(next.body.unitCosts).toEqual([{ lineId: 3, unitCostHkd: "3.1250" }]);
+    expect(next.idempotencyKey).not.toBe(first.idempotencyKey);
+    expect(next.body.source.eventId).not.toBe(first.body.source.eventId);
+    expect(next.signed).toBe(true);
+    expect(sessionStorage.getItem(key)).toBeNull();
+  });
   it("ST040-C18 Cancel is password-only with 取消盤點 label; existing confirmation default remains 確認過帳", async () => {
     const { wrapper } = await openPage(); await button(wrapper, "準備 Cancel").trigger("click"); await flushPromises();
     const { default: Wizard } = await component("StocktakeWizard"); const wizard = wrapper.findComponent(Wizard);

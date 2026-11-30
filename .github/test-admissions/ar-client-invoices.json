@@ -47,7 +47,7 @@
     {
       "path": "client/test/pages/ar/arInvoiceCreatePage.test.js",
       "mode": "100644",
-      "blob": "517fdf2173b6e9ab27525f140fc8a20509e648fb",
+      "blob": "17d94b3c13cf3a37539f3bc4c7d273ca5cb4f0b6",
       "kind": "functional",
       "cases": [
         "要 ar.view、ar.invoice.mgmt 同 fulfillment.view；只搜 SHIPPED，再問邊啲已開票",
@@ -67,13 +67,13 @@
     {
       "path": "client/src/pages/ar/ArInvoiceDetailPage.vue",
       "mode": "100644",
-      "blob": "ec415c89f80935162ae6ae92a6741e8ac887a107",
+      "blob": "bcea6a70739f02e270ec24c77913066dfa80bf3c",
       "kind": "support"
     },
     {
       "path": "client/src/pages/ar/ArInvoiceCreatePage.vue",
       "mode": "100644",
-      "blob": "c4c8ad77498841512d85facb305cde5d15da2dc2",
+      "blob": "4fe1ce3c2c212fcef5512aedaa2fce151bd097e6",
       "kind": "support"
     },
     {
@@ -122,6 +122,12 @@
       "path": "client/src/components/ar/ArInvoicePrintSheet.vue",
       "mode": "100644",
       "blob": "644b44dd8a31c2ec2e1c4b0e04001468765c621d",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/ar/ArCustomerFilter.vue",
+      "mode": "100644",
+      "blob": "d2482a5f2b534b8e734d6dc7daffbc65112c3e64",
       "kind": "support"
     }
   ]
