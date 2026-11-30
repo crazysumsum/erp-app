@@ -72,7 +72,7 @@ async function* decodeUtf8(source, maxBytes) {
     }
     yield decoder.decode();
   } catch (error) {
-    if (error.code === "CSV_FILE_TOO_LARGE") throw error;
+    if (error.code === "CSV_FILE_TOO_LARGE" || error.code === "SOURCE_FILE_UNAVAILABLE") throw error;
     throw Object.assign(new Error("Customer import source is not valid UTF-8"), { code: "CSV_UTF8_INVALID" });
   }
 }
@@ -120,6 +120,7 @@ async function readCsv(source, { maxRows, maxBytes, batchSize, onBatch }) {
   } catch (error) {
     try { await completed; } catch { /* preserve the first safe classification */ }
     if (callbackError) throw callbackError;
+    if (error.code === "SOURCE_FILE_UNAVAILABLE") throw error;
     if (error.code === "CSV_FILE_TOO_LARGE") return jobError("CSV_FILE_TOO_LARGE", "CSV 檔案超過大小上限");
     if (error.code === "CSV_UTF8_INVALID") return jobError("CSV_UTF8_INVALID", "CSV 必須使用有效 UTF-8 編碼");
     return jobError("CSV_MALFORMED", "CSV 格式不符合 RFC 4180");
