@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX plan B on 2026-11-27. PM dcfcfd7e assigned these display changes and authorized updating existing text assertions. This proposal requires independent review and CI administrator registration. TL 5cf940d2 requested automated financial display checks. PM 080004c3 approved their inclusion and the dialog and 404 copy changes.",
+  "decision": "Sam approved UI/UX plan B on 2026-11-27. PM dcfcfd7e assigned these display changes and authorized updating existing text assertions. This proposal requires independent review and CI administrator registration. TL 5cf940d2 requested automated financial display checks. PM 080004c3 approved their inclusion and the dialog and 404 copy changes. PM e336ea11 assigned Item X-8 alignment to f70077ac. Renew only the Item display or selector pins below for that change under the 2026-11-24 functional test decision.",
   "purpose": "Update expectations for Traditional Chinese labels, role and device wording and shared table pagination. Pin the affected test inputs.",
   "data": "Existing UI fixtures remain the same. Five new Vitest cases use inline decimal strings only.",
   "concurrency": "Existing worker configuration and request concurrency.",
@@ -49,7 +49,7 @@
     {
       "path": "client/e2e/item-management/item-management.spec.js",
       "mode": "100644",
-      "blob": "afe7f8811a1483b12dc360cefde5837863bc79a2",
+      "blob": "31fb26e5be9f909b6c432e8928e5d2c9edf2c43f",
       "kind": "functional",
       "cases": [
         "UAT-001 search state survives refresh and empty results remain usable"
