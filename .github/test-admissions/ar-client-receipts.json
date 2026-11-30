@@ -66,6 +66,12 @@
       "mode": "100644",
       "blob": "7a316b67a3a5b1d02f34ce3c057aaf9985e6867a",
       "kind": "support"
+    },
+    {
+      "path": "client/src/framework/ui/ReferencePicker.vue",
+      "mode": "100644",
+      "blob": "7b51ec68ba53ac755ec33addf2d7bf9839e32185",
+      "kind": "support"
     }
   ]
 }
