@@ -1,14 +1,25 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator.",
-  "purpose": "Bind the reviewed Sales M-S1 and M-S2 display changes on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and product source ca3651e3103962af1cc706f4efd49695ccc00be4. Retain all stored decimal digits and verify that displayed quotation print line amounts sum to its displayed total.",
-  "data": "Zero new or removed cases. Existing fixture inputs and volumes are identical. Twelve existing cases receive reviewed text expectations or the additive check that 25 existing printed lines reconcile exactly to the displayed total. Customer and warehouse reference search is outside this candidate.",
+  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator. TL f443de08 and PM 29cfca62 required matching the new Backorder dialog text in all three existing TC-027 cases and running both Sales client test directories in both timezones.",
+  "purpose": "Bind the reviewed Sales M-S1 and M-S2 display changes on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and product source 27491d73a66efcce5c63bff62c35de58ed6661e3. Retain all stored decimal digits and verify that displayed quotation print line amounts sum to its displayed total. Match the localized Backorder dialog button and deferred-allocation explanation in existing cases.",
+  "data": "Zero new or removed cases. Existing fixture inputs and volumes are identical. Fifteen existing cases receive reviewed text expectations or the additive check that 25 existing printed lines reconcile exactly to the displayed total. Customer and warehouse reference search is outside this candidate.",
   "concurrency": "Existing client test workers and existing functional CI configuration.",
   "repetitions": "Existing functional discovery. No new runs, jobs or retry policy.",
   "thresholds": "Existing business, permission, calculation, and browser assertions and coverage floors apply. The unchanged summary case checks 6.6667 exactly. The quotation print case checks the displayed line sum in ten-thousandths.",
   "trigger": "Existing functional CI after the PM opens the reviewed PR and the trusted administrator registers this receipt. No workflow edits or manual dispatch.",
   "cost": "Zero added cases or infrastructure. One synchronous sum of 25 values already rendered by an existing client case. Resulting CI duration and billed cost have not been measured.",
   "files": [
+    {
+      "path": "client/test/components/sales/salesBackorderDialog.test.js",
+      "mode": "100644",
+      "blob": "1029ff02124a78b1f09caf0535aa566e4ed35800",
+      "kind": "functional",
+      "cases": [
+        "TC-027 explains scope FIFO and emits acceptance without an allocation claim",
+        "TC-027 failed wake keeps one intent for explicit retry and leaves business quantities untouched",
+        "TC-027 actor change and unmount abort pending request and ignore late acceptance"
+      ]
+    },
     {
       "path": "client/test/pages/sales/quotationPrint.test.js",
       "mode": "100644",
