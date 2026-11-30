@@ -343,8 +343,9 @@ test("@uat UAT-007 a VIEWER searches, filters, sorts and pages accurately, witho
   await expect(page.getByText(/共 23 列/u)).toBeVisible();
   await page.getByRole("checkbox", { name: "包括已封存" }).click();
 
-  await page.getByRole("columnheader", { name: /Code/u }).first().click();
-  await page.getByRole("columnheader", { name: /Code/u }).first().click();
+  const supplierCodeHeader = page.getByRole("columnheader", { name: "供應商代碼", exact: true });
+  await supplierCodeHeader.click();
+  await supplierCodeHeader.click();
   await expect(page.locator("tbody tr").first()).toContainText(`${tag}-21`);
   await page.getByRole("button", { name: /next page|下一頁/iu }).or(page.locator("button[aria-label*='next' i]")).first().click();
   await expect(page.locator("tbody tr").first()).toContainText(`${tag}-01`);
