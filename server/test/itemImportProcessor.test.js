@@ -252,22 +252,31 @@ test("defaultTrackingPolicy 唔識嘅值：TRACKING_POLICY_INVALID；空白預�
   assert.equal(blank.rows[0].normalizedPayload.defaultTrackingPolicy, "none");
 });
 
-test("suggestedPriceAmount 格式錯誤：SUGGESTED_PRICE_INVALID；空白視為未提供", async () => {
-  const invalid = await parseAndValidateCsv({
-    csvText: csvFrom([createRow({ suggestedPriceAmount: "12.3" })]),
+test("CUT-01 CSV 建議零售價接受 0 至 4 位小數，並保留精確值和格式限制", async () => {
+  const validInputs = [
+    ["12", "12.0000"], ["12.3", "12.3000"], ["12.50", "12.5000"],
+    ["12.345", "12.3450"], ["128.0000", "128.0000"], ["", null],
+    ["999999999999999.9999", "999999999999999.9999"]
+  ];
+  const invalidInputs = ["12.30001", "1234567890123456", "-12", "1,234.50", "1e3", "12."];
+  const result = await parseAndValidateCsv({
+    csvText: csvFrom([...validInputs.map(([input]) => input), ...invalidInputs].map((suggestedPriceAmount, index) =>
+      createRow({ skuCode: `CUT-PRICE-${index}`, suggestedPriceAmount })
+    )),
     mode: "create_only",
     connection: baseConnection(),
     maxRows: 100
   });
-  assert.ok(invalid.rows[0].errors.some((e) => e.code === "SUGGESTED_PRICE_INVALID"));
 
-  const valid = await parseAndValidateCsv({
-    csvText: csvFrom([createRow({ suggestedPriceAmount: "128.0000" })]),
-    mode: "create_only",
-    connection: baseConnection(),
-    maxRows: 100
+  validInputs.forEach(([input, expected], index) => {
+    const row = result.rows[index];
+    assert.equal(row.status, "valid", input);
+    assert.equal(row.normalizedPayload.suggestedPriceAmount, expected, input);
   });
-  assert.equal(valid.rows[0].normalizedPayload.suggestedPriceAmount, "128.0000");
+  for (const row of result.rows.slice(validInputs.length)) {
+    assert.equal(row.status, "invalid");
+    assert.ok(row.errors.some((error) => error.code === "SUGGESTED_PRICE_INVALID"));
+  }
 });
 
 test("purchasable／sellable 只接受 true／false 字面值；空白預設 true", async () => {

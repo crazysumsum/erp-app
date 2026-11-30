@@ -605,7 +605,7 @@ test("TC-009 Confirm＋execution 全流程：create-only job 完成後真係建�
   const { url } = await application.start();
   const names = await seedCatalogNames(db, catalog);
   const csvText = csvFrom([
-    { skuCode, skuName: "全流程測試商品", itemName: "全流程測試 Item", suggestedPriceAmount: "99.0000", ...names }
+    { skuCode, skuName: "全流程測試商品", itemName: "全流程測試 Item", suggestedPriceAmount: "99.00", ...names }
   ]);
 
   const uploaded = await uploadCsv(`${url}/api/v1/item-imports/upload`, token, { csvText, mode: "create_only" });
