@@ -386,3 +386,38 @@ test("TASK-023 direct Issue HTTP path uses Inventory operation, not Fulfillment 
   assert.deepEqual(received.payload, { reservationId: 7, expectedVersion: 5, lines });
   assert.deepEqual(received.source, source);
 });
+
+test("Costed Inventory rejects direct receipts and issues before any write", async () => {
+  const database = {
+    query() { assert.fail("Legacy route must use its transaction"); },
+    async withTransaction(work) {
+      return work({
+        async query(sql) {
+          if (sql.includes("FROM information_schema.tables")) {
+            return [[{ table_name: "inventory_cost_entries", engine: "InnoDB" },
+              { table_name: "inventory_cost_pools", engine: "InnoDB" }]];
+          }
+          assert.match(sql, /FROM fr_schema_migrations/u);
+          return [[{ installed: 1 }]];
+        },
+        execute() { assert.fail("Legacy route must not write when costing is installed"); }
+      });
+    }
+  };
+  for (const [Handler, method, body] of [
+    [PostInventoryReceiptHandler, "postReceiptInTransaction", { skuId: 12, quantity: 2, uomId: 8, warehouseId: 2, binId: 35, stockStatus: "AVAILABLE" }],
+    [PostInventoryIssueHandler, "postIssueInTransaction", { reservationId: 7, version: 5, lines: [{ allocationId: 8, expectedVersion: 1, balanceId: 4, expectedBalanceVersion: 2, quantity: 1 }] }]
+  ]) {
+    const handler = new Handler({ require(name) {
+      if (name === "mysqldatabase") return database;
+      if (name === "logging") return { logger: { error() {} } };
+      if (name === "time") return { nowMs: () => 1, fileDate: () => "2026-10-21" };
+      throw new Error(name);
+    } });
+    handler.inventory[method] = () => assert.fail("Legacy posting service must not be called when costing is installed");
+    await assert.rejects(handler.execute({
+      auth: { claims: { sub: "7", roles: ["warehouse-operator"], permissions: ["inventory.view", "inventory.operation"] } },
+      input: { body: { ...body, source: { module: "INVENTORY", documentType: "LEGACY", documentId: "synthetic", eventId: "synthetic" } } }
+    }), { code: "INVENTORY_COST_SOURCE_MISSING", statusCode: 409 });
+  }
+});
