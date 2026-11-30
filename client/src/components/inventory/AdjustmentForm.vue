@@ -9,6 +9,7 @@ const code = ref(""), sku = ref(null), warehouses = ref([]), bins = ref([]), lot
 const warehouseId = ref(null), binId = ref(null), stockStatus = ref("AVAILABLE"), sourceBalanceId = ref(null);
 const lotMode = ref("EXISTING"), lotId = ref(null), lotNumber = ref(""), expiryDate = ref(""), manufactureDate = ref("");
 const destinationStatus = ref("QUARANTINED"), quantity = ref(""), reasonCategory = ref("DATA_CORRECTION"), reasonText = ref("");
+const unitCostHkd = ref("");
 const error = ref(""), errorField = ref(""), errorSummary = ref(null), loading = ref(false), lookupLoading = ref(false), selectorLoading = ref(false);
 let generation = 0, lookupGeneration = 0, live = true;
 const positive = value => Number.isSafeInteger(value) && value > 0;
@@ -165,9 +166,11 @@ async function prepare() {
         const target = { warehouse: { warehouseId: warehouseId.value, code: warehouses.value.find(row => row.id === warehouseId.value).code },
           bin: { binId: binId.value, code: bins.value.find(row => row.id === binId.value).code }, sku: { skuId: sku.value.skuId, code: sku.value.skuCode, name: sku.value.skuName },
           lot: chosenLot ? { ...chosenLot, number: lotFields.lotNumber } : null, stockStatus: stockStatus.value, baseUom: sku.value.baseUom };
+        const cost = unitCostHkd.value.trim();
+        if (cost && !/^\d{1,15}(?:\.\d{1,4})?$/u.test(cost)) invalid("請輸入非負港幣金額，最多四位小數。", "unit-cost");
         const current = await targetBucket(target, newLot);
         body = { ...common, direction: "IN", warehouseId: warehouseId.value, binId: binId.value, skuId: sku.value.skuId,
-          stockStatus: stockStatus.value, expectedBalanceVersion: current?.version ?? null, reasonCategory: reasonCategory.value, ...lotFields };
+          stockStatus: stockStatus.value, expectedBalanceVersion: current?.version ?? null, reasonCategory: reasonCategory.value, ...lotFields, ...(cost ? { unitCostHkd: cost } : {}) };
         legs = [{ bucket: current ?? { ...target, onHand: 0, allocated: 0, bucketFree: 0, version: null }, direction: "IN", quantity: amount }];
       } else if (["OUT", "STATUS_TRANSFER"].includes(props.action)) {
         const selected = buckets.value.find(row => row.balanceId === sourceBalanceId.value); if (!selected) invalid("請載入並選擇來源庫存 bucket。");
@@ -191,15 +194,15 @@ async function prepare() {
     }
     const reserved = await summaries(legs);
     if (live && own === generation && !props.disabled) emit("review", { action: props.action, movementId: props.action === "REVERSAL" ? props.movementId : undefined,
-      body, preview: { legs, summaries: reserved, reasonText: reason, reasonCategory: body.reasonCategory } });
+      body, preview: { legs, summaries: reserved, reasonText: reason, reasonCategory: body.reasonCategory, unitCostHkd: body.unitCostHkd } });
   } catch (cause) { if (live && own === generation) await showError(cause); }
   finally { if (live) loading.value = false; }
 }
-watch(code, () => { lookupGeneration++; lookupLoading.value = false; sku.value = null; lots.value = []; lotId.value = null; buckets.value = []; sourceBalanceId.value = null; });
+watch(code, () => { unitCostHkd.value = ""; lookupGeneration++; lookupLoading.value = false; sku.value = null; lots.value = []; lotId.value = null; buckets.value = []; sourceBalanceId.value = null; });
 watch(warehouseId, loadBins);
 watch([sku, binId], () => { buckets.value = []; sourceBalanceId.value = null; });
 watch([code, sku, warehouseId, binId, stockStatus, lotMode, lotId, lotNumber, expiryDate, manufactureDate, sourceBalanceId,
-  destinationStatus, quantity, reasonText, reasonCategory, () => props.action, () => props.movementId, () => props.disabled], () => { generation++; }, { flush: "sync" });
+  destinationStatus, quantity, unitCostHkd, reasonText, reasonCategory, () => props.action, () => props.movementId, () => props.disabled], () => { generation++; }, { flush: "sync" });
 onMounted(() => { if (props.action !== "REVERSAL") loadWarehouses(); });
 onUnmounted(() => { live = false; generation++; lookupGeneration++; });
 </script>
@@ -238,6 +241,10 @@ onUnmounted(() => { live = false; generation++; lookupGeneration++; });
         <q-input id="inventory-adjustment-quantity" class="col-12" v-model="quantity" outlined dense inputmode="numeric" label="數量（Base UOM）" :disable="disabled || loading" :error="errorField === 'quantity' && !!error" :error-message="error" hint="只接受安全正整數；本期 UI 不做 Pack 換算。" />
       </div>
       <p v-else>整組沖銷 Movement {{ movementId }}：準備確認時重新讀取原組及所有目前 bucket；不使用歷史版本、不重建 bucket。</p>
+      <q-input v-if="action === 'IN'" id="inventory-adjustment-unit-cost" class="q-mt-md" name="unitCostHkd"
+        v-model="unitCostHkd" inputmode="decimal" maxlength="20" outlined dense label="每基本單位成本（HKD）"
+        :disable="disabled || loading" :error="errorField === 'unit-cost' && !!error" :error-message="error"
+        hint="只在此 SKU 從未有成本紀錄時使用並必填。最多四位小數。" />
       <q-select v-if="action === 'IN' || action === 'OUT'" class="q-mt-md" v-model="reasonCategory" :options="categories" outlined dense label="原因分類" :disable="disabled || loading" />
       <q-input id="inventory-adjustment-reason" class="q-mt-md" v-model="reasonText" type="textarea" outlined label="原因說明" :disable="disabled || loading" :error="errorField === 'reason' && !!error" :error-message="error" hint="必填，最多 500 UTF-8 bytes；OTHER 至少 10 個非空白字元。" />
       <q-btn id="inventory-adjustment-review" class="q-mt-md" color="primary" type="submit" label="準備確認" :disable="disabled || loading || lookupLoading" :loading="loading" />

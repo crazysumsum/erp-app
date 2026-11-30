@@ -152,6 +152,8 @@ function fixture(initial = data(101), options = {}) {
       if (sql.includes("FROM user_roles")) return [[{ role_id: 1, name: "counter" }]];
       if (sql.includes("FROM role_permissions")) return [(options.permissions ?? permissions).map(name => ({ name }))];
       if (sql.includes("FROM user_devices")) return [[{ ...binding, ...options.device }]];
+      if (sql.includes("FROM information_schema.tables")) return [[]];
+      if (sql.includes("FROM fr_schema_migrations")) return [[{ installed: 0 }]];
       if (sql.includes("FROM fr_token_versions")) return [[{ version: options.tokenVersion ?? 0 }]];
       const table = /\bFROM\s+(\w+)/iu.exec(sql)?.[1], key = tableState[table];
       assert.ok(key, `Unknown query table: ${sql}`);
@@ -495,9 +497,20 @@ test("ST041-PB16 N=101 and N=1001 SQL cost is per chunk and a per-row mutation e
     assert.deepEqual(f.stats.availableReads.flat(), Array.from({ length: size }, (_, i) => 12 + i));
     assert.equal(f.stats.balanceWrites, chunks); assert.equal(f.stats.lineWrites, chunks); assert.equal(f.stats.movementReads, chunks);
     assert.equal(f.stats.auditWrites, chunks + 1); assert.equal(insertSizes(f, "movements").length, chunks);
-    // Two current-auth passes (10), fixed discovery/claim/header/receipt/lock SQL (13),
-    // then AVAILABLE + Balance + Movement INSERT/read + line + Audit (6) per chunk.
-    assert.ok(calls.length <= 23 + chunks * 6, `${calls.length} SQL calls at N=${size}; old per-row path exceeds ${23 + chunks * 6}`);
+    const installationChecks = [
+      { method: "query", sql: "SELECT table_name AS table_name, engine AS engine FROM information_schema.tables\n      WHERE table_schema = DATABASE() AND table_name IN (?,?) ORDER BY table_name", params: ["inventory_cost_entries", "inventory_cost_pools"] },
+      { method: "query", sql: "SELECT EXISTS(SELECT 1 FROM fr_schema_migrations WHERE name = ?) AS installed", params: ["migrations/0130_create_inventory_cost.js"] }
+    ];
+    const checks = calls.filter(call => installationChecks.some(check => check.sql === call.sql));
+    assert.deepEqual(checks, installationChecks, "Exactly one of each costing installation read");
+    const lastLockedAuth = calls.findLastIndex(call => call.sql === "SELECT version FROM fr_token_versions WHERE subject = ? FOR SHARE");
+    assert.ok(lastLockedAuth >= 0);
+    assert.deepEqual(calls.slice(lastLockedAuth + 1, lastLockedAuth + 3), installationChecks);
+    assert.match(calls[lastLockedAuth + 3].sql, /^UPDATE inventory_operation_requests SET actor_user_id = /u);
+    // Two auth checks (10), fixed business SQL (13), and six calls per chunk.
+    // Only the two exact once-per-command installation checks above are excluded.
+    const businessCalls = calls.length - checks.length;
+    assert.ok(businessCalls <= 23 + chunks * 6, `${businessCalls} business SQL calls at N=${size}; old per-row path exceeds ${23 + chunks * 6}`);
     assert.equal(calls.some(call => /MAX\s*\(\s*id\s*\)/iu.test(call.sql)), false);
     assert.ok(calls.every(call => call.params.length <= 3200));
     } catch (error) { failures.push(Object.assign(error, { fixtureSize: size })); }

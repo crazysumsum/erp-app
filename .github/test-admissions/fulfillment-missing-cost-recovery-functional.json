@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "decision": "Sam's 2026-11-24 extension 「延續到上線」 in AGENTS.md (#395) applies to ordinary functional cases. PM fff72cf2 and TL 419f7efc scoped the independent Fulfillment cost-source correction and one bounded regression. The CI administrator independently verifies and registers this receipt.",
+  "purpose": "Prove that the Inventory owner's typed missing-cost rejection ends the same Shipment event through the real fenced Recovery transaction, safely logs the code and correlation ID, and preserves replay and business state.",
+  "data": "One synthetic Sales order, one SKU, one Shipment with one line, one Inventory Reservation of five units and one Inventory Allocation with three picked units. Existing fixtures are unchanged. The new scenario injects one typed owner rejection and asserts there is no Shipment issue or surviving Inventory or Sales operation.",
+  "concurrency": "One scheduler invocation and one rejected posting attempt. Existing functional runner and shards are unchanged.",
+  "repetitions": "One new isolated native functional case per applicable CI run. Local counterexample and two-time-zone browser runs are outside CI discovery. Existing Recovery test file is byte-for-byte unchanged.",
+  "thresholds": "The original operation is FAILED with INVENTORY_COST_SOURCE_MISSING and replays the same HTTP 409 business failure. The Shipment is DRAFT, no business effects survive, and only code and correlation ID reach the error log context. Keep existing assertions, coverage and the 20-second transaction limit.",
+  "trigger": "Existing ordinary PR, main and scheduled functional CI. No new job, trigger, capacity case or browser discovery.",
+  "cost": "The new native case took 2.8 to 3.4 seconds locally. Hosted shard and critical-path increment are unmeasured.",
+  "files": [
+    {
+      "path": "server/test/integration/shipmentMissingCostRecovery.integration.test.js",
+      "mode": "100644",
+      "blob": "1a78247a4b01f12a270a36f8cb01fc45e13a5477",
+      "kind": "functional",
+      "cases": [
+        "RECOVERY-COST-SOURCE: missing Inventory cost ends the original event after rollback"
+      ]
+    }
+  ]
+}
