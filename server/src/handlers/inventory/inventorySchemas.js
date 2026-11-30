@@ -217,7 +217,9 @@ const EXPECTED_ABSENT = Object.freeze({ type: ["integer", "null"], minimum: 1, m
 const ADJUSTMENT_REASON = Object.freeze({ type: "string", enum: [...INVENTORY_ADJUSTMENT_REASON_CATEGORIES] });
 const ADJUSTMENT_IN_PROPERTIES = Object.freeze({ ...HIGH_RISK_COMMON, direction: { const: "IN" }, warehouseId: ID, binId: ID,
   skuId: ID, stockStatus: { type: "string", enum: [...INVENTORY_STOCK_STATUSES] }, expectedBalanceVersion: EXPECTED_ABSENT,
-  reasonCategory: ADJUSTMENT_REASON, unitCostHkd: { type: "string", pattern: INVENTORY_UNIT_COST_PATTERN }, lotNumber: { type: "string", minLength: 1, maxLength: 100 },
+  reasonCategory: ADJUSTMENT_REASON, unitCostHkd: { type: "string", pattern: INVENTORY_UNIT_COST_PATTERN },
+  // Preparation validates the trimmed lot length and reports the lotNumber business field.
+  lotNumber: { type: "string", minLength: 1 },
   expiryDate: { ...DATE_ONLY, type: "string" }, manufactureDate: { ...DATE_ONLY, type: "string" } });
 const ADJUSTMENT_OUT_PROPERTIES = Object.freeze({ ...HIGH_RISK_COMMON, direction: { const: "OUT" }, balanceId: ID,
   expectedBalanceVersion: VERSION, reasonCategory: ADJUSTMENT_REASON });
