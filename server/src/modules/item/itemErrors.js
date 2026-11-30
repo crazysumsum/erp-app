@@ -65,10 +65,10 @@ export function gtinInvalid(barcode) {
   });
 }
 
-export function uomConversionInvalid(reason) {
+export function uomConversionInvalid(reason, publicMessage = "單位換算設定不正確") {
   return invalid(`UOM conversion is invalid: ${reason}`, {
     code: "UOM_CONVERSION_INVALID",
-    publicMessage: "單位換算設定不正確"
+    publicMessage
   });
 }
 
