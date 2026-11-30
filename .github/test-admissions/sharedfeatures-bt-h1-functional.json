@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "decision": "Sam 2026-11-24 continued ordinary functional PRs through go-live. BT-H1 scheduled by PM 72f037c5 after PR #427 and independently reviewed at cd759a9fff347e7e622404a17aa3d0279481bd71 by TL f04bd4ce.",
+  "purpose": "Check multilingual search across ASCII identifiers and multilingual fields without SQL errors or loss of valid ASCII matches.",
+  "data": "One unit case; one MySQL case using a connection-scoped three-row temporary table and six SELECTs; one HTTP case using the existing migration fixture, one role, one user, one import job, one seeded currency and 36 sequential GET assertions.",
+  "concurrency": "One connection for the MySQL component case. The HTTP case sends one request at a time.",
+  "repetitions": "One execution per case per functional CI run. The HTTP case may retry a GET once only on 429 using Retry-After.",
+  "thresholds": "Require the exact returned identifiers and HTTP 200 with the expected rows or an empty result. Preserve all existing functional and coverage thresholds.",
+  "trigger": "Existing eight-shard functional CI discovery; one execution of each test file. No change to triggers or capacity.",
+  "cost": "No new job or runner. Unit and component assertions expected under one second combined, excluding setup. HTTP application and fixture startup dominates. Merged functional CI critical-path time is unmeasured.",
+  "files": [
+    {
+      "path": "server/test/asciiPredicate.test.js",
+      "mode": "100644",
+      "blob": "6278c613d8814ca8b428318a576a616223511b7f",
+      "kind": "functional",
+      "cases": [
+        "ASCII search predicates preserve matching parameters and exclude unrepresentable text"
+      ]
+    },
+    {
+      "path": "server/test/integration/asciiPredicate.integration.test.js",
+      "mode": "100644",
+      "blob": "30ff850fe1ea3ed21bbe08e08edf6f911c5a36c4",
+      "kind": "functional",
+      "cases": [
+        "MySQL preserves matching product codes, multilingual names and parameter order"
+      ]
+    },
+    {
+      "path": "server/test/integration/businessListSearch.integration.test.js",
+      "mode": "100644",
+      "blob": "c8d292689ba4abcd2fa9efa4a2db8bc2142ea4df",
+      "kind": "functional",
+      "cases": [
+        "Business list filters respect customer, supplier, document and audit search terms"
+      ]
+    },
+    {
+      "path": "server/src/services/mysqldatabase/asciiPredicate.js",
+      "mode": "100644",
+      "blob": "3e5d0a4333682404695d9e861934fae95fc95a52",
+      "kind": "support"
+    }
+  ]
+}
