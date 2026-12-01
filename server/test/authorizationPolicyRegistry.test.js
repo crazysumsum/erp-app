@@ -82,3 +82,29 @@ test("authorization policy options are rejected during startup validation", () =
     /does not accept options/
   );
 });
+
+test("permission sets require one complete group of JWT claims", async () => {
+  const registry = createAuthorizationPolicyRegistry();
+  const sets = [["order.view", "order.edit"], ["order.view", "order.approve", "order.export"]];
+  const policies = registry.normalize([{ name: "hasPermissionSets", options: { sets } }]);
+  for (const permissions of sets) {
+    assert.equal(await registry.authorize(policies, { auth: { claims: { permissions } } }, route), true);
+  }
+  for (const permissions of [["order.edit"], ["order.view", "order.approve"]]) {
+    await assert.rejects(registry.authorize(policies, { auth: { claims: { permissions } } }, route), AuthorizationError);
+  }
+  await assert.rejects(registry.authorize(policies, { auth: {} }, route), AuthorizationError);
+});
+
+test("permission set options reject invalid groups and freeze normalized values", () => {
+  const registry = createAuthorizationPolicyRegistry();
+  const policy = (sets) => [{ name: "hasPermissionSets", options: { sets } }];
+  for (const sets of [[], [[]], [["order.view", 1]], [[" "]], ["order.view"]]) {
+    assert.throws(() => registry.normalize(policy(sets)), /option sets/);
+  }
+  const [{ options }] = registry.normalize(policy([[" order.view ", "order.view"]]));
+  assert.deepEqual(options, { sets: [["order.view"]] });
+  assert.ok(Object.isFrozen(options));
+  assert.ok(Object.isFrozen(options.sets));
+  assert.ok(Object.isFrozen(options.sets[0]));
+});

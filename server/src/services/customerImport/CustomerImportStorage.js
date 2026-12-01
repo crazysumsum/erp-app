@@ -112,8 +112,12 @@ export class CustomerImportStorage {
     const expected = Buffer.from(metadata.sha256);
     async function* verifiedStream() {
       const hash = createHash("sha256");
-      for await (const chunk of createReadStream(target)) { hash.update(chunk); yield chunk; }
-      if (!hash.digest().equals(expected)) throw new Error("Customer import source integrity check failed");
+      try {
+        for await (const chunk of createReadStream(target)) { hash.update(chunk); yield chunk; }
+        if (!hash.digest().equals(expected)) throw new Error("Customer import source integrity check failed");
+      } catch (cause) {
+        throw Object.assign(new Error("Customer import source could not be read", { cause }), { code: "SOURCE_FILE_UNAVAILABLE" });
+      }
     }
     return verifiedStream();
   }
