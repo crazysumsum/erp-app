@@ -12,7 +12,7 @@
     {
       "path": "client/e2e/accounts-payable/ap-flow.spec.js",
       "mode": "100644",
-      "blob": "5e763d49a2b43fa6e3f3e2ef5530e2b0a4ad140c",
+      "blob": "19e7dc2b4702259910e0233a89778eb72a9646a9",
       "kind": "functional",
       "cases": [
         "AP credit note browser flow applies and reverses invoice credits",

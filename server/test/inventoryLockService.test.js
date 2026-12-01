@@ -329,19 +329,24 @@ test("ST041-LU15 twenty-five thousand Lot pairs stay in one complete parameteriz
   assert.equal(connection.calls.length, 1); assert.equal(result.lots, rows); assert.equal(result.lots.length, 25000);
 });
 
-test("ST041-LU16 Lot strings preserve Unicode and byte boundary while invalid keys fail before SQL", async () => {
-  const names = ["a", "A", "café", "日本語", "😀", "O'HARE", "PAD ", "é".repeat(50)];
+test("ST041-LU16 Lot strings preserve Unicode and the character limit while invalid keys fail before SQL", async () => {
+  const names = ["a", "A", "café", "日本語", "😀", "O'HARE", "PAD ", "é".repeat(100)];
   const connection = callerOwnedConnection();
   await new InventoryLockService().lockForCommand(connection, { lots: names.map(normalizedLotNumber => ({ skuId: 3, normalizedLotNumber })) });
   assertTupleLotCall(connection, [...names].sort().flatMap(name => [3, name]));
   for (const lot of [
-    ...["", "bad\n", "bad\u0000", "é".repeat(51)].map(normalizedLotNumber => ({ skuId: 3, normalizedLotNumber })),
+    ...["", "bad\n", "bad\u0000"].map(normalizedLotNumber => ({ skuId: 3, normalizedLotNumber })),
     ...[0, -1, 1.5, "3", Number.MAX_SAFE_INTEGER + 1].map(skuId => ({ skuId, normalizedLotNumber: "VALID" }))
   ]) {
     const invalid = callerOwnedConnection();
     await assert.rejects(() => new InventoryLockService().lockForCommand(invalid, { lots: [lot] }), TypeError);
     assert.deepEqual(invalid.calls, []);
   }
+  const invalid = callerOwnedConnection();
+  await assert.rejects(() => new InventoryLockService().lockForCommand(invalid, {
+    lots: [{ skuId: 3, normalizedLotNumber: "é".repeat(101) }]
+  }), { code: "INVENTORY_INPUT_INVALID", statusCode: 400, publicDetails: { field: "lotNumber" } });
+  assert.deepEqual(invalid.calls, []);
 });
 
 test("ST041-LU17 Lot failures retain native mapping and stop every following lock stage", async () => {

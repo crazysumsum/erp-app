@@ -4,7 +4,7 @@ The approved baseline is the verified installation commit
 `942db2650a6c139ed38d33cc3228750a9d2b93a1`. It includes the trusted workflow
 and the same application cases as the audited main at PR #313. Its history
 must remain reachable from main; the installation PR uses a merge commit. The gate compares the actual candidate Git tree with this fixed tree
-for every event, including main, manual and scheduled runs. An unrelated push
+for every event, including admitted PR and manual runs on main. An unrelated push
 cannot turn a rejected change into an accepted baseline. Old reviewed files
 need no receipt. No database, package installation or test discovery runs in
 the static gate.
@@ -83,10 +83,27 @@ as `Admitted PR CI` using an isolated job with no checkout or candidate code
 execution. The tag is retained for authorized retries until the PR closes. The close handler removes the tags. Make this status required on main.
 A rejected candidate needs a new push or a deliberate reopen after approval.
 
+## Triggers and daily close
+
+Sam's decision, 2026-11-30: run CI once per PR, only when it is the queue
+head, and once on main at the end of each working day. `ci.yml` therefore has
+no push or schedule trigger; it runs only through `workflow_dispatch`.
+
+- Queue head: open or update the PR only after its exact head is aligned with
+  current main, reviewed by a non-author and its receipts are registered. The
+  controller then dispatches the single admitted run. Keep earlier candidates
+  on `-backup` branches, which start no CI.
+- After a merge, no main CI starts. The merge gate is the admitted run on the
+  same base and head, plus a merged tree equal to the tested merge tree.
+- Daily close: after the last merge, the CI administrator dispatches CI once
+  on main without `admitted_pr` or `capacity_base`
+  (`gh workflow run ci.yml --ref main`), records the run, SHA and result,
+  and stops the next merge batch if it fails.
+
 New features can merge after functional CI, coverage and review. Record
 non-functional validation in the relevant module's post-UAT handoff with its
-owner and unchanged workload and thresholds. Routine PR, main and scheduled
-CI cannot start capacity jobs. Follow the [post-UAT dispatch procedure](ci-capacity-routing.md#selection)
+owner and unchanged workload and thresholds. Routine PR CI and the daily main
+dispatch cannot start capacity jobs. Follow the [post-UAT dispatch procedure](ci-capacity-routing.md#selection)
 for an approved manual run after the relevant UAT is complete.
 
 Policy/workflow changes require the same external receipt; changes to the

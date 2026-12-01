@@ -77,21 +77,9 @@
       "kind": "support"
     },
     {
-      "path": "client/src/components/sales/SalesOrderForm.vue",
-      "mode": "100644",
-      "blob": "c8afd0fe8b7e7b1410c577c94c8638880437b2f2",
-      "kind": "support"
-    },
-    {
       "path": "client/src/components/sales/SalesOrderQuantitySummary.vue",
       "mode": "100644",
       "blob": "60d0867b632294a13832529470ab2bcc0db9cd76",
-      "kind": "support"
-    },
-    {
-      "path": "client/src/components/sales/SalesQuotationForm.vue",
-      "mode": "100644",
-      "blob": "7da9c65c0952ffdf91e964136a93752d0eda27c5",
       "kind": "support"
     },
     {

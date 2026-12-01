@@ -3,6 +3,7 @@ import { formatMoney } from "@/framework/ui/numberFormat.js";
 import { computed,onBeforeUnmount,reactive,ref,toRaw,watch } from "vue";
 import { onBeforeRouteLeave,onBeforeRouteUpdate } from "vue-router";
 import FormPanel from "@/framework/ui/FormPanel.vue";
+import { formatSalesFieldError, salesFormErrorDetails } from "./salesFormValidation.js";
 import SalesOrderLineEditor from "./SalesOrderLineEditor.vue";
 import SalesOrderQuantitySummary from "./SalesOrderQuantitySummary.vue";
 import sales from "@/services/sales.js";
@@ -41,7 +42,7 @@ async function save(){if(stale.value)throw new Error("資料已被修改；你�
  try{const result=await props.onSave(structuredClone(toRaw(intent.value)));pristine.value=JSON.stringify(form);intent.value=null;uncertain.value=false;saving.value=false;emit("saved",result);return result;}
  catch(error){uncertain.value=["TIMEOUT","NETWORK_ERROR","TRANSACTION_OUTCOME_UNKNOWN","IDEMPOTENCY_IN_PROGRESS"].includes(error.code)||error.status>=500;stale.value=error.code==="VERSION_CONFLICT";if(!uncertain.value)intent.value=null;
   const safe=new Error(uncertain.value?"結果尚未確認；保留原提交，請重試確認結果。":stale.value?"版本已更改；你的輸入仍保留，請載入最新資料後再修改。":error.message || "儲存失敗");
-  if(!uncertain.value&&!stale.value){if(Array.isArray(error.details))safe.details=error.details;else if(error.details?.field)safe.details=[{location:"body",path:"/"+error.details.field.replace(/\[(\d+)\]/g,".$1").split(".").join("/"),message:safe.message}];}throw safe;
+  if(!uncertain.value&&!stale.value)safe.details=salesFormErrorDetails(error.details,safe.message);throw safe;
  }finally{saving.value=false;}}
 function reload(){if(!dirty.value||window.confirm("載入最新資料會取代未儲存輸入，確定繼續？"))emit("reload");}
 </script>
@@ -49,16 +50,16 @@ function reload(){if(!dirty.value||window.confirm("載入最新資料會取代�
  <q-banner v-if="lookupError" role="alert" class="bg-negative text-white q-mb-md">{{ lookupError }}；請重新搜尋。</q-banner>
  <q-banner v-if="stale" role="alert" class="bg-warning text-dark q-mb-md">資料已更改，你的輸入仍保留。<template #action><q-btn flat label="載入最新資料" @click="reload" /></template></q-banner>
  <q-banner v-if="uncertain" role="status" class="bg-warning text-dark q-mb-md">結果尚未確認；請先重試同一提交以確認結果。</q-banner>
- <FormPanel :on-submit="save" v-slot="{submitting,fieldError}"><fieldset class="q-pa-none q-ma-none" :disabled="submitting||uncertain" :inert="submitting||uncertain"><legend class="text-h6 q-mb-md">銷售訂單資料</legend>
+ <FormPanel :on-submit="save" :format-field-error="formatSalesFieldError" v-slot="{submitting,fieldError}"><fieldset class="q-pa-none q-ma-none" :disabled="submitting||uncertain" :inert="submitting||uncertain"><legend class="text-h6 q-mb-md">銷售訂單資料</legend>
   <div class="row q-col-gutter-md">
    <div class="col-12 col-md-6"><q-select :model-value="customer" label="客戶 *" :options="customers" :option-label="row=>`${row.customerCode} — ${row.displayName}`" use-input input-debounce="250" :loading="loading.customers" :rules="[required]" :error="!!fieldError('customerId')" :error-message="fieldError('customerId')" outlined dense @filter="(q,update)=>lookup('customers',q,update)" @update:model-value="chooseCustomer"><template #no-option><q-item><q-item-section>沒有符合條件的啟用客戶；請縮小搜尋。</q-item-section></q-item></template></q-select></div>
    <div class="col-12 col-md-3"><q-input v-model="form.currencyCode" label="貨幣 *" hint="更換貨幣後須重新輸入售價" maxlength="3" :rules="[value=>/^[A-Z]{3}$/.test(value)||'請輸入三位大寫貨幣代碼']" :error="!!fieldError('currencyCode')" :error-message="fieldError('currencyCode')" outlined dense /></div>
-   <div class="col-12 col-md-3"><q-select v-model="form.paymentTermId" label="付款條款（選填）" :options="paymentTerms" emit-value map-options clearable outlined dense /></div>
+   <div class="col-12 col-md-3"><q-select v-model="form.paymentTermId" label="付款條款（選填）" :error="!!fieldError('paymentTermId')" :error-message="fieldError('paymentTermId')" :options="paymentTerms" emit-value map-options clearable outlined dense /></div>
    <div class="col-12 col-md-6"><q-select v-model="form.fulfillmentWarehouseId" label="履約倉庫 *" :options="warehouses" :option-label="row=>`${row.code} — ${row.name}`" option-value="id" emit-value map-options use-input input-debounce="250" :rules="[required]" :loading="loading.warehouses" :error="!!fieldError('fulfillmentWarehouseId')" :error-message="fieldError('fulfillmentWarehouseId')" outlined dense @filter="(q,update)=>lookup('warehouses',q,update)" /></div>
-   <div class="col-12 col-md-6"><q-input v-model="form.orderDate" label="訂單日期 *" type="date" :rules="[required]" outlined dense /></div>
-   <div class="col-12 col-md-6"><q-input v-model="form.requestedDeliveryDate" label="要求送貨日期（選填）" type="date" :rules="[value=>!value||value>=form.orderDate||'要求送貨日期不可早於訂單日期']" outlined dense /></div>
-   <div class="col-12 col-md-6"><q-input v-model="form.customerPoReference" label="客戶 PO" maxlength="190" outlined dense /></div>
-   <div class="col-12"><q-input v-model="form.notes" label="備註" type="textarea" autogrow maxlength="2000" outlined dense /></div>
+   <div class="col-12 col-md-6"><q-input v-model="form.orderDate" label="訂單日期 *" :error="!!fieldError('orderDate')" :error-message="fieldError('orderDate')" type="date" :rules="[required]" outlined dense /></div>
+   <div class="col-12 col-md-6"><q-input v-model="form.requestedDeliveryDate" label="要求送貨日期（選填）" :error="!!fieldError('requestedDeliveryDate')" :error-message="fieldError('requestedDeliveryDate')" type="date" :rules="[value=>!value||value>=form.orderDate||'要求送貨日期不可早於訂單日期']" outlined dense /></div>
+   <div class="col-12 col-md-6"><q-input v-model="form.customerPoReference" label="客戶 PO" :error="!!fieldError('customerPoReference')" :error-message="fieldError('customerPoReference')" maxlength="190" outlined dense /></div>
+   <div class="col-12"><q-input v-model="form.notes" label="備註" :error="!!fieldError('notes')" :error-message="fieldError('notes')" type="textarea" autogrow maxlength="2000" outlined dense /></div>
   </div>
   <q-banner v-if="customer?.defaultCurrencyCode&&form.currencyCode!==customer.defaultCurrencyCode" class="bg-warning text-dark q-mb-md">貨幣與客戶預設不同；售價不自動換算。</q-banner>
   <q-banner v-if="customer?.credit?.status==='on_hold'" class="bg-warning text-dark q-mb-md">客戶信用暫停；Draft 可儲存，確認訂單時會重新驗證信用。</q-banner>
