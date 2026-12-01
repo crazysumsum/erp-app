@@ -323,8 +323,8 @@ test("A quoted order ships stock sourced solely from a costed adjustment", async
   await page.getByRole("button", { name: "確認訂單", exact: true }).click();
   await page.getByRole("button", { name: "提交確認", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "訂單已確認" })).toBeVisible();
-  await expect(page.getByText("Reserved 3", { exact: true })).toBeVisible();
-  await expect(page.getByText("Backorder 0", { exact: true })).toBeVisible();
+  await expect(page.getByText("已預留數量 3", { exact: true })).toBeVisible();
+  await expect(page.getByText("欠貨數量 0", { exact: true })).toBeVisible();
   const [[reservation]] = await db.query(`SELECT o.id AS order_id, o.status, r.outstanding_quantity
     FROM sales_orders o JOIN sales_order_lines l ON l.sales_order_id=o.id
     JOIN sales_order_line_reservations m ON m.sales_order_line_id=l.id
