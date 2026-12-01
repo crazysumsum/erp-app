@@ -29,6 +29,14 @@ function notFound(id) {
   });
 }
 
+function normalizeRoleName(name) {
+  const normalized = String(name ?? "").trim();
+  if (!normalized) {
+    throw new ApplicationError("角色名不能為空白", { code: "ROLE_NAME_REQUIRED", statusCode: 400 });
+  }
+  return normalized;
+}
+
 function roleNameTaken() {
   return new ApplicationError("Role name is already taken", {
     code: "ROLE_NAME_TAKEN",
@@ -123,7 +131,7 @@ export class RoleAdminService {
     return this.database.withTransaction(async (connection) => {
       const actor = await assertActorFresh(connection, { actorId, claimedRoles, claimedPermissions });
       const nowMs = this.time.nowMs();
-      const normalizedName = String(name ?? "").trim();
+      const normalizedName = normalizeRoleName(name);
 
       let roleId;
       try {
@@ -162,7 +170,7 @@ export class RoleAdminService {
 
       // roles 沒有 updated_at 欄位（見 0003_add_auth_tables.js），所以這裡不像
       // UserAdminService 的其他寫入方法那樣需要先讀一次 this.time.nowMs()。
-      const normalizedName = String(name ?? "").trim();
+      const normalizedName = normalizeRoleName(name);
 
       try {
         await connection.execute(

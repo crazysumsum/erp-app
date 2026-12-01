@@ -23,6 +23,7 @@ import { useSessionStore } from "@/stores/session.js";
 const session = useSessionStore();
 
 const PROTECTED_ROLE = "system-admin";
+const roleNameRules = [(value) => !!value?.trim() || "角色名不能為空白"];
 
 const columns = [
   { name: "name", label: "角色名", field: "name", align: "left" },
@@ -269,6 +270,7 @@ async function deleteRole(role) {
               <q-input
                 v-model="createForm.name"
                 label="角色名"
+                :rules="roleNameRules"
                 filled
                 autofocus
                 :error="!!fieldError('name')"
@@ -301,6 +303,7 @@ async function deleteRole(role) {
               <q-input
                 v-model="editForm.name"
                 label="角色名"
+                :rules="roleNameRules"
                 filled
                 autofocus
                 :error="!!fieldError('name')"
