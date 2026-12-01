@@ -21,7 +21,7 @@
     {
       "path": "client/e2e/sales-order-management/sales-quote-to-ship.spec.js",
       "mode": "100644",
-      "blob": "efd98fdda55d1452420c8de66ef6bdc9847c7b87",
+      "blob": "cfae4364f6bddbef634e4b4ac93bc851158be9ee",
       "kind": "functional",
       "cases": [
         "A quoted order ships stock sourced solely from a costed adjustment"
