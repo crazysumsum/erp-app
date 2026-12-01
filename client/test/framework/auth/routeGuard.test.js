@@ -81,6 +81,13 @@ describe("resolveNavigation", () => {
 });
 
 describe("createAuthGuard", () => {
+  it("已登入後重訪登入頁會返回首頁，其他公開頁仍可開啟", () => {
+    const guard = createAuthGuard(session({ authenticated: true }));
+    expect(guard({ name: "login", meta: { public: true }, fullPath: "/login?redirect=/orders" }))
+      .toEqual({ name: "home" });
+    expect(guard({ name: "device-pending", meta: { public: true } })).toBe(true);
+  });
+
   it("包住 resolveNavigation：放行回 true，唔放行回 redirect location", () => {
     const guardWhenLoggedOut = createAuthGuard(session());
 

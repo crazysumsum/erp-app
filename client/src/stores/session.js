@@ -42,6 +42,7 @@ export const useSessionStore = defineStore("session", {
         const result = await httpClient.post("/api/v1/user/login", {
           body: { username, password, deviceLabel },
           signed: true,
+          useSessionToken: false,
           includePublicKey: true
         });
 
