@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "decision": "Sam's functional per-case admission suspension was extended to go-live (AGENTS.md, cc7ca3dc and e42addf9). PM ff6d23b3 confirmed the single functional case proceeds under that rule with ordinary CI, administrator registration and non-author review.",
+  "purpose": "Keep valid Customer import rows eligible when a currency in another row is invalid.",
+  "data": "One two-row synthetic CSV in one batch against the existing seeded MySQL fixture. The new case issues lookup queries and makes no writes. The existing TC-059 case is retained.",
+  "concurrency": "One test connection and one batch using the existing test runner.",
+  "repetitions": "The new case runs once per existing server functional test execution.",
+  "thresholds": "The two-row batch has no job-level error, one valid row with its resolved currency and one invalid row with the existing field-level code. Existing tests and coverage floors are preserved.",
+  "trigger": "Existing server functional suite discovery on ordinary PR and main runs.",
+  "cost": "Estimated under one second for one read-only lookup batch in an existing shard, with no new job or capacity workload.",
+  "files": [
+    {
+      "path": "server/test/integration/customerImportPrecheck.integration.test.js",
+      "mode": "100644",
+      "blob": "3ad71f616dd9e16a2cf1491b3306eb47d5e638b4",
+      "kind": "functional",
+      "cases": [
+        "TC-059 real MySQL Customer precheck persists evidence without changing Customer aggregates",
+        "Customer precheck reports an invalid currency on its row and keeps the valid row"
+      ]
+    }
+  ]
+}

@@ -11,7 +11,12 @@ test("TC-055/056 Customer attachment routes declare strict auth, upload and down
   }
   assert.equal(handlers.UploadCustomerAttachmentHandler.api.upload.memoryOnly, true);
   assert.equal(handlers.UploadCustomerAttachmentHandler.api.upload.maxFiles, 1);
-  assert.deepEqual(handlers.UploadCustomerAttachmentHandler.api.authorizationPolicies[0].options.permissions, ["customer.view"]);
+  for (const Handler of [handlers.UploadCustomerAttachmentHandler, handlers.UpdateCustomerAttachmentHandler,
+    handlers.DeactivateCustomerAttachmentHandler, handlers.DeleteCustomerAttachmentHandler]) {
+    assert.deepEqual(Handler.api.authorizationPolicies, [{ name: "hasPermissionSets", options: { sets: [
+      ["customer.view", "customer.mgmt"], ["customer.view", "customer.bank.view", "customer.bank.mgmt"]
+    ] } }], Handler.handlerName);
+  }
   assert.equal(handlers.AuthorizeCustomerAttachmentUploadHandler.api.authType, "jwt-device-password");
   assert.deepEqual(handlers.AuthorizeCustomerAttachmentUploadHandler.api.authorizationPolicies[0].options.permissions, ["customer.view", "customer.bank.view", "customer.bank.mgmt"]);
   assert.equal(handlers.AuthorizeCustomerAttachmentDownloadHandler.api.authType, "jwt-password");

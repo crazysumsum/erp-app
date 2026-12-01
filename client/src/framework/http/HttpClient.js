@@ -65,13 +65,14 @@ export class HttpClient {
       idempotencyKey,
       signal,
       signed = false,
+      useSessionToken = true,
       includePublicKey = false
     } = {}
   ) {
     const url = buildUrl(this.baseUrl, path, params);
     const headers = { Accept: "application/json" };
 
-    const token = this.getToken();
+    const token = useSessionToken ? this.getToken() : undefined;
     if (token) {
       headers[this.authHeaderName] = `${this.authScheme} ${token}`;
     }

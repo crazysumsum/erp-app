@@ -362,7 +362,7 @@
     {
       "path": "server/src/modules/inventory/inventoryConstants.js",
       "mode": "100644",
-      "blob": "f95a71a1fceb64253bc0bfb7809edb154130a0d7",
+      "blob": "1ab5caf9361d7c565869de30fb1888b3d8af10b2",
       "kind": "support",
       "cases": []
     },
@@ -698,7 +698,7 @@
     {
       "path": "server/src/modules/inventory/InventoryInquiryService.js",
       "mode": "100644",
-      "blob": "00e74a7cd2ff43ac51f01e768f3f01de26021cb4",
+      "blob": "164f11e714381ac888d36075b73de09c50d941c9",
       "kind": "support",
       "cases": []
     },

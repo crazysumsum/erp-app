@@ -17,7 +17,9 @@ function paging(page, pageSize) {
   const safePage = positiveInteger(page ?? 1, "page");
   const safeSize = positiveInteger(pageSize ?? 20, "pageSize");
   if (safeSize > 100) throw new TypeError("pageSize is invalid");
-  return { page: safePage, pageSize: safeSize, offset: (safePage - 1) * safeSize };
+  const offset = (safePage - 1) * safeSize;
+  if (!Number.isSafeInteger(offset)) throw customerImportError("CUSTOMER_IMPORT_PAGE_INVALID", 400, "頁碼超出可查詢的範圍", { field: "page" });
+  return { page: safePage, pageSize: safeSize, offset };
 }
 
 function jobSummary(row) {

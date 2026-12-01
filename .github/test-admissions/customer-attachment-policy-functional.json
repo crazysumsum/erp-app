@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "decision": "Sam extended the functional per-case admission suspension to go-live (AGENTS.md, cc7ca3dc and e42addf9). TL decisions 5f679b18 and 8d79bf59 define this F-13 scope and the affected functional cases; ordinary CI, administrator registration and non-author review apply.",
+  "purpose": "Verify complete attachment management permission groups and preserve database permission freshness checks.",
+  "data": "Two small registry unit cases, the existing TC-055/056 route metadata assertions, and two HTTP cases with synthetic actors and two Customer records in existing MySQL. The HTTP cases use seven requests and a small synthetic file, with isolated temporary roots.",
+  "concurrency": "One request at a time within each case, using existing functional runner settings.",
+  "repetitions": "Each case runs once per existing server functional suite execution.",
+  "thresholds": "Either complete group passes route authorization. Incomplete groups receive HTTP 403 before multipart handling and leave neither files nor operations. Withdrawn database permissions retain PERMISSION_STALE. Original step-up and upload controls, existing cases and coverage floors are preserved.",
+  "trigger": "Existing server functional discovery on ordinary PR and main runs.",
+  "cost": "Expected a few seconds for two small app fixtures in an existing shard, with no new job or capacity workload.",
+  "files": [
+    {
+      "path": "server/test/authorizationPolicyRegistry.test.js",
+      "mode": "100644",
+      "blob": "dfe696fa9a404905ff8f8cbd4528de3e0ac2ec2f",
+      "kind": "functional",
+      "cases": [
+        "parameterized permission policy reads permissions from JWT claims",
+        "authenticated is judged by having claims, not by which strategy produced them",
+        "authorization policy options are rejected during startup validation",
+        "permission sets require one complete group of JWT claims",
+        "permission set options reject invalid groups and freeze normalized values"
+      ]
+    },
+    {
+      "path": "server/test/customerAttachmentHandlerContracts.test.js",
+      "mode": "100644",
+      "blob": "d9409ef067e0022bc4bbdf38a75dbb20f013ddc1",
+      "kind": "functional",
+      "cases": [
+        "TC-055/056 Customer attachment routes declare strict auth, upload and download contracts",
+        "TC-056 attachment downloads set safe headers and honor one bounded byte range"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerAttachmentAuthorization.integration.test.js",
+      "mode": "100644",
+      "blob": "1853e5725a7377b2f3644930695b5773805bbb4b",
+      "kind": "functional",
+      "cases": [
+        "Customer attachment upload denies stale database permissions after route access",
+        "Customer attachment upload rejects incomplete permission groups before processing the body"
+      ]
+    }
+  ]
+}
