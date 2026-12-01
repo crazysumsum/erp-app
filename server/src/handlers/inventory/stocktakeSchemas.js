@@ -1,3 +1,4 @@
+import { INVENTORY_UNIT_COST_PATTERN, normalizeStocktakeCostInputs } from "../../modules/inventory/inventoryVarianceCosts.js";
 import { deepFreeze, plainObject } from "../../framework/api/normalizeApiDefaultsConfig.js";
 import { INVENTORY_STOCKTAKE_STATUSES, INVENTORY_STOCK_STATUSES } from "../../modules/inventory/inventoryConstants.js";
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
@@ -29,7 +30,9 @@ export const STOCKTAKE_BODIES = deepFreeze({
   start: object({ source: SOURCE, expectedVersion: VERSION }), ready: object({ source: SOURCE, expectedVersion: VERSION }),
   count: object({ source: SOURCE, lines: { type: "array", minItems: 1, maxItems: 100, items: COUNT_ROW } }),
   add_line: object({ source: SOURCE, binId: ID, skuId: ID, lotId: NULL_ID, stockStatus: enums([...INVENTORY_STOCK_STATUSES]) }),
-  post: object({ source: SOURCE, expectedVersion: VERSION, reason: REASON, password: PASSWORD }),
+  post: object({ source: SOURCE, expectedVersion: VERSION, reason: REASON, password: PASSWORD,
+    unitCosts: { type: "array", minItems: 1, items: object({ lineId: ID,
+      unitCostHkd: { type: "string", pattern: INVENTORY_UNIT_COST_PATTERN } }) } }, ["source", "expectedVersion", "reason", "password"]),
   cancel: object({ source: SOURCE, expectedVersion: VERSION, reason: REASON, password: PASSWORD })
 });
 const QUERY_ID = { type: "string", pattern: "^[1-9][0-9]*$", maxLength: 16 };
@@ -102,6 +105,7 @@ export function normalizeStocktakeCommand(req, action) {
     payload.binIds = body.binIds.map(value => strictInteger(value, "binId")).sort((a, b) => a - b);
     if (new Set(payload.binIds).size !== payload.binIds.length) invalid("binIds");
   }
+  if (action === "post" && body.unitCosts !== undefined) payload.unitCosts = normalizeStocktakeCostInputs(body.unitCosts);
   if (action === "add_line") {
     payload.lotId = body.lotId === null ? null : strictInteger(body.lotId, "lotId");
     if (!INVENTORY_STOCK_STATUSES.includes(body.stockStatus)) invalid("stockStatus");

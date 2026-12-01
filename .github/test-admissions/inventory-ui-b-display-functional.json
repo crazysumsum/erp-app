@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "decision": "PM ffec38a1 authorizes exact UI B pre-review under the existing go-live functional admission policy. Earlier UI B directions 06a3f137, 637489ca, 1aac6222 and 2e715765 govern the approved existing-case UI assertions. Final TL review and independent CI administrator registration are required.",
+  "purpose": "Preserve Inventory inquiry, transfer, adjustment and reversal coverage after the operator-facing label and reference-selector changes.",
+  "data": "Existing synthetic fixture rows, lookup values, response stubs and real MySQL source data. Local private browser evidence remains outside CI discovery.",
+  "concurrency": "Existing browser and unit runner concurrency. No added workers, data or timing thresholds.",
+  "repetitions": "All listed cases are existing registrations with their existing execution frequency and filters.",
+  "thresholds": "Preserve business, permissions, transaction and recovery assertions. Update visible labels and selectors to match the approved UI. Existing coverage floors, deadlines and routing remain.",
+  "trigger": "Existing functional CI discovery and test selection. No workflow, schedule, capacity routing, or job change.",
+  "cost": "This patch adds no case or invocation. Local Inventory client tests took about two seconds for 120; local focused existing browser results are recorded separately. CI duration is unmeasured.",
+  "files": [
+    {
+      "path": "client/e2e/inventory-management/inventory-high-risk.spec.js",
+      "mode": "100644",
+      "blob": "2f5d32ae19304299ae921d533636164c43a800db",
+      "kind": "functional",
+      "cases": [
+        "TASK-033 @technical Base-only IN, three statuses and immutable/new Lot validate real facts",
+        "TASK-033 @technical OUT reads current guards and retains safe input after a real version rejection",
+        "TASK-033 @technical Status paired effects and whole-group Reversal preserve actual history and stock",
+        "TASK-033 @technical actual permission, password and device gates cannot be replaced by operation or FEFO",
+        "TASK-033 @technical pre-forward abort retries only original intent with fresh password/signature and one effect",
+        "TASK-033 @technical real committed-response loss resolves original source without a second POST",
+        "TASK-033 @technical refresh/navigation is query-only, actor-isolated and storage corruption blocks new effects",
+        "TASK-033 @technical keyboard, cleared cancellation, XSS escaping, responsive and delayed real SKU lookup"
+      ]
+    },
+    {
+      "path": "client/e2e/inventory-management/inventory-warehouse-operations.spec.js",
+      "mode": "100644",
+      "blob": "76e203446d7cefe8fc87db18685ab4727a8bac41",
+      "kind": "functional",
+      "cases": [
+        "TASK-029 @technical Inventory-only two-line Draft Dispatch Receive conserves real stock",
+        "TASK-029 @technical view-only actor sees real In Transit but no write controls",
+        "TASK-029 @technical no-Balance SKU remains selectable and insufficient Dispatch keeps Draft",
+        "TASK-029 @technical unknown SKU, invalid quantity and revoked token fail safely",
+        "TASK-029 @technical delayed real lookup cannot replace a newer explicitly chosen SKU",
+        "TASK-029 @technical stale Draft version returns 409 and retains unsaved quantity",
+        "TASK-029 @technical Quarantined full receipt requires reason and destination ownership",
+        "TASK-029 @technical keyboard lookup, unsaved close, responsive and URL refresh"
+      ]
+    },
+    {
+      "path": "client/test/pages/inventory/inventoryInquiries.test.js",
+      "mode": "100644",
+      "blob": "07a49be335603e1ad5f03ca471ec3a6c30e249d8",
+      "kind": "functional",
+      "cases": [
+        "registers all inquiry pages under inventory.view",
+        "restores Stock URL filters and drills from a complete SKU aggregate into buckets",
+        "aborts a stale Stock aggregate request when filters change",
+        "shows Lot expiry state with icon text and keeps distinct quantities",
+        "opens Movement source, group legs and reversal links from restorable URL state"
+      ]
+    },
+    {
+      "path": "client/test/pages/inventory/inventoryMovements.test.js",
+      "mode": "100644",
+      "blob": "794491074354c309fe361f0b3ba2099a91b78c33",
+      "kind": "functional",
+      "cases": [
+        "UI033-AUTH keeps history view-only and hides write actions for read-only and operation/FEFO actors",
+        "UI033-AUTH exposes exact local entry only with view+adjust and removes it on permission loss",
+        "UI033-RECONCILE shows the full original group and bidirectional reversal links without write entry on reversed legs",
+        "UI033-RECONCILE allows only whole BIN groups of the five reversible types",
+        "UI033-UI-REGRESSION ignores late detail success after a newer selection",
+        "UI033-UI-REGRESSION ignores late detail failure after newer success and rejects wrong server identity",
+        "UI033-UI-REGRESSION closes a pending detail without letting it reopen or show stale errors"
+      ]
+    },
+    {
+      "path": "client/test/pages/inventory/inventoryTransfers.test.js",
+      "mode": "100644",
+      "blob": "e012e35b8fb31f54adc7582746dea001aa91e507",
+      "kind": "functional",
+      "cases": [
+        "requires explicit selection, uses Inventory lookup and displays only its safe profile",
+        "ignores an older successful response after Code changes",
+        "clears selected SKU and Lot immediately on a Code edit",
+        "rejects invalid Code locally and presents lookup failure without ID fallback",
+        "uses the existing Inventory menu and view-only read route without exposing writes",
+        "In Transit operators can Receive but never edit, cancel or dispatch",
+        "starting a new Draft clears the old detail identity from URL state",
+        "Dispatch displays source Reservation protection before sending a whole-document versioned command",
+        "requires explicit fresh SKU selection before saving retained lines and versions",
+        "keeps input and original versions after 409 without automatic repost",
+        "invalid quantity does not write and unsaved close requires confirmation",
+        "receives every immutable quantity using destination-owned Bin IDs and quarantine reason",
+        "guards status-only Receive changes on close and refresh, and removes its unload listener"
+      ]
+    },
+    {
+      "path": "client/src/components/inventory/TransferEditor.vue",
+      "mode": "100644",
+      "blob": "6a4145bfce53f65d4e0c6e927d4b5e4b39a352be",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/components/inventory/TransferReceive.vue",
+      "mode": "100644",
+      "blob": "caae390bdc4f631a4a6549cdff916586e9caee8a",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/components/inventory/TransferSkuField.vue",
+      "mode": "100644",
+      "blob": "f42f82a74486307e371ed6f29e291e44830770d4",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/pages/inventory/LotsPage.vue",
+      "mode": "100644",
+      "blob": "612405141b81df5d82f52d5a42849f0af3a5ed29",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/pages/inventory/TransfersPage.vue",
+      "mode": "100644",
+      "blob": "89f6b15c3bbb9ac778bcb0686a36bea988211ac8",
+      "kind": "support",
+      "cases": []
+    }
+  ]
+}

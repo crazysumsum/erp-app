@@ -33,6 +33,10 @@ export function resolveNavigation(to, session) {
 
 export function createAuthGuard(session) {
   return (to) => {
+    // Only redirect on navigation. The login form handles its own post-login destination.
+    if (to.name === "login" && session.isAuthenticated) {
+      return { name: "home" };
+    }
     const decision = resolveNavigation(to, session);
     return decision.allow ? true : decision.redirect;
   };

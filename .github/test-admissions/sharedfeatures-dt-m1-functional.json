@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "decision": "Sam’s 2026-11-24 decision extends ordinary functional PRs through go-live (#395). PM 6329264f lists DT-M1 in the release queue. PM 859dfdcd placed DT-M1 at the head of the queue after #453. Non-author TL review 46921107 passed on 48b9507a. The merge onto main a97572576c785a7a30cdafe585c084954783313d preserves the reviewed six-file patch. CI precheck 3d05bf86 verified the three test pins.",
+  "purpose": "Preserve normal device-signed login and prevent an already authenticated session from seeing the login form or leaking an old session token into a new login request.",
+  "data": "One mocked authenticated route and a public control route; two existing tests use inline mock request, device and store data only.",
+  "concurrency": "No added requests to a real service. Existing Vitest workers.",
+  "repetitions": "One added guard assertion case per existing client invocation and one existing case updated in each of the two other files.",
+  "thresholds": "Require home redirect for authenticated login revisit, continued access to the public device state, no session bearer or token in the login request or its signature input, and unchanged device signature and key options. Existing coverage floors apply.",
+  "trigger": "Existing client functional CI. No new browser discovery, workflow, worker or trigger.",
+  "cost": "One synchronous router unit case on an existing worker, expected below one second. Hosted increment unmeasured.",
+  "files": [
+    {
+      "path": "client/test/framework/auth/routeGuard.test.js",
+      "mode": "100644",
+      "blob": "373793f1f3181bfb4cd4902d61730dc958ad7789",
+      "kind": "functional",
+      "cases": [
+        "已登入後重訪登入頁會返回首頁，其他公開頁仍可開啟"
+      ]
+    },
+    {
+      "path": "client/test/framework/http/HttpClient.test.js",
+      "mode": "100644",
+      "blob": "defd3bbc98b2009d604c8edbb59f48780edb5e6c",
+      "kind": "functional",
+      "cases": [
+        "signed 嘅請求會簽 pathname 同真正送出嗰個 body 字串"
+      ]
+    },
+    {
+      "path": "client/test/stores/session.test.js",
+      "mode": "100644",
+      "blob": "5212467987017c7c92c975dc3ea54691e3c98715",
+      "kind": "functional",
+      "cases": [
+        "login 成功會存 token、記低 user，仲會回傳 user"
+      ]
+    }
+  ]
+}

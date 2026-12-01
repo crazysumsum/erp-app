@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "decision": "PM ba7f78c7 and bf858a81, Inventory S-01, under Sam's temporary functional admission policy. One request assertion in an existing TASK-024 browser case.",
+  "purpose": "Ensure Reservation inquiry requests in-progress statuses by default while retaining the explicit historical ALL filter",
+  "data": "Existing synthetic Reservation, candidate and authorization mocks. No new fixture rows or cases.",
+  "concurrency": "Unchanged existing one-worker browser runner",
+  "repetitions": "Unchanged existing invocations; no new routine invocation",
+  "thresholds": "Existing assertions are retained. The first reservation list request must carry ACTIVE,PARTIALLY_CONSUMED",
+  "trigger": "Existing test selection when this suite is invoked; no workflow or discovery change",
+  "cost": "One request observation in the existing browser flow. Existing seven cases ran in 9.4 seconds locally after main integration. Incremental CI time is unmeasured.",
+  "files": [
+    {
+      "path": "client/e2e/inventory-management/inventory-reservations.spec.js",
+      "mode": "100644",
+      "blob": "311c1cbcf10fab17d6089c97f3426a4750a340aa",
+      "kind": "functional",
+      "cases": [
+        "TASK-024 @technical Reservation detail shows quantities, uncovered next step and copyable source",
+        "TASK-024 @technical Allocation conflict retains input and reloads server candidates",
+        "TASK-024 @technical no FEFO override permission blocks sequence deviation on mobile",
+        "TASK-024 @technical FEFO override requires an authorized reason",
+        "TASK-024 @technical invalid quantity and empty candidates do not permit allocation",
+        "TASK-024 @technical candidate service error is visible and does not submit",
+        "TASK-024 @technical can load a later candidate page"
+      ]
+    }
+  ]
+}

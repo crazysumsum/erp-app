@@ -13,7 +13,7 @@ import { defaultConfigurationSource } from "../../../server/src/framework/config
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../server");
 const run = Date.now().toString(36);
 const PASSWORD_INVALID = "請確認你目前的密碼";
-const orderDate = "2098-10-01";
+const orderDate = "2025-10-01";
 const supplierCode = `PW-SUP-${run}`.toUpperCase();
 const skuCode = `PW-SKU-${run}`.toUpperCase();
 const warehouseCode = `PW-WH-${run}`.toUpperCase();
@@ -368,10 +368,10 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
 
   await page.goto(`/inventory/stocks?q=${encodeURIComponent(skuCode)}&skuId=${skuId}`);
   const stockSummary = page.locator('[aria-label="SKU 數量摘要"]');
-  await expect(stockSummary).toContainText(/總 On Hand\s*1/u);
+  await expect(stockSummary).toContainText(/在庫數量\s*1/u);
   await expect(page.getByRole("row").filter({ hasText: lotNumber })).toBeVisible();
   await page.goto(`/inventory/movements?skuId=${skuId}&movementId=${movementId}`);
-  await expect(page.getByRole("heading", { name: `Movement ${movementId} 詳情` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `異動 ${movementId} 詳情` })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: skuCode }).getByText("入 1", { exact: true })).toBeVisible();
 
   await page.goto(receiptPath);
