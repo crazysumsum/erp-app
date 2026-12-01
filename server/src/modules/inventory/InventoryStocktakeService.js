@@ -1,3 +1,5 @@
+import { persistInventoryCostBatch } from "./inventoryCostLedger.js";
+import { normalizeStocktakeCostInputs, prepareInventoryVarianceCosts } from "./inventoryVarianceCosts.js";
 import { randomUUID } from "node:crypto";
 
 import { assertActorFresh } from "../authorization/directoryLookups.js";
@@ -108,9 +110,10 @@ export class InventoryStocktakeService {
 
   async postInTransaction(tx, command, proof) {
     const context = validateInventoryCommandContext(tx, command, { purpose: "stocktake.post", requiredCallerPermission: "inventory.adjust" });
-    fields(context.payload, ["stocktakeId", "expectedVersion", "reason"]);
+    fields(context.payload, ["stocktakeId", "expectedVersion", "reason", "unitCosts"]);
     const payload = { stocktakeId: id(context.payload.stocktakeId, "stocktakeId"), expectedVersion: id(context.payload.expectedVersion, "expectedVersion"), reason: reason(context.payload.reason, true) };
     if (context.actor.userId === null || payload.expectedVersion > 4294967295) throw inventoryError("INVENTORY_INPUT_INVALID");
+    if (context.payload.unitCosts !== undefined) payload.unitCosts = normalizeStocktakeCostInputs(context.payload.unitCosts);
     const guard = consumeInventoryHighRiskContext(proof, { ...context, payload });
     context.actorLabel = (await guard.check(tx)).username; context.now = this.time.nowMs();
     const claim = await this.operations.claim(tx, { commandType: "STOCKTAKE_POST", payload, source: context.source,
@@ -262,13 +265,24 @@ export class InventoryStocktakeService {
       const reserved = stockQuantity(control.reserved_quantity);
       if (calculateInventoryAvailability({ eligibleOnHand: after, reserved }).uncoveredReserved > calculateInventoryAvailability({ eligibleOnHand: before, reserved }).uncoveredReserved) throw inventoryError("INSUFFICIENT_ATP");
     }
-    context.actorLabel = (await guard.check(tx, { locking: true })).username; context.now = this.time.nowMs();
+    const changed = legs.filter(leg => leg.variance !== 0), movementGroupId = changed.length ? randomUUID() : null;
+    const entered = new Map(payload.unitCosts?.map(row => [row.lineId, row.unitCostHkd]));
+    const costLegs = changed.map(leg => {
+      const lineId = Number(leg.row.id);
+      const unitCostHkd = leg.variance > 0 ? entered.get(lineId) : undefined;
+      if (unitCostHkd !== undefined) entered.delete(lineId);
+      return { skuId: leg.row.sku_id, skuCode: leg.profile.skuCode, lineId, delta: leg.variance, unitCostHkd };
+    });
+    if (entered.size) throw inventoryError("INVENTORY_INPUT_INVALID", { field: "unitCosts" });
+    context.actorLabel = (await guard.check(tx, { locking: true })).username;
+    const costs = await prepareInventoryVarianceCosts(tx, costLegs, context.now);
+    const movementIds = costs ? new Map() : null;
+    guard.assertTime(); context.now = this.time.nowMs();
     if (this.time.fileDate() !== date) throw inventoryError("CONCURRENT_OPERATION");
     await this.#bindFlowActor(tx, context, claim.operationId, "STOCKTAKE_POST");
-    const changed = legs.filter(leg => leg.variance !== 0), movementGroupId = changed.length ? randomUUID() : null;
     if (changed.length > 100) {
       await this.#postBatches(tx, { changed, context, guard, warehouseId, header, operationId: claim.operationId,
-        movementGroupId, date, reason: payload.reason, binById, warehouseCode: locked.warehouses[0].warehouse_code });
+        movementGroupId, date, reason: payload.reason, binById, costMovementIds: movementIds, warehouseCode: locked.warehouses[0].warehouse_code });
     } else for (const leg of changed) {
       let balance = leg.balance;
       if (!balance) {
@@ -292,6 +306,7 @@ export class InventoryStocktakeService {
         leg.profile.skuCode, leg.profile.skuName, locked.warehouses[0].warehouse_code, bin.bin_code, leg.lot?.lot_number ?? "", leg.lot?.expiry_date ?? null,
         context.now, context.actor.userId, context.actorLabel]);
       const movementId = id(Number(movement.insertId), "movementId");
+      movementIds?.set(Number(leg.row.id), movementId);
       const [linked] = await tx.execute(`UPDATE inventory_stocktake_lines SET movement_id = ?,version = version + 1
         WHERE id = ? AND stocktake_id = ? AND version = ? AND movement_id IS NULL`, [movementId, leg.row.id, header.id, leg.row.version]);
       if (Number(linked.affectedRows) !== 1) throw inventoryError("CONCURRENT_OPERATION");
@@ -299,6 +314,10 @@ export class InventoryStocktakeService {
         { id: Number(leg.row.id), stocktakeId: Number(header.id), quantity: leg.before, version: leg.version, status: leg.row.stock_status, movementId: null },
         { id: Number(leg.row.id), stocktakeId: Number(header.id), quantity: leg.actual, version: leg.version + 1, status: leg.row.stock_status, movementId });
       guard.assertTime();
+    }
+    if (costs) {
+      const entries = costs.entries.map((entry, index) => ({ ...entry, movementId: movementIds.get(costLegs[index].lineId) }));
+      await persistInventoryCostBatch(tx, costs.pools, entries, context.now);
     }
     const [updated] = await tx.execute(`UPDATE inventory_stocktakes SET status = 'POSTED',reason = ?,post_operation_id = ?,
       posted_at = ?,posted_by = ?,updated_at = ?,updated_by = ?,version = version + 1
@@ -325,7 +344,7 @@ export class InventoryStocktakeService {
   }
 
   async #postBatches(tx, options) {
-    const { changed, context, guard, warehouseId, header, operationId, movementGroupId, date, reason, binById, warehouseCode } = options;
+    const { changed, context, guard, warehouseId, header, operationId, movementGroupId, date, reason, binById, warehouseCode, costMovementIds } = options;
     const stringBytes = values => values.reduce((sum, value) => sum + (typeof value === "string" ? Buffer.byteLength(value, "utf8") : 0), 0);
     const run = async (method, sql, params) => {
       guard.assertTime();
@@ -407,7 +426,7 @@ export class InventoryStocktakeService {
               const actual = movement[column], value = entry.movement[index];
               return value === null ? actual !== null : numericMovement.has(column) ? Number(actual) !== Number(value) : actual !== value;
             })) throw inventoryError("CONCURRENT_OPERATION");
-        mapped.set(lineId, movementId); movementIds.add(movementId);
+        mapped.set(lineId, movementId); movementIds.add(movementId); costMovementIds?.set(lineId, movementId);
       }
       const [linked] = await run("execute", `UPDATE inventory_stocktake_lines SET movement_id = CASE id ${cases} END,version = version + 1
         WHERE ${chunk.map(() => "(id=? AND stocktake_id=? AND version=? AND movement_id IS NULL)").join(" OR ")}`,

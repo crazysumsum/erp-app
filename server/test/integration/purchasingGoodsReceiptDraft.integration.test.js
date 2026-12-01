@@ -12,7 +12,7 @@ import { createApplication } from "../../src/framework/application/createApplica
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
-const MONTH = "209811", RECEIPT_DATE = "2098-11-02", REASON = "收貨單取消原因";
+const MONTH = "209811", RECEIPT_DATE = "2025-11-02", REASON = "收貨單取消原因";
 let shared = null;
 
 async function runCleanups(cleanups) {
@@ -68,7 +68,7 @@ async function setup() {
       const [[{ next }]] = await db.query("SELECT COALESCE(MAX(sequence_no), 0) + 1 AS next FROM purchase_orders WHERE document_year_month = ?", [MONTH]);
       const id = await insert("purchase_orders", { po_number: `PO-${MONTH}-${String(next).padStart(6, "0")}`, document_year_month: MONTH, sequence_no: Number(next),
         supplier_id: supplier, supplier_code_snapshot: `GRD-${tag}`, supplier_name_snapshot: "Draft Supplier", currency_code: "HKD", currency_name_snapshot: "HK Dollar",
-        currency_decimal_places_snapshot: 2, order_date: "2098-11-01", buyer_id: receiver.id, buyer_label: "Buyer", total_amount: "5.0000", subtotal_amount: "5.0000",
+        currency_decimal_places_snapshot: 2, order_date: "2025-11-01", buyer_id: receiver.id, buyer_label: "Buyer", total_amount: "5.0000", subtotal_amount: "5.0000",
         created_at: now, updated_at: now, created_by: receiver.id, created_by_label: "receiver", updated_by: receiver.id, updated_by_label: "receiver" });
       const line = (number, fields) => insert("purchase_order_lines", { purchase_order_id: id, line_number: number, inventory_tracked_snapshot: 1,
         base_uom_id: each, base_uom_code_snapshot: "EA", unit_price: "1.0000", line_amount: "2.5000", created_at: now, updated_at: now, ...fields });

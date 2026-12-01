@@ -5,6 +5,7 @@ import { RequestValidator } from "../src/framework/validation/requestValidator.j
 import { ResponseValidator } from "../src/framework/validation/responseValidator.js";
 import { PostInventoryIssueHandler, PostInventoryReceiptHandler } from "../src/handlers/inventory/postingHandlers.js";
 import * as postingHandlers from "../src/handlers/inventory/postingHandlers.js";
+import { InventoryLockService } from "../src/modules/inventory/InventoryLockService.js";
 import { InventoryPostingService } from "../src/modules/inventory/InventoryPostingService.js";
 
 const SIGNED_AT = Date.parse("2026-10-07T04:00:00.000Z");
@@ -197,6 +198,40 @@ test("ADJ031-HTTP-BOUNDARY both fixed high-risk routes strictly validate single-
   }
 });
 
+test("Adjustment validates the Unicode lot limit before locking and preserves its field error", async () => {
+  const Handler = postingHandlers.PostInventoryAdjustmentHandler;
+  const fixture = highRiskHandler(Handler);
+  const validate = new RequestValidator().compile(Handler.api.requestSchema, Handler.api.path, { coerceTypes: false });
+  const prepare = async lotNumber => {
+    const req = fixture.request({ ...fixture.body, lotNumber });
+    Object.assign(req, { body: req.input.body, params: {}, query: {}, headers: {} });
+    validate(req);
+    return fixture.handler.prepareIdempotency(req);
+  };
+  const valid = "批".repeat(99) + "𠮷";
+  const { input } = await prepare(valid);
+  assert.equal(input.body.lotNumber, valid);
+
+  const lotLocks = new InventoryLockService();
+  const queries = [];
+  const lock = normalizedLotNumber => lotLocks.lockForCommand({
+    async query(sql, params) { queries.push({ sql, params }); return [[]]; },
+    execute() { assert.fail("Lot lock validation does not write"); }
+  }, { lots: [{ skuId: fixture.body.skuId, normalizedLotNumber }] });
+  await lock(input.body.lotNumber);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0].sql, /FROM inventory_lots/u);
+  assert.deepEqual(queries[0].params, [fixture.body.skuId, valid]);
+
+  const long = valid + "批";
+  const fieldError = { code: "INVENTORY_INPUT_INVALID", statusCode: 400, publicDetails: { field: "lotNumber" } };
+  const before = fixture.calls.length;
+  await assert.rejects(() => prepare(long), fieldError);
+  await assert.rejects(() => lock(long), fieldError);
+  assert.equal(fixture.calls.length, before);
+  assert.equal(queries.length, 1);
+});
+
 test("ADJ031-HTTP-REPLAY preparation owns credential-free immutable input and sends only inside current security locks", async () => {
   const fixture = highRiskHandler(postingHandlers.PostInventoryAdjustmentHandler);
   const req = fixture.request();
@@ -305,6 +340,16 @@ test("TASK-014 Receipt route exposes the strict operation contract", () => {
   new ResponseValidator({ environment: "production" }).compile(api.responseSchema, api.path);
 });
 
+const uninstalledCostFixture = {
+  async withTransaction(work) {
+    return work({ async query(sql) {
+      if (sql.includes("FROM information_schema.tables")) return [[]];
+      assert.match(sql, /FROM fr_schema_migrations/u);
+      return [[{ installed: 0 }]];
+    } });
+  }
+};
+
 test("TASK-014 Receipt handler maps trusted actor and source into a fixed command context", async () => {
   const services = {
     require(name) {
@@ -316,7 +361,7 @@ test("TASK-014 Receipt handler maps trusted actor and source into a fixed comman
   };
   const handler = new PostInventoryReceiptHandler(services);
   let received;
-  handler.inventory = { async postReceipt(input) { received = input; return { status: "POSTED" }; } };
+  handler.inventory = { database: uninstalledCostFixture, async postReceiptInTransaction(tx, input) { received = input; return { status: "POSTED" }; } };
   const body = {
     source: {
       module: "RECEIVING", documentType: "PURCHASE_RECEIPT", documentId: "receipt-42",
@@ -365,7 +410,7 @@ test("TASK-023 direct Issue HTTP path uses Inventory operation, not Fulfillment 
     throw new Error(name);
   } });
   let received;
-  handler.inventory = { async postIssue(command) { received = command; return { status: "POSTED" }; } };
+  handler.inventory = { database: uninstalledCostFixture, async postIssueInTransaction(tx, command) { received = command; return { status: "POSTED" }; } };
   const source = { module: "FULFILLMENT", documentType: "SHIPMENT", documentId: "S-1", eventId: "post-1" };
   const lines = [{ allocationId: 8, expectedVersion: 2, balanceId: 4, expectedBalanceVersion: 3, quantity: 1 }];
   await handler.execute({
@@ -375,4 +420,39 @@ test("TASK-023 direct Issue HTTP path uses Inventory operation, not Fulfillment 
   assert.deepEqual(received.authorization, { purpose: "issue.post", requiredCallerPermission: "inventory.operation" });
   assert.deepEqual(received.payload, { reservationId: 7, expectedVersion: 5, lines });
   assert.deepEqual(received.source, source);
+});
+
+test("Costed Inventory rejects direct receipts and issues before any write", async () => {
+  const database = {
+    query() { assert.fail("Legacy route must use its transaction"); },
+    async withTransaction(work) {
+      return work({
+        async query(sql) {
+          if (sql.includes("FROM information_schema.tables")) {
+            return [[{ table_name: "inventory_cost_entries", engine: "InnoDB" },
+              { table_name: "inventory_cost_pools", engine: "InnoDB" }]];
+          }
+          assert.match(sql, /FROM fr_schema_migrations/u);
+          return [[{ installed: 1 }]];
+        },
+        execute() { assert.fail("Legacy route must not write when costing is installed"); }
+      });
+    }
+  };
+  for (const [Handler, method, body] of [
+    [PostInventoryReceiptHandler, "postReceiptInTransaction", { skuId: 12, quantity: 2, uomId: 8, warehouseId: 2, binId: 35, stockStatus: "AVAILABLE" }],
+    [PostInventoryIssueHandler, "postIssueInTransaction", { reservationId: 7, version: 5, lines: [{ allocationId: 8, expectedVersion: 1, balanceId: 4, expectedBalanceVersion: 2, quantity: 1 }] }]
+  ]) {
+    const handler = new Handler({ require(name) {
+      if (name === "mysqldatabase") return database;
+      if (name === "logging") return { logger: { error() {} } };
+      if (name === "time") return { nowMs: () => 1, fileDate: () => "2026-10-21" };
+      throw new Error(name);
+    } });
+    handler.inventory[method] = () => assert.fail("Legacy posting service must not be called when costing is installed");
+    await assert.rejects(handler.execute({
+      auth: { claims: { sub: "7", roles: ["warehouse-operator"], permissions: ["inventory.view", "inventory.operation"] } },
+      input: { body: { ...body, source: { module: "INVENTORY", documentType: "LEGACY", documentId: "synthetic", eventId: "synthetic" } } }
+    }), { code: "INVENTORY_COST_SOURCE_MISSING", statusCode: 409 });
+  }
 });

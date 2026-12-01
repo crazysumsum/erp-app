@@ -6,6 +6,7 @@ import { can } from "@/framework/authorization/can.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import { confirm, promptReason } from "@/framework/ui/confirm.js";
 import DataTable from "@/framework/ui/DataTable.vue";
+import { formatMoney } from "@/framework/ui/numberFormat.js";
 import refunds, { REFUND_REJECTIONS } from "@/services/refunds.js";
 import { useSessionStore } from "@/stores/session.js";
 import RefundDraftForm from "./RefundDraftForm.vue";
@@ -25,7 +26,7 @@ const busy = computed(() => command.isBusy());
 const pending = computed(() => command.pending());
 const commandLabels = { confirm: "確認退款記錄", cancel: "取消草稿", void: "作廢退款記錄" };
 const number = row => row.number || `草稿 #${row.id}`;
-const amount = row => `${row.currencyCode} ${money(row.amount, row.currencyDecimalPlaces)}`;
+const amount = row => `${row.currencyCode} ${formatMoney(money(row.amount, row.currencyDecimalPlaces))}`;
 const columns = [
   { name: "number", label: "退款編號", field: number, align: "left" },
   { name: "status", label: "狀態", field: row => receiptStatusLabels[row.status], align: "left" },

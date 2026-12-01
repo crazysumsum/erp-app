@@ -8,6 +8,7 @@ import { exportFile } from "quasar";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
+import { formatMoney } from "@/framework/ui/numberFormat.js";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import PurchaseOrderProgress from "@/components/purchasing/PurchaseOrderProgress.vue";
 import { riskLabels, statusColors, statusLabels, timestamp } from "@/components/purchasing/purchaseOrderPresentation.js";
@@ -37,7 +38,7 @@ const columns = [
   { name: "orderDate", label: "訂單日期", field: "orderDate", align: "left", sortable: true },
   { name: "expectedDeliveryDate", label: "預計交貨", field: "expectedDeliveryDate", align: "left", sortable: true },
   { name: "totalAmount", label: "總額", field: "totalAmount", align: "right", sortable: true },
-  { name: "progress", label: "進度（Base）", field: "netReceivedBaseQuantity", align: "left" },
+  { name: "progress", label: "進度（基本單位）", field: "netReceivedBaseQuantity", align: "left" },
   { name: "updatedAt", label: "更新時間", field: "updatedAt", align: "left", sortable: true },
   { name: "actions", label: "操作", align: "right" }
 ];
@@ -107,7 +108,7 @@ async function exportOrders() {
       <DataTable :key="tableKey" :fetch="fetchRows" :columns="columns" sticky-actions :initial-pagination="pagination()">
         <template #body-cell-supplierName="{ row }"><EllipsisCell :text="`${row.supplierCode} — ${row.supplierName}`" max-width="130px" /></template>
         <template #body-cell-expectedDeliveryDate="{ row }"><q-td>{{ row.expectedDeliveryDate || "未設定" }}</q-td></template>
-        <template #body-cell-totalAmount="{ row }"><q-td class="text-right">{{ row.currencyCode }} {{ row.totalAmount }}</q-td></template>
+        <template #body-cell-totalAmount="{ row }"><q-td class="text-right">{{ row.currencyCode }} {{ formatMoney(row.totalAmount) }}</q-td></template>
         <template #body-cell-progress="{ row }"><q-td><PurchaseOrderProgress :received="row.netReceivedBaseQuantity" :ordered="row.orderedBaseQuantity" /><div class="text-caption">未收 {{ row.outstandingBaseQuantity }}</div></q-td></template>
         <template #body-cell-status="{ row }">
           <q-td>

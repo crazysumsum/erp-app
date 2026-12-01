@@ -1,7 +1,9 @@
+import { INVENTORY_UNIT_COST_PATTERN } from "../../modules/inventory/inventoryVarianceCosts.js";
 import {
  INVENTORY_ALLOCATION_STATUSES,
   INVENTORY_ADJUSTMENT_REASON_CATEGORIES,
   INVENTORY_MASTER_STATUSES,
+  INVENTORY_RESERVATION_OPEN_FILTER,
   INVENTORY_RESERVATION_STATUSES,
   INVENTORY_STOCK_STATUSES,
   INVENTORY_TRANSFER_STATUSES
@@ -216,7 +218,9 @@ const EXPECTED_ABSENT = Object.freeze({ type: ["integer", "null"], minimum: 1, m
 const ADJUSTMENT_REASON = Object.freeze({ type: "string", enum: [...INVENTORY_ADJUSTMENT_REASON_CATEGORIES] });
 const ADJUSTMENT_IN_PROPERTIES = Object.freeze({ ...HIGH_RISK_COMMON, direction: { const: "IN" }, warehouseId: ID, binId: ID,
   skuId: ID, stockStatus: { type: "string", enum: [...INVENTORY_STOCK_STATUSES] }, expectedBalanceVersion: EXPECTED_ABSENT,
-  reasonCategory: ADJUSTMENT_REASON, lotNumber: { type: "string", minLength: 1, maxLength: 100 },
+  reasonCategory: ADJUSTMENT_REASON, unitCostHkd: { type: "string", pattern: INVENTORY_UNIT_COST_PATTERN },
+  // Preparation validates the trimmed lot length and reports the lotNumber business field.
+  lotNumber: { type: "string", minLength: 1 },
   expiryDate: { ...DATE_ONLY, type: "string" }, manufactureDate: { ...DATE_ONLY, type: "string" } });
 const ADJUSTMENT_OUT_PROPERTIES = Object.freeze({ ...HIGH_RISK_COMMON, direction: { const: "OUT" }, balanceId: ID,
   expectedBalanceVersion: VERSION, reasonCategory: ADJUSTMENT_REASON });
@@ -469,6 +473,7 @@ export const RESERVATION_RESPONSE = Object.freeze({
   }
 });
 
+const reservationStatusPattern = `(?:${INVENTORY_RESERVATION_STATUSES.join("|")})`;
 export const RESERVATION_LIST_QUERY = Object.freeze({
   type: "object", additionalProperties: false,
   properties: {
@@ -479,7 +484,11 @@ export const RESERVATION_LIST_QUERY = Object.freeze({
     sourceModule: { type: "string", minLength: 1, maxLength: 40 },
     sourceDocumentType: { type: "string", minLength: 1, maxLength: 50 },
     sourceDocumentId: { type: "string", minLength: 1, maxLength: 100 },
-    status: { type: "string", enum: ["ALL", ...INVENTORY_RESERVATION_STATUSES], default: "ALL" },
+    status: {
+      type: "string",
+      pattern: `^(?:ALL|${reservationStatusPattern}(?:,${reservationStatusPattern}){0,${INVENTORY_RESERVATION_STATUSES.length - 1}})$`,
+      default: INVENTORY_RESERVATION_OPEN_FILTER
+    },
     uncovered: { type: "boolean" },
     sortBy: { type: "string", enum: ["updatedAt", "createdAt", "status", "skuCode"], default: "updatedAt" },
     descending: { type: "boolean", default: true }

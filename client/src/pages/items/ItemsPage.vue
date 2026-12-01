@@ -175,11 +175,15 @@ async function submitBulkAction() {
     return;
   }
 
+  const draftActivationNotice = view.value === "item" && bulkAction.value === "activate" &&
+    selectedRows.value.some((row) => row.status === "draft")
+    ? "草稿商品會連同其草稿 SKU 一併啟用。"
+    : "";
   const outcome = await promptPassword({
     title: "批量狀態操作",
     message: `對 ${selectedRows.value.length} 筆${view.value === "item" ? "商品" : "SKU"}執行「${
       BULK_ACTION_LABEL[bulkAction.value]
-    }」？全部成功先會套用，任何一筆失敗都唔會有任何改動。`,
+    }」？${draftActivationNotice}全部成功先會套用，任何一筆失敗都唔會有任何改動。`,
     okLabel: "確認執行",
     requireReason: true
   });
@@ -223,12 +227,12 @@ const itemColumns = [
 ];
 
 const skuColumns = [
-  { name: "skuCode", label: "SKU Code", field: "skuCode", align: "left", sortable: true },
+  { name: "skuCode", label: "SKU 代碼", field: "skuCode", align: "left", sortable: true },
   { name: "skuName", label: "SKU 名稱", field: "skuName", align: "left" },
   { name: "itemName", label: "商品", field: "itemName", align: "left" },
   { name: "primaryBarcode", label: "主要條碼", field: "primaryBarcode", align: "left" },
-  { name: "baseUomCode", label: "Base 單位", field: "baseUomCode", align: "left" },
-  { name: "suggestedRetailPrice", label: "RRP", field: "suggestedRetailPrice", align: "right" },
+  { name: "baseUomCode", label: "基本單位", field: "baseUomCode", align: "left" },
+  { name: "suggestedRetailPrice", label: "建議零售價", field: "suggestedRetailPrice", align: "right" },
   { name: "status", label: "狀態", field: "status", align: "left" },
   { name: "updatedAt", label: "更新時間", field: "updatedAt", align: "left", sortable: true },
   { name: "actions", label: "", field: "id", align: "right" }
@@ -341,7 +345,7 @@ function formatPrice(price) {
         dense
         outlined
         debounce="300"
-        :placeholder="view === 'item' ? '搜尋商品名稱或其 SKU' : '搜尋 SKU Code、條碼或名稱'"
+        :placeholder="view === 'item' ? '搜尋商品名稱或其 SKU' : '搜尋 SKU 代碼、條碼或名稱'"
         style="width: 280px"
         @update:model-value="dataTableRef?.reload()"
       >

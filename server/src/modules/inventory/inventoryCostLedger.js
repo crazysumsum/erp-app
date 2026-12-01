@@ -169,6 +169,32 @@ export async function lockInventoryCostPools(tx, skuIds, at) {
   return pools;
 }
 
+// The ledger is immutable. Matching pool versions fence its RR snapshot
+// without taking next-key locks between histories of unrelated SKUs.
+export async function readLatestInventoryCosts(tx, pools, skuIds) {
+  const ids = [...new Set(skuIds)].sort(compareIds), result = new Map();
+  for (let offset = 0; offset < ids.length; offset += WRITE_BATCH_SIZE) {
+    const batch = ids.slice(offset, offset + WRITE_BATCH_SIZE);
+    const [rows] = await tx.query(`SELECT CAST(p.sku_id AS CHAR) AS sku_id, p.version, e.quantity_delta, e.value_delta_hkd
+      FROM inventory_cost_pools p
+      LEFT JOIN LATERAL (
+        SELECT CAST(quantity_delta AS CHAR) AS quantity_delta, value_delta_hkd
+        FROM inventory_cost_entries
+        WHERE sku_id = p.sku_id ORDER BY posted_at DESC, id DESC LIMIT 1
+      ) e ON TRUE WHERE p.sku_id IN (${batch.map(() => "?").join(",")}) ORDER BY p.sku_id`, batch);
+    if (rows.length !== batch.length || rows.some(row => pools.get(row.sku_id)?.version !== row.version)) {
+      throw inventoryError("CONCURRENT_OPERATION");
+    }
+    for (const row of rows) {
+      if (row.quantity_delta === null) continue;
+      const quantity = BigInt(row.quantity_delta), value = parseInventoryCost(row.value_delta_hkd);
+      if (quantity === 0n) throw unavailable();
+      result.set(row.sku_id, { quantity: quantity < 0n ? -quantity : quantity, value: value < 0n ? -value : value });
+    }
+  }
+  return result;
+}
+
 // Each movement has its own historical pool snapshot. Only the final balance
 // for each SKU is written to the already-locked live cost pool.
 export async function persistInventoryCostBatch(tx, locked, entries, at) {
