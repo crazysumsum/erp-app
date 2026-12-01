@@ -19,7 +19,7 @@ import { up as createTables } from "../../database/migrations/0123_create_ar_tab
 import { up as addInvoiceLineSalesUom } from "../../database/migrations/0124_add_ar_invoice_line_sales_uom.js";
 import { up as addOpeningInvoices } from "../../database/migrations/0126_add_ar_opening_invoices.js";
 import { up as addBillingSnapshot } from "../../database/migrations/0127_add_ar_invoice_billing_snapshot.js";
-import { up as separateAdminPermissions } from "../../database/migrations/0134_revoke_system_admin_business_permissions.js";
+import { up as separateAdminPermissions } from "../../database/migrations/0140_revoke_system_admin_business_permissions.js";
 import { ArBusinessMasterImpactChecker } from "../../src/modules/ar/ArBusinessMasterImpactChecker.js";
 import { PERMISSION_CATALOGUE } from "../../src/modules/authorization/permissionCatalogue.js";
 

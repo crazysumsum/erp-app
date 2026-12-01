@@ -13,7 +13,7 @@
 
 ## 部署順序與驗收
 
-F-09 排在其他功能及 UI PR 之後。目前基線最後一支 migration 是 0133。整合時確認撤權 migration 的編號在實際 main 所有業務 seed 之後，同步調整測試所引用的檔名。撤權可重跑，回退程式不會回授業務權。
+F-09 排在其他功能及 UI PR 之後。預審基線 323e8c60 的最後一支 migration 是 0139，本案暫編為 0140。整合時確認撤權 migration 的編號在實際 main 所有業務 seed 之後，同步調整測試所引用的檔名。0140 依 roles.id、roles.name 及 permissions.id、permissions.name 辨識角色與權限，只刪除 role_permissions 內 system-admin 的清單外對應列（role_id、permission_id）。表、欄位、索引及業務單據均維持原狀。撤權可重跑，回退程式不會回授業務權。
 
 部署負責人在驗收及正式環境以角色介面逐一配置。依 UAT-ROLES 及職員職務確認身分，不按角色顯示名稱自動授權。
 

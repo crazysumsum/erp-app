@@ -26,15 +26,21 @@ integrationTest("0134 and 0135 rerun and preserve the approved AR credit and ref
 
   const { up: seedPermissions } = await import("../../database/migrations/0134_seed_ar_credit_permissions.js");
   const { up: createTables } = await import("../../database/migrations/0135_create_ar_credit_tables.js");
-  await seedPermissions(db);
   await createTables(db);
 
-  const [seeded] = await db.query(`
-    SELECT p.name, r.name AS roleName FROM permissions p
-    LEFT JOIN role_permissions rp ON rp.permission_id = p.id
-    LEFT JOIN roles r ON r.id = rp.role_id
-    WHERE p.name IN (?) ORDER BY p.name`, [permissions]);
-  assert.deepEqual(seeded, permissions.map((name) => ({ name, roleName: "system-admin" })));
+  // Exercise the historical seed without leaving grants in the post-F-09 database.
+  await db.beginTransaction();
+  try {
+    await seedPermissions(db);
+    const [seeded] = await db.query(`
+      SELECT p.name, r.name AS roleName FROM permissions p
+      LEFT JOIN role_permissions rp ON rp.permission_id = p.id
+      LEFT JOIN roles r ON r.id = rp.role_id
+      WHERE p.name IN (?) ORDER BY p.name`, [permissions]);
+    assert.deepEqual(seeded, permissions.map((name) => ({ name, roleName: "system-admin" })));
+  } finally {
+    await db.rollback();
+  }
 
   const [columns] = await db.query(`
     SELECT TABLE_NAME AS name, GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) AS columns

@@ -19,7 +19,7 @@ import { ADMIN, ADMIN_CONFIG, childDatabaseEnv, runRunner, scratchDatabase, SERV
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 const DATABASE_DIRECTORY = path.join(SERVER, "database");
 const FRAMEWORK_SQL_FILES = ["framework/idempotency.sql", "framework/jwt.sql", "framework/scheduler.sql"];
-const ADMIN_SEPARATION = "migrations/0134_revoke_system_admin_business_permissions.js";
+const ADMIN_SEPARATION = "migrations/0140_revoke_system_admin_business_permissions.js";
 const SUPPLIER_PERMISSIONS = ["supplier.approval", "supplier.bank.mgmt", "supplier.bank.view", "supplier.mgmt", "supplier.settings", "supplier.view"];
 
 function isSupplierTable(table) {
