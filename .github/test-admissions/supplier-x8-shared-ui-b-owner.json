@@ -31,7 +31,7 @@
     {
       "path": "client/e2e/inventory-management/inventory-inquiries.spec.js",
       "mode": "100644",
-      "blob": "6ce55e8eba8bec9dbf15e2b98d04f6ae2846a626",
+      "blob": "c3dabb502c89a2ad3b5c00a861d93dedf279cc65",
       "kind": "functional",
       "cases": [
         "TC-022 @technical loading failure retries, empty permissions fail closed"
