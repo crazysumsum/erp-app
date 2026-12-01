@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator. TL f443de08 and PM 29cfca62 required matching the new Backorder dialog text in all three existing TC-027 cases and running both Sales client test directories in both timezones.",
+  "purpose": "Bind the reviewed Sales M-S1 and M-S2 display changes on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and product source 27491d73a66efcce5c63bff62c35de58ed6661e3. Retain all stored decimal digits and verify that displayed quotation print line amounts sum to its displayed total. Match the localized Backorder dialog button and deferred-allocation explanation in existing cases.",
+  "data": "Zero new or removed cases. Existing fixture inputs and volumes are identical. Fifteen existing cases receive reviewed text expectations or the additive check that 25 existing printed lines reconcile exactly to the displayed total. Customer and warehouse reference search is outside this candidate.",
+  "concurrency": "Existing client test workers and existing functional CI configuration.",
+  "repetitions": "Existing functional discovery. No new runs, jobs or retry policy.",
+  "thresholds": "Existing business, permission, calculation, and browser assertions and coverage floors apply. The unchanged summary case checks 6.6667 exactly. The quotation print case checks the displayed line sum in ten-thousandths.",
+  "trigger": "Existing functional CI after the PM opens the reviewed PR and the trusted administrator registers this receipt. No workflow edits or manual dispatch.",
+  "cost": "Zero added cases or infrastructure. One synchronous sum of 25 values already rendered by an existing client case. Resulting CI duration and billed cost have not been measured.",
+  "files": [
+    {
+      "path": "client/test/components/sales/salesBackorderDialog.test.js",
+      "mode": "100644",
+      "blob": "1029ff02124a78b1f09caf0535aa566e4ed35800",
+      "kind": "functional",
+      "cases": [
+        "TC-027 explains scope FIFO and emits acceptance without an allocation claim",
+        "TC-027 failed wake keeps one intent for explicit retry and leaves business quantities untouched",
+        "TC-027 actor change and unmount abort pending request and ignore late acceptance"
+      ]
+    },
+    {
+      "path": "client/test/pages/sales/quotationPrint.test.js",
+      "mode": "100644",
+      "blob": "473097c5b055a9b3047b6e92821ea29769ca03b7",
+      "kind": "functional",
+      "cases": [
+        "renders every protected line as semantic print rows and escapes user text"
+      ]
+    },
+    {
+      "path": "client/test/pages/sales/salesOrderConfirmation.test.js",
+      "mode": "100644",
+      "blob": "35356adbf4beeb8e5ca4a489fea304019e1571a4",
+      "kind": "functional",
+      "cases": [
+        "TC-022 confirmation dialog shows Customer/Warehouse/lines/total and zero price/credit/master warnings",
+        "TC-024 live credit ON_HOLD blocks the UI submit and does not manufacture a valid credit profile",
+        "TC-022 terminal200 refreshes exact quantities and shows partial Backorder without a second confirm"
+      ]
+    },
+    {
+      "path": "client/test/pages/sales/salesOrderLifecycle.test.js",
+      "mode": "100644",
+      "blob": "2fba41aaccae00d9f45ba92148ad8ad742159de5",
+      "kind": "functional",
+      "cases": [
+        "TC-029 lifecycle dialog validates Unicode reason and success reloads all server facts",
+        "TC-028 release409 shows safe error and original operation without optimistic status",
+        "TC-027 accepted wake reloads server facts without optimistic quantity changes and Viewer cannot wake"
+      ]
+    },
+    {
+      "path": "client/test/pages/sales/salesOrderRead.test.js",
+      "mode": "100644",
+      "blob": "bcc704ef83226093cda76fbbc8f1762c9e9e94e1",
+      "kind": "functional",
+      "cases": [
+        "keeps menus and direct read routes view-only, hides management actions from Viewer",
+        "ignores an old filter response when a new search has already completed",
+        "uses server actions and shows snapshots, current references and the source link safely",
+        "shows backorder and all exact base quantities without claiming Inventory effects",
+        "retries detail errors and shows an empty Active list without automatic Archive search"
+      ]
+    },
+    {
+      "path": "client/src/pages/sales/SalesOrderDetailPage.vue",
+      "mode": "100644",
+      "blob": "010f40b2b545fc035ba2534893d54b10f035d6cd",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/BackorderAllocationDialog.vue",
+      "mode": "100644",
+      "blob": "8e03a7b2ba12db6d4046aa3570f70f5ca3e77ea9",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/SalesOrderQuantitySummary.vue",
+      "mode": "100644",
+      "blob": "60d0867b632294a13832529470ab2bcc0db9cd76",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SalesQuotationCreatePage.vue",
+      "mode": "100644",
+      "blob": "3d71f0922c744f0d3cedbe9e4d74e66c69d2fbb1",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SalesQuotationDetailPage.vue",
+      "mode": "100644",
+      "blob": "3f38053327eb4ceab8309b1f7b31fa683e49057e",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SalesQuotationPrintPage.vue",
+      "mode": "100644",
+      "blob": "206f74d041c7b721bfc3d0290f9d47b40b1c7b5f",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SalesQuotationsPage.vue",
+      "mode": "100644",
+      "blob": "1cd59bb73d03ac4bfd95564293ca058d4d1a43b8",
+      "kind": "support"
+    }
+  ]
+}
