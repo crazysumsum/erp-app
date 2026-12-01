@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "decision": "Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Supplier UAT-030 follows TL 3821691a and the approved finance role assignment.",
+  "purpose": "Check final administrator permissions, delegation, account and role changes, bootstrap and recovery, migrated business permissions, and finance bank access.",
+  "data": "Existing synthetic accounts, roles, suppliers and disposable database fixtures. New examples use at most three users per scenario. BT-M6 uses two existing in-memory roles, one blank create, one blank rename and one valid create. It uses no database.",
+  "concurrency": "Existing functional runner and browser worker counts. The three BT-M6 service calls are sequential in one existing worker.",
+  "repetitions": "Existing triggers and repetitions. Exercise the role transitions once per scenario. BT-M6 runs once per existing functional server discovery.",
+  "thresholds": "Exact permission set, expected 403 on denied operations, unchanged state after refusal, existing functional and coverage assertions. BT-M6 requires ROLE_NAME_REQUIRED for blank create or rename, two unchanged roles and no audit rows after rejection, and a trimmed name for a valid create.",
+  "trigger": "Existing functional unit/integration, UI and manual UAT triggers.",
+  "cost": "No new jobs. Additional functional cases and one disposable bootstrap database per run. Incremental time estimated in seconds, runner cost unmeasured. The BT-M6 case body took under 1 ms in each author-reported local timezone run. It adds no job, database or worker. Hosted incremental duration is unmeasured.",
+  "files": [
+    {
+      "path": "client/e2e/supplier-management/uat/uat-phase-003.spec.js",
+      "mode": "100644",
+      "blob": "272924c66d19a760be6ea4167f05539b34b0e281",
+      "kind": "functional",
+      "cases": [
+        "@uat UAT-030 finance re-authenticates to reveal and change masked bank data with audit, while system administrators cannot access bank details"
+      ]
+    },
+    {
+      "path": "docs/supplier_management/07_uat_test_cases.md",
+      "mode": "100644",
+      "blob": "d94e3dd200997713e84f135c78c0f4aa43453396",
+      "kind": "support"
+    },
+    {
+      "path": "server/scripts/grantRole.js",
+      "mode": "100644",
+      "blob": "f83225d5ea159e1b82370f15fe72e2bb6a058a62",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/adminGuard.test.js",
+      "mode": "100644",
+      "blob": "fe96d0399e11fcfdda9687ad20e7bda37ea91c6e",
+      "kind": "functional",
+      "cases": [
+        "protected system-admin may delegate Customer bank permissions it does not hold",
+        "protected system-admin delegation is limited to catalogued non-administration permissions"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierAcceptanceRunner.js",
+      "mode": "100644",
+      "blob": "d9b1417a5dac9661b913140a428d230be72acc36",
+      "kind": "functional",
+      "cases": [
+        "deploy.system_admin_holds_four_non_bank_permissions"
+      ]
+    },
+    {
+      "path": "server/test/roleAdminService.test.js",
+      "mode": "100644",
+      "blob": "92375886295c2bba192400b96226c09c4c325985",
+      "kind": "functional",
+      "cases": [
+        "a disabled system administrator's secondary role cannot receive a business permission",
+        "RoleAdminService: every write rejects with PERMISSION_STALE when the actor's permissions changed",
+        "BT-M6 rejects blank role creation and rename and preserves the existing roles"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "依 TL 安全審核 S-01／S-03／S-06／S-07／F-06，PM 8a27d864；交 CI 管理員核定。",
+  "decision": "依 TL 安全審核 S-01／S-03／S-06／S-07／F-06，PM 8a27d864；交 CI 管理員核定。 Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60.",
   "purpose": "Functional regression for the approved review items.",
   "data": "Existing unit and disposable functional fixtures.",
   "concurrency": "Existing worker configuration.",
@@ -12,7 +12,7 @@
     {
       "path": "docs/device-binding-auth.md",
       "mode": "100644",
-      "blob": "827f2319ef3c76980fe94a8d902b5d4d67b61e28",
+      "blob": "67b1d7f98b2fda8a4fa6337d44ce25f34f85e843",
       "kind": "support"
     },
     {

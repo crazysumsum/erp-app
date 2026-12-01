@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam's functional case-admission suspension until go-live in AGENTS.md applies. PM 8a2e7ac1, 7909d49e, 3f76663b, d8980e85 and 6818b16f authorized this Unicode role fix, synthetic HTTP validation and Role create/rename assertions. The source-only head is 0b095df1d68fc132255431e8d9ec19011e4b5fe0 on actual main 44d25ebe34944b91e5e1248cbece0484548bb953. TL non-author exact review and trusted CI administrator registration are required. This copy has no registration authority.",
+  "decision": "Sam's functional case-admission suspension until go-live in AGENTS.md applies. PM 8a2e7ac1, 7909d49e, 3f76663b, d8980e85 and 6818b16f authorized this Unicode role fix, synthetic HTTP validation and Role create/rename assertions. The source-only head is 0b095df1d68fc132255431e8d9ec19011e4b5fe0 on actual main 44d25ebe34944b91e5e1248cbece0484548bb953. TL non-author exact review and trusted CI administrator registration are required. This copy has no registration authority. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60.",
   "purpose": "Inventory, Purchasing and Sales/Fulfillment accept stored Unicode role names. Role create and rename reject C0 and DEL. Existing permissions and error mapping are preserved.",
   "data": "Existing synthetic non-capacity fixtures. New focused Warehouse allocation uses one fulfillment, one reservation, one bucket and one Unicode role. Unit cases use inline data. Same existing first-attempt functional execution. Existing receipt, sales and role HTTP file ownership remains with their owners.",
   "concurrency": "Existing serial case, no additional concurrent requests.",
@@ -12,7 +12,7 @@
     {
       "path": "server/src/handlers/roles/roleSchemas.js",
       "mode": "100644",
-      "blob": "892375661a45599df5a9d7c8504cddf8f4254460",
+      "blob": "8603a5538e5c9cec28c00928d09190ce6ae3924c",
       "kind": "support"
     },
     {
