@@ -14,11 +14,15 @@ import { CustomerImportStorage } from "../../src/services/customerImport/Custome
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 
-integrationTest("TC-059 real MySQL Customer precheck persists evidence without changing Customer aggregates", async (t) => {
-  const connection = await mysql.createConnection({
+function connectToTestDatabase() {
+  return mysql.createConnection({
     host: process.env.DB_HOST || "127.0.0.1", port: Number(process.env.DB_PORT || 3306),
     user: process.env.DB_USER || "root", password: process.env.DB_PASSWORD || "", database: process.env.DB_NAME || "erp_dev"
   });
+}
+
+integrationTest("TC-059 real MySQL Customer precheck persists evidence without changing Customer aggregates", async (t) => {
+  const connection = await connectToTestDatabase();
   const storageRoot = await mkdtemp(path.join(os.tmpdir(), "customer-import-integration-"));
   const suffix = randomUUID().slice(0, 8); const nowMs = Date.now();
   const [user] = await connection.execute(
@@ -86,4 +90,27 @@ integrationTest("TC-059 real MySQL Customer precheck persists evidence without c
   const [[persisted]] = await connection.query("SELECT status, normalized_payload FROM customer_import_rows WHERE job_id = ? AND `row_number` = 1", [jobId]);
   assert.ok(persisted);
   assert.doesNotMatch(JSON.stringify(persisted.normalized_payload), /bank|attachment|secret/iu);
+});
+
+integrationTest("Customer precheck reports an invalid currency on its row and keeps the valid row", async (t) => {
+  const connection = await connectToTestDatabase();
+  t.after(() => connection.end());
+  const suffix = randomUUID().slice(0, 8);
+  const rows = [
+    { customerCode: `IMPORT-VALID-${suffix}`, legalName: `Import valid ${suffix}`, defaultCurrencyCode: "HKD" },
+    { customerCode: `IMPORT-INVALID-${suffix}`, legalName: `Import invalid ${suffix}`, defaultCurrencyCode: "港元" }
+  ];
+  const csv = [CUSTOMER_IMPORT_COLUMN_NAMES.join(","), ...rows.map((row) =>
+    CUSTOMER_IMPORT_COLUMN_NAMES.map((name) => row[name] ?? "").join(",")), ""].join("\r\n");
+
+  const result = await parseAndPrecheckCustomerCsv({ source: Buffer.from(csv), mode: "create_only", connection, batchSize: 2 });
+
+  assert.equal(result.jobLevelError, undefined);
+  assert.deepEqual(result.counts, { total: 2, valid: 1, warning: 0, invalid: 1 });
+  assert.equal(result.rows[0].status, "valid");
+  assert.equal(result.rows[0].normalizedPayload.root.defaultCurrencyCode, "HKD");
+  assert.equal(result.rows[1].status, "invalid");
+  assert.deepEqual(result.rows[1].errors.map(({ field, code }) => [field, code]), [
+    ["defaultCurrencyCode", "IMPORT_CURRENCY_NOT_ACTIVE"]
+  ]);
 });

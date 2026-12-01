@@ -70,6 +70,17 @@ function claimPolicyOptions(options, policyName, key) {
   });
 }
 
+function permissionSetOptions(options, policyName) {
+  plainObject(options, `Authorization policy ${policyName} options`);
+  if (Object.keys(options).some((key) => key !== "sets")) {
+    throw new Error(`Authorization policy ${policyName} contains unknown options`);
+  }
+  if (!Array.isArray(options.sets) || options.sets.length === 0 || options.sets.some((set) => !Array.isArray(set))) {
+    throw new Error(`Authorization policy ${policyName} option sets must contain permission arrays`);
+  }
+  return Object.freeze({ sets: Object.freeze(options.sets.map((set) => stringList(set, "sets", policyName))) });
+}
+
 function claimValues(claims, singularKey, pluralKey) {
   return new Set(
     [
@@ -208,5 +219,14 @@ export function createAuthorizationPolicyRegistry() {
         normalizeOptions: (options, name) =>
           claimPolicyOptions(options, name, "permissions")
       }
+    )
+    .register(
+      "hasPermissionSets",
+      async ({ auth, options }) => {
+        if (auth?.claims === undefined) return false;
+        const permissions = claimValues(auth.claims, "permission", "permissions");
+        return options.sets.some((set) => matchesClaim(set, permissions, "all"));
+      },
+      { normalizeOptions: permissionSetOptions }
     );
 }
