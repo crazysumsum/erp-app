@@ -7,7 +7,7 @@ import { fileURLToPath, URL } from "node:url";
 
 // shortcut: Accept this advisory on this lock only; remove when official fixed dependencies are adopted.
 const advisoryUrl = "https://github.com/advisories/GHSA-fc5q-39xc-vjpf";
-const lockHash = "740e639b58b82ed6fe324f0f8c3303075805a93eacba4baa892a46b5221343e7";
+const lockHash = "39934fe6e85903681a016acd4dd8e4d75314a35f70247ad63f7e0b2e5c7b695a";
 const copies = {
   "node_modules/tinyglobby/node_modules/picomatch": "4.0.5",
   "node_modules/unplugin-utils/node_modules/picomatch": "4.0.5",
