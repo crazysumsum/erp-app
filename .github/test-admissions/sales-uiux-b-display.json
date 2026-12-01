@@ -54,7 +54,7 @@
     {
       "path": "client/test/pages/sales/salesOrderRead.test.js",
       "mode": "100644",
-      "blob": "bcc704ef83226093cda76fbbc8f1762c9e9e94e1",
+      "blob": "14788834722ff5a4f593a6b1d1874a9acee44ae8",
       "kind": "functional",
       "cases": [
         "keeps menus and direct read routes view-only, hides management actions from Viewer",
