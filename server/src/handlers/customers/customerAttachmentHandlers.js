@@ -89,7 +89,7 @@ export class AuthorizeCustomerAttachmentUploadHandler extends CustomerAttachment
 
 export class UploadCustomerAttachmentHandler extends CustomerAttachmentHandler {
   static handlerName = "uploadCustomerAttachment";
-  static api = { method: "POST", path: "/api/v1/customers/:id/attachments/upload", description: "上傳客戶附件。", authorizationPolicies: [CUSTOMER_ROUTE_POLICIES.generalRead], idempotency: IDEMPOTENT, upload: UPLOAD, requestSchema: { params: CUSTOMER_ATTACHMENT_PARENT_PARAMS, query: CUSTOMER_ATTACHMENT_EMPTY, body: CUSTOMER_ATTACHMENT_UPLOAD }, responseSchema: { 201: CUSTOMER_ATTACHMENT_RESPONSE } };
+  static api = { method: "POST", path: "/api/v1/customers/:id/attachments/upload", description: "上傳客戶附件。", authorizationPolicies: [CUSTOMER_ROUTE_POLICIES.attachmentManage], idempotency: IDEMPOTENT, upload: UPLOAD, requestSchema: { params: CUSTOMER_ATTACHMENT_PARENT_PARAMS, query: CUSTOMER_ATTACHMENT_EMPTY, body: CUSTOMER_ATTACHMENT_UPLOAD }, responseSchema: { 201: CUSTOMER_ATTACHMENT_RESPONSE } };
   async execute(req) {
     const file = req.files?.[0];
     if (!file || req.files.length !== 1) throw customerAttachmentError("CUSTOMER_ATTACHMENT_REJECTED", 422, "請選擇一個有效附件");
@@ -108,19 +108,19 @@ export class UploadCustomerAttachmentHandler extends CustomerAttachmentHandler {
 
 export class UpdateCustomerAttachmentHandler extends CustomerAttachmentHandler {
   static handlerName = "updateCustomerAttachment";
-  static api = { method: "POST", path: "/api/v1/customers/:id/attachments/:attachmentId/update", description: "更新客戶附件顯示資料。", authorizationPolicies: [CUSTOMER_ROUTE_POLICIES.generalRead], idempotency: IDEMPOTENT, requestSchema: { params: CUSTOMER_ATTACHMENT_PARAMS, query: CUSTOMER_ATTACHMENT_EMPTY, body: CUSTOMER_ATTACHMENT_UPDATE }, responseSchema: { 200: CUSTOMER_ATTACHMENT_RESPONSE } };
+  static api = { method: "POST", path: "/api/v1/customers/:id/attachments/:attachmentId/update", description: "更新客戶附件顯示資料。", authorizationPolicies: [CUSTOMER_ROUTE_POLICIES.attachmentManage], idempotency: IDEMPOTENT, requestSchema: { params: CUSTOMER_ATTACHMENT_PARAMS, query: CUSTOMER_ATTACHMENT_EMPTY, body: CUSTOMER_ATTACHMENT_UPDATE }, responseSchema: { 200: CUSTOMER_ATTACHMENT_RESPONSE } };
   async execute(req) { return this.response(await this.requireAttachments().update({ ...actor(req), customerId: Number(req.input.params.id), attachmentId: Number(req.input.params.attachmentId), ...req.input.body })); }
 }
 
 export class DeactivateCustomerAttachmentHandler extends CustomerAttachmentHandler {
   static handlerName = "deactivateCustomerAttachment";
-  static api = { method: "POST", path: "/api/v1/customers/:id/attachments/:attachmentId/deactivate", description: "停用客戶附件。", authorizationPolicies: [CUSTOMER_ROUTE_POLICIES.generalRead], idempotency: IDEMPOTENT, requestSchema: { params: CUSTOMER_ATTACHMENT_PARAMS, query: CUSTOMER_ATTACHMENT_EMPTY, body: CUSTOMER_ATTACHMENT_VERSIONED }, responseSchema: { 200: CUSTOMER_ATTACHMENT_RESPONSE } };
+  static api = { method: "POST", path: "/api/v1/customers/:id/attachments/:attachmentId/deactivate", description: "停用客戶附件。", authorizationPolicies: [CUSTOMER_ROUTE_POLICIES.attachmentManage], idempotency: IDEMPOTENT, requestSchema: { params: CUSTOMER_ATTACHMENT_PARAMS, query: CUSTOMER_ATTACHMENT_EMPTY, body: CUSTOMER_ATTACHMENT_VERSIONED }, responseSchema: { 200: CUSTOMER_ATTACHMENT_RESPONSE } };
   async execute(req) { return this.response(await this.requireAttachments().deactivate({ ...actor(req), customerId: Number(req.input.params.id), attachmentId: Number(req.input.params.attachmentId), ...req.input.body })); }
 }
 
 export class DeleteCustomerAttachmentHandler extends CustomerAttachmentHandler {
   static handlerName = "deleteCustomerAttachment";
-  static api = { method: "POST", path: "/api/v1/customers/:id/attachments/:attachmentId/delete", description: "永久刪除未引用的草稿客戶附件。", authType: "jwt-device-password", authorizationPolicies: [CUSTOMER_ROUTE_POLICIES.generalRead], idempotency: IDEMPOTENT, requestSchema: { params: CUSTOMER_ATTACHMENT_PARAMS, query: CUSTOMER_ATTACHMENT_EMPTY, body: CUSTOMER_ATTACHMENT_DELETE }, responseSchema: { 200: CUSTOMER_ATTACHMENT_DELETE_RESPONSE } };
+  static api = { method: "POST", path: "/api/v1/customers/:id/attachments/:attachmentId/delete", description: "永久刪除未引用的草稿客戶附件。", authType: "jwt-device-password", authorizationPolicies: [CUSTOMER_ROUTE_POLICIES.attachmentManage], idempotency: IDEMPOTENT, requestSchema: { params: CUSTOMER_ATTACHMENT_PARAMS, query: CUSTOMER_ATTACHMENT_EMPTY, body: CUSTOMER_ATTACHMENT_DELETE }, responseSchema: { 200: CUSTOMER_ATTACHMENT_DELETE_RESPONSE } };
   async execute(req) { return this.response(await this.requireAttachments().delete({ ...actor(req), customerId: Number(req.input.params.id), attachmentId: Number(req.input.params.attachmentId), ...req.input.body })); }
 }
 
