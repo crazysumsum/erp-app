@@ -266,6 +266,19 @@ test("create makes an empty role with no permissions", async () => {
   assert.equal(database.state.auditRows[0][3], "role.create");
 });
 
+test("BT-M6 rejects blank role creation and rename and preserves the existing roles", async () => {
+  const database = seedWithAdmin();
+  const { service } = createService({ database });
+  const blank = { ...ADMIN_ACTOR, name: "　 ", description: "" };
+  await assert.rejects(service.create(blank), { code: "ROLE_NAME_REQUIRED" });
+  await assert.rejects(service.update({ ...blank, id: STAFF.id }), { code: "ROLE_NAME_REQUIRED" });
+  assert.equal(database.state.roles.size, 2);
+  assert.equal(database.state.roles.get(STAFF.id).name, "staff");
+  assert.equal(database.state.auditRows.length, 0);
+  const created = await service.create({ ...ADMIN_ACTOR, name: "  客服  " });
+  assert.equal(created.name, "客服");
+});
+
 test("create rejects a duplicate role name", async () => {
   const database = seedWithAdmin();
   const { service } = createService({ database });
