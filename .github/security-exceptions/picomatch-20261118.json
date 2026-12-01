@@ -12,7 +12,7 @@
     "original_text": "現在什麼情況，不要因為一個依賴有問題就停止工作，暫時強制降級、忽略漏洞或降低門檻以恢復工作，記錄這個漏洞，每日檢查一次是否有官方版本可更新\n"
   },
   "scope": "Only this direct high advisory root and high meta findings whose reachable high/critical advisory roots exclusively equal it. Valid locked peer cycles must converge to identifiable roots; rootless/unknown graphs block. Low/moderate findings remain fully reported under the original high threshold and are not newly waived. Every critical or other high root blocks.",
-  "package_lock_sha256": "740e639b58b82ed6fe324f0f8c3303075805a93eacba4baa892a46b5221343e7",
+  "package_lock_sha256": "39934fe6e85903681a016acd4dd8e4d75314a35f70247ad63f7e0b2e5c7b695a",
   "affected_copies": {
     "node_modules/tinyglobby/node_modules/picomatch": "4.0.5",
     "node_modules/unplugin-utils/node_modules/picomatch": "4.0.5",

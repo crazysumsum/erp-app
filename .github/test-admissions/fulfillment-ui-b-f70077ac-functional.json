@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "decision": "Sam 2026-11-30, relayed by PM fd377a70, approved release review of Fulfillment UI B and its pagination on main f70077ac. AGENTS.md functional-only process (#395) applies. Non-author exact review and trusted CI administrator registration are required. Source merge fb7f7a5797d00d7161f63e07ce322c8798eb250e.",
+  "purpose": "Retain existing functional protection of visible Fulfillment allocation, picking, detail and action controls while running the approved UI B business wording, stock location display and list pagination.",
+  "data": "Existing test fixtures and bounded case data are retained. Test label expectations follow the visible wording and the rejected-pick assertion still checks exactly one editable field. Queue/List pagination stays in its existing separately bound case.",
+  "concurrency": "Unchanged existing functional runner. No added job, worker, fixture scale or capacity workload.",
+  "repetitions": "Existing test registrations only. No additional routine executions.",
+  "thresholds": "Keep all permission, original-event recovery, exact CAS and date assertions. Maintain existing coverage policy and 20-second transaction limit.",
+  "trigger": "Existing admitted PR and applicable main or scheduled functional CI.",
+  "cost": "Same routine cases and workload. Local Fulfillment client group completed in under two seconds per timezone. No new CI job or browser journey.",
+  "files": [
+    {
+      "path": "client/src/components/fulfillment/FulfillmentAllocationPanel.vue",
+      "mode": "100644",
+      "blob": "23196475aa02a5fa26c1fb985db999741947f47a",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/components/fulfillment/FulfillmentCreatePanel.vue",
+      "mode": "100644",
+      "blob": "5d228a0dc445d395aff30d6995f695c70dd1141e",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/components/fulfillment/PickConfirmationPanel.vue",
+      "mode": "100644",
+      "blob": "bd040fe710ef3c653ccc5180de4b73ef4d53a566",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/pages/fulfillment/FulfillmentQueuePage.vue",
+      "mode": "100644",
+      "blob": "62250ce7df1e1e2a6e937e393123732ee39a1883",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/pages/fulfillment/PickListPrintPage.vue",
+      "mode": "100644",
+      "blob": "20e7b6312118ea7fa3f89e1e743e031ebeee0b4e",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/test/pages/fulfillment/fulfillmentAllocationPanel.test.js",
+      "mode": "100644",
+      "blob": "633486fe788b52f3255f3349a1855200e49e79d9",
+      "kind": "functional",
+      "cases": [
+        "requires current owner preview then journals the exact original command before posting",
+        "invalidates readiness on each edit while keeping candidate input usable and no write before recheck",
+        "ignores a late preview response after edited choices",
+        "preserves an uncertain original Allocate across later PICKING projection,403 and exact recovery",
+        "stores rejected inputs for reference without applying them to fresh Claims",
+        "makes no write when storage fails or the shared confirmation is cancelled",
+        "hides operation controls for Viewer and fails closed for corrupt journals",
+        "does not accept an assessment from the wrong selected Claim",
+        "shows first receipt and retains original batch defaults separately from actual manual choices",
+        "identifies the exact saved Claim and Balance for owner-reported errors without exposing technical details"
+      ]
+    },
+    {
+      "path": "client/test/pages/fulfillment/fulfillmentDetail.test.js",
+      "mode": "100644",
+      "blob": "2526f2f0c381e8e71684fabcf799a4fa2a9e7a45",
+      "kind": "functional",
+      "cases": [
+        "refuses encoded separators and unsafe document IDs before making a request",
+        "retains all100saved Lines instead of silently using the table default page size",
+        "passes the independent descending history cursor unchanged without expanding the query contract",
+        "renders current saved quantities without rounding or inventing current allocation from cumulative counters",
+        "uses the exact server cursor and replaces the whole snapshot rather than merging different versions",
+        "clears old data and focuses a safe error after a fresh role check rejects a reload",
+        "aborts and ignores a former document response on route change"
+      ]
+    },
+    {
+      "path": "client/test/pages/fulfillment/fulfillmentPickPanel.test.js",
+      "mode": "100644",
+      "blob": "d4188a004367ef8dfa44d08900ce3d789efe39ce",
+      "kind": "functional",
+      "cases": [
+        "loads complete current allocation and submits exact saved CAS then clears journal",
+        "retains original intent across503, refresh and later projection versions; retry is identical",
+        "refuses network submission when saving original intent fails",
+        "blocks malformed journal and never submits another operation",
+        "retains an uncertain journal on403/unknown409 and clears only definitive postclaim rejection",
+        "does not display or recover another actor's pending intent",
+        "uses the shared explicit confirmation and cancellation makes no journal or POST",
+        "does not show technical errors and focuses the failed complete-scope read",
+        "preserves rejected3/reason across parent unmount/reload without mapping to a new Allocation",
+        "allows a500codepoint supplementary short reason through the actual textarea"
+      ]
+    }
+  ]
+}

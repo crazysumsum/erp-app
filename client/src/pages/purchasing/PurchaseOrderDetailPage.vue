@@ -7,12 +7,13 @@ import { useRoute, useRouter } from "vue-router";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
+import { formatMoney, formatQuantity } from "@/framework/ui/numberFormat.js";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import ApprovalSnapshotPanel from "@/components/purchasing/ApprovalSnapshotPanel.vue";
 import PurchaseOrderLifecycleDialog from "@/components/purchasing/PurchaseOrderLifecycleDialog.vue";
 import PurchaseOrderProgress from "@/components/purchasing/PurchaseOrderProgress.vue";
 import PurchaseOrderReceipts from "@/components/purchasing/PurchaseOrderReceipts.vue";
-import { addressText, printKind, statusColors, statusLabels, timestamp, warningText } from "@/components/purchasing/purchaseOrderPresentation.js";
+import { addressText, masterStatusLabel, printKind, statusColors, statusLabels, timestamp, warningText } from "@/components/purchasing/purchaseOrderPresentation.js";
 import { isZeroPrice } from "@/components/purchasing/purchasingEditorMath.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import { usePurchaseOrder } from "@/composables/purchasing/usePurchaseOrder.js";
@@ -59,6 +60,7 @@ const actions = computed(() => (document.value?.allowedActions ?? [])
   .filter((action) => session.permissions.includes(DECISIONS.includes(action) ? "purchasing.approval" : "purchasing.mgmt")));
 const sum = (field) => document.value.lines.reduce((total, line) => total + BigInt(line[field]), 0n).toString();
 const master = computed(() => document.value?.currentMasterDifferences);
+const orderAmount = (value) => formatMoney(value, document.value.currencyCode, document.value.currencyDecimalPlaces);
 const overview = computed(() => {
   const value = document.value;
   return [
@@ -66,7 +68,7 @@ const overview = computed(() => {
     ["貨幣", `${value.currencyCode} — ${value.currencyName}`], ["付款條款快照", value.paymentTerm ? `${value.paymentTerm.code} — ${value.paymentTerm.name}` : "未設定"],
     ["訂單日期", value.orderDate], ["預計交貨日", value.expectedDeliveryDate || "未設定"],
     ["預設收貨倉", value.defaultWarehouseCode || "未設定"], ["採購員", value.buyerLabel || "未設定"],
-    ["供應商參考", value.supplierReference || "—"], ["小計／總額", `${value.currencyCode} ${value.subtotalAmount}／${value.totalAmount}`],
+    ["供應商參考", value.supplierReference || "—"], ["小計／總額", `${value.currencyCode} ${orderAmount(value.subtotalAmount)}／${orderAmount(value.totalAmount)}`],
     ["建立", `${value.createdByLabel}，${timestamp(value.createdAt)}`], ["最後更新", `${value.updatedByLabel}，${timestamp(value.updatedAt)}`],
     ...(value.confirmedAt ? [["確認時間", timestamp(value.confirmedAt)]] : []), ...(value.closedAt ? [["結案時間", timestamp(value.closedAt)]] : []), ...(value.cancelledAt ? [["取消時間", timestamp(value.cancelledAt)]] : [])
   ];
@@ -75,14 +77,14 @@ const columns = [
   { name: "lineNumber", label: "行", field: "lineNumber", align: "left" },
   { name: "sku", label: "SKU", field: "skuName", align: "left" },
   { name: "ordered", label: "訂購", field: "orderedQuantity", align: "right" },
-  { name: "base", label: "數量（Base）", field: "orderedBaseQuantity", align: "left" },
+  { name: "base", label: "數量（基本單位）", field: "orderedBaseQuantity", align: "left" },
   { name: "unitPrice", label: "單價", field: "unitPrice", align: "right" },
-  { name: "lineAmount", label: "明細總額", field: "lineAmount", align: "right" },
+  { name: "lineAmount", label: "明細總額", field: "lineAmount", format: orderAmount, align: "right" },
   { name: "expectedDeliveryDate", label: "預計交貨", field: "expectedDeliveryDate", align: "left" },
   { name: "lineNote", label: "備註", field: "lineNote", align: "left" }
 ];
-const BASE_ROWS = [["Ordered", "orderedBaseQuantity"], ["Gross Received", "grossReceivedBaseQuantity"], ["Reversed", "reversedBaseQuantity"], ["Net Received", "netReceivedBaseQuantity"],
-  ["Outstanding", "outstandingBaseQuantity"], ["Over-received", "overReceivedBaseQuantity"], ["Closed Remaining", "closedRemainingBaseQuantity"]];
+const BASE_ROWS = [["訂購數量", "orderedBaseQuantity"], ["累計收貨量（沖銷前）", "grossReceivedBaseQuantity"], ["已沖銷數量", "reversedBaseQuantity"], ["淨收貨量（扣除沖銷）", "netReceivedBaseQuantity"],
+  ["待收數量", "outstandingBaseQuantity"], ["超收數量", "overReceivedBaseQuantity"], ["已結清餘量", "closedRemainingBaseQuantity"]];
 
 // 喺開任何 dialog 之前捕捉原 generation 同目標；dialog 返嚟時 context 唔同就唔送（0 HTTP）。
 const capture = (action) => ({ id: poId.value, number: document.value?.number ?? "", version: document.value?.version, key: commandKey(action), gen: generation });
@@ -249,7 +251,7 @@ async function askCopy() {
             <h2 class="text-h6 q-ma-none q-mb-md">概覽</h2>
             <dl class="row q-col-gutter-md q-my-none break-word">
               <div v-for="[label, value] in overview" :key="label" class="col-12 col-md-6"><dt class="text-caption text-grey-7">{{ label }}</dt><dd class="q-ml-none">{{ value }}</dd></div>
-              <div class="col-12 col-md-6"><dt class="text-caption text-grey-7">已收／訂購（Base）</dt><dd class="q-ml-none"><PurchaseOrderProgress :received="sum('netReceivedBaseQuantity')" :ordered="sum('orderedBaseQuantity')" /></dd></div>
+              <div class="col-12 col-md-6"><dt class="text-caption text-grey-7">已收／訂購（基本單位）</dt><dd class="q-ml-none"><PurchaseOrderProgress :received="sum('netReceivedBaseQuantity')" :ordered="sum('orderedBaseQuantity')" /></dd></div>
               <div class="col-12"><dt class="text-caption text-grey-7">備註</dt><dd class="q-ml-none pre-line">{{ document.notes || "—" }}</dd></div>
             </dl>
           </q-card-section>
@@ -257,9 +259,9 @@ async function askCopy() {
         <h2 class="text-h6 q-ma-none q-mb-md">明細</h2>
         <DataTable :rows="document.lines" :columns="columns" :initial-pagination="{ page: 1, rowsPerPage: appConfig.defaultPageSize, sortBy: null, descending: false }">
           <template #body-cell-sku="{ row }"><EllipsisCell :text="`${row.skuCode} — ${row.skuName}`" max-width="160px" /></template>
-          <template #body-cell-ordered="{ row }"><q-td class="text-right">{{ row.orderedQuantity }} {{ row.purchaseUomCode }}</q-td></template>
+          <template #body-cell-ordered="{ row }"><q-td class="text-right">{{ formatQuantity(row.orderedQuantity) }} {{ row.purchaseUomCode }}</q-td></template>
           <template #body-cell-unitPrice="{ row }">
-            <q-td class="text-right">{{ row.unitPrice }}<div v-if="isZeroPrice(row.unitPrice)" class="text-caption break-word"><q-icon name="money_off" aria-hidden="true" /> 零價：{{ row.zeroPriceReason }}</div></q-td>
+            <q-td class="text-right">{{ formatMoney(row.unitPrice) }}<div v-if="isZeroPrice(row.unitPrice)" class="text-caption break-word"><q-icon name="money_off" aria-hidden="true" /> 零價：{{ row.zeroPriceReason }}</div></q-td>
           </template>
           <template #body-cell-base="{ row }">
             <q-td>
@@ -275,9 +277,9 @@ async function askCopy() {
           <q-card-section>
             <h2 class="text-h6 q-ma-none q-mb-md">目前主資料</h2>
             <p>以下目前值與交易快照不同，只供參考，不改寫上方快照。</p>
-            <p v-if="master.supplier" class="break-word">供應商：{{ master.supplier.supplierCode }} — {{ master.supplier.supplierName }}（{{ master.supplier.status }}）</p>
+            <p v-if="master.supplier" class="break-word">供應商：{{ master.supplier.supplierCode }} — {{ master.supplier.supplierName }}（{{ masterStatusLabel(master.supplier.status) }}）</p>
             <ul v-if="master.lines.length" class="q-my-none">
-              <li v-for="line in master.lines" :key="line.lineId" class="break-word">{{ line.skuCode }} — {{ line.skuName }}（SKU {{ line.skuStatus }}；Item {{ line.itemStatus }}）</li>
+              <li v-for="line in master.lines" :key="line.lineId" class="break-word">{{ line.skuCode }} — {{ line.skuName }}（SKU {{ masterStatusLabel(line.skuStatus) }}；商品{{ masterStatusLabel(line.itemStatus) }}）</li>
             </ul>
           </q-card-section>
         </q-card>

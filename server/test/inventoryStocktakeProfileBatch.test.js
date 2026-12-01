@@ -168,6 +168,8 @@ function fixture(initial = data(101), options = {}) {
       if (sql.includes("FROM user_roles")) return [[{ role_id: 1, name: "counter" }]];
       if (sql.includes("FROM role_permissions")) return [(options.permissions ?? permissions).map(name => ({ name }))];
       if (sql.includes("FROM user_devices")) return [[{ ...binding, ...options.device }]];
+      if (sql.includes("FROM information_schema.tables")) return [[]];
+      if (sql.includes("FROM fr_schema_migrations")) return [[{ installed: 0 }]];
       if (sql.includes("FROM fr_token_versions")) return [[{ version: options.tokenVersion ?? 0 }]];
       const table = /\bFROM\s+(\w+)/iu.exec(sql)?.[1], key = tableState[table];
       assert.ok(key, `Unknown query table: ${sql}`);

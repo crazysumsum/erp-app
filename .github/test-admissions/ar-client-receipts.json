@@ -12,7 +12,7 @@
     {
       "path": "client/test/services/arReceipts.test.js",
       "mode": "100644",
-      "blob": "37c02a5c00904873ec5129e8fc3d3b119d8c40f2",
+      "blob": "bc88f11583232b9c91ea4efa317465410040553e",
       "kind": "functional",
       "cases": [
         "收款命令用 body.eventId 做 Idempotency-Key，路徑同契約一致",
@@ -24,7 +24,7 @@
     {
       "path": "client/test/pages/ar/arReceiptPages.test.js",
       "mode": "100644",
-      "blob": "36f4f27496334d5dd60eea579f050e9645257fb0",
+      "blob": "1e3a5a2bab392e0dd192d8fd4f9075b56acffffe",
       "kind": "functional",
       "cases": [
         "列表要 ar.view；顯示可核銷額同方式；登記按鈕要 ar.receipt.mgmt",
@@ -64,7 +64,13 @@
     {
       "path": "client/src/pages/ar/ArAgingPage.vue",
       "mode": "100644",
-      "blob": "7bc7f48d373ca074f77a6e8a5a96424deb9b1570",
+      "blob": "7a316b67a3a5b1d02f34ce3c057aaf9985e6867a",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/framework/ui/ReferencePicker.vue",
+      "mode": "100644",
+      "blob": "7b51ec68ba53ac755ec33addf2d7bf9839e32185",
       "kind": "support"
     }
   ]
