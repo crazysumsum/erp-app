@@ -12,7 +12,7 @@
     {
       "path": "client/e2e/inventory-management/inventory-reservations.spec.js",
       "mode": "100644",
-      "blob": "cd0ac7b5d5df911f05248154a612dd727cc0154d",
+      "blob": "311c1cbcf10fab17d6089c97f3426a4750a340aa",
       "kind": "functional",
       "cases": [
         "TASK-024 @technical Reservation detail shows quantities, uncovered next step and copyable source",
