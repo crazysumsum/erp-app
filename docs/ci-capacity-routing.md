@@ -22,7 +22,8 @@ independent Purchasing math select no capacity. A shared runner/runtime change
 can legitimately select all existing catalog entries. An unmapped namespace or
 unavailable comparison history fails the scope check instead of starting a sweep.
 
-PR, main push, schedule and manual runs without a baseline run functional CI.
+Admitted PR runs and manual runs without a baseline, including the daily main
+close, run functional CI.
 Their server and client capacity jobs are deferred. A skipped job records no
 non-functional PASS.
 
