@@ -307,7 +307,7 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await page.getByLabel("無採購單發票").check();
   await expect(page.getByText("登記無採購單發票需要「查看供應商」權限。")).toBeVisible();
   await page.getByLabel("由收貨開票").check();
-  await page.getByRole("button", { name: "搜尋已確認收貨" }).click();
+  await page.getByRole("button", { name: "搜尋可開票收貨" }).click();
   await page.getByRole("checkbox", { name: `選擇 ${receiptNumber}` }).click();
   await page.getByLabel("供應商發票號碼", { exact: true }).fill(invoiceNumber);
   await page.getByLabel("供應商發票總額", { exact: true }).fill("325.00");
@@ -422,7 +422,7 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await page.getByRole("option", { name: `AP-${tag} — Browser Test Supplier` }).click();
   const filteredReceipts = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/goods-receipts" &&
     new URL(request.url()).searchParams.get("supplierId") === String(supplierId));
-  await page.getByRole("button", { name: "搜尋已確認收貨" }).click();
+  await page.getByRole("button", { name: "搜尋可開票收貨" }).click();
   await filteredReceipts;
   for (const purchaseOrderId of ["1", "2", null]) {
     const request = page.waitForRequest((candidate) => new URL(candidate.url()).pathname === "/api/v1/goods-receipts");
