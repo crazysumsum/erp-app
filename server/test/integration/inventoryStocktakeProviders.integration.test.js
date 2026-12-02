@@ -79,6 +79,7 @@ before(async () => {
       execute: (sql, args = []) => observer.execute({ sql, timeout: 10000 }, args)
     });
   }
+  await query("CREATE TABLE fr_schema_migrations (name VARCHAR(190) PRIMARY KEY, applied_at BIGINT UNSIGNED NOT NULL) ENGINE=InnoDB");
   const jwtSql = (await readFile(new URL("../../database/framework/jwt.sql", import.meta.url), "utf8"))
     .split("\n").filter(line => !line.trimStart().startsWith("--")).join("\n");
   await query(jwtSql);

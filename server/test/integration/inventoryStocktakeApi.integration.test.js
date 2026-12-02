@@ -103,6 +103,13 @@ async function fixture(quantities = [5], start = true) {
   if (start) header = await success(`${ROOT}/${header.id}/start`, { source: source(), expectedVersion: header.version });
   return { header, warehouseId, bins, lines: (await success(`${ROOT}/${header.id}/lines`)).items };
 }
+async function seedPlainSkuPool() {
+  await db.execute(`INSERT INTO inventory_cost_pools (sku_id,costed_quantity,value_hkd,updated_at)
+    SELECT ?, COALESCE(SUM(on_hand_quantity),0), COALESCE(SUM(on_hand_quantity),0), ?
+    FROM inventory_stock_balances WHERE sku_id=?
+    ON DUPLICATE KEY UPDATE costed_quantity=VALUES(costed_quantity),value_hkd=VALUES(value_hkd),updated_at=VALUES(updated_at)`,
+  [plainSku, Date.now(), plainSku]);
+}
 async function count(f, values = f.lines.map(line => line.snapshotQuantity)) {
   return success(`${ROOT}/${f.header.id}/counts/save`, { source: source(), lines: f.lines.map((line, i) => ({ lineId: line.id, expectedVersion: line.version, ...(values[i] === null ? { notFound: true } : { countedQuantity: values[i] }) })) });
 }
@@ -186,7 +193,9 @@ integrationTest("ST039-A07 Ready freezes complete counts and explicitly accepts 
   assert.equal((await ready(await fixture([]))).header.status, "READY_TO_POST");
 });
 integrationTest("ST039-A08 real password, JWT and approved P-256 device commit atomic Post", async () => {
-  const f = await ready(await fixture([5, 7]), [8, 6]), result = await post(f); assert.equal(result.status, 200, JSON.stringify(result.body)); assert.equal(result.body.data.status, "POSTED");
+  const f = await ready(await fixture([5, 7]), [8, 6]);
+  await seedPlainSkuPool();
+  const result = await post(f); assert.equal(result.status, 200, JSON.stringify(result.body)); assert.equal(result.body.data.status, "POSTED");
   const [balances] = await db.query("SELECT on_hand_quantity FROM inventory_stock_balances WHERE warehouse_id=? ORDER BY bin_id", [f.warehouseId]); assert.deepEqual(balances.map(row => Number(row.on_hand_quantity)), [8, 6]);
   assert.equal((await db.query("SELECT id FROM inventory_movements WHERE operation_request_id=?", [result.body.data.operationId]))[0].length, 2);
   assert.equal((await db.query("SELECT id FROM inventory_bin_locks WHERE stocktake_id=? AND released_at IS NULL", [f.header.id]))[0].length, 0);
@@ -288,7 +297,9 @@ integrationTest("ST039-A16 actual lock waits reject original JWT/session/signatu
 integrationTest("ST039-A17 concurrent HTTP Count and Post/Cancel produce exactly one valid winner", async () => {
   const f = await fixture(), route = `${ROOT}/${f.header.id}/counts/save`, base = { source: source(), lines: [{ lineId: f.lines[0].id, expectedVersion: 1, countedQuantity: 8 }] };
   const results = await Promise.all([request(route, base), request(route, { ...base, source: source(), lines: [{ ...base.lines[0], countedQuantity: 9 }] })]); assert.deepEqual(results.map(row => row.status).sort(), [200, 409]);
-  f.header = await success(`${ROOT}/${f.header.id}/ready`, { source: source(), expectedVersion: 2 }); const responses = await Promise.all([post(f), request(`${ROOT}/${f.header.id}/cancel`, terminal(f, operator))]); assert.deepEqual(responses.map(row => row.status).sort(), [200, 409]);
+  f.header = await success(`${ROOT}/${f.header.id}/ready`, { source: source(), expectedVersion: 2 });
+  await seedPlainSkuPool();
+  const responses = await Promise.all([post(f), request(`${ROOT}/${f.header.id}/cancel`, terminal(f, operator))]); assert.deepEqual(responses.map(row => row.status).sort(), [200, 409]);
   const detail = await success(`${ROOT}/${f.header.id}`); assert.ok(["POSTED", "CANCELLED"].includes(detail.status)); assert.equal(detail.version, 4);
 });
 integrationTest("ST039-A18 all public queries preserve projections, filters and read-only state", async () => {
@@ -373,7 +384,9 @@ integrationTest("ST039-A20 revocation during an actual file read discloses no su
 });
 integrationTest("ST039-A21 stale snapshot and a real second Audit SQL error roll back all Post legs", async () => {
   const stale = await ready(await fixture(), [8]); await db.execute("UPDATE inventory_stock_balances SET version=version+1 WHERE warehouse_id=?", [stale.warehouseId]); const before = await snapshot(), denied = await post(stale); assert.equal(denied.status, 409); assert.equal(await snapshot(), before);
-  const f = await ready(await fixture([5, 7]), [8, 9]), original = db.withTransaction.bind(db); let audits = 0;
+  const f = await ready(await fixture([5, 7]), [8, 9]);
+  await seedPlainSkuPool();
+  const original = db.withTransaction.bind(db); let audits = 0;
   db.withTransaction = (work, options) => original(async tx => { const execute = tx.execute.bind(tx); tx.execute = async (sql, ...params) => { if (/INSERT INTO inventory_audit_logs/iu.test(sql) && ++audits === 2) return execute("INSERT INTO inventory_audit_logs (not_a_real_column) VALUES (1)"); return execute(sql, ...params); }; return work(tx); }, options);
   const initial = await snapshot(); try { const result = await post(f); assert.equal(result.status, 500, JSON.stringify(result.body)); assert.equal(await snapshot(), initial); assert.equal(audits >= 2, true); } finally { db.withTransaction = original; }
   for (const kind of ["allocated", "reserved"]) {
@@ -418,7 +431,7 @@ integrationTest("ST039-A23 response lost after commit resolves by source and ret
   finally { release.resolve(); db.withTransaction = original; }
 });
 integrationTest("ST039-A24 existing signed Adjustment and Transfer routes remain functional at default startup", async () => {
-  const f = await fixture([], false), route = "/api/v1/inventory/adjustments", body = { source: { ...source(), documentType: "ADJUSTMENT" }, password: adjuster.password, direction: "IN", warehouseId: f.warehouseId, binId: f.bins[0], skuId: plainSku, stockStatus: "DAMAGED", expectedBalanceVersion: null, uomId, quantity: 1, reasonCategory: "OTHER", reasonText: "Synthetic regression" };
+  const f = await fixture([], false), route = "/api/v1/inventory/adjustments", body = { source: { ...source(), documentType: "ADJUSTMENT" }, password: adjuster.password, direction: "IN", warehouseId: f.warehouseId, binId: f.bins[0], skuId: plainSku, stockStatus: "DAMAGED", expectedBalanceVersion: null, uomId, quantity: 1, unitCostHkd: "1.0000", reasonCategory: "OTHER", reasonText: "Synthetic regression" };
   const adjustment = await success(route, body, adjuster, { headers: signedHeaders(adjuster, body, route) }); assert.ok(adjustment.operationId);
   const [[movement]] = await db.query("SELECT id FROM inventory_movements WHERE operation_request_id=?", [adjustment.operationId]), [[balance]] = await db.query("SELECT id,version FROM inventory_stock_balances WHERE warehouse_id=?", [f.warehouseId]);
   const reversalRoute = `/api/v1/inventory/movements/${movement.id}/reverse`, reversalBody = { source: { ...source(), documentType: "REVERSAL" }, password: adjuster.password, reasonText: "Synthetic reversal regression", expectedBalances: [{ balanceId: Number(balance.id), expectedVersion: Number(balance.version) }] };
