@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "decision": "PM agentmsg 6ec83361 approved this one-document support scope under Sam's 2026-11-26 delegation. CI administrator finding 41b37ea0 identifies the path and blob.",
+  "purpose": "Bind the Inventory UAT document whose basename also appears in existing Supplier test comments. The document records the two-role acceptance procedure for UAT-088, which remains NOT_RUN.",
+  "data": "Documentation only. No test case, fixture or data changes.",
+  "concurrency": "Existing functional concurrency remains unchanged.",
+  "repetitions": "Existing functional execution only.",
+  "thresholds": "Existing assertions, coverage floors and UAT acceptance requirements remain unchanged.",
+  "trigger": "Existing CI only.",
+  "cost": "No additional test workload.",
+  "files": [
+    {
+      "path": "docs/inventory_management/07_uat_test_cases.md",
+      "mode": "100644",
+      "blob": "1dce5c7bc44fe0d90e1b4e62ee8b15fd86dcf793",
+      "kind": "support"
+    }
+  ]
+}

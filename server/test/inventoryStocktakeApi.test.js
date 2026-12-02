@@ -378,10 +378,10 @@ function handlerServices() {
   return { services: { config: { inventory: {} }, require: key => values[key], get: key => values[key] ?? null },
     revoke: () => { tokenVersion = 1; }, executions, logs };
 }
-test("ST039-U01 twelve route schemas compile and startup with fixed auth and default receive timeout", async () => {
+test("ST039-U01 thirteen route schemas compile and startup with fixed auth and default receive timeout", async () => {
   const module = await handlers(), f = handlerServices();
   const registry = Object.fromEntries(Object.values(module).filter(type => typeof type === "function" && type.api).map(type => [type.handlerName, new type(f.services)]));
-  assert.equal(Object.keys(registry).length, 12);
+  assert.equal(Object.keys(registry).length, 13);
   const routes = resolveApiDefinitions(registry, { ...apiConfig.defaults, version: apiConfig.versioning.defaultVersion }), input = new RequestValidator(), output = new ResponseValidator();
   for (const route of routes) {
     input.compile(route.requestSchema, route.path, { coerceTypes: false }); output.compile(route.responseSchema, route.path);
@@ -393,6 +393,13 @@ test("ST039-U01 twelve route schemas compile and startup with fixed auth and def
     undefined, undefined, { pendingLeaseMs: 120000, routeOptions() {} }, 120000));
   assert.equal(routes.find(route => route.path.endsWith("/post")).authType, "jwt-device-password");
   assert.equal(routes.find(route => route.path.endsWith("/cancel")).authType, "jwt-password");
+  const auditRoute = routes.find(route => route.path === "/api/v1/inventory/stocktakes/:id/audit");
+  assert.ok(auditRoute);
+  assert.equal(auditRoute.method, "GET");
+  assert.equal(auditRoute.authType, "jwt");
+  assert.deepEqual(auditRoute.authorizationPolicies, [
+    { name: "hasPermission", options: { permissions: ["inventory.view", "inventory.mgmt"] } }
+  ]);
 });
 test("ST039-U05 ordinary cached replay locks current authority, sends once, and rejects post-wait token revocation", async () => {
   const { StartInventoryStocktakeHandler } = await handlers(), f = handlerServices(), handler = new StartInventoryStocktakeHandler(f.services);
