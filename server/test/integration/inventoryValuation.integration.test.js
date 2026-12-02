@@ -154,7 +154,7 @@ nativeTest("Inventory valuation HTTP enforces inventory.view and CSV matches the
   const app = await createApplication({
     configurationSource: {
       ...config, application: { ...config.application, host: "127.0.0.1", port: 0 },
-      database: { ...config.database, database: f.name }
+      database: { ...config.database, ...f.options, database: f.name }
     },
     handlerRegistryOptions: { moduleUrls: [new URL("../../src/handlers/inventory/reportHandlers.js", import.meta.url).href] }
   });

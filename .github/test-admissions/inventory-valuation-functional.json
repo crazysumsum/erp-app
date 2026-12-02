@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/inventoryValuation.integration.test.js",
       "mode": "100644",
-      "blob": "ef290347880fb63744a5dcbcd585043a4f90c50b",
+      "blob": "e1ab5c37c1e25223a566e452241823a37ef0686c",
       "kind": "functional",
       "cases": [
         "Inventory valuation uses company unit cost, includes transit and reconciles only without warehouse or lot filters",
