@@ -69,7 +69,7 @@ jobs:
         with:
           node-version: 26
       - name: Verify scope and aggregate-check rules
-        run: node --test .github/scripts/sales-import-capacity.test.mjs .github/scripts/coverage-shards-rules.test.mjs
+        run: node --test .github/scripts/sales-import-capacity.test.mjs .github/scripts/coverage-shards-rules.test.mjs .github/scripts/related-browser.test.mjs
       - name: Select approved post-UAT capacity or defer all cases
         id: scope
         env:
