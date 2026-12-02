@@ -902,6 +902,7 @@ Phase 4 Reversal, Reporting & Release Evidence
 **驗收條件：**
 
 - [ ] GR filters、pagination及stable sort正確；detail包含PO、details、Inventory operations、reversals及allowedActions。
+- [ ] R7-F02 收貨單列表支援重複 `status` query key。回傳命中任一合法狀態的資料，以相同條件計算總筆數，並維持權限、回傳欄位、排序和分頁。
 - [ ] Audit可按PO／GR Number、Supplier、actor、action、outcome及日期查詢，沒有N+1或敏感payload。
 - [ ] Child owner不符與不存在回相同404；view-only只有查詢能力。
 
@@ -1875,6 +1876,9 @@ migration 為 additive，回滾以反向 migration 或停用 capability gate 進
 
 ### Acceptance criteria
 - GR filters、pagination及stable sort正確；detail包含PO、details、Inventory operations、reversals及allowedActions。
+- R7-F02 驗證省略 `status`、單一 `status` 和重複 key 的相容性。以 `CONFIRMED` 與 `PARTIALLY_REVERSED` 查詢時，各頁應依既有排序只回傳這兩種狀態，總筆數應一致。回傳欄位與 `purchasing.view` 權限沿用既有契約。
+- 空值、重複值、大小寫不符、未知值及逗號串接值應回 HTTP 400 `PURCHASING_INPUT_INVALID`，`field` 為 `status`。列表與總筆數均使用參數化 `IN` 條件。
+- AP 開票送出兩個同名 `status` key。收貨 10 件再沖銷 2 件後，該單仍可在瀏覽器選取並按淨量 8 件建立發票草稿。全部沖銷的收貨單不列入選項。
 - Audit可按PO／GR Number、Supplier、actor、action、outcome及日期查詢，沒有N+1或敏感payload。
 - Child owner不符與不存在回相同404；view-only只有查詢能力。
 

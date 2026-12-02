@@ -62,7 +62,9 @@ async function find(page = 1, fromForm = false) {
     supplierId: canSearchSuppliers.value ? receiptSupplier.value?.id : undefined
   };
   try {
-    const { rows, rowsNumber } = await purchasing.listGoodsReceipts({ ...loadedFilters.value, page, rowsPerPage: pageSize, status: "CONFIRMED", signal });
+    const { rows, rowsNumber } = await purchasing.listGoodsReceipts({
+      ...loadedFilters.value, page, rowsPerPage: pageSize, status: ["CONFIRMED", "PARTIALLY_REVERSED"], signal
+    });
     const hits = await ap.listInvoicedReceipts(rows.map(({ id }) => id), { signal });
     if (signal.aborted) return;
     receipts.value = rows;
@@ -169,7 +171,7 @@ async function submit() {
             <ReferencePicker v-if="canReadReceipts" v-model="purchaseOrder" label="篩選採購單" hint="輸入完整採購單號或供應商名稱。"
               :search="searchPurchaseOrders" :option-label="(row) => [row?.number, row?.supplierName].filter(Boolean).join(' — ')" :disable="locked" class="col-12 col-sm-4" />
             <q-input v-else v-model="purchaseOrderId" name="purchaseOrderId" label="篩選採購單 ID" inputmode="numeric" pattern="[1-9][0-9]*" :disable="locked" outlined dense />
-            <q-btn type="submit" label="搜尋已確認收貨" flat :loading="loading" :disable="locked" />
+            <q-btn type="submit" label="搜尋可開票收貨" flat :loading="loading" :disable="locked" />
         </form>
         <p v-if="!canSearchSuppliers" class="text-grey-8">依供應商篩選需要「查看供應商」權限。</p>
         <div aria-live="polite" class="q-mb-md">
