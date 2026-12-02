@@ -37,8 +37,13 @@ export class GoodsReceiptInquiryService {
     if (pageSize > 100) throw purchasingError("PURCHASING_INPUT_INVALID", { field: "pageSize" });
     const where = [], values = [];
     if (query.status !== undefined) {
-      if (!STATUSES.includes(query.status)) throw purchasingError("PURCHASING_INPUT_INVALID", { field: "status" });
-      where.push("gr.status = ?"); values.push(query.status);
+      const statuses = [query.status].flat();
+      if (!statuses.length || statuses.length > STATUSES.length || new Set(statuses).size !== statuses.length ||
+          statuses.some((status) => !STATUSES.includes(status))) {
+        throw purchasingError("PURCHASING_INPUT_INVALID", { field: "status" });
+      }
+      where.push(`gr.status IN (${statuses.map(() => "?").join(", ")})`);
+      values.push(...statuses);
     }
     if (query.purchaseOrderId !== undefined) { where.push("gr.purchase_order_id = ?"); values.push(positiveId(Number(query.purchaseOrderId), "purchaseOrderId")); }
     if (query.supplierId !== undefined) {

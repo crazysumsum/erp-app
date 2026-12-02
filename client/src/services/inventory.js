@@ -46,6 +46,7 @@ export default {
     return httpClient.get(`/api/v1/inventory/stocktakes/${id}`, { params: { scopePage, scopePageSize }, signal });
   },
   listStocktakeLines(id, options) { return stocktakeList(`/api/v1/inventory/stocktakes/${id}/lines`, options); },
+  listStocktakeAudit(id, options) { return stocktakeList(`/api/v1/inventory/stocktakes/${id}/audit`, options); },
   createStocktake(payload, { signal } = {}) { return write("/api/v1/inventory/stocktakes/create", payload, { signal }); },
   updateStocktake(id, payload, { signal } = {}) { return write(`/api/v1/inventory/stocktakes/${id}/update`, payload, { signal }); },
   startStocktake(id, payload, { signal } = {}) { return write(`/api/v1/inventory/stocktakes/${id}/start`, payload, { signal }); },
@@ -93,6 +94,8 @@ export default {
   listLots(options) { return list("/api/v1/inventory/lots", options); },
   listExpiry(options) { return list("/api/v1/inventory/expiry", options); },
   listMovements(options) { return list("/api/v1/inventory/movements", options); },
+  listValuation(options) { return stocktakeList("/api/v1/inventory/valuation", options); },
+  exportValuation(options) { return report("/api/v1/inventory/valuation/export", options); },
   exportStocks(options) { return report("/api/v1/inventory/reports/stocks", options); },
   exportMovements(options) { return report("/api/v1/inventory/reports/movements", options); },
   getMovement(id, { signal } = {}) { return httpClient.get(`/api/v1/inventory/movements/${id}`, { signal }); },

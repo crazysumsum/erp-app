@@ -4,6 +4,7 @@ import { onBeforeUnmount, ref } from "vue";
 const props = defineProps({
   download: { type: Function, required: true },
   fallbackFilename: { type: String, required: true },
+  errorMessage: { type: String, default: "匯出帳齡失敗，請重試。" },
   disabled: Boolean
 });
 const error = ref(""), busy = ref(false);
@@ -29,7 +30,7 @@ async function save() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   } catch (failure) {
-    if (!signal.aborted) error.value = failure.message || "匯出帳齡失敗，請重試。";
+    if (!signal.aborted) error.value = failure.message || props.errorMessage;
   } finally {
     if (!signal.aborted) busy.value = false;
   }

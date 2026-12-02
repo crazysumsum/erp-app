@@ -2,6 +2,7 @@ import { stringify } from "csv-stringify/sync";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { assertActorFresh } from "../../modules/authorization/directoryLookups.js";
 import { InventoryInquiryService } from "../../modules/inventory/InventoryInquiryService.js";
+import { readInventoryValuation } from "../../modules/inventory/inventoryValuation.js";
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
 import { EMPTY, MOVEMENT_LIST_QUERY, STOCK_LIST_QUERY, VIEW_POLICY } from "./inventorySchemas.js";
 
@@ -46,8 +47,8 @@ class InventoryReportHandler extends BaseRequestHandler {
     };
   }
 
-  report(rows, columns, fileName) {
-    const csv = stringify(rows.map(row => row.map(safeCell)), {
+  report(rows, columns, fileName, textColumnCount = columns.length) {
+    const csv = stringify(rows.map(row => row.map((cell, index) => index < textColumnCount ? safeCell(cell) : cell)), {
       columns, header: true, bom: true, record_delimiter: "windows"
     });
     return this.file({ buffer: Buffer.from(csv, "utf8"), fileName, contentType: "text/csv; charset=utf-8" });
@@ -79,5 +80,88 @@ export class ExportInventoryMovementsHandler extends InventoryReportHandler {
       row.stockStatus, row.direction, row.quantity, row.balanceBefore, row.balanceAfter, row.source.module,
       row.source.documentType, row.source.documentId, row.source.lineId
     ]), MOVEMENT_COLUMNS, "inventory-movements.csv");
+  }
+}
+
+const valuationPath = "/api/v1/inventory/valuation";
+const valuationFilter = maxLength => ({
+  type: "string", trim: true, minLength: 1, maxLength, pattern: "^[^\\p{Cc}]+$"
+});
+const VALUATION_FILTERS = {
+  skuCode: valuationFilter(190),
+  warehouseCode: valuationFilter(50),
+  lotNumber: valuationFilter(100)
+};
+const VALUATION_QUERY = {
+  type: "object", additionalProperties: false,
+  properties: {
+    ...VALUATION_FILTERS,
+    page: { type: "integer", minimum: 1, maximum: 2147483647, default: 1 },
+    pageSize: { type: "integer", minimum: 1, maximum: 100, default: 20 }
+  }
+};
+const NULLABLE_STRING = { type: ["string", "null"] };
+const VALUATION_ROW = {
+  rowType: { type: "string", enum: ["ON_HAND", "IN_TRANSIT", "ROUNDING", "SKU_TOTAL"] },
+  skuCode: { type: "string" },
+  warehouseCode: NULLABLE_STRING,
+  lotNumber: NULLABLE_STRING,
+  quantity: NULLABLE_STRING,
+  unitCostHkd: NULLABLE_STRING,
+  valueHkd: { type: "string" }
+};
+
+class InventoryValuationHandler extends InventoryReportHandler {
+  constructor(services = {}) {
+    super(services);
+    this.database = services.require("mysqldatabase");
+  }
+
+  readValuation(req, exportCsv = false) {
+    const { signal, authorize } = this.options(req);
+    return this.database.withTransaction(async tx => {
+      await authorize(tx);
+      signal?.throwIfAborted();
+      const result = await readInventoryValuation(tx, req.input.query, exportCsv);
+      await authorize(tx);
+      signal?.throwIfAborted();
+      return result;
+    }, { isolationLevel: "READ COMMITTED", signal });
+  }
+}
+
+export class ListInventoryValuationHandler extends InventoryValuationHandler {
+  static handlerName = "listInventoryValuation";
+  static api = {
+    method: "GET", path: valuationPath, description: "按 SKU、倉庫及批號查詢庫存估值。",
+    authType: "jwt", authorizationPolicies: VIEW_POLICY,
+    requestSchema: { params: EMPTY, query: VALUATION_QUERY },
+    responseSchema: {
+      200: {
+        type: "object", additionalProperties: false, required: ["items", "total", "totalValueHkd"],
+        properties: {
+          items: {
+            type: "array",
+            items: { type: "object", additionalProperties: false, required: Object.keys(VALUATION_ROW), properties: VALUATION_ROW }
+          },
+          total: { type: "integer", minimum: 0 },
+          totalValueHkd: { type: "string" }
+        }
+      }
+    }
+  };
+
+  async execute(req) { return this.response(await this.readValuation(req)); }
+}
+
+export class ExportInventoryValuationHandler extends InventoryValuationHandler {
+  static handlerName = "exportInventoryValuation";
+  static api = reportApi(valuationPath + "/export", "匯出已篩選的庫存估值。", VALUATION_QUERY);
+
+  async execute(req) {
+    const { items, totalValueHkd } = await this.readValuation(req, true);
+    const rows = items.map(row => [row.rowType, row.skuCode, row.warehouseCode, row.lotNumber, row.quantity, row.unitCostHkd, row.valueHkd]);
+    rows.push(["TOTAL", null, null, null, null, null, totalValueHkd]);
+    return this.report(rows, Object.keys(VALUATION_ROW), "inventory-valuation.csv", 4);
   }
 }

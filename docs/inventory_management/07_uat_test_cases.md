@@ -1948,19 +1948,21 @@ Required evidence: Post錯誤、各Bucket、Movement、lock提示 Status remains
 ## UAT-088 — COUNT-010 — FR-COUNT-008／009、AC-042；成功Posting
 
 ### Business objective and actor
-Actor: U-ADJ. Validate the business outcome of legacy case `COUNT-010` at priority `P0`.
+Actor: U-ADJ 過帳；U-MGMT 查核同一盤點單的過帳稽核。Validate the business outcome of legacy case `COUNT-010` at priority `P0`。
 
 ### Preconditions and data
-Preconditions: READY全部有效 Test data: 多盤盈／盤虧／零差異lines
+Preconditions: READY全部有效。Test data: 同一張盤點含盤盈／盤虧／零差異行，另有一張全零差異的盤點。U-ADJ 僅有 inventory.view／inventory.adjust；U-MGMT 使用既有 inventory.view／inventory.mgmt。
 
 ### Steps
-重新認證並Post，查看結果
+1. U-ADJ 重新認證並完成 Post，記下盤點單號、過帳操作識別及結果；確認 U-ADJ 無管理稽核入口。
+2. U-MGMT 開啟同一張盤點的「過帳稽核」，核對同一過帳操作、操作者、請求識別及各異動 ID／組。對全零盤點重複核對。
+3. 驗證本次應解鎖的 Bin 已可操作。
 
 ### Expected business result
-所有差異一次成功；每行帳面、實數、差異及Movement清楚且不可改；Audit完整；所有owner Bins解鎖
+所有差異一次成功；每行帳面、實數、差異及 Movement 清楚且不可改。稽核須有成功的過帳記錄及所有非零差異的異動關聯；全零盤點有過帳記錄、零異動。缺少過帳記錄或異動關聯顯示待核對，不能判為完整；未過帳單獨標示。所有該盤點的 Bin 解鎖。
 
 ### Acceptance criteria
-Required evidence: Post、結果／CSV、Movement／Audit、可操作Bin Status remains `NOT_RUN`; mandatory and blocking. A baseline-bound business decision is required, and automation PASS never substitutes for human acceptance.
+Required evidence: Post、結果／CSV、Movement／過帳稽核、可操作 Bin；兩個角色以同一盤點單及過帳操作識別串接證據。Status remains `NOT_RUN`; mandatory and blocking. A baseline-bound business decision is required, and automation PASS never substitutes for human acceptance.
 
 ## UAT-089 — COUNT-011 — FR-COUNT-010、AC-043；取消
 

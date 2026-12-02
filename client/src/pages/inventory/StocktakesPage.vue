@@ -18,6 +18,7 @@ const session = useSessionStore(), route = useRoute(), router = useRouter();
 const actor = computed(() => session.user?.id ?? null), view = computed(() => can(session, { permissions: ["inventory.view"] }));
 const operate = computed(() => can(session, { permissions: ["inventory.view", "inventory.operation"] }));
 const adjust = computed(() => can(session, { permissions: ["inventory.view", "inventory.adjust"] }));
+const inspectPosting = computed(() => can(session, { permissions: ["inventory.view", "inventory.mgmt"] }));
 const ownerActor = ref(null), generation = ref(0), manager = shallowRef(null), query = ref({}), routeError = ref(""), error = ref("");
 const wizard = ref(null), scope = ref(null), draft = ref(false), draftDirty = ref(false), active = computed(() => view.value && actor.value === ownerActor.value);
 const state = computed(() => manager.value?.state ?? { status: "IDLE", record: null, busy: false });
@@ -130,6 +131,8 @@ onUnmounted(() => { alive = false; generation.value++; controller?.abort(); mana
         <template #body-cell-number="cell"><q-td :props="cell"><EllipsisCell :text="cell.row.number" /></q-td></template>
         <template #body-cell-actions="cell"><q-td :props="cell"><q-btn flat color="primary" label="開啟盤點" :onClick="selectionAction(cell.row.id, listing.key, generation)" /></q-td></template>
       </DataTable>
+      <q-btn v-if="inspectPosting && query.id && !routeError && !draft" flat color="primary" label="過帳稽核"
+        :disable="blocked" :to="{ name: 'inventory-stocktake-audit', params: { id: query.id } }" />
       <StocktakeWizard v-if="query.id && !routeError && !draft" :key="`${generation}:${query.id}`" ref="wizard" :id="query.id" :read-query="query"
         :operate="operate" :adjust="adjust" :blocked="blocked" :command="command" :intent-state="state" :retry="retryOriginal" :query-original="queryOriginal" :reprepare="reprepare" />
       <q-dialog :model-value="draft" persistent @update:model-value="closeDraft">
