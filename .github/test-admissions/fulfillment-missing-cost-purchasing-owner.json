@@ -369,7 +369,7 @@
     {
       "path": "server/src/modules/inventory/inventoryErrors.js",
       "mode": "100644",
-      "blob": "7cbab14558bf54a9dae4711da7e686a76b04d9af",
+      "blob": "710adb66612baaa3cfa1e9cec6d545680f74eea6",
       "kind": "support",
       "cases": []
     },
@@ -698,14 +698,14 @@
     {
       "path": "server/src/modules/inventory/InventoryInquiryService.js",
       "mode": "100644",
-      "blob": "164f11e714381ac888d36075b73de09c50d941c9",
+      "blob": "4ec094fb77442c4d4cc81d2048ffe4d45ee4f469",
       "kind": "support",
       "cases": []
     },
     {
       "path": "server/src/handlers/inventory/reportHandlers.js",
       "mode": "100644",
-      "blob": "42bdf1879fff9f54a8bd49f72ccb8770da47713f",
+      "blob": "791b0fe73b23db8ee322edfc003c708e1bceb213",
       "kind": "support",
       "cases": []
     },
