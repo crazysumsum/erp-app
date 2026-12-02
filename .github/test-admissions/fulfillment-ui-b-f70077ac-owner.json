@@ -260,13 +260,13 @@
     {
       "path": "docs/inventory_management/03_design_spec.md",
       "mode": "100644",
-      "blob": "89ffe4f6ccde4ffa67dee1d10d13e724df446656",
+      "blob": "1c24303c7f910c03408b3f8ad5855d78bd9c9b96",
       "kind": "support"
     },
     {
       "path": "docs/inventory_management/05_development_tasks.md",
       "mode": "100644",
-      "blob": "fbe585c9354f3b6f11163f9b4222218f784d48ab",
+      "blob": "af4f81dadbcd359e21fd4987a9b2841c369f9cbb",
       "kind": "support"
     },
     {
@@ -1411,7 +1411,7 @@
     {
       "path": "server/test/inventoryStocktakeApi.test.js",
       "mode": "100644",
-      "blob": "78c9c46919e3016259b89f630c04a2ef1468bf38",
+      "blob": "83fa17e3328a86f7f5c4b251de6cd86cb32bdb2d",
       "kind": "functional",
       "cases": [
         "ST039-U04 Cancel preflight checks do not consume; changed intent and current revocation fail closed",
@@ -1428,7 +1428,7 @@
         "ST039-U14 keyset batches stay at most 500 and row-cap metadata never silently omits data",
         "ST039-U15 half-remaining budget truncates deliberately; SQL/Audit faults and invalid deadline fail and clean up",
         "ST039-U16 current authority is rechecked on generation/delivery; abort stops disclosure and removes owned files",
-        "ST039-U01 twelve route schemas compile and startup with fixed auth and default receive timeout",
+        "ST039-U01 thirteen route schemas compile and startup with fixed auth and default receive timeout",
         "ST039-U05 ordinary cached replay locks current authority, sends once, and rejects post-wait token revocation",
         "ST039-U17 unchanged domain scalar receipts, including Add line identity, are never reconstructed from current rows",
         "ST039-U18 old Stocktake services and shared high-risk actions remain pinned and discoverable without collision"
