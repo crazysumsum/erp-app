@@ -92,7 +92,7 @@ nativeTest("Stocktake audit reads the actual Post header and Movement links with
   const app = await createApplication({
     configurationSource: {
       ...config, application: { ...config.application, host: "127.0.0.1", port: 0 },
-      database: { ...config.database, database: f.name }
+      database: { ...config.database, ...f.options, database: f.name }
     },
     handlerRegistryOptions: { moduleUrls: [new URL("../../src/handlers/inventory/stocktakeHandlers.js", import.meta.url).href] }
   });

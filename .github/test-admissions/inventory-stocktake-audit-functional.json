@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/inventoryStocktakeAudit.integration.test.js",
       "mode": "100644",
-      "blob": "deb46c588edf1a9eff937d9af581bb3241dbe9ea",
+      "blob": "a373e3d80e061bc922d1afd33af0712dc5539ec7",
       "kind": "functional",
       "cases": [
         "Stocktake audit reads the actual Post header and Movement links with separate management authority"
