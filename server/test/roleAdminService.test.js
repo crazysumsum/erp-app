@@ -130,6 +130,14 @@ function createFakeDatabase({
       return [{ affectedRows: 1 }];
     }
 
+    if (sql.includes("SELECT 1 FROM user_roles holder")) {
+      const [id, adminRole] = params;
+      const held = [...state.users.keys()].some(userId =>
+        roleIdsOfUser(userId).includes(id) && roleIdsOfUser(userId).some(roleId => state.roles.get(roleId)?.name === adminRole)
+      );
+      return [held ? [{ held: 1 }] : []];
+    }
+
     if (sql.includes("SELECT permission_id FROM role_permissions WHERE role_id = ? FOR UPDATE")) {
       return [permissionIdsOfRole(params[0]).map((permission_id) => ({ permission_id }))];
     }
@@ -256,6 +264,19 @@ test("create makes an empty role with no permissions", async () => {
   assert.equal(stored.name, "auditor");
   assert.equal([...database.state.rolePermissions].some((k) => k.startsWith(`${role.id}:`)), false);
   assert.equal(database.state.auditRows[0][3], "role.create");
+});
+
+test("BT-M6 rejects blank role creation and rename and preserves the existing roles", async () => {
+  const database = seedWithAdmin();
+  const { service } = createService({ database });
+  const blank = { ...ADMIN_ACTOR, name: "　 ", description: "" };
+  await assert.rejects(service.create(blank), { code: "ROLE_NAME_REQUIRED" });
+  await assert.rejects(service.update({ ...blank, id: STAFF.id }), { code: "ROLE_NAME_REQUIRED" });
+  assert.equal(database.state.roles.size, 2);
+  assert.equal(database.state.roles.get(STAFF.id).name, "staff");
+  assert.equal(database.state.auditRows.length, 0);
+  const created = await service.create({ ...ADMIN_ACTOR, name: "  客服  " });
+  assert.equal(created.name, "客服");
 });
 
 test("create rejects a duplicate role name", async () => {
@@ -559,4 +580,20 @@ test("RoleAdminService: every write rejects with PERMISSION_STALE when the actor
       }),
     { code: "PERMISSION_STALE" }
   );
+});
+
+test("a disabled system administrator's secondary role cannot receive a business permission", async () => {
+  const database = seedWithAdmin({
+    users: [{ id: 10, username: "admin", status: "active" }, { id: 20, username: "inactive", status: "disabled" }],
+    userRoles: [[10, SYSTEM_ADMIN.id], [20, SYSTEM_ADMIN.id], [20, STAFF.id]],
+    permissions: [
+      { id: 100, name: "user.mgmt" }, { id: 101, name: "role.mgmt" }, { id: 102, name: "device.mgmt" },
+      { id: 103, name: "supplier.bank.view" }
+    ]
+  });
+  const { service } = createService({ database });
+  await assert.rejects(() => service.assignPermissions({ ...ADMIN_ACTOR, id: STAFF.id,
+    permissionIds: [103], expectedPermissionIds: [], reason: "角色持有人包括停用的管理員" }),
+  { code: "PERMISSION_ESCALATION_DENIED", statusCode: 403 });
+  assert.equal(database.state.rolePermissions.has(`${STAFF.id}:103`), false);
 });

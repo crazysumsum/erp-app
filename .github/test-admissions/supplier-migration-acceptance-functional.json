@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam's 2026-11-30 receipt-only cleanup before F-09, relayed by PM 8703d304; CI coordination 4164af43. Existing functional workload and exact cases carried forward from fulfillment-missing-cost-purchasing-owner.json on main f70077ac80e5c2219ec232d097034e6807cc3bde. Non-author review and exact digest registration by the trusted CI administrator are required.",
+  "decision": "Sam's 2026-11-30 receipt-only cleanup before F-09, relayed by PM 8703d304; CI coordination 4164af43. Existing functional workload and exact cases carried forward from fulfillment-missing-cost-purchasing-owner.json on main f70077ac80e5c2219ec232d097034e6807cc3bde. Non-author review and exact digest registration by the trusted CI administrator are required. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60.",
   "purpose": "Retain the existing Supplier migration acceptance suite under its own receipt ahead of F-09.",
   "data": "The existing Supplier migration fixtures, using isolated scratch databases and the current migration runner.",
   "concurrency": "Existing test concurrency and isolated scratch databases.",
@@ -12,12 +12,14 @@
     {
       "path": "server/test/integration/supplierMigrationAcceptance.integration.test.js",
       "mode": "100644",
-      "blob": "b603b0928967c5326adc63850ea1dbb65fc8b09b",
+      "blob": "5b7daeeeff5fd8a632ef5560696d890f6cde5378",
       "kind": "functional",
       "cases": [
         "TC-006 (MIG-006): adding Supplier to an existing deployment changes no existing table or row, writes only Supplier tables and its permission seed, drops nothing it does not own, and the server starts",
         "TC-001 (MIG-001): the runner deploys every migration on an empty database and skips them all on a second run, Supplier creates no Currency or Payment Term schema of its own, and the server starts with both Supplier providers ready",
-        "TC-005 (MIG-005): each bad Supplier security or limit setting stops the server before it ever listens, including no Bank keys at all once the Bank table is deployed, and the error names the setting without its value"
+        "TC-005 (MIG-005): each bad Supplier security or limit setting stops the server before it ever listens, including no Bank keys at all once the Bank table is deployed, and the error names the setting without its value",
+        "TC-004 (MIG-004): the six Supplier permissions and four non-bank system-admin grants exist once, approval starts OFF, Supplier seeds no Currency or Payment Term, and reruns keep it that way",
+        "TC-002 (MIG-002): every Supplier migration stopped before any one of its writes converges on rerun to the same schema and data as a clean run, a rerun of a finished one changes no row and runs no DDL, and rerunning all of them over business data changes nothing"
       ]
     }
   ]
