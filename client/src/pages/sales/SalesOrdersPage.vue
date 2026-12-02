@@ -9,17 +9,35 @@ import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
+import ReferencePicker from "@/framework/ui/ReferencePicker.vue";
 import { statusLabels,statusColors,sourceLabels,quantityLabels } from "@/components/sales/salesOrderPresentation.js";
 import { can } from "@/framework/authorization/can.js";
 import { useSessionStore } from "@/stores/session.js";
 import sales from "@/services/sales.js";
+import { searchCustomerReferences, searchWarehouseReferences } from "@/services/referenceLookups.js";
 const props=defineProps({outstanding:{type:Boolean,default:false}});
 const route=useRoute(),router=useRouter(),session=useSessionStore(),manage=computed(()=>can(session,{permissions:["sales.mgmt"]}));
 const filters=reactive({view:"",q:"",number:"",status:null,sourceType:null,channelCode:"",externalOrderId:"",customerId:null,warehouseId:null,hasBackorder:null,orderDateFrom:"",orderDateTo:""}),rows=ref([]);
 const viewOptions=[{value:"all",label:"全部"},{value:"mine",label:"我的訂單"},{value:"outstanding",label:"未完成"},{value:"backorder",label:"有欠貨"},{value:"finalized",label:"已結束"}];
 const statusOptions=Object.entries(statusLabels).map(([value,label])=>({value,label})),sourceOptions=Object.entries(sourceLabels).map(([value,label])=>({value,label}));
-const customers=computed(()=>[...new Map(rows.value.map(row=>[String(row.customerId),{value:String(row.customerId),label:`${row.customerCode} — ${row.customerName}`}])).values()]);
-const warehouses=computed(()=>[...new Map(rows.value.map(row=>[String(row.fulfillmentWarehouseId),{value:String(row.fulfillmentWarehouseId),label:`${row.warehouseCode} — ${row.warehouseName}`}])).values()]);
+function referenceFilter(key, referenceFromRow){
+ const selected=ref(null);
+ return computed({
+  get(){
+   const id=filters[key];
+   if(id===null)return null;
+   if(selected.value&&String(selected.value.id)===id)return selected.value;
+   const row=rows.value.find(item=>String(referenceFromRow(item).id)===id);
+   return row?referenceFromRow(row):{id,code:`ID ${id}`};
+  },
+  set(reference){
+   selected.value=reference;
+   filters[key]=reference?String(reference.id):null;
+  }
+ });
+}
+const customer=referenceFilter("customerId",row=>({id:row.customerId,code:row.customerCode,name:row.customerName}));
+const warehouse=referenceFilter("warehouseId",row=>({id:row.fulfillmentWarehouseId,code:row.warehouseCode,name:row.warehouseName}));
 const filterQuery=computed(()=>Object.fromEntries(Object.entries(route.query).filter(([key,value])=>key in filters&&value!==""))),tableKey=computed(()=>JSON.stringify(filterQuery.value));
 watch(tableKey,()=>{for(const key of Object.keys(filters))filters[key]=route.query[key]??(["status","sourceType","customerId","warehouseId","hasBackorder"].includes(key)?null:"");},{immediate:true});
 const quantityColumns=props.outstanding?[
@@ -37,7 +55,7 @@ async function fetchRows(params){const key=tableKey.value,query={...filterQuery.
  if(key===tableKey.value&&!controller.signal.aborted){rows.value=result.rows;await router.replace({query:{...query,page:String(params.page),pageSize:String(params.rowsPerPage),sortBy:params.sortBy??"orderDate",descending:String(params.descending)}});}return result;}
 function apply(){router.replace({query:Object.fromEntries(Object.entries(filters).filter(([,value])=>value!==null&&value!==""))});}
 function reset(){router.replace({query:{}});}
-function acceptId(value,done){if(/^[1-9]\d*$/u.test(value)&&Number.isSafeInteger(Number(value)))done(value,"add-unique");}
+function acceptId(value,done){if(/^[1-9]\d*$/u.test(value)&&Number.isSafeInteger(Number(value)))done({id:value,code:`ID ${value}`},"add-unique");}
 function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia/Hong_Kong",dateStyle:"short",timeStyle:"short"}).format(new Date(value));}
 </script>
 <template><div><PageHeader :title="outstanding?'未完成銷售訂單':'銷售訂單'" :subtitle="outstanding?'已確認且尚有未履約數量；數量以基本單位顯示。':'查詢尚未封存的銷售訂單。'"><template #actions><q-btn flat :label="outstanding?'全部訂單':'未完成訂單'" :to="outstanding?'/sales/orders':'/sales/orders/outstanding'" /><q-btn v-if="manage" color="primary" label="新增銷售訂單" to="/sales/orders/new" /></template></PageHeader>
@@ -49,8 +67,8 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
   <div class="col-12 col-md-2"><q-select v-model="filters.sourceType" label="來源" :options="sourceOptions" clearable emit-value map-options outlined dense /></div>
   <div class="col-12 col-md-3"><q-input v-model="filters.channelCode" label="渠道代碼" maxlength="50" outlined dense /></div>
   <div class="col-12 col-md-3"><q-input v-model="filters.externalOrderId" label="外部訂單編號（精確）" maxlength="190" outlined dense /></div>
-  <div class="col-12 col-md-3"><q-select v-model="filters.customerId" label="客戶 ID" aria-label="客戶 ID" :options="customers" hint="輸入正整數 ID 後按 Enter，或選擇目前頁的客戶" use-input clearable emit-value map-options outlined dense @new-value="acceptId" /></div>
-  <div class="col-12 col-md-3"><q-select v-model="filters.warehouseId" label="倉庫 ID" aria-label="倉庫 ID" :options="warehouses" hint="輸入正整數 ID 後按 Enter，或選擇目前頁的倉庫" use-input clearable emit-value map-options outlined dense @new-value="acceptId" /></div>
+  <div class="col-12 col-md-3"><ReferencePicker v-model="customer" label="客戶" aria-label="客戶代碼、名稱或 ID" :search="searchCustomerReferences" hint="可輸入 ID 後按 Enter 精確篩選" maxlength="190" @new-value="acceptId" /></div>
+  <div class="col-12 col-md-3"><ReferencePicker v-model="warehouse" label="倉庫" aria-label="倉庫代碼、名稱或 ID" :search="searchWarehouseReferences" hint="可輸入 ID 後按 Enter 精確篩選" maxlength="190" @new-value="acceptId" /></div>
   <div class="col-12 col-md-3"><q-select v-model="filters.hasBackorder" label="欠貨" :options="[{value:'true',label:'有欠貨'},{value:'false',label:'沒有欠貨'}]" clearable emit-value map-options outlined dense /></div>
   <div class="col-12 col-md-3"><q-input v-model="filters.orderDateFrom" label="訂單日期由" type="date" outlined dense /></div><div class="col-12 col-md-3"><q-input v-model="filters.orderDateTo" label="訂單日期至" type="date" outlined dense /></div>
  </div><div class="row q-gutter-sm q-mt-md"><q-btn label="搜尋" color="primary" @click="apply" /><q-btn flat label="清除篩選" @click="reset" /></div></div>
