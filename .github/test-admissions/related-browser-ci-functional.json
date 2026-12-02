@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "decision": "Sam approved option A on 2026-11-25 (PM 28a46b49) and directed inclusion before go-live on 2026-12-02 (PM 8f814141). Non-author exact review and independent trusted administrator registration are required.",
+  "purpose": "Catch regressions in the real browser, HTTP server and database wiring for physical returns, refunds, AR credit and AP billing or credit while preserving all existing routine gates.",
+  "data": "At most eleven existing functional cases: two returns, three refunds, four AR and two AP. Each uses its reviewed small synthetic fixture in an owned disposable schema. No performance or capacity workload.",
+  "concurrency": "One extra standard runner only when selected, in parallel with the existing eight server shards. Selected suites run serially with one Playwright worker.",
+  "repetitions": "Each selected suite once per existing functional dispatch with zero retries, up to eleven cases total.",
+  "thresholds": "The selected specs must list and pass every exact approved test name once. No skips, errors, missing or extra cases. Stop at the first failure. The aggregate requires a successful selected job or an explicit inapplicable skip. Existing coverage and browser thresholds are unchanged.",
+  "trigger": "For admitted PRs, select by the exact merge tree against its first parent. Existing functional main workflow_dispatch runs all four suites; explicit capacity dispatch leaves this job inapplicable. No new event, schedule or dispatch input.",
+  "cost": "Estimated 1:25–2:55 runner time for one selected suite or 2:30–4:45 for all four. No extra runner if unselected. Critical-path increase is estimated near zero when the parallel runner starts promptly. Hosted queue and cold starts are unmeasured.",
+  "files": [
+    {
+      "path": ".github/scripts/related-browser.mjs",
+      "mode": "100644",
+      "blob": "08e743713c6e747171f36e55f0482a1754fd4b3b",
+      "kind": "support"
+    }
+  ]
+}

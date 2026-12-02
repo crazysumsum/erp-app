@@ -25,6 +25,9 @@ jobs:
   admission:
     name: Test admission
     runs-on: ubuntu-latest
+    outputs:
+      related_browser_required: ${{ steps.browser_scope.outputs.required }}
+      related_browser_suites: ${{ steps.browser_scope.outputs.suites }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +46,9 @@ jobs:
           digest="$(sha256sum "$script" | cut -d' ' -f1)"
           grep -Fxq "$digest" <<< "$CI_TEST_ADMISSION_POLICIES" || { echo "Unapproved admission policy: $digest"; exit 1; }
           node "$script"
+      - name: Select affected real MySQL browser suites
+        id: browser_scope
+        run: node .github/scripts/related-browser.mjs plan
 
   changes:
     needs: admission
@@ -340,6 +346,50 @@ jobs:
           retention-days: 1
           overwrite: true
 
+  related-browser:
+    name: Related functional browser tests (MySQL)
+    needs: admission
+    if: needs.admission.outputs.related_browser_required == 'true'
+    runs-on: ubuntu-latest
+    services: *mysql_services
+    env: *database_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify exact MySQL server version
+        run: test "$(docker exec "${{ job.services.mysql.id }}" mysql -uroot -proot --batch --skip-column-names -e 'SELECT VERSION();')" = "26.7.0"
+      - name: Install Chromium for selected browser suites
+        run: npx playwright install --with-deps chromium
+      - name: Run selected real browser suites once and verify exact JUnit
+        env:
+          RELATED_BROWSER_SUITES: ${{ needs.admission.outputs.related_browser_suites }}
+          DB_SOCKET_PATH: /tmp/erp-ci-mysql-socket/mysqld.sock
+          JWT_SECRET: related-browser-ci-only-synthetic-secret-32-characters
+          FULFILLMENT_LIFECYCLE_ENABLED: "true"
+          RETURNS_TEST_API_PORT: "53101"
+          RETURNS_TEST_CLIENT_PORT: "53102"
+          REFUNDS_TEST_API_PORT: "53103"
+          REFUNDS_TEST_CLIENT_PORT: "53104"
+          AR_TEST_API_PORT: "53105"
+          AR_TEST_CLIENT_PORT: "53106"
+          AP_TEST_API_PORT: "53107"
+          AP_TEST_CLIENT_PORT: "53108"
+        run: node .github/scripts/related-browser.mjs run
+      - name: Retain selected browser JUnit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: related-browser-junit
+          path: ${{ runner.temp }}/related-browser/*/*.xml
+          if-no-files-found: warn
+
   client-tests:
     needs: admission
     name: Client coverage
@@ -486,7 +536,7 @@ jobs:
   test:
     name: Test (server + client, MySQL integration)
     if: always()
-    needs: [admission, changes, regression, server-capacity, client-capacity, audit, lint, build, e2e]
+    needs: [admission, changes, regression, server-capacity, client-capacity, audit, lint, build, e2e, related-browser]
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -504,6 +554,16 @@ jobs:
         env:
           CI_RESULTS: ${{ toJSON(needs) }}
         run: node .github/scripts/sales-import-capacity.mjs check
+
+      - name: Require the selected browser result
+        env:
+          BROWSER_REQUIRED: ${{ needs.admission.outputs.related_browser_required }}
+          BROWSER_RESULT: ${{ needs.related-browser.result }}
+        run: |
+          case "$BROWSER_REQUIRED:$BROWSER_RESULT" in
+            true:success|false:skipped) ;;
+            *) echo 'Selected browser check failed or was not explicitly inapplicable'; exit 1 ;;
+          esac
 
   build:
     needs: admission
