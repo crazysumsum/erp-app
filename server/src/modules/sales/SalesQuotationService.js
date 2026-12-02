@@ -1,3 +1,4 @@
+import { asciiPredicate } from "../../services/mysqldatabase/asciiPredicate.js";
 import { randomUUID } from "node:crypto";
 import { formatDateForFile } from "../../services/time/timeFormat.js";
 import { salesPayloadHash } from "./salesCanonicalHash.js";
@@ -119,11 +120,16 @@ export class SalesQuotationService {
       const effective = "CASE WHEN status='ISSUED' AND valid_until < ? THEN 'EXPIRED' ELSE status END";
       const clauses = [], values = [];
       if (query.customerId !== undefined) { clauses.push("customer_id=?"); values.push(query.customerId); }
-      if (query.number) { clauses.push("quotation_number=?"); values.push(query.number); }
+      if (query.number) {
+        const number = asciiPredicate("quotation_number=?", query.number);
+        clauses.push(number.sql);
+        values.push(...number.params);
+      }
       if (query.q) {
         const pattern = `%${query.q.replace(/[!%_]/gu, match => `!${match}`)}%`;
-        clauses.push("(quotation_number LIKE ? ESCAPE '!' OR customer_code_snapshot LIKE ? ESCAPE '!' OR customer_name_snapshot LIKE ? ESCAPE '!')");
-        values.push(pattern, pattern, pattern);
+        const number = asciiPredicate("quotation_number LIKE ? ESCAPE '!'", pattern);
+        clauses.push(`(${number.sql} OR customer_code_snapshot LIKE ? ESCAPE '!' OR customer_name_snapshot LIKE ? ESCAPE '!')`);
+        values.push(...number.params, pattern, pattern);
       }
       if (query.status) { clauses.push(`${effective} IN (${query.status.map(() => "?").join(",")})`); values.push(today, ...query.status); }
       for (const [prefix, column] of [["quotationDate", "quotation_date"], ["validUntil", "valid_until"]]) for (const [suffix, operator] of [["From", ">="], ["To", "<="]]) {
@@ -246,7 +252,7 @@ export class SalesQuotationService {
       if (exhausted) throw exhausted;
       if (before.version !== command.version) throw salesError("VERSION_CONFLICT", { currentVersion: before.version });
       transitionQuotation(before.status, "CONVERT", { validUntil: before.validUntil, currentDate: formatDateForFile(this.time.at(nowMs), "Asia/Hong_Kong") });
-      const prepared = await prepareSalesDocument(tx, document, nowMs, this);
+      const prepared = await prepareSalesDocument(tx, document, nowMs, this, command.order.lines);
       const [[warehouse]] = await tx.query("SELECT id,warehouse_code,warehouse_name,status FROM inventory_warehouses WHERE id=? LOCK IN SHARE MODE", [document.fulfillmentWarehouseId]);
       if (!warehouse || warehouse.status !== "ACTIVE") throw salesError("WAREHOUSE_INVALID");
       const header = { sales_order_number: number, status: "DRAFT", source_type: "QUOTATION", source_quotation_id: id,
@@ -304,7 +310,7 @@ export class SalesQuotationService {
         const [existing] = await tx.query("SELECT id,sku_id,sku_uom_id FROM sales_quotation_lines WHERE quotation_id=? ORDER BY id FOR UPDATE", [id]);
         for (const line of input.lines) if (line.id !== undefined && !existing.some(row => Number(row.id) === line.id && Number(row.sku_id) === line.skuId && Number(row.sku_uom_id) === line.skuUomId)) throw salesError("SALES_INPUT_INVALID", { field: "lines" });
       } else { number = await this.sequence.nextNumberInTransaction(tx, { documentType: "QUOTATION", nowMs }); version = 1; }
-      const prepared = await prepareSalesDocument(tx, document, nowMs, this);
+      const prepared = await prepareSalesDocument(tx, document, nowMs, this, input.lines);
       const header = { customer_id: document.customerId, customer_code_snapshot: prepared.customer.customerCode,
         customer_name_snapshot: prepared.customer.legalName, currency_code: document.currencyCode, payment_term_id: prepared.term?.id ?? null,
         payment_term_code_snapshot: prepared.term?.code ?? "", payment_term_name_snapshot: prepared.term?.name ?? "",

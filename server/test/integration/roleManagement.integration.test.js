@@ -14,7 +14,7 @@ import test from "node:test";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
-import { PERMISSION_CATALOGUE } from "../../src/modules/authorization/permissionCatalogue.js";
+import { SYSTEM_ADMIN_PERMISSIONS as ADMIN_PERMISSIONS } from "../../src/modules/authorization/adminGuard.js";
 import { createTestDevice } from "../../test-support/testDevice.js";
 
 const skip =
@@ -126,10 +126,7 @@ function tokenIssuer(application) {
   };
 }
 
-// Claims 跟隨 migration 授予 system-admin 的權限，Customer bank 權限需要另行指派。
-const ADMIN_PERMISSIONS = PERMISSION_CATALOGUE
-  .map(({ name }) => name)
-  .filter((name) => !name.startsWith("customer.bank."));
+
 
 function authed(token, body) {
   return {
@@ -588,6 +585,24 @@ test("create, list, assign permissions and update a role, with one audit row eac
     authed(token, { name: roleName, description: "改過的描述" })
   );
   assert.equal(updateResponse.status, 200);
+
+  const invalidCreate = await fetch(
+    `${url}/api/v1/roles/create`,
+    authed(token, { name: `${roleName}\tcontrol`, description: "" })
+  );
+  const invalidCreateBody = await invalidCreate.json();
+  if (invalidCreate.status === 201) {
+    const invalidRoleId = invalidCreateBody.data.id;
+    await db.execute("DELETE FROM user_audit_logs WHERE target_id = ? AND target_type = 'role'", [invalidRoleId]);
+    await db.execute("DELETE FROM roles WHERE id = ?", [invalidRoleId]);
+  }
+  const invalidRename = await fetch(
+    `${url}/api/v1/roles/${createdRoleId}/update`,
+    authed(token, { name: `${roleName}\x7fcontrol`, description: "改過的描述" })
+  );
+  assert.deepEqual([invalidCreate.status, invalidRename.status], [400, 400]);
+  const [[stored]] = await db.query("SELECT name FROM roles WHERE id = ?", [createdRoleId]);
+  assert.equal(stored.name, roleName);
 
   const permissionsResponse = await fetch(`${url}/api/v1/permissions`, {
     headers: { Authorization: `Bearer ${token}` }

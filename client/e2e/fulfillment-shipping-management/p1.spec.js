@@ -1,6 +1,6 @@
 import process from "node:process";
 import {randomUUID} from "node:crypto";
-import {readdir} from "node:fs/promises";
+import { applyLegacyFulfillmentMigrations } from "../../../server/test/fulfillment/applyLegacyFulfillmentMigrations.js";
 import {test,expect} from "@playwright/test";
 import {p1Fixture} from "../../../server/test/fulfillment/p1Fixture.js";
 import {cancellationFacts} from "../../../server/test/fulfillment/p1CancellationFixture.js";
@@ -14,8 +14,7 @@ test.describe.serial("P1 real fulfillment operator and view-only flows",()=>{
  test.beforeAll(async()=>{
   if(process.env.DB_INTEGRATION_TESTS!=="1"||!Number(process.env.FULFILLMENT_TEST_API_PORT))throw new Error("Explicit isolated P1 browser runtime required");
   f=await p1Fixture({after:fn=>cleanup.push(fn)});
-  const directory=new URL("../../../server/database/migrations/",import.meta.url),installed=new Set([92,93,95,96,98]);
-  for(const name of (await readdir(directory)).filter(name=>/^[0-9]{4}_.*\.js$/u.test(name)&&Number(name.slice(0,4))>88&&!installed.has(Number(name.slice(0,4)))).sort())await(await import(new URL(name,directory).href)).up(f.db);
+  await applyLegacyFulfillmentMigrations(f.db, [92,93,95,96,98]);
   password="Synthetic-"+randomUUID()+"-Aa1!";
   await f.db.execute("UPDATE users SET password_hash=? WHERE id=?",[await hashPassword(password),f.userId]);
   const name="view-"+randomUUID().slice(0,8),role=await f.s.insert("roles",{name,created_at:f.s.now});
@@ -61,7 +60,7 @@ test.describe.serial("P1 real fulfillment operator and view-only flows",()=>{
   const recovered=page.waitForResponse(response=>response.request().method()==="POST"&&new URL(response.url()).pathname===path);
   await page.getByRole("button",{name:"確認原分配操作結果",exact:true}).click();expect((await recovered).status()).toBe(200);expect(replay).toEqual(original);await expect(page.getByRole("button",{name:"確認原分配操作結果",exact:true})).toHaveCount(0);await expect(page.getByText("版本 2",{exact:true})).toBeVisible();
   expect(await cancellationFacts(f)).toEqual(committed);
-  await page.getByRole("button",{name:"載入完整揀貨明細",exact:true}).click();await expect(page.getByRole("textbox",{name:/^實揀數量：分配/u})).toHaveValue("1");await page.getByRole("button",{name:"提交確認揀貨",exact:true}).click();await page.getByRole("button",{name:"確認揀貨",exact:true}).click();await expect(page.getByText("版本 3",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"載入完整揀貨明細",exact:true}).click();await expect(page.getByRole("textbox",{name:/^實揀數量：/u})).toHaveValue("1");await page.getByRole("button",{name:"提交確認揀貨",exact:true}).click();await page.getByRole("button",{name:"確認揀貨",exact:true}).click();await expect(page.getByText("版本 3",{exact:true})).toBeVisible();
   expect(Number((await f.db.query("SELECT fulfilled_base_quantity FROM sales_order_lines WHERE id=?",[f.s.lineId]))[0][0].fulfilled_base_quantity)).toBe(0);expect(Number((await f.db.query("SELECT outstanding_quantity FROM inventory_reservations WHERE id=?",[f.reservationId]))[0][0].outstanding_quantity)).toBe(1);expect(Number((await f.db.query("SELECT on_hand_quantity FROM inventory_stock_balances WHERE sku_id=?",[f.s.skuId]))[0][0].on_hand_quantity)).toBe(10);
   const printed=page.waitForResponse(response=>response.request().method()==="GET"&&new URL(response.url()).pathname===`/api/v1/fulfillments/${id}/pick-list`);
   await page.getByRole("link",{name:"揀貨單列印",exact:true}).click();expect((await printed).headers()["cache-control"].replaceAll(" ","")).toBe("private,no-store");await expect(page.getByRole("button",{name:"列印 A4",exact:true})).toBeVisible();await expect(page.getByRole("region",{name:"揀貨單預覽",exact:true}).getByText("狀態：已揀貨・版本 3",{exact:true})).toBeVisible();await expect(page.locator(".pick-list-allocations tbody tr")).toHaveCount(1);

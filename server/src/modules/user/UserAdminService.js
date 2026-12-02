@@ -3,10 +3,13 @@ import { AuditLogService } from "../audit/AuditLogService.js";
 import {
   assertLastActiveAdminPreserved,
   assertNoPermissionEscalation,
+  assertSystemAdminActor,
+  assertSystemAdminPermissions,
   lastAdminProtectedError,
+  SYSTEM_ADMIN_ROLE,
   newlyGrantedPermissions
 } from "../authorization/adminGuard.js";
-import { assertActorFresh, loadRoleNamesForUser } from "../authorization/directoryLookups.js";
+import { assertActorFresh, loadPermissionNamesForUser, loadRoleNamesForUser } from "../authorization/directoryLookups.js";
 import { hashPassword } from "./passwordHash.js";
 import { assertPasswordChanged, assertPasswordStrength } from "./passwordPolicy.js";
 
@@ -222,6 +225,10 @@ export class UserAdminService {
 
       const roles = await this.#rolesByIds(connection, roleIds);
       const nextPermissionNames = await this.#permissionNamesForRoleIds(connection, roleIds);
+      if (roles.some(role => role.name === SYSTEM_ADMIN_ROLE)) {
+        assertSystemAdminActor(actor.roles);
+        assertSystemAdminPermissions(nextPermissionNames);
+      }
       const granted = newlyGrantedPermissions([], nextPermissionNames);
       assertNoPermissionEscalation({
         actorRoles: actor.roles,
@@ -275,7 +282,7 @@ export class UserAdminService {
         displayName: String(displayName ?? ""),
         roles: roles.map((role) => role.name)
       };
-    });
+    }, { isolationLevel: "SERIALIZABLE" });
   }
 
   async update({ actorId, claimedRoles, claimedPermissions, id, displayName, requestId, ip }) {
@@ -286,6 +293,7 @@ export class UserAdminService {
         claimedPermissions
       });
       const target = await this.#requireUser(connection, id);
+      await this.#assertCanManageAccount(connection, actor, id);
       const nowMs = this.time.nowMs();
 
       await connection.execute(
@@ -306,7 +314,7 @@ export class UserAdminService {
       });
 
       return this.#toSummary({ ...target, display_name: String(displayName ?? "") });
-    });
+    }, { isolationLevel: "SERIALIZABLE" });
   }
 
   /**
@@ -344,6 +352,8 @@ export class UserAdminService {
       });
       const target = await this.#requireUser(connection, id);
 
+      const currentRoleNames = await this.#assertCanManageAccount(connection, actor, id);
+
       if (target.status !== "active") {
         return this.#toSummary(target);
       }
@@ -351,7 +361,6 @@ export class UserAdminService {
       // 純函式的預檢查用「這個帳號現在還算不算 active admin」建模成一次角色
       // 變更：currentRoleNames 是他現在的角色，nextRoleNames 給空陣列——停用
       // 之後他不再能以任何身份行動，效果等同角色被拔光。
-      const currentRoleNames = await loadRoleNamesForUser(connection, id);
       const otherActiveAdminCount = await this.#otherActiveAdminCount(connection, id);
       assertLastActiveAdminPreserved({
         currentRoleNames,
@@ -416,7 +425,7 @@ export class UserAdminService {
       });
 
       return this.#toSummary({ ...target, status: "disabled" });
-    });
+    }, { isolationLevel: "SERIALIZABLE" });
   }
 
   /**
@@ -432,6 +441,7 @@ export class UserAdminService {
         claimedPermissions
       });
       const target = await this.#requireUser(connection, id);
+      await this.#assertCanManageAccount(connection, actor, id);
 
       if (target.status === "active") {
         return this.#toSummary(target);
@@ -458,7 +468,7 @@ export class UserAdminService {
       });
 
       return this.#toSummary({ ...target, status: "active" });
-    });
+    }, { isolationLevel: "SERIALIZABLE" });
   }
 
   /**
@@ -505,6 +515,10 @@ export class UserAdminService {
         currentRoleIds
       );
       const nextPermissionNames = await this.#permissionNamesForRoleIds(connection, roleIds);
+      if (currentRoleNames.includes(SYSTEM_ADMIN_ROLE) || nextRoleNames.includes(SYSTEM_ADMIN_ROLE)) {
+        assertSystemAdminActor(actor.roles);
+      }
+      if (nextRoleNames.includes(SYSTEM_ADMIN_ROLE)) assertSystemAdminPermissions(nextPermissionNames);
       const granted = newlyGrantedPermissions(currentPermissionNames, nextPermissionNames);
       assertNoPermissionEscalation({
         actorRoles: actor.roles,
@@ -538,7 +552,7 @@ export class UserAdminService {
       });
 
       return { id: Number(id), roles: nextRoleNames };
-    });
+    }, { isolationLevel: "SERIALIZABLE" });
   }
 
   /**
@@ -564,6 +578,7 @@ export class UserAdminService {
       });
       const target = await this.#requireUserWithHash(connection, id);
 
+      await this.#assertCanManageAccount(connection, actor, id);
       await assertPasswordChanged(normalizedPassword, target.password_hash);
 
       // 重設密碼的前提通常是舊密碼已經不可信，那麼舊 session 也一樣不可信。
@@ -593,10 +608,24 @@ export class UserAdminService {
       });
 
       return { id: Number(id) };
-    });
+    }, { isolationLevel: "SERIALIZABLE" });
   }
 
   // --- 內部 ------------------------------------------------------------------
+
+  async #assertCanManageAccount(connection, actor, targetId) {
+    // Callers use SERIALIZABLE so the checked grants stay current through the write.
+    const targetRoles = await loadRoleNamesForUser(connection, targetId);
+    if (targetRoles.includes(SYSTEM_ADMIN_ROLE)) assertSystemAdminActor(actor.roles);
+
+    assertNoPermissionEscalation({
+      actorRoles: actor.roles,
+      actorPermissions: actor.permissions,
+      grantedPermissions: await loadPermissionNamesForUser(connection, targetId),
+      delegationTargetIsActor: Number(targetId) === Number(actor.id)
+    });
+    return targetRoles;
+  }
 
   async #requireUser(connection, id) {
     const [rows] = await connection.query(
@@ -613,7 +642,7 @@ export class UserAdminService {
 
   async #requireUserWithHash(connection, id) {
     const [rows] = await connection.query(
-      "SELECT id, username, password_hash FROM users WHERE id = ?",
+      "SELECT id, username, password_hash FROM users WHERE id = ? FOR UPDATE",
       [id]
     );
 

@@ -35,6 +35,12 @@ function draft(body,update){
  for(const [key,max]of [["carrierName",190],["trackingNumber",190],["notes",2000]])if(body[key]!==undefined)text(body[key],max);
 }
 function command(body,cancel=false){object(body,["eventId","version",...(cancel?["reason"]:[])],["eventId","version"]);event(body.eventId);if(!version(body.version))invalid();if(cancel&&body.reason!==undefined)text(body.reason,500);}
+function reversalCommand(body){
+ const fields=["eventId","version","reason","goodsUnderCompanyControl","goodsReturnedToOriginalBins"];
+ object(body,fields,fields);event(body.eventId);
+ const reason=typeof body.reason==="string"?body.reason.trim():"",length=[...reason].length;
+ if(!version(body.version)||length<5||length>500||/[\uD800-\uDFFF]/u.test(reason)||body.goodsUnderCompanyControl!==true||body.goodsReturnedToOriginalBins!==true)invalid();
+}
 function header(row,id){try{if(!row||shipmentDocumentId(row.id)!==id||!statuses.includes(row.status)||!version(row.version))unavailable();}catch{unavailable();}}
 function draftResult(result,{shipmentId,fulfillmentId,status,expectedVersion}){try{if(!result?.outcome||!result.shipment)unavailable();const id=shipmentDocumentId(result.outcome.id);header(result.shipment,id);if(shipmentId!==undefined&&id!==shipmentId||fulfillmentId!==undefined&&shipmentDocumentId(result.shipment.fulfillmentId)!==fulfillmentId||result.outcome.status!==status||result.outcome.version!==expectedVersion||result.shipment.version<expectedVersion)unavailable();}catch{unavailable();}return result;}
 function write(path,input,validate,{signal}={}){
@@ -50,8 +56,10 @@ export function shipmentOperationReference(value){
 }
 export function shipmentFailure(error){
  const status=error?.status,code=error?.code,preserveInput=true;
+ if(["PASSWORD_REQUIRED","PASSWORD_INVALID"].includes(code))return {message:ERROR_CODE_MESSAGES[code],action:"password",preserveInput};
  if(status===401||status===403||["PERMISSION_STALE","FULFILLMENT_PERMISSION_DENIED"].includes(code))return {message:"登入或操作權限已變更，請重新登入或聯絡管理員。",action:"none",preserveInput};
  if(["SHIPPING_ADDRESS_CHANGED","SHIPPING_ADDRESS_UNAVAILABLE"].includes(code))return {message:"送貨地址或聯絡資料已變更，輸入仍保留；請重新選擇有效資料並核對。",action:"address",preserveInput};
+ if(code==="INVENTORY_COST_SOURCE_MISSING")return {message:"庫存缺少可用成本，無法確認出貨，請聯絡庫存負責人核對。（INVENTORY_COST_SOURCE_MISSING）",action:"reload",preserveInput};
  if(["ALLOCATION_CANDIDATE_CHANGED","ALLOCATION_INSUFFICIENT","RESERVATION_CLAIM_CONFLICT","FULFILLMENT_SOURCE_CONFLICT","FULFILLABLE_QUANTITY_CHANGED"].includes(code))return {message:"履約來源或分配資料已變更，輸入仍保留；請返回履約單核對可用操作。",action:"allocation",preserveInput};
  if(status===202||status>=500||["DATABASE_TRANSACTION_INDETERMINATE","FULFILLMENT_DEPENDENCY_UNAVAILABLE","TIMEOUT","NETWORK_ERROR","CONCURRENT_OPERATION"].includes(code))return {message:"暫時未能確認出貨結果，請保留原操作識別碼並查詢原結果，不要再次提交。",action:"recover",preserveInput};
  if(status===404)return {message:"找不到可用的出貨資料，請返回列表重新查詢。",action:"none",preserveInput};
@@ -70,6 +78,22 @@ export default {
   else if(result?.outcome==="SHIPPED"){header(result.shipment,id);if(!["SHIPPED","REVERSING","REVERSED"].includes(result.shipment.status)||result.shipment.version<confirmedVersion||!Array.isArray(result.inventoryMovementIds)||!result.inventoryMovementIds.length||result.inventoryMovementIds.length>5000||!result.salesOrder)unavailable();try{shipmentDocumentId(result.salesOrder.id);const ids=result.inventoryMovementIds.map(shipmentDocumentId);if(new Set(ids).size!==ids.length)unavailable();}catch{unavailable();}}
   else unavailable();return result;
  });},
+ reverse(id,input,{signal,password}={}){
+  id=shipmentDocumentId(id);reversalCommand(input);
+  if(typeof password!=="string"||!password||[...password].length>1024)invalid();
+  const body={...input,reason:input.reason.trim()};
+  return httpClient.post(`/api/v1/shipments/${id}/reverse`,{body:{...body,password},signed:true,idempotent:true,idempotencyKey:body.eventId,...(signal===undefined?{}:{signal})}).then(result=>{
+   if(result?.outcome==="REVERSING"){
+    shipmentOperationReference(result);
+    try{shipmentDocumentId(result.operationId);shipmentDocumentId(result.reversal?.id);}catch{unavailable();}
+    if(result.eventId!==body.eventId||result.shipmentVersion!==body.version+1||result.retryAfterSeconds!==2)unavailable();
+   }else if(result?.outcome==="REVERSED"){
+    header(result.shipment,id);
+    if(result.shipment.status!=="REVERSED"||result.shipment.version!==body.version+2)unavailable();
+   }else unavailable();
+   return result;
+  });
+ },
  getOperation(eventId,{signal}={}){event(eventId);return httpClient.get(`/api/v1/fulfillment-operations/by-event/${eventId}`,{signal}).then(result=>{try{if(!result||result.eventId!==eventId||!uuid(result.correlationId)||!["IN_PROGRESS","SUCCEEDED","FAILED"].includes(result.status))unavailable();shipmentDocumentId(result.operationId);if(result.status==="SUCCEEDED"){shipmentDocumentId(result.result?.id);if(!["DRAFT","CANCELLED","SHIPPED","REVERSED"].includes(result.result.status)||!version(result.result.version))unavailable();}if(result.status==="FAILED"&&(typeof result.publicErrorCode!=="string"||!result.publicErrorCode))unavailable();}catch{unavailable();}return result;});},
  getDeliveryNote(id,{signal}={}){return httpClient.get(`/api/v1/shipments/${shipmentDocumentId(id)}/delivery-note`,{signal});}
 };

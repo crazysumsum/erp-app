@@ -5,6 +5,7 @@ import FormPanel from "@/framework/ui/FormPanel.vue";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import purchasing from "@/services/purchasing.js";
 import PurchaseOrderLineEditor from "./PurchaseOrderLineEditor.vue";
+import { formatMoney } from "@/framework/ui/numberFormat.js";
 import { isZeroPrice, previewLineAmount, previewTotal } from "./purchasingEditorMath.js";
 
 // `commands` 由 Edit／Create 頁（穩定 owner）傳入：Form 會因父頁 loading／error／權限 v-if 卸載，record 唔可以跟 Form 一齊冇咗。
@@ -88,6 +89,7 @@ onBeforeUnmount(() => { generation += 1; window.removeEventListener("beforeunloa
 
 const currency = computed(() => options.currencies.find((row) => row.code === form.currencyCode)
   ?? (props.document?.currencyCode === form.currencyCode ? { code: form.currencyCode, name: props.document.currencyName, decimalPlaces: props.document.currencyDecimalPlaces } : null));
+const currencyLabel = (option) => typeof option === "string" ? option : [option?.code, option?.name].filter(Boolean).join(" — ");
 const places = computed(() => currency.value?.decimalPlaces ?? null);
 const currencyOptions = computed(() => (currency.value && !options.currencies.includes(currency.value) ? [currency.value, ...options.currencies] : options.currencies));
 const paymentTermOptions = computed(() => {
@@ -243,7 +245,7 @@ async function submit() {
             role="alert" class="bg-warning text-dark q-mb-md">此採購單的供應商已封鎖。請更換供應商並儲存草稿後再提交。</q-banner>
           <div class="row q-col-gutter-md">
             <div class="col-12 col-md-6"><q-select :model-value="supplier" label="供應商 *" :options="options.suppliers" :option-label="row => `${row.supplierCode} — ${row.displayName || row.supplierName}`" use-input input-debounce="250" :rules="[required]" :error="!!fieldError('supplierId')" :error-message="fieldError('supplierId')" outlined dense @filter="(q, update) => search('suppliers', 'lookupSuppliers', q, update)" @update:model-value="chooseSupplier"><template #no-option><q-item><q-item-section>沒有符合條件的啟用供應商；請縮小搜尋。</q-item-section></q-item></template></q-select></div>
-            <div class="col-12 col-md-3"><q-select :model-value="form.currencyCode" label="貨幣 *" :options="currencyOptions" option-value="code" :option-label="row => `${row.code} — ${row.name}`" emit-value map-options :rules="[required]" :error="!!fieldError('currencyCode')" :error-message="fieldError('currencyCode')" outlined dense @update:model-value="value => touch('currencyCode', value)" /></div>
+            <div class="col-12 col-md-3"><q-select :model-value="form.currencyCode || null" label="貨幣 *" :options="currencyOptions" option-value="code" :option-label="currencyLabel" emit-value map-options :rules="[required]" :error="!!fieldError('currencyCode')" :error-message="fieldError('currencyCode')" outlined dense @update:model-value="value => touch('currencyCode', value)" /></div>
             <div class="col-12 col-md-3"><q-select :model-value="form.paymentTermId" label="付款條款（選填）" :options="paymentTermOptions" option-value="id" :option-label="row => `${row.code} — ${row.name}`" emit-value map-options clearable :error="!!fieldError('paymentTermId')" :error-message="fieldError('paymentTermId')" outlined dense @update:model-value="value => touch('paymentTermId', value)" /></div>
             <div class="col-12 col-md-6">
               <q-toggle v-model="useAddress" label="使用供應商主要訂購地址" :disable="!address" @update:model-value="syncAddress" />
@@ -269,7 +271,7 @@ async function submit() {
       </fieldset>
       <section class="po-summary" aria-labelledby="po-summary-heading">
         <h2 id="po-summary-heading" class="text-h6 q-my-sm">總額及風險</h2>
-        <p class="q-mb-xs">{{ dirty || !document ? "預覽總額" : "已保存總額" }}：<strong data-testid="po-total">{{ form.currencyCode }} {{ dirty || !document ? total ?? "—" : document.totalAmount }}</strong><span v-if="dirty || !document" class="text-caption">（保存後以伺服器計算為準）</span></p>
+        <p class="q-mb-xs">{{ dirty || !document ? "預覽總額" : "已保存總額" }}：<strong data-testid="po-total">{{ form.currencyCode }} {{ formatMoney(dirty || !document ? total : document.totalAmount, form.currencyCode, places) }}</strong><span v-if="dirty || !document" class="text-caption">（保存後以伺服器計算為準）</span></p>
         <ul v-if="zeroPriceLines || !form.paymentTermId" class="q-my-xs q-pl-md text-caption">
           <li v-if="zeroPriceLines">{{ zeroPriceLines }} 行為零價。</li>
           <li v-if="!form.paymentTermId">未選擇付款條款。</li>
@@ -287,7 +289,7 @@ async function submit() {
           <dl v-if="document" data-testid="po-submit-summary">
             <dt>供應商</dt><dd>{{ document.supplierCode }} — {{ document.supplierName }}</dd>
             <dt>明細</dt><dd>{{ document.lines.length }} 行</dd>
-            <dt>總額</dt><dd>{{ document.currencyCode }} {{ document.totalAmount }}</dd>
+            <dt>總額</dt><dd>{{ document.currencyCode }} {{ formatMoney(document.totalAmount, document.currencyCode, document.currencyDecimalPlaces) }}</dd>
             <dt>交期</dt><dd>{{ document.expectedDeliveryDate ?? "未填" }}</dd>
           </dl>
           <ul v-if="zeroPriceLines || !document?.paymentTermId" class="q-pl-md">

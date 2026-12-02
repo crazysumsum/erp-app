@@ -53,8 +53,10 @@ export const REASON_SCHEMA = Object.freeze({
 /** 與 roles.name 的欄寬一致（見 0003_add_auth_tables.js）。 */
 export const ROLE_NAME_SCHEMA = Object.freeze({
   type: "string",
+  pattern: "\\S",
   minLength: 1,
-  maxLength: 190
+  maxLength: 190,
+  not: { pattern: "[\\u0000-\\u001F\\u007F]" }
 });
 
 /** 與 roles.description 的欄寬一致。 */

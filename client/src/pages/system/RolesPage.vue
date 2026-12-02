@@ -10,6 +10,7 @@ export const page = {
 
 <script setup>
 import { computed, onMounted, ref } from "vue";
+import { canDelegate } from "@/framework/authorization/canDelegate.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
@@ -22,6 +23,7 @@ import { useSessionStore } from "@/stores/session.js";
 const session = useSessionStore();
 
 const PROTECTED_ROLE = "system-admin";
+const roleNameRules = [(value) => !!value?.trim() || "角色名不能為空白"];
 
 const columns = [
   { name: "name", label: "角色名", field: "name", align: "left" },
@@ -120,14 +122,14 @@ const permissionsDialogError = ref("");
 
 // §1.4 第二道嘅前端提示版，見 UsersPage.vue 同一段註解。
 function isPermissionGrantable(permission) {
-  return session.permissions.includes(permission.name);
+  return canDelegate(session, permission.name, session.roles.includes(permissionsDialogRole.value?.name));
 }
 
 const permissionOptions = computed(() =>
   permissions.value.map((permission) => ({
     label: isPermissionGrantable(permission)
       ? `${permission.name} — ${permission.description}`
-      : `${permission.name} — ${permission.description}（你自己冇呢個權限）`,
+      : `${permission.name} — ${permission.description}（你沒有此權限）`,
     value: permission.id,
     disable: !isPermissionGrantable(permission)
   }))
@@ -168,7 +170,7 @@ async function submitPermissionsAssignment() {
         permissionsDialogRole.value = fresh;
         expectedPermissionIds.value = permissionIdsOf(fresh);
       }
-      permissionsDialogError.value = "有人喺你之前已經改過呢個角色嘅權限，畫面已經更新做最新一組，請重新選擇。";
+      permissionsDialogError.value = "其他人已變更此角色的權限。畫面已更新，請重新選擇。";
     }
     throw error;
   }
@@ -268,6 +270,7 @@ async function deleteRole(role) {
               <q-input
                 v-model="createForm.name"
                 label="角色名"
+                :rules="roleNameRules"
                 filled
                 autofocus
                 :error="!!fieldError('name')"
@@ -300,6 +303,7 @@ async function deleteRole(role) {
               <q-input
                 v-model="editForm.name"
                 label="角色名"
+                :rules="roleNameRules"
                 filled
                 autofocus
                 :error="!!fieldError('name')"

@@ -2,7 +2,7 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import process from 'node:process';
-import {readdir} from 'node:fs/promises';
+import { applyLegacyFulfillmentMigrations } from '../../../server/test/fulfillment/applyLegacyFulfillmentMigrations.js';
 import {shipmentDraftFixture,shipmentTwoLineFixture} from '../../../server/test/fulfillment/p1CancellationFixture.js';
 import {hashPassword} from '../../../server/src/modules/user/passwordHash.js';
 import {createApplication} from '../../../server/src/framework/application/createApplication.js';
@@ -13,8 +13,7 @@ async function setup(twoLines=false,serviceOptions={}){
  const cleanup=[],t={after:fn=>cleanup.push(fn)};let app;
  try{
   const f=twoLines?await shipmentTwoLineFixture(t):await shipmentDraftFixture(t),draft=twoLines?f.draft:await f.create({...f.body(),notes:'Retained synthetic browser input'});
-  const directory=new URL('../../../server/database/migrations/',import.meta.url),installed=new Set([92,93,95,96,98,...(twoLines?[97]:[])]);
-  for(const name of(await readdir(directory)).filter(name=>/^[0-9]{4}_.*\.js$/u.test(name)&&Number(name.slice(0,4))>88&&!installed.has(Number(name.slice(0,4)))).sort())await(await import(new URL(name,directory).href)).up(f.db);
+  await applyLegacyFulfillmentMigrations(f.db, [92,93,95,96,98,...(twoLines?[97]:[])]);
   const password='Synthetic-'+randomUUID()+'-Aa1!';await f.db.execute('UPDATE users SET password_hash=? WHERE id=?',[await hashPassword(password),f.userId]);
   const source=defaultConfigurationSource(),connection=f.f.connectionOptions;
   app=await createApplication({serviceOptions,configurationSource:{...source,application:{...source.application,host:'127.0.0.1',port:Number(process.env.FULFILLMENT_TEST_API_PORT)},security:{...source.security,cors:{...source.security.cors,allowedOrigins:`http://127.0.0.1:${process.env.FULFILLMENT_TEST_CLIENT_PORT}`}},database:{...source.database,host:connection.host,port:connection.port,socketPath:connection.socketPath,user:connection.user,password:connection.password,database:f.f.name},scheduler:{...source.scheduler,jobs:{...source.scheduler.jobs,'sales.backorderAllocate':{enabled:false},'sales.importWorker':{enabled:false},'sales.quotationExpire':{enabled:false},'sales.confirmationRecovery':{enabled:false},'fulfillment.confirmationRecovery':{enabled:false}}}}});
@@ -37,7 +36,7 @@ test('BROWSER-SHIPMENT-HAPPY native two-line Draft cancel/recreate, Confirm and 
   await page.getByLabel('總重量（選填）').fill('1.25');await page.getByLabel('重量單位').click();await page.getByRole('option',{name:'KG',exact:true}).click();
   const created=page.waitForResponse(response=>response.request().method()==='POST'&&/\/fulfillments\/[^/]+\/shipments\/create$/u.test(new URL(response.url()).pathname));await page.getByRole('button',{name:'建立出貨草稿',exact:true}).click();const createResponse=await created;expect(createResponse.status()).toBe(201);const id=(await createResponse.json()).data.outcome.id;await expect(page).toHaveURL(new RegExp(`/shipments/${id}$`));
   for(const width of [375,768,1024,1440]){await page.setViewportSize({width,height:900});await expect(page.getByRole('region',{name:'出貨單內容',exact:true})).toBeVisible();await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);await page.screenshot({path:info.outputPath(`shipment-${width}.png`)});}
-  await page.getByRole('button',{name:'載入完整出貨庫位摘要',exact:true}).click();await expect(page.getByText('完整摘要共 2 筆庫位／批次，2 行。表格可分頁核對。',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'載入完整出貨庫位摘要',exact:true}).click();await expect(page.getByText('完整摘要共 2 筆庫位／批號，2 行。表格可分頁核對。',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'提交確認出貨',exact:true}).focus();await page.keyboard.press('Enter');const dialog=page.getByRole('dialog');await expect(dialog).toBeVisible();await dialog.getByRole('button',{name:'確認全部出貨',exact:true}).click();await expect(page.getByText('已出貨',{exact:true})).toBeVisible();expect(observed.commands).toHaveLength(1);
   await expect(page.getByRole('button',{name:'保存出貨草稿',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'提交確認出貨',exact:true})).toHaveCount(0);
   for(const [label,title,packing]of [['送貨單列印','送貨單',false],['裝箱單列印','裝箱單',true]]){

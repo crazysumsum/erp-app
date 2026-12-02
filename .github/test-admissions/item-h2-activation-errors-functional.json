@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "decision": "Sam's 2026-11-24 extension of ordinary functional admission until production go-live (AGENTS.md, PR #395). PM assigned H2 in 75a82d15. Codex TL non-author review 4075de3e passed adffe8da63992daeb1c52805a223132e06ab13c4 with zero required findings. External digest registration belongs to the CI administrator. PM e336ea11 assigned Item X-8 alignment to f70077ac. Renew only the Item display or selector pins below for that change under the 2026-11-24 functional test decision.",
+  "purpose": "Prevent Item and SKU activation failures from hiding actionable validation messages in ITEM_NOT_ACTIVATABLE responses.",
+  "data": "Existing local Vue test mounts with one synthetic Item and SKU per case. In-memory mocked 422 and fallback error responses. No database, new fixtures, or network service.",
+  "concurrency": "Three ordinary client test cases using existing Vitest worker and job settings.",
+  "repetitions": "Once per normal functional client test run. No scheduled or repeated execution added.",
+  "thresholds": "Assert verbatim messages in response order, including same-field messages, error state reset on retry, and SKU dialog dismissal. Existing coverage floors and test assertions are unchanged.",
+  "trigger": "Routine functional client test discovery. Private Playwright verification stays outside CI. No workflow or capacity catalog changes.",
+  "cost": "Estimated under one second for the three cases. No new CI job. CI wall-clock impact has not been measured.",
+  "files": [
+    {
+      "path": "client/test/pages/items/itemDetail.test.js",
+      "mode": "100644",
+      "blob": "d843df7a59e272300aa2049dda47d3251664c2e5",
+      "kind": "functional",
+      "cases": [
+        "商品啟用被拒：在原對話框逐條顯示啟用問題，再試時清除舊問題",
+        "商品詳情的 SKU 列啟用被拒時顯示啟用問題",
+        "複製商品：撳「複製」開 dialog，每個 SKU 一個新 Code 輸入，成功後導去新商品"
+      ]
+    },
+    {
+      "path": "client/test/pages/items/skuDetail.test.js",
+      "mode": "100644",
+      "blob": "d9df5abc93f079e51f6e27ab4479614afb2a4d23",
+      "kind": "functional",
+      "cases": [
+        "SKU 啟用被拒：顯示逐條原因並可關閉對話框",
+        "SKU Code 就算撳咗「編輯」都仲係 readonly",
+        "特批修改 SKU Code：填新 Code／原因／密碼，成功後畫面更新新 Code"
+      ]
+    },
+    {
+      "path": "client/src/pages/items/ItemDetailPage.vue",
+      "mode": "100644",
+      "blob": "aabe86404f1ec1f397c42971504810043dd02b45",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/items/SkuDetailPage.vue",
+      "mode": "100644",
+      "blob": "75ba8209cce1b05fc33a37da357f2307f26768f8",
+      "kind": "support"
+    }
+  ]
+}

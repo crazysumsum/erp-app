@@ -146,7 +146,7 @@ describe("pages/items/SkuDetailPage.vue", () => {
     await body.findAll(".q-btn").find((btn) => btn.text() === "編輯").trigger("click");
     await flushPromises();
 
-    const skuCodeInput = body.findAll(".q-field").find((f) => f.text().includes("SKU Code")).find("input");
+    const skuCodeInput = body.findAll(".q-field").find((f) => f.text().includes("SKU 代碼")).find("input");
     expect(skuCodeInput.attributes("readonly")).toBeDefined();
   });
 
@@ -248,6 +248,29 @@ describe("pages/items/SkuDetailPage.vue", () => {
     expect(itemService.activateSku).toHaveBeenCalledWith(10, { reason: "重新上架", version: 1 });
   });
 
+  it("SKU 啟用被拒：顯示逐條原因並可關閉對話框", async () => {
+    promptReason.mockResolvedValue("重新上架測試");
+    itemService.activateSku.mockRejectedValueOnce({
+      code: "ITEM_NOT_ACTIVATABLE",
+      message: "資料尚未符合啟用條件",
+      details: { issues: [
+        { field: "categoryId", message: "商品必須屬於一個啟用中的末端分類" },
+        { field: "shelfLifeDays", message: "追蹤政策為效期時，保存期限必須是正整數" }
+      ] }
+    });
+    const { body } = await mountPage({ sku: { ...SKU, status: "inactive" } });
+
+    await body.findAll(".q-btn").find((btn) => btn.text() === "啟用").trigger("click");
+    await flushPromises();
+    const dialog = body.get(".q-dialog");
+    expect(dialog.findAll("li").map((row) => row.text())).toEqual([
+      "商品必須屬於一個啟用中的末端分類", "追蹤政策為效期時，保存期限必須是正整數"
+    ]);
+    await dialog.findAll("button").find((btn) => btn.text() === "關閉").trigger("click");
+    await flushPromises();
+    expect(body.find(".q-dialog li").exists()).toBe(false);
+  });
+
   it("父 Item 未 Active：唔顯示「啟用」（就算 SKU 本身係 Inactive）", async () => {
     const { body } = await mountPage({
       sku: { ...SKU, status: "inactive", item: { ...SKU.item, status: "draft" } }
@@ -333,10 +356,10 @@ describe("pages/items/SkuDetailPage.vue", () => {
     itemService.changeSkuCode.mockResolvedValue({ ...SKU, skuCode: "VITC-90-NEW", version: 2 });
     const { body } = await mountPage();
 
-    await body.findAll(".q-btn").find((btn) => btn.text() === "特批修改 Code").trigger("click");
+    await body.findAll(".q-btn").find((btn) => btn.text() === "特批修改 SKU 代碼").trigger("click");
     await flushPromises();
 
-    const codeInput = body.findAll(".q-field").find((f) => f.text().includes("新 SKU Code")).find("input");
+    const codeInput = body.findAll(".q-field").find((f) => f.text().includes("新 SKU 代碼")).find("input");
     await codeInput.setValue("VITC-90-NEW");
     const reasonInput = body.findAll(".q-field").find((f) => f.text().includes("修改原因")).find("textarea");
     await reasonInput.setValue("特批改 code 原因");

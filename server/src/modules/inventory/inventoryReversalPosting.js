@@ -1,3 +1,6 @@
+import { lockInventoryCorrectionCosts, persistInventoryCostBatch, readInventoryCostInstallation } from "./inventoryCostLedger.js";
+import { inboundCost, originalCostShare, outboundCost } from "./inventoryCostMath.js";
+import { missingInventoryCost } from "./inventoryVarianceCosts.js";
 import { inventoryError } from "./inventoryErrors.js";
 import { consumeInventoryHighRiskContext } from "./inventoryHighRiskContext.js";
 import { calculateInventoryAvailability, meetsMinimumRemainingLife, validateInventoryCommandContext,
@@ -136,6 +139,9 @@ async function post(service, tx, command, guard) {
   const groupId = anchor.movement_group_id;
   const [discovered] = await tx.query(GROUP_SELECT, [groupId]);
   assertOriginal(discovered, groupId, payload.movementId);
+  if (["RECEIPT", "ISSUE"].includes(discovered[0].movement_type) && await readInventoryCostInstallation(tx)) {
+    throw inventoryError("INVENTORY_COST_SOURCE_MISSING");
+  }
   const buckets = [...new Map(discovered.map(row => [key(row), dimension(row)])).values()]
     .sort((a, b) => a.warehouseId - b.warehouseId || a.skuId - b.skuId || a.binId - b.binId ||
       (a.lotId ?? 0) - (b.lotId ?? 0) || (a.stockStatus < b.stockStatus ? -1 : a.stockStatus > b.stockStatus ? 1 : 0));
@@ -235,6 +241,23 @@ async function post(service, tx, command, guard) {
         calculateInventoryAvailability({ eligibleOnHand: before, reserved }).uncoveredReserved) throw denied();
   }
   actor = await guard.check(tx, { locking: true });
+  let adjustmentCost;
+  if (originals[0].movement_type === "ADJUSTMENT" && await readInventoryCostInstallation(tx)) {
+    const { original, direction, amount } = legs[0];
+    const skuId = String(original.sku_id), quantity = BigInt(amount);
+    const kind = direction === "OUT" ? "ADJUSTMENT_IN" : "ADJUSTMENT_OUT";
+    const { basis, pools } = await lockInventoryCorrectionCosts(tx, [{ ...original, kind }]);
+    const priced = basis.get(String(original.id)), pool = pools.get(skuId);
+    if (priced.used !== 0n) throw denied();
+    if (direction === "OUT" && quantity > pool.quantity) {
+      throw missingInventoryCost({ skuId, skuCode: profiles.get(Number(skuId)).skuCode });
+    }
+    const share = originalCostShare(priced.value, priced.quantity, priced.used, quantity);
+    const cost = direction === "OUT" ? outboundCost(pool, quantity, share) : inboundCost(pool, quantity, share);
+    adjustmentCost = { pools, entry: { ...cost, skuId, kind: kind + "_REVERSAL", source: "ORIGINAL",
+      originalEntryId: priced.id, originalValue: share } };
+  }
+  guard.assertTime();
   if (date !== service.time.fileDate()) throw inventoryError("CONCURRENT_OPERATION");
   const [bound] = await tx.execute(`UPDATE inventory_operation_requests SET actor_user_id = ?
     WHERE id = ? AND command_type = ? AND actor_user_id IS NULL AND completed_at IS NULL`, [actor.id, claim.operationId, "MOVEMENT_REVERSE"]);
@@ -270,6 +293,9 @@ async function post(service, tx, command, guard) {
       throw error;
     }
     tx.checkpoint?.("movement");
+    if (adjustmentCost) {
+      await persistInventoryCostBatch(tx, adjustmentCost.pools, [{ ...adjustmentCost.entry, movementId: movement.insertId }], postedAt);
+    }
     await service.audit.recordSucceeded(tx, { actorUserId: actor.id, actorLabel, action: "movement.reverse",
       targetType: "movement_group", targetId: Number(movement.insertId), targetLabel: movementGroupId, reasonText: payload.reasonText,
       beforeSummary: { balanceId: Number(row.id), onHandQuantity: before, version, movementId: Number(original.id),

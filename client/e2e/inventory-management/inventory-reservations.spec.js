@@ -76,7 +76,9 @@ async function installApi(page, { permissions = ["inventory.view", "inventory.op
 test("TASK-024 @technical Reservation detail shows quantities, uncovered next step and copyable source", async ({ page }) => {
   const state = await installApi(page);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const firstList = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/inventory/reservations");
   await page.goto("/inventory/reservations");
+  expect(new URL((await firstList).url()).searchParams.get("status")).toBe("ACTIVE,PARTIALLY_CONSUMED");
   await expect(page.getByRole("heading", { name: "預留與分配" })).toBeVisible();
   const detail = page.getByRole("button", { name: "查看預留 17 詳情" });
   await detail.focus();
@@ -87,7 +89,7 @@ test("TASK-024 @technical Reservation detail shows quantities, uncovered next st
   await expect(page.getByText("已釋放 2")).toBeVisible();
   await expect(page.getByText("未完成 7")).toBeVisible();
   await expect(page.getByText(/未覆蓋 2.*請檢查可用庫存/)).toBeVisible();
-  await expect(page.getByText("SALES / SALES_ORDER / SO-42 / 行 1 / 事件 reserved-1")).toBeVisible();
+  await expect(page.getByText("來源：單號未提供")).toBeVisible();
   await page.getByRole("button", { name: "複製來源識別" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("SALES / SALES_ORDER / SO-42 / 行 1 / 事件 reserved-1");
   expect(state.unexpected).toEqual([]);

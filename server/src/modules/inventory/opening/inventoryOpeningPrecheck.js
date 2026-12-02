@@ -72,8 +72,8 @@ function lotIssue(error, row) {
 }
 
 // This is an advisory read. Confirm must revalidate current facts under the writer's locks.
-export async function precheckInventoryOpeningCsv(bytes, { reader, itemLookup }) {
-  const result = parseInventoryOpeningCsv(bytes);
+export async function precheckInventoryOpeningCsv(bytes, { reader, itemLookup, costingEnabled }) {
+  const result = parseInventoryOpeningCsv(bytes, { costingEnabled });
   if (result.errors.length) return result;
 
   const locations = new Map(), skus = new Map(), lots = new Map(), positions = new Map();
@@ -104,10 +104,6 @@ export async function precheckInventoryOpeningCsv(bytes, { reader, itemLookup })
       lotInput = validateInventoryLotInput({
         trackingPolicy: sku.trackingPolicy, lotNumber: row.lotNumber, expiryDate: row.expiryDate
       });
-      // InventoryLockService bounds the normalized Lot lock key in UTF-8 bytes.
-      if (lotInput.normalizedLotNumber !== null && Buffer.byteLength(lotInput.normalizedLotNumber, "utf8") > 100) {
-        throw inventoryError("INVENTORY_INPUT_INVALID", { field: "lotNumber" });
-      }
     } catch (error) {
       errors.push(lotIssue(error, row));
       continue;

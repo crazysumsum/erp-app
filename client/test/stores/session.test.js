@@ -43,6 +43,7 @@ describe("session store", () => {
       body: { username: "sam", password: "secret", deviceLabel: "Chrome on Mac" },
       // 冇簽章嘅登入請求會直接被後端拒絕。
       signed: true,
+      useSessionToken: false,
       includePublicKey: true
     });
   });

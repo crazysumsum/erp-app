@@ -74,6 +74,7 @@ describe("Supplier lifecycle actions", () => {
     await flushPromises();
     expect(supplierService.block).toHaveBeenCalledWith(7, { reason: "Fraud risk confirmed", password: "secret", version: 2 });
     expect(wrapper.emitted("updated")[0][0].status).toBe("blocked");
+    expect(notifySuccess).toHaveBeenCalledWith("供應商 SUP-007 已封鎖");
   });
 
   it("TC-124 (UI-004): keeps a lifecycle dialog open and requests refresh after VERSION_CONFLICT", async () => {
@@ -126,6 +127,7 @@ describe("Supplier lifecycle actions", () => {
     await body.find("form").trigger("submit");
     await flushPromises();
     expect(supplierService.archive).toHaveBeenCalledWith(7, { version: 2, reason: "UAT archive reason", password: "secret" });
+    expect(notifySuccess).toHaveBeenCalledWith("供應商 SUP-007 已封存");
   });
 
   it("reopening the activation dialog starts clean and cannot be confirmed before the policy is read (REV-119 L-2, L-4)", async () => {
@@ -208,7 +210,7 @@ describe("Supplier lifecycle actions", () => {
     expect(dialog.text()).toContain("SUP-007 — Evergreen");
     expect(dialog.text()).toContain(`完成後狀態：${target}`);
     expect(dialog.text()).toContain("現有交易及稽核歷史會保留");
-    expect(dialog.text()).toContain("永久刪除只允許從未引用的 Draft");
+    expect(dialog.text()).toContain("永久刪除只允許從未引用的草稿");
     expect(dialog.text().includes("已核准裝置")).toBe(device);
     expect(field(body, "原因 *").exists()).toBe(true);
     expect(field(body, "目前密碼 *").exists()).toBe(true);

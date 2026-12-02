@@ -13,10 +13,10 @@
  */
 import { parse } from "csv-parse/sync";
 import { MONEY_DECIMAL, TRACKING_POLICIES } from "../itemConstants.js";
-import { decimalStringPattern, normalizeAndValidateSkuCode } from "../itemValidation.js";
+import { normalizeAndValidateSkuCode } from "../itemValidation.js";
 import { IMPORT_TEXT_FIELD_MAX_LENGTH } from "./itemCsvSchema.js";
 
-const MONEY_PATTERN = decimalStringPattern(MONEY_DECIMAL);
+const MONEY_PATTERN = new RegExp(`^\\d{1,${MONEY_DECIMAL.integerDigits}}(?:\\.\\d{1,${MONEY_DECIMAL.decimalPlaces}})?$`);
 const TRUE_FALSE_PATTERN = /^(true|false)$/;
 
 function trimmed(value) {
@@ -160,11 +160,12 @@ function validatePrice(record, { errors }) {
       errors,
       "suggestedPriceAmount",
       "SUGGESTED_PRICE_INVALID",
-      `suggestedPriceAmount 必須是最多 ${MONEY_DECIMAL.integerDigits} 位整數、${MONEY_DECIMAL.decimalPlaces} 位小數的金額字串`
+      `建議零售價須為非負數，最多 ${MONEY_DECIMAL.integerDigits} 位整數，並可填 0 至 ${MONEY_DECIMAL.decimalPlaces} 位小數（例如 12 或 12.50）`
     );
     return null;
   }
-  return raw;
+  const [whole, fraction = ""] = raw.split(".");
+  return `${whole}.${fraction.padEnd(MONEY_DECIMAL.decimalPlaces, "0")}`;
 }
 
 /**

@@ -31,14 +31,14 @@ const ROW_STATUS = { type: "string", enum: ["valid", "warning", "invalid", "appl
 export const CUSTOMER_IMPORT_LIST_QUERY = deepFreeze({
   type: "object", additionalProperties: false,
   properties: {
-    page: { type: "integer", minimum: 1, default: 1 },
+    page: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER, default: 1 },
     pageSize: { type: "integer", minimum: 1, maximum: 100, default: 20 }, status: JOB_STATUS
   }
 });
 export const CUSTOMER_IMPORT_GET_QUERY = deepFreeze({
   type: "object", additionalProperties: false,
   properties: {
-    page: { type: "integer", minimum: 1, default: 1 },
+    page: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER, default: 1 },
     pageSize: { type: "integer", minimum: 1, maximum: 100, default: 20 }, rowStatus: ROW_STATUS
   }
 });

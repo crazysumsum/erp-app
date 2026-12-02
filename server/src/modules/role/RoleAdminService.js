@@ -3,6 +3,9 @@ import { AuditLogService } from "../audit/AuditLogService.js";
 import {
   assertNoPermissionEscalation,
   assertRoleNotProtected,
+  SYSTEM_ADMIN_PERMISSIONS,
+  SYSTEM_ADMIN_ROLE,
+  assertSystemAdminPermissions,
   newlyGrantedPermissions
 } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
@@ -24,6 +27,14 @@ function notFound(id) {
     publicCode: "ROLE_NOT_FOUND",
     publicMessage: "找不到這個角色"
   });
+}
+
+function normalizeRoleName(name) {
+  const normalized = String(name ?? "").trim();
+  if (!normalized) {
+    throw new ApplicationError("角色名不能為空白", { code: "ROLE_NAME_REQUIRED", statusCode: 400 });
+  }
+  return normalized;
 }
 
 function roleNameTaken() {
@@ -120,7 +131,7 @@ export class RoleAdminService {
     return this.database.withTransaction(async (connection) => {
       const actor = await assertActorFresh(connection, { actorId, claimedRoles, claimedPermissions });
       const nowMs = this.time.nowMs();
-      const normalizedName = String(name ?? "").trim();
+      const normalizedName = normalizeRoleName(name);
 
       let roleId;
       try {
@@ -159,7 +170,7 @@ export class RoleAdminService {
 
       // roles 沒有 updated_at 欄位（見 0003_add_auth_tables.js），所以這裡不像
       // UserAdminService 的其他寫入方法那樣需要先讀一次 this.time.nowMs()。
-      const normalizedName = String(name ?? "").trim();
+      const normalizedName = normalizeRoleName(name);
 
       try {
         await connection.execute(
@@ -255,6 +266,18 @@ export class RoleAdminService {
       const nextPermissionNames = permissions.map((permission) => permission.name);
       const currentPermissionNames = await this.#permissionNamesByIds(connection, currentPermissionIds);
 
+      if (nextPermissionNames.some(name => !SYSTEM_ADMIN_PERMISSIONS.includes(name))) {
+        // All holders count, including disabled accounts that retain their role assignments.
+        const [adminHolders] = await connection.query(
+          `SELECT 1 FROM user_roles holder
+             JOIN user_roles membership ON membership.user_id = holder.user_id
+             JOIN roles admin ON admin.id = membership.role_id
+            WHERE holder.role_id = ? AND admin.name = ? LIMIT 1`,
+          [id, SYSTEM_ADMIN_ROLE]
+        );
+        if (adminHolders.length) assertSystemAdminPermissions(nextPermissionNames);
+      }
+
       const granted = newlyGrantedPermissions(currentPermissionNames, nextPermissionNames);
       assertNoPermissionEscalation({
         actorRoles: actor.roles,
@@ -285,7 +308,7 @@ export class RoleAdminService {
       });
 
       return { id: Number(id), permissions: nextPermissionNames };
-    });
+    }, { isolationLevel: "SERIALIZABLE" });
   }
 
   /** 權限目錄，唯讀。 */

@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "decision": "Sam approved UI/UX plan B on 2026-11-27 and the 2026-11-24 functional testing policy through go-live (PR #395). PM e336ea11 assigned Item X-8 alignment to f70077ac. This proposal is subject to independent review and CI administrator registration.",
+  "purpose": "Verify the Traditional Chinese SKU labels and import operation values on Item screens while preserving create, validation and import behavior.",
+  "data": "Existing in-memory client fixtures. Existing Item form inputs and one existing import result row. No new test registration, fixture, database, or test data volume.",
+  "concurrency": "Existing Vitest worker settings and unchanged request concurrency.",
+  "repetitions": "Existing client functional discovery once per invocation. The private browser checks are outside CI.",
+  "thresholds": "Keep existing payload, validation, and navigation assertions. Verify the import row shows the localized operation together with its independent validation status. Existing coverage floors are preserved.",
+  "trigger": "Existing functional client discovery. No workflow, trigger, or capacity catalog changes.",
+  "cost": "One additional synchronous DOM assertion inside an existing case. No new job, setup, or request. Incremental CI duration unmeasured.",
+  "files": [
+    {
+      "path": "client/test/pages/items/itemCreate.test.js",
+      "mode": "100644",
+      "blob": "e3bbd3bdb366d9f8011e2c7dd515058227dc2e26",
+      "kind": "functional",
+      "cases": [
+        "撳「儲存草稿」：帶 activate:false，最少要 item.name／skuCode／skuName",
+        "撳「儲存並啟用」但冇填啟用原因：唔會叫 API，摘要顯示要求",
+        "撳「儲存並啟用」連同啟用原因：帶 activate:true 同 activationReason",
+        "成功之後導返 /items",
+        "後端回 request schema 錯誤（陣列形狀）：對應返欄位顯示，唔淨係彈 toast",
+        "後端回 ITEM_NOT_ACTIVATABLE（issues 形狀）：對應唔到已知欄位嘅 issue 出現喺摘要",
+        "TC-011 提交失敗之後，錯誤摘要拎到 focus（screen reader 使用者即時知道錯咗）"
+      ]
+    },
+    {
+      "path": "client/test/pages/items/itemImports.test.js",
+      "mode": "100644",
+      "blob": "637180879c5b6b31a81affa0f0bc8b09bcdb69b8",
+      "kind": "functional",
+      "cases": [
+        "匯出：打 exportSkus() 帶目前嘅 q／status，觸發 blob 下載",
+        "詳情：打 getJob()，顯示 job 摘要同逐列錯誤／警告"
+      ]
+    },
+    {
+      "path": "client/src/pages/items/ItemCreatePage.vue",
+      "mode": "100644",
+      "blob": "9eaed187b5ca9bfc9e322ff6a45ed00ba4c96c8e",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/items/ItemImportsPage.vue",
+      "mode": "100644",
+      "blob": "de8004ee8138c89ec7649099af9dce49d34436b4",
+      "kind": "support"
+    }
+  ]
+}

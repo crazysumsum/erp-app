@@ -6,7 +6,7 @@ import { httpClient } from "@/framework/http/HttpClient.js";
 const props = defineProps({ orderId: { type: [Number, String], required: true } });
 const pageSize = appConfig.defaultPageSize;
 const statusLabels = new Map([["DRAFT", "草稿"], ["POSTED", "已過帳"], ["CANCELLED", "已取消"]]);
-const validId = /^[1-9][0-9]*$/u;
+const validId = /^[1-9][0-9]{0,15}$/u;
 const page = ref(1);
 const result = ref(null);
 const loading = ref(false);
@@ -54,7 +54,7 @@ onBeforeUnmount(() => request?.abort());
     <h2 id="sales-returns-title" class="text-h6 q-ma-none q-mb-sm">客戶退貨</h2>
     <details @toggle="onToggle">
       <summary class="cursor-pointer q-py-sm">查看客戶退貨</summary>
-      <p v-if="loading" role="status">正在載入客戶退貨…</p>
+      <p v-if="loading" role="status">載入客戶退貨…</p>
       <template v-else-if="error">
         <p role="alert" class="text-negative q-mb-sm">{{ error }}</p>
         <q-btn flat label="重試載入客戶退貨" @click="load(page)" />
@@ -63,7 +63,7 @@ onBeforeUnmount(() => request?.abort());
       <ul v-else-if="result" class="q-my-sm">
         <li v-for="row in result.items" :key="row.id" class="return-row q-mb-sm">
           <RouterLink :to="`/customer-returns/${row.id}`">{{ row.returnNumber }}</RouterLink>
-          <span> · {{ statusLabels.get(row.status) }} · 出貨單 {{ row.shipmentNumber }}</span>
+          <span> · {{ statusLabels.get(row.status) }} · 出貨單編號 {{ row.shipmentNumber }}</span>
         </li>
       </ul>
       <nav v-if="result && (page > 1 || result.total > pageSize)" aria-label="客戶退貨分頁" class="row items-center q-gutter-sm">
@@ -76,5 +76,7 @@ onBeforeUnmount(() => request?.abort());
 </template>
 
 <style scoped>
+/* Restore the native disclosure marker after Quasar’s summary reset. */
+summary { display: list-item; }
 .return-row { overflow-wrap: anywhere; }
 </style>

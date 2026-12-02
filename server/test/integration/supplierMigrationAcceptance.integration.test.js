@@ -19,7 +19,13 @@ import { ADMIN, ADMIN_CONFIG, childDatabaseEnv, runRunner, scratchDatabase, SERV
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 const DATABASE_DIRECTORY = path.join(SERVER, "database");
 const FRAMEWORK_SQL_FILES = ["framework/idempotency.sql", "framework/jwt.sql", "framework/scheduler.sql"];
+const ADMIN_SEPARATION = "migrations/0140_revoke_system_admin_business_permissions.js";
 const SUPPLIER_PERMISSIONS = ["supplier.approval", "supplier.bank.mgmt", "supplier.bank.view", "supplier.mgmt", "supplier.settings", "supplier.view"];
+
+function isSupplierTable(table) {
+  return (table === "suppliers" || table.startsWith("supplier_")) &&
+    table !== "supplier_returns" && table !== "supplier_return_lines";
+}
 
 async function allMigrations() {
   const names = (await readdir(path.join(DATABASE_DIRECTORY, "migrations"))).filter((name) => /\.(js|sql)$/u.test(name)).sort();
@@ -137,7 +143,7 @@ async function startServer(database, overrides = {}) {
   const port = await freePort();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-mig-"));
   const child = spawn(process.execPath, [path.join(SERVER, "src/index.js")], { cwd,
-    env: { ...process.env, ...childDatabaseEnv(database), APP_HOST: "127.0.0.1", APP_PORT: String(port), ...overrides } });
+    env: { ...process.env, ...childDatabaseEnv(database), NODE_ENV: "test", APP_HOST: "127.0.0.1", APP_PORT: String(port), ...overrides } });
   const output = { stdout: "", stderr: "" };
   child.stdout.on("data", (chunk) => { output.stdout += chunk; });
   child.stderr.on("data", (chunk) => { output.stderr += chunk; });
@@ -185,7 +191,7 @@ integrationTest("TC-001 (MIG-001): the runner deploys every migration on an empt
   assert.deepEqual(ledgerAgain, ledger);
 
   const [tables] = await connection.query("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = ? ORDER BY table_name", [name]);
-  const supplierTables = tables.map((row) => row.name).filter((table) => table.startsWith("supplier"));
+  const supplierTables = tables.map((row) => row.name).filter(isSupplierTable);
   assert.deepEqual(supplierTables, ["supplier_activation_requests", "supplier_address_purposes", "supplier_addresses", "supplier_audit_logs",
     "supplier_bank_accounts", "supplier_contact_purposes", "supplier_contacts", "supplier_identifiers", "supplier_import_jobs", "supplier_import_rows",
     "supplier_name_grams", "supplier_settings", "supplier_sku_refs", "supplier_supply_events", "suppliers"]);
@@ -193,8 +199,9 @@ integrationTest("TC-001 (MIG-001): the runner deploys every migration on an empt
   // Supplier 只用 FK 指向 Business Master 嘅表。
   const [references] = await connection.query(
     `SELECT DISTINCT table_name AS child, referenced_table_name AS parent FROM information_schema.referential_constraints
-      WHERE constraint_schema = ? AND table_name LIKE 'supplier%' AND referenced_table_name IN ('currencies', 'payment_terms') ORDER BY child, parent`, [name]);
-  assert.deepEqual(references.map((row) => `${row.child}>${row.parent}`), ["supplier_bank_accounts>currencies", "suppliers>currencies", "suppliers>payment_terms"]);
+      WHERE constraint_schema = ? AND referenced_table_name IN ('currencies', 'payment_terms') ORDER BY child, parent`, [name]);
+  assert.deepEqual(references.filter((row) => isSupplierTable(row.child)).map((row) => `${row.child}>${row.parent}`),
+    ["supplier_bank_accounts>currencies", "suppliers>currencies", "suppliers>payment_terms"]);
 
   // 真 server，用假 Bank key（MIG-001 前提）。SupplierCoreProvider 係 eager：readiness 唔係 READY 就開唔到機。
   const server = await startServer(name, bankEnv());
@@ -289,7 +296,8 @@ integrationTest("TC-002 (MIG-002): every Supplier migration stopped before any o
 
   // 成套 migration 做完、有業務資料之後，再跑晒 16 支 Supplier migration：schema 同資料都唔變（REV-102 M-4）。
   const full = await scratchDatabase(t);
-  for (const name of migrations) await apply(full.connection, name);
+  // Check the old seeds in their original pre-revocation state, then apply the final policy.
+  for (const name of migrations.filter(name => name !== ADMIN_SEPARATION)) await apply(full.connection, name);
   const now = Date.now();
   const [supplierRow] = await full.connection.query(
     `INSERT INTO suppliers (supplier_code, supplier_code_key, supplier_name, supplier_name_key, display_name, default_currency_code,
@@ -311,9 +319,13 @@ integrationTest("TC-002 (MIG-002): every Supplier migration stopped before any o
   for (const name of supplier) await apply(rerun.connection, name);
   assertNoOp(rerun, "rerunning every Supplier migration on a finished database");
   assert.deepEqual(await snapshot(full.connection, full.name), withData, "no data lost or reset");
+  await apply(full.connection, ADMIN_SEPARATION);
+  const separated = await snapshot(full.connection, full.name);
+  await apply(full.connection, ADMIN_SEPARATION);
+  assert.deepEqual(await snapshot(full.connection, full.name), separated, "replaying the final policy is idempotent");
 });
 
-integrationTest("TC-004 (MIG-004): the six Supplier permissions and their system-admin grants exist once, approval starts OFF, Supplier seeds no Currency or Payment Term, and reruns keep it that way", async (t) => {
+integrationTest("TC-004 (MIG-004): the six Supplier permissions and four non-bank system-admin grants exist once, approval starts OFF, Supplier seeds no Currency or Payment Term, and reruns keep it that way", async (t) => {
   const { connection } = await scratchDatabase(t);
   const migrations = await allMigrations();
   const supplierWrites = [];
@@ -341,8 +353,8 @@ integrationTest("TC-004 (MIG-004): the six Supplier permissions and their system
     return { permissions: permissions.map((row) => [row.name, Number(row.permissions), Number(row.adminGrants)]),
       settings: settings.map((row) => [Number(row.id), Number(row.approval)]) };
   };
-  const expected = { permissions: SUPPLIER_PERMISSIONS.map((permission) => [permission, 1, 1]), settings: [[1, 0]] };
-  assert.deepEqual(await counts(), expected, "six permissions, each granted to system-admin once, no unknown extra; settings id=1 with approval OFF");
+  const expected = { permissions: SUPPLIER_PERMISSIONS.map((permission) => [permission, 1, permission.startsWith("supplier.bank.") ? 0 : 1]), settings: [[1, 0]] };
+  assert.deepEqual(await counts(), expected, "six permissions, only four non-bank grants to system-admin, no unknown extra; settings id=1 with approval OFF");
   // 日常 role 唔會自動攞到 Supplier 權限。
   const [others] = await connection.query(
     `SELECT r.name AS name FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
@@ -361,6 +373,7 @@ integrationTest("TC-004 (MIG-004): the six Supplier permissions and their system
   for (const seed of ["migrations/0028_seed_supplier_management_permissions.js", "migrations/0036_create_supplier_settings.js"]) {
     await apply(connection, seed);
   }
+  await apply(connection, ADMIN_SEPARATION);
   assert.deepEqual(await counts(), { ...expected, settings: [[1, 1]] }, "a rerun neither duplicates nor resets an operator's choice");
 });
 
@@ -430,10 +443,12 @@ integrationTest("TC-006 (MIG-006): adding Supplier to an existing deployment cha
     ["0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035", "0036", "0037", "0061", "0062", "0080", "0081", "0087", "0103"]);
   const recorder = recording(connection);
   for (const migration of supplierMigrations) await apply(recorder.connection, migration);
+  // This upgrade fixture installs the historical Supplier seeds after the other modules.
+  // Reapply the final access policy in deployment order before checking the resulting grants.
+  await apply(connection, ADMIN_SEPARATION);
   const after = await snapshot(connection, name, { keepTimes: true });
 
   // 1. 原有嘅表：schema 唔變；資料唔變，除咗權限 seed 加嘅行（只可以加，唔可以改或者刪）。
-  const supplierTable = (table) => table === "suppliers" || table.startsWith("supplier_");
   for (const [table, previous] of Object.entries(before)) {
     if (table === "#triggers") {
       assert.deepEqual(after[table], previous, "triggers unchanged");
@@ -451,21 +466,23 @@ integrationTest("TC-006 (MIG-006): adding Supplier to an existing deployment cha
     `SELECT p.name AS name FROM permissions p WHERE p.name LIKE 'supplier.%' ORDER BY p.name`);
   assert.deepEqual(added.map((row) => row.name), SUPPLIER_PERMISSIONS);
   assert.equal(after.permissions.data.length - before.permissions.data.length, SUPPLIER_PERMISSIONS.length, "only the six Supplier permissions are new");
-  assert.equal(after.role_permissions.data.length - before.role_permissions.data.length, SUPPLIER_PERMISSIONS.length,
-    "only their six system-admin grants are new");
+  const adminSupplierPermissions = ["supplier.approval", "supplier.mgmt", "supplier.settings", "supplier.view"];
+  assert.equal(after.role_permissions.data.length - before.role_permissions.data.length, adminSupplierPermissions.length);
   const [grantees] = await connection.query(
-    `SELECT DISTINCT r.name AS name FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
-      WHERE p.name LIKE 'supplier.%'`);
-  assert.deepEqual(grantees.map((row) => row.name), ["system-admin"]);
+    `SELECT r.name AS roleName, p.name AS permission FROM role_permissions rp
+       JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
+      WHERE p.name LIKE 'supplier.%' ORDER BY p.name`);
+  assert.deepEqual(grantees.map(row => [row.roleName, row.permission]),
+    adminSupplierPermissions.map(permission => ["system-admin", permission]));
   const newTables = Object.keys(after).filter((table) => !(table in before));
-  assert.ok(newTables.length > 0 && newTables.every(supplierTable), `only Supplier tables are new: ${newTables.join(", ")}`);
+  assert.ok(newTables.length > 0 && newTables.every(isSupplierTable), `only Supplier tables are new: ${newTables.join(", ")}`);
 
   // 2. 寫入：Supplier 自己嘅表，加權限 seed 嘅 INSERT；冇 drop table、冇 drop column、冇 TRUNCATE；
   //    唯一嘅 DROP INDEX 係 0087 重排自己嘅 index（HD-114 A）。
   const target = (sql) => /^(?:CREATE TABLE(?: IF NOT EXISTS)?|ALTER TABLE|INSERT(?: IGNORE)? INTO|UPDATE|DELETE FROM|REPLACE INTO|DROP TABLE(?: IF EXISTS)?|TRUNCATE(?: TABLE)?)\s+`?(\w+)`?/iu.exec(sql)?.[1];
   const outside = recorder.writes.filter((sql) => {
     const table = target(sql);
-    if (supplierTable(table ?? "")) return false;
+    if (isSupplierTable(table ?? "")) return false;
     return !(/^INSERT INTO (permissions|role_permissions)\b/iu.test(sql));
   });
   assert.deepEqual(outside, [], "no Supplier migration writes another module's table, except inserting its permission seed");

@@ -3,6 +3,7 @@ import { FULFILLMENT_INVENTORY_COMMANDS } from "./inventoryFulfillmentConstants.
 export const INVENTORY_MASTER_STATUSES = Object.freeze(["ACTIVE", "INACTIVE"]);
 export const INVENTORY_STOCK_STATUSES = Object.freeze(["AVAILABLE", "QUARANTINED", "DAMAGED"]);
 export const INVENTORY_RESERVATION_STATUSES = Object.freeze(["ACTIVE", "PARTIALLY_CONSUMED", "CONSUMED", "RELEASED", "CANCELLED"]);
+export const INVENTORY_RESERVATION_OPEN_FILTER = "ACTIVE,PARTIALLY_CONSUMED";
 export const INVENTORY_ALLOCATION_STATUSES = Object.freeze(["ACTIVE", "PARTIALLY_CONSUMED", "CONSUMED", "RELEASED"]);
 export const INVENTORY_TRANSFER_STATUSES = Object.freeze(["DRAFT", "IN_TRANSIT", "RECEIVED", "CANCELLED"]);
 export const INVENTORY_STOCKTAKE_STATUSES = Object.freeze(["DRAFT", "COUNTING", "READY_TO_POST", "POSTED", "CANCELLED"]);
@@ -19,6 +20,7 @@ export const INVENTORY_AUDIT_ACTIONS = Object.freeze([
   "warehouse.create", "warehouse.update", "warehouse.deactivate", "warehouse.reactivate", "warehouse.delete",
   "bin.create", "bin.update", "bin.deactivate", "bin.reactivate", "bin.delete",
   "receipt.post", "issue.post", "bin_move.post", "status_transfer.post", "adjustment.post", "movement.reverse",
+  "return.customer.post", "return.supplier.post",
   "reservation.create", "reservation.release", "reservation.cancel", "reservation.consume",
   "allocation.create", "allocation.release", "allocation.reallocate", "fefo.override",
   "transfer.create", "transfer.update", "transfer.cancel", "transfer.dispatch", "transfer.receive",
