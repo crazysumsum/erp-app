@@ -114,6 +114,11 @@ async function terminalFixture(status) {
   await success(`${ROOT}/${f.header.id}/counts/save`, { source: source(), lines: [{ lineId: f.lines[0].id, expectedVersion: 1, countedQuantity: 3 }] });
   f.header = await success(`${ROOT}/${f.header.id}/ready`, { source: source(), expectedVersion: 2 });
   const action = status === "POSTED" ? "post" : "cancel", who = action === "post" ? adjuster : operator;
+  if (action === "post") {
+    await db.execute(`INSERT INTO inventory_cost_pools (sku_id,costed_quantity,value_hkd,updated_at)
+      SELECT ?, SUM(on_hand_quantity), SUM(on_hand_quantity), ?
+      FROM inventory_stock_balances WHERE sku_id=?`, [plainSku.id, Date.now(), plainSku.id]);
+  }
   const body = { source: source(), expectedVersion: 3, reason: "Synthetic physical reconciliation", password: who.password }, route = `${ROOT}/${f.header.id}/${action}`;
   f.header = await success(route, body, who, { headers: action === "post" ? signedHeaders(who, body, route) : {} }); return f;
 }

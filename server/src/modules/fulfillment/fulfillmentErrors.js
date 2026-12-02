@@ -63,7 +63,7 @@ const MESSAGES = Object.freeze({
   "FULFILLMENT_SOURCE_CONFLICT": "履約資料或狀態已變更，請重新載入後再試",
   "CONCURRENT_OPERATION": "履約資料或狀態已變更，請重新載入後再試",
   "DOWNSTREAM_MATTER_BLOCKS_REVERSAL": "已有下游事項，請先處理相關事項再沖銷",
-  "SHIPMENT_ISSUE_COST_UNAVAILABLE": "原出貨沒有完整成本流水，不能按原值沖銷",
+  "SHIPMENT_ISSUE_COST_UNAVAILABLE": "這張出貨在成本啟用前過帳，沒有原始出庫成本，不能在系統內沖銷；請按例外流程處理。",
   "INVENTORY_COST_SOURCE_MISSING": "庫存缺少可用成本，無法確認出貨，請聯絡庫存負責人核對",
   "ORIGINAL_BUCKET_UNAVAILABLE": "原庫位目前不能回補，請先處理庫位狀態",
   "SERIAL_TRACKING_UNSUPPORTED": "履約資料或狀態已變更，請重新載入後再試",

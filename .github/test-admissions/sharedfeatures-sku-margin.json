@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "decision": "Sam chose both pre-launch reports on 2026-12-02 (“A 上線前補做”, PM 7727579f). TL fd629e0e, dc6ea588 and 9c43fc3d define SKU margin and the snapshot, access and presentation rules. Under the ordinary functional PR policy through go-live, PM c9945823 approved the two MySQL cases and requested one page permission/CSV case; CI precheck 9d7fdca6 and TL review 2ab84eea requested exact pins.",
+  "purpose": "Catch double-counting or inconsistent margin across AR, shipment and inventory records, disclosure to single-permission users, and loss of the CSV action on the authorized page.",
+  "data": "One isolated projection of ten migrated tables: 4 invoices, 7 invoice lines, 4 credit notes, 8 credit lines, 6 issue details, 1 reversal, 2 returns and 8 cost entries including a rounding-boundary row. HTTP uses the existing arHttpFixture; scratchDatabase and arHttpFixture retain their main-branch receipt owners. Client mounts one page with an in-memory router, two permission states, one empty report and one simulated export error.",
+  "concurrency": "One report reader with one controlled credit confirmation from a second connection. Three permission sets each issue two sequential GETs (query and CSV). One client mount.",
+  "repetitions": "Each named case runs once per existing functional-suite invocation.",
+  "thresholds": "Exact four-place values, two-place rate, same-snapshot totals, HK date, currency/unknown/unallocated handling and sanitized CSV; only the dual-permission token receives 200 on both endpoints. In the mounted page, AR-only access is refused, dual access shows the report, and CSV is enabled only after loading and receives the applied filters.",
+  "trigger": "Existing server integration and client Vitest functional PR jobs.",
+  "cost": "Local 2026-12-02 Asia/Taipei: MySQL run finished 10:10:38, 2/2, 42 ms and 967 ms (1.37 s including runner); client started 10:29:33, 1/1, 25 ms (0.79 s including runner). Hosted runner increment unmeasured. Existing runners, workers and thresholds.",
+  "files": [
+    {
+      "path": "server/test/integration/skuMargin.integration.test.js",
+      "mode": "100644",
+      "blob": "c5a4b939648ddacbc6d2118143101ddc2c3d57ff",
+      "kind": "functional",
+      "cases": [
+        "SKU margin reconciles invoice, credit, issue, return and reversal values in one MySQL snapshot",
+        "both SKU margin endpoints require revenue and inventory permissions"
+      ]
+    },
+    {
+      "path": "client/test/pages/sales/skuMargin.test.js",
+      "mode": "100644",
+      "blob": "ec3ab6280d6a4d25e22fb912edc82d2413163077",
+      "kind": "functional",
+      "cases": [
+        "requires both permissions to show SKU margin and enables CSV for the applied report"
+      ]
+    },
+    {
+      "path": "server/src/modules/reports/skuMargin.js",
+      "mode": "100644",
+      "blob": "6a197b555986c5383c295461f50df8fe1be15883",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/reports/skuMarginHandlers.js",
+      "mode": "100644",
+      "blob": "f13043cf89ca71e7169cf14d100025f8f788663b",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SkuMarginPage.vue",
+      "mode": "100644",
+      "blob": "59483f3ef4fadb013e549b8e0f2911f667793224",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/services/skuMargin.js",
+      "mode": "100644",
+      "blob": "1c93e82924dc666f0037e75bd91e67161d58bd82",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/aging/AgingCsvDownload.vue",
+      "mode": "100644",
+      "blob": "2d02f50486e025fe47570ad12967cabfb848d03b",
+      "kind": "support"
+    }
+  ]
+}

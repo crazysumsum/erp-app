@@ -52,7 +52,7 @@ before(async () => {
   managerToken = await token(manager); viewerToken = await token(viewer);
   itemOnlyToken = await token(await actor(["item.view"]));
   adjuster = await actor(["inventory.view", "inventory.adjust"]);
-  adminActor = await actor(["user.mgmt"]);
+  adminActor = await actor(["user.mgmt", ...adjuster.permissions]);
   password = randomBytes(32).toString("hex");
   await db.execute("UPDATE users SET password_hash=? WHERE id=?", [await hashPassword(password), adjuster.id]);
   const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -480,7 +480,7 @@ async function rejectedHighRisk(body, status, code, options = {}) {
   return response;
 }
 async function currentAdjustmentBody() {
-  const body = adjustBody();
+  const body = { ...adjustBody(), unitCostHkd: "1.0000" };
   const [[balance]] = await db.query("SELECT id,version FROM inventory_stock_balances WHERE warehouse_id=? AND bin_id=? AND sku_id=? AND stock_status='DAMAGED'",
     [sourceWarehouseId, sourceBinId, skuId]);
   if (balance) body.expectedBalanceVersion = Number(balance.version);

@@ -46,6 +46,7 @@ export default {
     return httpClient.get(`/api/v1/inventory/stocktakes/${id}`, { params: { scopePage, scopePageSize }, signal });
   },
   listStocktakeLines(id, options) { return stocktakeList(`/api/v1/inventory/stocktakes/${id}/lines`, options); },
+  listStocktakeAudit(id, options) { return stocktakeList(`/api/v1/inventory/stocktakes/${id}/audit`, options); },
   createStocktake(payload, { signal } = {}) { return write("/api/v1/inventory/stocktakes/create", payload, { signal }); },
   updateStocktake(id, payload, { signal } = {}) { return write(`/api/v1/inventory/stocktakes/${id}/update`, payload, { signal }); },
   startStocktake(id, payload, { signal } = {}) { return write(`/api/v1/inventory/stocktakes/${id}/start`, payload, { signal }); },

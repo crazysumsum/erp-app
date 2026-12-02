@@ -23,7 +23,7 @@ const definitions = [
   ["VERSION_CONFLICT", 409, "資料已被修改，請重新載入後再試"],
   ["CONCURRENT_OPERATION", 409, "同一庫存正在處理其他操作，請重試"],
   ["INVENTORY_SOURCE_CONFLICT", 409, "相同來源已用於不同庫存操作"],
-  ["INVENTORY_COST_SOURCE_MISSING", 409, "此異動缺少原始成本，無法過帳"],
+  ["INVENTORY_COST_SOURCE_MISSING", 409, "缺少可用成本，無法過帳。如原單在成本啟用前過帳，不能在系統內沖銷或退回，請按例外流程處理；其他情況請聯絡庫存負責人核對。"],
   ["INVENTORY_RECEIPT_CURRENCY_UNSUPPORTED", 409, "目前只可確認港幣收貨單"],
   ["INVENTORY_RETURN_WAREHOUSE_MISMATCH", 409, "退貨庫位必須屬於原出貨或原收貨倉庫"],
   ["IDEMPOTENCY_CONFLICT", 409, "相同請求識別碼已用於不同內容"],
