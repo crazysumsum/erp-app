@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "decision": "PM R7-F02 e03e2a4e and Claude TL repeated status key decision 11dd7cdb. Sam's functional-only suspension through production go-live applies (AGENTS.md, PR #395). Registration belongs to the CI administrator.",
+  "purpose": "Keep partially reversed goods receipts selectable in AP invoice creation and preserve repeated status query keys.",
+  "data": "One Vitest page case with three synthetic receipt rows and a stubbed fetch response. No database or real traffic.",
+  "concurrency": "One case with existing routine client workers.",
+  "repetitions": "1",
+  "thresholds": "Confirmed and partially reversed receipts appear, reversed receipt is excluded, and one GET sends two exact status keys. Existing coverage gates remain.",
+  "trigger": "Existing routine client functional test discovery.",
+  "cost": "One page mount and one stubbed HTTP read. No new job or worker.",
+  "files": [
+    {
+      "path": "client/test/pages/ap/apInvoiceCreatePage.test.js",
+      "mode": "100644",
+      "blob": "2c684dc801459c2378d625fe9044ad6e4899fee0",
+      "kind": "functional",
+      "cases": [
+        "AP lets finance select partially reversed and confirmed receipts in the same search"
+      ]
+    },
+    {
+      "path": "client/src/pages/ap/ApInvoiceCreatePage.vue",
+      "mode": "100644",
+      "blob": "a2b96ab30466c5ce0663468321fc8c6355872a19",
+      "kind": "support"
+    }
+  ]
+}

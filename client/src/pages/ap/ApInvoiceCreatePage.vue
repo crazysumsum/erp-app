@@ -62,7 +62,9 @@ async function find(page = 1, fromForm = false) {
     supplierId: canSearchSuppliers.value ? receiptSupplier.value?.id : undefined
   };
   try {
-    const { rows, rowsNumber } = await purchasing.listGoodsReceipts({ ...loadedFilters.value, page, rowsPerPage: pageSize, status: "CONFIRMED", signal });
+    const { rows, rowsNumber } = await purchasing.listGoodsReceipts({
+      ...loadedFilters.value, page, rowsPerPage: pageSize, status: ["CONFIRMED", "PARTIALLY_REVERSED"], signal
+    });
     const hits = await ap.listInvoicedReceipts(rows.map(({ id }) => id), { signal });
     if (signal.aborted) return;
     receipts.value = rows;
