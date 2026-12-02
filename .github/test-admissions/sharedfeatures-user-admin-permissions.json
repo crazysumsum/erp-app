@@ -23,6 +23,7 @@
         "only a protected administrator can add or remove its role even when another role has identical permissions",
         "mixed administrator and business grants cannot be assigned to an account",
         "S-02 requires an administrator when changing secondary roles on an existing administrator",
+        "S-02: ${operation} requires the protected role for an administrator target",
         "S-02: enable requires the protected role for an administrator target",
         "S-02: update requires the protected role for an administrator target"
       ]
