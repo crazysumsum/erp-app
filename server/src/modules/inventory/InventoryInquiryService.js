@@ -12,7 +12,7 @@ import {
   isInventoryLotExpired
 } from "./inventoryValidation.js";
 
-const REPORT_ROW_LIMIT = 5_000;
+export const REPORT_ROW_LIMIT = 5_000;
 
 const STOCK_SORTS = Object.freeze({
   skuCode: "s.sku_code",
