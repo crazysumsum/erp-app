@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "decision": "Sam 12-02 A to deliver valuation before go-live, PM agentmsg 9df2fc23 and e1501920; functional per-case approval suspension through go-live recorded in AGENTS.md. TL 8fd68320 approved the consistent read and required the overlapping commit case.",
+  "purpose": "Prevent cross-warehouse pool misreconciliation, mixed read snapshots and unauthorized or unsafe valuation downloads.",
+  "data": "Three isolated tiny schemas, each with two warehouses, two lots, one SKU, one transit row and three physical units; one concurrent case changes one balance and its matching pool. HTTP case uses one synthetic actor before and after role grants.",
+  "concurrency": "Sequential HTTP; one controlled reader, writer and MySQL test-barrier connection in one scenario. Existing CI workers do not change.",
+  "repetitions": "Once per existing native functional discovery. The private Playwright probe is local only.",
+  "thresholds": "Exact fixed-precision values and scoped totals; reconciled SKU totals, stable paging, an observed concurrent commit with one statement snapshot, current permission and literal CSV protection.",
+  "trigger": "Existing routine server native functional discovery; no new job, schedule or capacity suite.",
+  "cost": "Three cases locally about 1.05 seconds including schema fixture setup, excluding disposable MySQL daemon startup; CI critical-path effect unmeasured.",
+  "files": [
+    {
+      "path": "server/test/integration/inventoryValuation.integration.test.js",
+      "mode": "100644",
+      "blob": "ef290347880fb63744a5dcbcd585043a4f90c50b",
+      "kind": "functional",
+      "cases": [
+        "Inventory valuation uses company unit cost, includes transit and reconciles only without warehouse or lot filters",
+        "Inventory valuation page, totals and rounding use one statement snapshot while another connection commits",
+        "Inventory valuation HTTP enforces inventory.view and CSV matches the filtered report without executing label formulas"
+      ]
+    },
+    {
+      "path": "server/test/fulfillment/inventoryNativeFixture.js",
+      "mode": "100644",
+      "blob": "0faa280b6380013edb4ccf866ccf23f9277d56f0",
+      "kind": "functional",
+      "cases": [
+        "Unchanged owned Inventory fixture used by the three valuation cases"
+      ]
+    },
+    {
+      "path": "server/test/fulfillment/nativeDatabase.js",
+      "mode": "100644",
+      "blob": "a82da8730da1fbd09396b118f6815fbc6a8a705e",
+      "kind": "functional",
+      "cases": [
+        "Unchanged exact database ownership and cleanup used by the three valuation cases"
+      ]
+    }
+  ]
+}
