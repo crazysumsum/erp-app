@@ -4553,6 +4553,12 @@ After actual small end-to-end and80+8, use the exact73-row execution/disposition
 
 Sam's selected consolidated decision controls the optional one-current-Characterization override and later one-CS01; without it all full load stays stopped. No alternate fixture/timeouts, failed-performance retry or history waiver. After authorized local evidence, minimize commit artifacts, create a draft PR only if expressly included in Sam's chosen scope, run current-head original mandatory CI and latest-main checks, obtain actual independent implementation review and final Sam complete-source review, and only then assess merge readiness under valid merge authority. Raw logs/native reports/trace/video/credentials remain LOCAL_ONLY, not automatically committed/exported. Numeric/resource budgets, target filesystem/metadata operations and shared-warning disposition remain explicit human/external blockers, never silently accepted.
 
+## TASK-054 — 上線前庫存估值報表
+
+- Design：依「上線前增補 — 庫存估值報表」交付查詢、篩選和 CSV，沿用既有成本池、授權、5,000 列匯出上限及只讀快照。
+- Developer verification：真 MySQL 核對跨倉、批次、在途、四位金額及正負尾差；核對分頁與同快照總計、倉／批次縮限及不平拒絕。另一連線在報表查詢中提交調整，讀取不得混用前後數值。真 HTTP 核對 `inventory.view`、撤權、匯出過濾與防公式注入。真 Playwright 驗頁面、刷新、CSV 及空結果。
+- Completion：非作者 TL 覆核實作及證據，CI 管理員預核測試回執，僅在隊首執行一次當前候選的功能 CI。驗收以固定部署版本另行安排。
+
 ## 上線前任務 — UAT-088 過帳稽核及 R7-F03
 
 - 交付盤點詳情的唯讀過帳稽核入口與同單分頁。沿用設計規格的管理權限及雙角色驗收流程。

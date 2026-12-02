@@ -840,6 +840,40 @@ integrationTest("部分沖銷後應付來源只取正淨量，省略全數沖銷
   await assert.rejects(() => read(), { code: "GR_STATE_CONFLICT" });
 });
 
+integrationTest("收貨列表多狀態篩選沿用單狀態行為及統一分頁", async () => {
+  const f = await fixture();
+  const order = await f.order();
+  const ids = {};
+  for (const [status, reversed] of [["CONFIRMED", 0], ["PARTIALLY_REVERSED", 2], ["REVERSED", 10], ["DRAFT", 0]]) {
+    const id = await f.draft(order.id);
+    ids[status] = id;
+    if (status !== "DRAFT") {
+      await f.db.query(`UPDATE goods_receipts SET status = ?, version = 2, total_received_base_quantity = 10,
+        total_reversed_base_quantity = ?, confirmed_at = ?, confirm_event_id = ? WHERE id = ?`,
+      [status, reversed, Date.now(), randomUUID(), id]);
+    }
+  }
+  const path = `/api/v1/goods-receipts?purchaseOrderId=${order.id}&supplierId=${f.supplier}`;
+  async function list(query = "") {
+    const result = await f.read(path + query);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    return [result.body.data.total, result.body.data.items.map(({ id }) => id)];
+  }
+  const combined = "&status=CONFIRMED&status=PARTIALLY_REVERSED";
+  assert.deepEqual(await list(combined), [2, [ids.PARTIALLY_REVERSED, ids.CONFIRMED]]);
+  assert.deepEqual(await list(`${combined}&pageSize=1&page=1`), [2, [ids.PARTIALLY_REVERSED]]);
+  assert.deepEqual(await list(`${combined}&pageSize=1&page=2`), [2, [ids.CONFIRMED]]);
+  assert.deepEqual(await list("&status=CONFIRMED"), [1, [ids.CONFIRMED]]);
+  assert.deepEqual(await list(), [4, [ids.DRAFT, ids.REVERSED, ids.PARTIALLY_REVERSED, ids.CONFIRMED]]);
+  for (const query of ["status=", "status=CONFIRMED&status=", "status=CONFIRMED&status=CONFIRMED", "status=confirmed",
+    "status=CONFIRMED&status=UNKNOWN", "status=CONFIRMED%2CPARTIALLY_REVERSED"]) {
+    const result = await f.read(`${path}&${query}`);
+    assert.equal(result.status, 400, JSON.stringify(result.body));
+    assert.equal(result.body.error.code, "PURCHASING_INPUT_INVALID");
+    assert.equal(result.body.error.details.field, "status");
+  }
+});
+
 integrationTest("收貨頁面選項：可收貨 PO（q 篩）、Active 倉、倉內 Active Bin；停用 Bin 唔出；冇 receiving.operation 403", async () => {
   const f = await fixture();
   const open = await f.order(), draftPo = await f.order("DRAFT");

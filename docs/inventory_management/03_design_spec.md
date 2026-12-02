@@ -2582,6 +2582,14 @@ Within a reconciliation read transaction, the original operation exclusive lock 
 The verifier's LIVE branch requires the private bound original B attempt's actual ROLLED_BACK outcome and matching live original per-operation nonce/lease, plus the complete sources. Registered Recovery inspection may only inspect under its fixed trusted capability; cluster leadership is not an operation write fence. Original-actor success needs the genuine expired-lease takeover and fresh actor eligibility; revoked-actor failure-only finalization instead requires actual expiry, proven fresh ineligibility, complete owner/local ABSENT facts and the separate fenced CAS described in77A. No generic current RC transaction, caller-supplied object, row-read nonce or arbitrary constructor callback grants these capabilities.
 
 
+## 上線前增補 — 庫存估值報表
+
+Sam 於 2026-12-02 確認上線前交付庫存估值。此增補沿用已合併的成本池及原上線範圍 §5.1、§8。畫面為 `/inventory/valuation`，查詢及 CSV 為 `GET /api/v1/inventory/valuation` 與 `GET /api/v1/inventory/valuation/export`，兩者均要求 `inventory.view`。查詢可依 SKU 代碼、倉庫代碼及批號精確篩選。
+
+在庫數量涵蓋所有庫存狀態，按 SKU、倉庫及批號合併。每列以全公司池金額除以池數量計算單位成本，再乘該列實存，以精確小數計算及 half-up 至四位。只按 SKU 或未篩選時，在途按 SKU 另列，明細四捨五入與池金額的差額以「尾差」列呈現，調整後 SKU 小計與池金額相等。按倉庫或批號篩選時，合計只包括選中的在庫列。畫面金額以 HKD 呈現。
+
+報表各列、分頁總數與金額來自同一個普通 InnoDB SELECT 的一致性快照。沿用 Inventory 報表的前後權限確認，不新增 schema 或權限。若範圍內 SKU 缺少成本池或全公司池數量與實物不符，回 409 並提示對帳。CSV 使用同一查詢、Windows 換列及 UTF-8 BOM，防護文字欄位的試算表公式。最多 5,000 列含合計列，不含欄標。
+
 ## 上線前增補 — 盤點過帳稽核
 
 UAT-088 使用雙角色。U-ADJ 以既有強認證過帳，U-MGMT 憑 `inventory.view`＋`inventory.mgmt` 從同單詳情查同一次過帳。唯讀 `GET /api/v1/inventory/stocktakes/:id/audit` 提供固定順序分頁，讀取前後檢查現行帳號、權限、JWT 及期限。

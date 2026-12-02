@@ -979,6 +979,16 @@ Approval OFF時`assignedApproverId`必須省略；ON時必填。Server response�
 | `POST /api/v1/goods-receipts/:id/reversals/create` | jwt-device-password／view＋`inventory.adjust` | `reverseGoodsReceiptHandler.js` | 部分／全部detail reversal，即時確認。 |
 | `GET /api/v1/goods-receipts/export` | jwt／`purchasing.view` | `exportGoodsReceiptsHandler.js` | 同畫面filters；CSV v1。 |
 
+#### 收貨單列表的狀態篩選（R7-F02）
+
+`GET /api/v1/goods-receipts` 省略 `status` 時查詢所有狀態。單一值沿用原本的 `status=CONFIRMED` 格式。多個值使用重複 query key，例如 `status=CONFIRMED&status=PARTIALLY_REVERSED`，回傳任一指定狀態的收貨單。
+
+每個值必須是大小寫完全相符的 `DRAFT`、`CONFIRMED`、`PARTIALLY_REVERSED`、`REVERSED` 或 `CANCELLED`，最多五個且各值只可出現一次。空值、重複值、未知值或逗號串接值均回 HTTP 400，錯誤碼為 `PURCHASING_INPUT_INVALID`，`field` 為 `status`。
+
+列表資料與分頁總筆數共用參數化 `IN` 條件，並與其他查詢條件取交集。回傳欄位、`purchasing.view` 權限、`gr.id DESC` 排序與分頁規則沿用既有契約。
+
+AP 建立應付發票時以 `CONFIRMED` 與 `PARTIALLY_REVERSED` 選取來源。部分沖銷單以原收貨量扣除已沖銷量計價。例如收貨 10 件再沖銷 2 件，來源仍可選，發票依淨量 8 件計價。全部沖銷的收貨單不列入來源選項。
+
 Create只接受`purchaseOrderId,businessReceiptDate,supplierDeliveryNote,notes,eventId`。Server回可收PO lines，但不自動把Outstanding變成已收數量。
 
 Update／Confirm Draft body核心：
