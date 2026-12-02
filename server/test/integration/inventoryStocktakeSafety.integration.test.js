@@ -221,9 +221,13 @@ async function ready(f, quantities) {
   f.header = await native("stocktake:ready", workflow(f, "ready")); return f;
 }
 async function balances(f) { return (await db.query("SELECT * FROM inventory_stock_balances WHERE warehouse_id=? ORDER BY id", [f.warehouseId]))[0]; }
-async function waitFor(check, message, milliseconds = 10000) {
+async function waitFor(check, message, milliseconds = 10000, pollIntervalMs = 0) {
   const stop = performance.now() + milliseconds;
-  while (performance.now() < stop) { if (await check()) return; await setImmediate(); }
+  while (performance.now() < stop) {
+    if (await check()) return;
+    if (pollIntervalMs === 0) await setImmediate();
+    else await setTimeout(Math.min(pollIntervalMs, Math.max(0, stop - performance.now())));
+  }
   assert.fail(message);
 }
 async function processJob(operation, input, checkpoint, keepAlive = false) {
@@ -257,7 +261,8 @@ async function finish(entry) {
 async function terminate(entry) {
   if (!entry.exit) { assert.ok(entry.child.pid > 1 && children.has(entry)); process.kill(-entry.child.pid, "SIGKILL"); await waitFor(() => entry.exit !== null, "owned SIGKILL exit not observed"); }
   for (const threadId of entry.connections) {
-    await waitFor(async () => Number((await db.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID=?", [threadId]))[0][0].n) === 0 && Number((await db.query("SELECT COUNT(*) AS n FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id=?", [threadId]))[0][0].n) === 0, "owned connection/transaction termination not observed");
+    // InnoDB's transaction snapshot refreshes only after more than 100 ms without a read.
+    await waitFor(async () => Number((await db.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID=?", [threadId]))[0][0].n) === 0 && Number((await db.query("SELECT COUNT(*) AS n FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id=?", [threadId]))[0][0].n) === 0, "owned connection/transaction termination not observed", 10000, 150);
   }
   assert.ok(!entry.workSent || entry.connections.size > 0, "no work may begin without an observed owned connection");
   observations.push({ kind: "ownedChildTerminated", pid: entry.child.pid, connectionIds: [...entry.connections], transactionIds: [...entry.transactions], exit: entry.exit, databaseConnectionsGone: entry.connections.size > 0, noWorkSentBeforeReady: !entry.workSent }); children.delete(entry);
