@@ -9,11 +9,12 @@ import { InventoryInquiryService } from "../../modules/inventory/InventoryInquir
 import { InventoryStocktakeExportService } from "../../modules/inventory/InventoryStocktakeExportService.js";
 import { InventoryAuditService } from "../../modules/inventory/InventoryAuditService.js";
 import { createStocktakeExportAudit } from "../../modules/inventory/inventoryStocktakeExportAudit.js";
+import { readStocktakePostingAudit } from "../../modules/inventory/inventoryStocktakeAuditQuery.js";
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
 import { discloseStocktakeScopeConflict } from "../../modules/inventory/inventoryStocktakeConflict.js";
 import { issueInventoryHighRiskContext, checkInventoryHighRiskContext, consumeInventoryHighRiskContext } from "../../modules/inventory/inventoryHighRiskContext.js";
 import { issueInventoryStocktakeCancelContext, checkInventoryStocktakeCancelContext, consumeInventoryStocktakeCancelContext } from "../../modules/inventory/inventoryStocktakeCancelContext.js";
-import { EMPTY, VIEW_POLICY, OPERATION_POLICY, ADJUST_POLICY } from "./inventorySchemas.js";
+import { EMPTY, VIEW_POLICY, MGMT_POLICY, OPERATION_POLICY, ADJUST_POLICY } from "./inventorySchemas.js";
 import { STOCKTAKE_BODIES, STOCKTAKE_PARAMS, STOCKTAKE_QUERIES, STOCKTAKE_RESPONSES,
   normalizeStocktakeCommand, normalizeStocktakeQuery, stocktakePathId } from "./stocktakeSchemas.js";
 
@@ -175,3 +176,56 @@ export class ListInventoryStocktakesHandler extends StocktakeReadHandler { stati
 export class GetInventoryStocktakeHandler extends StocktakeReadHandler { static handlerName = "getInventoryStocktake"; static kind = "detail"; static api = readApi("detail", "/:id"); }
 export class ListInventoryStocktakeLinesHandler extends StocktakeReadHandler { static handlerName = "listInventoryStocktakeLines"; static kind = "lines"; static api = readApi("lines", "/:id/lines"); }
 export class ExportInventoryStocktakeHandler extends StocktakeReadHandler { static handlerName = "exportInventoryStocktake"; static kind = "export"; static api = readApi("export", "/:id/export"); }
+
+const AUDIT_TEXT = { type: "string" };
+const AUDIT_OPTIONAL_TEXT = { type: ["string", "null"] };
+const AUDIT_ROW = {
+  id: AUDIT_TEXT,
+  kind: { type: "string", enum: ["POSTING", "MOVEMENT", "UNLINKED"] },
+  occurredAt: { type: "integer", minimum: 0 },
+  actorId: AUDIT_OPTIONAL_TEXT,
+  actorLabel: AUDIT_TEXT,
+  requestId: AUDIT_TEXT,
+  target: AUDIT_TEXT,
+  movementId: AUDIT_OPTIONAL_TEXT,
+  movementGroupId: AUDIT_OPTIONAL_TEXT
+};
+
+export class ListInventoryStocktakeAuditHandler extends StocktakeHandler {
+  static handlerName = "listInventoryStocktakeAudit";
+  static api = {
+    method: "GET", path: ROOT + "/:id/audit", description: "查詢單張盤點的成功過帳稽核。",
+    authType: "jwt", authorizationPolicies: MGMT_POLICY,
+    requestSchema: { params: STOCKTAKE_PARAMS, body: EMPTY, query: {
+      type: "object", additionalProperties: false, properties: {
+        page: { type: "integer", minimum: 1, maximum: 2147483647, default: 1 },
+        pageSize: { type: "integer", minimum: 1, maximum: 100, default: 20 }
+      }
+    } },
+    responseSchema: { 200: {
+      type: "object", additionalProperties: false, required: ["stocktakeNumber", "operationId", "status", "total", "items"],
+      properties: {
+        stocktakeNumber: AUDIT_TEXT, operationId: AUDIT_OPTIONAL_TEXT,
+        status: { type: "string", enum: ["NOT_POSTED", "INCOMPLETE", "COMPLETE"] },
+        total: { type: "integer", minimum: 0 },
+        items: {
+          type: "array", items: { type: "object", additionalProperties: false, required: Object.keys(AUDIT_ROW), properties: AUDIT_ROW }
+        }
+      }
+    } }
+  };
+
+  async execute(req) {
+    const current = this.currentGuard(req, "inventory.mgmt");
+    const id = stocktakePathId(req.input.params);
+    const signal = req.requestTimeout?.signal;
+    const data = await this.database.withTransaction(async tx => {
+      await current(tx);
+      const result = await readStocktakePostingAudit(tx, id, req.input.query);
+      await current(tx);
+      if (!result) throw inventoryError("INVENTORY_RESOURCE_NOT_FOUND");
+      return result;
+    }, { isolationLevel: "READ COMMITTED", signal });
+    return this.response(data);
+  }
+}

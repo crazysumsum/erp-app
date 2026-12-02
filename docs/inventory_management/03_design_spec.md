@@ -2581,3 +2581,9 @@ Within a reconciliation read transaction, the original operation exclusive lock 
 
 The verifier's LIVE branch requires the private bound original B attempt's actual ROLLED_BACK outcome and matching live original per-operation nonce/lease, plus the complete sources. Registered Recovery inspection may only inspect under its fixed trusted capability; cluster leadership is not an operation write fence. Original-actor success needs the genuine expired-lease takeover and fresh actor eligibility; revoked-actor failure-only finalization instead requires actual expiry, proven fresh ineligibility, complete owner/local ABSENT facts and the separate fenced CAS described in77A. No generic current RC transaction, caller-supplied object, row-read nonce or arbitrary constructor callback grants these capabilities.
 
+
+## 上線前增補 — 盤點過帳稽核
+
+UAT-088 使用雙角色。U-ADJ 以既有強認證過帳，U-MGMT 憑 `inventory.view`＋`inventory.mgmt` 從同單詳情查同一次過帳。唯讀 `GET /api/v1/inventory/stocktakes/:id/audit` 提供固定順序分頁，讀取前後檢查現行帳號、權限、JWT 及期限。
+
+以盤點的 `post_operation_id` 查同單成功過帳稽核，只投影操作者、時間、請求識別、盤點目標、過帳操作及可對回的異動 ID／組。逐行異動須與同單、同操作及對應盤點行一致。既有過帳回執、實際稽核表頭和異動關聯三者吻合，才顯示稽核已核對。全零過帳仍須有成功表頭與零異動。缺證顯示待核對，未過帳分開顯示。原始 JSON、IP 及原因文字不在回應範圍。沿用既有權限及資料，不新增 schema。

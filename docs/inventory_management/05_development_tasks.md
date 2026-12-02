@@ -4552,3 +4552,10 @@ Add GBN05–08, all NOT_RUN: (05) real FILES/typed owner process/artifact receip
 After actual small end-to-end and80+8, use the exact73-row execution/disposition manifest in the consolidated decision pack; do not label65 unsupported recipes as65 failures or schedule blanket reruns merely for a PLAN change. Reuse only individually established original applicability. Where required contemporaneous inputs are unavailable, perform new affected original suites under the frozen candidate, preserving old results and original min_tests/data/deadlines. All original73 zero-skip obligations remain. The actual current four-shard CI native/global/LCOV/39floor chain is mandatory provenance, not a new counted suite; unchanged local unit-only collection is not full native coverage.
 
 Sam's selected consolidated decision controls the optional one-current-Characterization override and later one-CS01; without it all full load stays stopped. No alternate fixture/timeouts, failed-performance retry or history waiver. After authorized local evidence, minimize commit artifacts, create a draft PR only if expressly included in Sam's chosen scope, run current-head original mandatory CI and latest-main checks, obtain actual independent implementation review and final Sam complete-source review, and only then assess merge readiness under valid merge authority. Raw logs/native reports/trace/video/credentials remain LOCAL_ONLY, not automatically committed/exported. Numeric/resource budgets, target filesystem/metadata operations and shared-warning disposition remain explicit human/external blockers, never silently accepted.
+
+## 上線前任務 — UAT-088 過帳稽核及 R7-F03
+
+- 交付盤點詳情的唯讀過帳稽核入口與同單分頁。沿用設計規格的管理權限及雙角色驗收流程。
+- 以小型真 MySQL／HTTP 核對真過帳的表頭、異動關聯、全零、未過帳、歷史缺證、跨單隔離及授權；用真 Playwright 查閱同一盤點單和驗證授權入口。
+- 同一 PR 更新 R7-F03 的既有伺服器 `INVENTORY_COST_SOURCE_MISSING` 文字。原錯誤碼、狀態及過帳決策保留，Fulfillment 客戶端文字由其 owner 交付。
+- 非作者 TL 核對與 CI 管理員核准回執後，依隊列執行一次功能 CI；固定正式部署後才執行 UAT-088。
