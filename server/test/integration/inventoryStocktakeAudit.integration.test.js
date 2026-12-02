@@ -137,6 +137,13 @@ nativeTest("Stocktake audit reads the actual Post header and Movement links with
   const outside = await read(different.receipt.id, { page: 9, pageSize: 1 });
   assert.deepEqual([outside.total, outside.items, outside.status], [2, [], "COMPLETE"]);
 
+  const [unlinkedLine] = await f.db.execute("UPDATE inventory_stocktake_lines SET movement_id=NULL WHERE stocktake_id=? AND movement_id=?", [different.receipt.id, movement.id]);
+  assert.equal(unlinkedLine.affectedRows, 1);
+  const unlinked = await read(different.receipt.id);
+  assert.equal(unlinked.status, "INCOMPLETE");
+  assert.deepEqual(unlinked.items.map(row => [row.kind, row.movementId, row.movementGroupId]),
+    [["UNLINKED", null, null], ["POSTING", null, null]]);
+
   const zeroAudit = await read(zero.receipt.id);
   assert.equal(zeroAudit.status, "COMPLETE");
   assert.equal(zeroAudit.operationId, String(zero.receipt.operationId));

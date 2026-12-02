@@ -29,6 +29,10 @@ export async function readStocktakePostingAudit(tx, stocktakeId, { page = 1, pag
          AND m.movement_type = 'STOCKTAKE_VARIANCE' AND m.movement_group_id = t.expected_group
          AND CAST(m.stocktake_line_id AS CHAR) = JSON_UNQUOTE(JSON_EXTRACT(a.after_summary, '$.id'))
          AND JSON_UNQUOTE(JSON_EXTRACT(a.after_summary, '$.stocktakeId')) = CAST(t.id AS CHAR)
+         AND EXISTS (
+           SELECT 1 FROM inventory_stocktake_lines l
+            WHERE l.id = m.stocktake_line_id AND l.stocktake_id = t.id AND l.movement_id = m.id
+         )
     ), totals AS (
       SELECT COUNT(*) AS audit_count, COALESCE(SUM(is_header), 0) AS header_count,
              COUNT(DISTINCT movement_id) AS linked_count FROM evidence

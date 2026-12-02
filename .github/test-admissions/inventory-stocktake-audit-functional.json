@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "PM 2ec6b29b and fc677823 approved the UAT-088 separation of duties and narrow read-only audit. Functional test policy #395 applies until go-live, with exact CI administrator admission.",
+  "decision": "PM 2ec6b29b and fc677823 approved the UAT-088 separation of duties and narrow read-only audit. Functional test policy #395 applies until go-live, with exact CI administrator admission. PM 16b3e7b3 approved the exact bilateral link regression in the existing functional case.",
   "purpose": "Prove actual successful posting audits can be reviewed by management without exposing unrelated documents, missing evidence or privileged fields.",
-  "data": "One owned synthetic schema, one warehouse and bin, one SKU, three distinct roles. Two actual Post outcomes (one movement and one zero variance), one draft, and narrowly seeded historical incomplete audit records.",
+  "data": "One owned synthetic schema, one warehouse and bin, one SKU, three distinct roles. Two actual Post outcomes (one movement and one zero variance), one draft, and narrowly seeded historical incomplete audit records. One existing stocktake line has its persisted Movement link cleared for a historical evidence check.",
   "concurrency": "Sequential HTTP; one controlled permission revoke after a real read and before response. No CI worker changes.",
   "repetitions": "One existing native functional discovery case; private browser probe stays local.",
-  "thresholds": "Actual posting audit and matching movement identity, lock-free review, two roles kept distinct, no cross-document links or secret fields, pagination, not-posted/incomplete distinct, and revoke during read returns 403.",
+  "thresholds": "Actual posting audit and matching movement identity, lock-free review, two roles kept distinct, no cross-document links or secret fields, pagination, not-posted/incomplete distinct, and revoke during read returns 403. A missing reciprocal link returns INCOMPLETE and UNLINKED with no movement ID or group.",
   "trigger": "Existing server integration discovery; no new workflow, job or non-functional execution.",
   "cost": "Observed 0.45 seconds including fixture schema setup, excluding the isolated MySQL daemon, CI critical-path effect unmeasured.",
   "files": [
     {
       "path": "server/test/integration/inventoryStocktakeAudit.integration.test.js",
       "mode": "100644",
-      "blob": "db637f9f50bb90d8b40be4e1c4a0b2bae8118874",
+      "blob": "deb46c588edf1a9eff937d9af581bb3241dbe9ea",
       "kind": "functional",
       "cases": [
         "Stocktake audit reads the actual Post header and Movement links with separate management authority"
