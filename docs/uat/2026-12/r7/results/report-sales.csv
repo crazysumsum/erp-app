@@ -1,0 +1,2 @@
+orderDate,orderNumber,status,customerCode,customerName,warehouseCode,skuCode,skuName,salesUomCode,quantity,unitSellingPrice,lineAmount,currencyCode,fulfilledBaseQuantity,cancelledBaseQuantity
+2026-12-02,SO-202612-000001,COMPLETED,R7-CUSTOMER,R7 預演客戶,UAT-MAIN,R7-01,R7 批次貨品,EA,4.000000,15.0000,60.0000,HKD,4,0

@@ -1,0 +1,4 @@
+checkpoint,inventoryMovements,shipmentReversals,goodsReceiptReversals,balancesSameAsBefore,valuationSameAsBefore,responseStatus,errorCode
+before,22,0,0,True,True,,
+after-shipment,22,0,0,True,True,409,SHIPMENT_ISSUE_COST_UNAVAILABLE
+after-gr,22,0,0,True,True,409,INVENTORY_COST_SOURCE_MISSING

@@ -1,0 +1,2 @@
+skuId,expectedSkuVersion,skuCode,skuName,itemName,categoryName,brandName,defaultTrackingPolicy,suggestedPriceAmount,purchasable,sellable,baseUomCode
+,,R7-01,R7 批次貨品,R7 批次貨品,UAT 庫存樣本,UAT 樣本品牌,batch,15.0000,true,true,EA

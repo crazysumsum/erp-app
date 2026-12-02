@@ -1,0 +1,2 @@
+purchaseOrderNumber,orderDate,supplierCode,supplierName,status,currencyCode,totalAmount
+PO-202612-000001,2026-12-02,R7-SUPPLIER,R7 預演供應商,PARTIALLY_RECEIVED,HKD,80.00

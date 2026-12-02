@@ -1,0 +1,2 @@
+warehouseCode,binCode,skuCode,lotNumber,expiryDate,stockStatus,baseQuantity,unitCostHkd
+UAT-MAIN,UAT-PICK,R7-01,R7-L0,,AVAILABLE,10,4.0000

@@ -1,0 +1,4 @@
+warehouseCode,binCode,skuCode,lotNumber,expiryDate,stockStatus,baseQuantity,unitCostHkd
+UAT-MAIN,UAT-PICK,UAT-B1,,2027-01-15,AVAILABLE,3,4.0000
+UAT-SECOND,UAT-PICK,UAT-C1,,,AVAILABLE,4,6.0000
+UAT-SECOND,UAT-PICK,UAT-C1,,,AVAILABLE,6,6.0000

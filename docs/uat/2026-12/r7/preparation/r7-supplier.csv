@@ -1,0 +1,2 @@
+supplierId,supplierCode,supplierName,displayName,defaultCurrencyCode,paymentTermCode,website,generalPhone,generalEmail,notes,addressLabel,addressPurpose,addressLine1,addressLine2,addressLine3,city,stateRegion,postalCode,countryCode,addressPhone,contactName,contactPurpose,jobTitle,department,contactEmail,contactPhone,contactMobile,identifierType,issuerCountryCode,identifierValue
+,R7-SUPPLIER,R7 預演供應商,,HKD,UAT-NET30,,,,,Head office,ordering,1 UAT Road,,,Hong Kong,,,HK,,UAT Buyer A,orders,,,uat-a@example.test,,,,,

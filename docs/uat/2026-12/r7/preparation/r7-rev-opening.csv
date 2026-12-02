@@ -1,0 +1,2 @@
+warehouseCode,binCode,skuCode,lotNumber,expiryDate,stockStatus,baseQuantity,unitCostHkd
+UAT-MAIN,UAT-PICK,UAT-B2,R7-REV-L2,2027-03-01,AVAILABLE,4,6.0000

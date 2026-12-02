@@ -1,0 +1,8 @@
+const r=require('node:path').resolve(__dirname, '..'),fs=require('node:fs'),assert=require('node:assert/strict');
+const kind=process.argv[2],customer=kind==='customer',phase=customer?'step4':'step6',wh=customer?'UAT-MAIN':'UAT-SECOND',bin=customer?'UAT-HOLD':'UAT-PICK',lot=customer?'R7-L0':'R7-L1';
+require('./r7-operator.cjs').operate('uat-warehouse-lead',async({p,b,l,opt})=>{
+ await p.goto('/'+kind+'-returns/new');await l('原'+(customer?'出貨單':'收貨單')+'號 *').fill(customer?'SHP-202612-000001':'GR-202612-000001');await b('查找原單').click();await l('原批次明細 *').click();await opt(new RegExp(lot)).click();await l('原倉庫位 *').click();await opt(wh+'／'+bin).waitFor();
+ const available=await p.getByRole('option').allTextContents();assert(available.length && available.every(s=>s.startsWith(wh+'／')),available.join('|'));await p.screenshot({path:r+'/evidence/'+phase+'-warehouse.png'});await opt(wh+'／'+bin).click();
+ await l('退貨日期 *').fill('2026-12-02');await l('基本數量 *').fill('1');await l('退貨原因 *').fill('r7 原倉原批退回一件');await b('建立草稿').click();await p.waitForURL(new RegExp('/'+kind+'-returns/\\d+$'));
+ const wait=p.waitForResponse(x=>x.request().method()==='POST'&&x.url().includes('/'+kind+'-returns/')&&x.url().includes('post'));await b('確認過帳').click();const res=await wait,body=await res.json();fs.writeFileSync(r+'/evidence/'+phase+'-return.json',JSON.stringify({available,status:res.status(),body},null,2));assert(res.ok(),body.error?.code);await p.reload();await p.getByRole('cell',{name:lot,exact:true}).waitFor();await p.getByText('已過帳',{exact:true}).first().waitFor();await p.screenshot({path:r+'/evidence/'+phase+'-return.png'});console.log(kind,await p.locator('h1').innerText(),new URL(p.url()).pathname);
+});

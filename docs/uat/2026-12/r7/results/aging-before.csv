@@ -1,0 +1,3 @@
+asOfDate,rowType,customerCode,customerName,currencyCode,invoiceCount,notDue,days1To30,days31To60,days61To90,over90,total
+2026-12-02,detail,R7-CUSTOMER,R7 預演客戶,HKD,1,60.0000,0.0000,0.0000,0.0000,0.0000,60.0000
+2026-12-02,currencyTotal,,,HKD,1,60.0000,0.0000,0.0000,0.0000,0.0000,60.0000

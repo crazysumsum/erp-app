@@ -1,0 +1,4 @@
+warehouseCode,binCode,skuCode,skuName,lotNumber,expiryDate,stockStatus,baseUomCode,onHand,allocated,bucketFree
+UAT-MAIN,UAT-PICK,R7-01,R7 批次貨品,R7-L0,,AVAILABLE,EA,6,0,6
+UAT-SECOND,UAT-PICK,R7-01,R7 批次貨品,R7-L1,,AVAILABLE,EA,7,0,7
+UAT-MAIN,UAT-HOLD,R7-01,R7 批次貨品,R7-L0,,QUARANTINED,EA,1,0,1
