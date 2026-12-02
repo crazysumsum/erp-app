@@ -13,21 +13,17 @@ const sharedFiles = new Set([
   "server/package.json", "server/package-lock.json", "client/vite.config.js", "client/index.html",
   "client/src/main.js", "client/src/App.vue", "client/src/composables/purchasing/useCommandEvent.js",
   "server/src/index.js", "server/scripts/migrate.js", "server/test-support/testEnv.js",
+  "server/scripts/createUser.js", "server/scripts/approveDevice.js",
 ]);
-const sharedDirectories = [
-  "client/config/", "client/src/framework/", "client/src/router/", "client/src/stores/", "client/src/styles/", "client/src/css/",
-  "server/database/", "server/config/", "server/src/framework/", "server/src/modules/authorization/",
-  "server/src/modules/businessMaster/", "server/src/modules/user/", "server/src/modules/role/",
-  "server/src/services/auth/", "server/src/services/authorization/", "server/src/services/context/",
-  "server/src/services/deviceBinding/",
-  "server/src/services/idempotency/", "server/src/services/mysqldatabase/", "server/src/services/scheduler/",
-  "server/src/services/time/", "server/src/services/tokenRevocation/",
+const relatedDirectories = [
+  "client/src/", "server/src/", "server/database/", "server/test-support/", "server/test/",
+  "client/config/", "server/config/",
+  "client/e2e/returns/", "client/e2e/refunds/", "client/e2e/ar-credit-memo/", "client/e2e/accounts-payable/",
 ];
 
 const suites = {
   returns: {
     directory: "returns", spec: "return-posting.spec.js", report: "returns-browser.xml",
-    scope: /^(?:client\/(?:e2e\/returns\/|src\/(?:pages|components)\/(?:returns|fulfillment|purchasing)\/|src\/services\/(?:returns|fulfillment|purchasing)\.js$)|server\/(?:src\/(?:modules|handlers)\/(?:returns|fulfillment|shipments|inventory|purchasing|sales|(?:goods-)?receipts)(?:\/|-[\w-]+\/)|test\/(?:fulfillment|returns|purchasing)\/|test\/sales\/phase4\/salesFulfillmentFixtures\.js$))/u,
     cases: [
       "customer return persists across refresh, cancels a draft, and posts to quarantine",
       "supplier return starts from the receipt and stays posted after refresh",
@@ -35,7 +31,6 @@ const suites = {
   },
   refunds: {
     directory: "refunds", spec: "refund-workspace.spec.js", report: "refunds-browser.xml",
-    scope: /^(?:client\/(?:e2e\/refunds\/|src\/(?:pages|components)\/(?:refunds|ar|ap|returns)\/|src\/services\/(?:refunds|ar|ap|accountsPayable|returns)\.js$)|server\/(?:src\/(?:modules|handlers)\/(?:refunds?|returns|ar|accounts-payable|ap)(?:\/|-[\w-]+\/)|test\/(?:refunds?|returns|ar|accounts-payable)\/))/u,
     cases: [
       "customer can create, confirm, refresh, and void a refund",
       "supplier can cancel a draft and confirm another refund",
@@ -44,7 +39,6 @@ const suites = {
   },
   ar: {
     directory: "ar-credit-memo", spec: "ar-credit-memo.spec.js", report: "ar-credit-memo-browser.xml",
-    scope: /^(?:client\/(?:e2e\/ar-credit-memo\/|src\/(?:pages|components)\/ar\/|src\/services\/ar\.js$)|server\/(?:src\/(?:modules|handlers)\/(?:ar|fulfillment|shipments|returns|inventory|sales)(?:\/|-[\w-]+\/)|test\/(?:ar|fulfillment|returns)\/|test\/sales\/phase4\/salesFulfillmentFixtures\.js$))/u,
     cases: [
       "creates, edits, confirms, applies, unapplies and voids an opening invoice credit",
       "creates a draft from the list with the invoice picker, then cancels it",
@@ -54,7 +48,6 @@ const suites = {
   },
   ap: {
     directory: "accounts-payable", spec: "ap-flow.spec.js", report: "ap-browser.xml",
-    scope: /^(?:client\/(?:e2e\/accounts-payable\/|src\/(?:pages|components)\/(?:ap|purchasing|supplier|returns)\/|src\/components\/ar\/arPresentation\.js$|src\/services\/(?:ap|accountsPayable|purchasing|supplier|returns)\.js$)|server\/(?:scripts\/(?:createUser|approveDevice)\.js$|src\/(?:modules|handlers)\/(?:accounts-payable|ap|purchasing|(?:goods-)?receipts|supplier|returns)(?:\/|-[\w-]+\/)|test\/(?:accounts-payable|purchasing|supplier|returns)\/))/u,
     cases: [
       "AP credit note browser flow applies and reverses invoice credits",
       "AP browser flow confirms a receipt-backed invoice, pays it and clears aging",
@@ -63,8 +56,8 @@ const suites = {
 };
 
 export function selectSuites(files) {
-  const sharedChanged = files.some(file => sharedFiles.has(file) || sharedDirectories.some(prefix => file.startsWith(prefix)));
-  return Object.entries(suites).filter(([, suite]) => sharedChanged || files.some(file => suite.scope.test(file))).map(([id]) => id);
+  const related = files.some(file => sharedFiles.has(file) || relatedDirectories.some(prefix => file.startsWith(prefix)));
+  return related ? Object.keys(suites) : [];
 }
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });

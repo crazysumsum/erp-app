@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "decision": "Sam directed 「上線前加進CI」 for the four real browser suites, relayed by PM b92535f1. This receipt covers only the AR Credit Memo suite from backup 100d0be25fd601fb2a0bc2b3968521db60b65166, on main 489bcdf69cd40a1c9094cf62f631a29a32028ee9. CI administrator bafd3f40 confirmed the exact four cases, CI port and report contract. Independent review and trusted CI administrator registration apply. TL 6c95466c reviewed the unchanged four-case spec/config 2ea1243c. arShipmentFixture.js remains bound by ar-invoicing.json and p1CancellationFixture.js by fulfillment-ui-b-f70077ac-owner.json; their exact reviewed blobs are unchanged and each remains in its existing owner.",
+  "purpose": "Exercise the credit-note lifecycle through real Chromium, Vue, the AR API and MySQL. Verify draft editing and cancellation, credit application and unapplication, voiding, read-only permissions and per-invoice-line rounding.",
+  "data": "One disposable UUID MySQL schema per suite with synthetic data. One shipped two-line order supplies a regular invoice, and three opening invoices supply the credit source, application target and cancellation source. One operator and one read-only actor. The fixture shuts down the app and drops the UUID schema.",
+  "concurrency": "One Chromium worker and no retries. No parallel business requests or capacity workload.",
+  "repetitions": "Four unchanged test registrations, one execution each per selected functional CI run.",
+  "thresholds": "Exactly four passed, zero failures, errors or skips. Preserve all existing assertions for amounts, permissions, navigation, form validation, lifecycle states and browser console and API observations. The one intentional HTTP 409 must identify AR_CREDIT_LIMIT_EXCEEDED.",
+  "trigger": "One invocation alongside the existing real-browser work in the functional MySQL CI lane. CI administrator owns the workflow and verifies ar-credit-memo-browser.xml by exact case titles. No independent workflow, schedule or capacity run.",
+  "cost": "Chromium suite measured 15.1 seconds locally, including Vite startup and one private schema setup/cleanup against already-running MySQL. Host wall time and critical-path impact are unmeasured. Reuses the existing Chromium installation.",
+  "files": [
+    {
+      "path": "client/e2e/ar-credit-memo/playwright.config.js",
+      "mode": "100644",
+      "blob": "d072aef0e177caef28e2ac834fb6b0ddd4b2f3ba",
+      "kind": "functional",
+      "cases": [
+        "creates, edits, confirms, applies, unapplies and voids an opening invoice credit",
+        "creates a draft from the list with the invoice picker, then cancels it",
+        "a read-only user has no credit-note create actions",
+        "selects a regular invoice line, rejects the rounded-up excess and confirms the corrected credit"
+      ]
+    },
+    {
+      "path": "client/e2e/ar-credit-memo/ar-credit-memo.spec.js",
+      "mode": "100644",
+      "blob": "241af9221ac48213f3f94a327565a998706d4c51",
+      "kind": "functional",
+      "cases": [
+        "creates, edits, confirms, applies, unapplies and voids an opening invoice credit",
+        "creates a draft from the list with the invoice picker, then cancels it",
+        "a read-only user has no credit-note create actions",
+        "selects a regular invoice line, rejects the rounded-up excess and confirms the corrected credit"
+      ]
+    },
+    {
+      "path": "server/src/framework/application/createApplication.js",
+      "mode": "100644",
+      "blob": "bdab687d22a18d6159fe66a842233518ad644e39",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/framework/configuration/applicationConfiguration.js",
+      "mode": "100644",
+      "blob": "4ddefcec64dda02412f407b8719f0665b35280d9",
+      "kind": "support"
+    },
+    {
+      "path": "server/test-support/testEnv.js",
+      "mode": "100644",
+      "blob": "5a781de41fedbb9833a438a708b7472fe543dc7e",
+      "kind": "support"
+    }
+  ]
+}
