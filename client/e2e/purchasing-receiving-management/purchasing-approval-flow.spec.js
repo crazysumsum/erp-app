@@ -338,10 +338,14 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await page.getByLabel("批號 *", { exact: true }).fill(lotNumber);
   const confirmPath = `/api/v1/goods-receipts/${receipt.id}/confirm`;
   const confirmReceipt = async () => {
+    const correctionMessage = /日後如需更正，請另開沖銷單/u;
+    const dialog = page.getByRole("dialog").filter({ hasText: "確認收貨並入庫" });
     await page.getByRole("button", { name: "確認收貨並入庫", exact: true }).click();
-    await expect(page.getByText(/日後如需更正，請另開沖銷單/u)).toBeVisible();
+    await expect(dialog.getByText(correctionMessage)).toBeVisible();
     const confirmation = response(page, "POST", confirmPath);
-    await page.getByRole("button", { name: "確認入庫", exact: true }).click();
+    await dialog.getByRole("button", { name: "確認入庫", exact: true }).click();
+    // Quasar removes the confirmation message after the leave transition.
+    await expect(page.getByText(correctionMessage)).toHaveCount(0);
     return confirmation;
   };
   await expect(page.getByText(/預計超收 1/u)).toBeVisible();
