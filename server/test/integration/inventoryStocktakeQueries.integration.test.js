@@ -52,6 +52,7 @@ before(async () => {
   assert.deepEqual([actual.version, actual.name, Number(actual.isolated)], ["26.7.0", process.env.DB_NAME, 1]);
   assert.equal((await db.query("SHOW TABLES"))[0].length, 0, "fresh owned schema only; no reset of shared data");
   for (const ddl of [
+    "CREATE TABLE fr_schema_migrations (name VARCHAR(190) PRIMARY KEY,applied_at BIGINT UNSIGNED NOT NULL) ENGINE=InnoDB",
     "CREATE TABLE users (id BIGINT UNSIGNED PRIMARY KEY,username VARCHAR(190),status VARCHAR(20)) ENGINE=InnoDB",
     "CREATE TABLE roles (id BIGINT UNSIGNED PRIMARY KEY,name VARCHAR(190)) ENGINE=InnoDB",
     "CREATE TABLE user_roles (user_id BIGINT UNSIGNED,role_id BIGINT UNSIGNED) ENGINE=InnoDB",

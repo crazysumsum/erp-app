@@ -14,6 +14,7 @@ import { InventoryStocktakeService } from "../../src/modules/inventory/Inventory
 import { InventoryTransferService } from "../../src/modules/inventory/InventoryTransferService.js";
 import { InventoryReservationService } from "../../src/modules/inventory/InventoryReservationService.js";
 import { InventoryOperationService } from "../../src/modules/inventory/InventoryOperationService.js";
+import { InventoryFulfillmentService } from "../../src/modules/inventory/InventoryFulfillmentService.js";
 import { issueInventoryHighRiskContext } from "../../src/modules/inventory/inventoryHighRiskContext.js";
 import { issueInventoryStocktakeCancelContext } from "../../src/modules/inventory/inventoryStocktakeCancelContext.js";
 import { inventoryCommandFixture } from "../../test-support/inventoryFixtures.js";
@@ -54,15 +55,19 @@ before(async () => {
   assert.ok(process.env.HARNESS_RUN_DIR, "owned evidence directory required");
   const config = defaultConfigurationSource(); interval = Math.ceil(config.requestLimiter.ipWindowMs / config.requestLimiter.maxRequestsPerIpPerWindow) + 1;
   const logging = { ...config.logging, loggers: Object.fromEntries(Object.entries(config.logging.loggers).map(([name, value]) => [name, { ...value, directory: path.join(process.env.HARNESS_RUN_DIR, "api-logs", name) }])) };
+  const handlers = ["inventory/stocktakeHandlers.js", "inventory/postingHandlers.js", "inventory/transferHandlers.js",
+    "goods-receipts/createGoodsReceiptHandler.js", "goods-receipts/confirmGoodsReceiptHandler.js",
+    "fulfillments/createFulfillmentHandler.js", "fulfillments/allocateFulfillmentHandler.js",
+    "fulfillments/pickConfirmFulfillmentHandler.js", "fulfillments/createShipmentHandler.js", "shipments/confirmShipmentHandler.js"];
   app = await createApplication({ configurationSource: { ...config, logging, application: { ...config.application, host: "127.0.0.1", port: 0 }, jwt: { ...config.jwt, secret: randomBytes(32).toString("hex") } },
-    handlerRegistryOptions: { moduleUrls: ["stocktakeHandlers.js", "postingHandlers.js", "transferHandlers.js"].map(name => new URL(`../../src/handlers/inventory/${name}`, import.meta.url).href) } });
+    handlerRegistryOptions: { moduleUrls: handlers.map(name => new URL(`../../src/handlers/${name}`, import.meta.url).href) } });
   db = app.services.require("mysqldatabase");
   const [[actual]] = await db.query("SELECT VERSION() AS version,@@skip_networking AS isolated,DATABASE() AS name,@@datadir AS datadir");
   assert.deepEqual([actual.version, Number(actual.isolated), actual.name, actual.datadir], ["26.7.0", 1, process.env.DB_NAME, path.dirname(process.env.DB_SOCKET_PATH) + "/data/"]);
   const migrations = (await fs.readdir(new URL("../../database/migrations/", import.meta.url))).filter(name => /\.(?:js|sql)$/u.test(name)).map(name => `migrations/${name}`);
   assert.deepEqual((await db.query("SELECT name FROM fr_schema_migrations ORDER BY name"))[0].map(row => row.name), [...migrations, "framework/idempotency.sql", "framework/jwt.sql", "framework/scheduler.sql"].sort());
   operator = await actor(["inventory.view", "inventory.operation"]); adjuster = await actor(["inventory.view", "inventory.adjust"], true);
-  // Downstream modules are absent: seed only their existing fixed contracts in this owned synthetic schema.
+  // Older internal aliases use distinct downstream service permissions.
   for (const permission of ["receiving.operation", "returns.operation"]) await db.execute("INSERT IGNORE INTO permissions (name,description,created_at) VALUES (?,'Synthetic existing provider contract',?)", [permission, Date.now()]);
   receiving = await actor(["receiving.operation"]); returning = await actor(["returns.operation"]); fulfillment = await actor(["fulfillment.operation"]);
   const now = Date.now(), code = randomUUID();
@@ -196,6 +201,14 @@ function receipt(f, binId = f.bins[0], quantity = 10, changes = {}) { return com
 async function fixture(count = 2) {
   const f = { warehouseId: await warehouse(), bins: [] };
   for (let i = 0; i < count; i++) { f.bins.push(await bin(f.warehouseId)); await native("writer:postReceipt", receipt(f, f.bins[i])); }
+  const now = Date.now();
+  await db.execute(`INSERT INTO inventory_cost_pools (sku_id,costed_quantity,value_hkd,updated_at)
+    SELECT ?, SUM(quantity), SUM(quantity), ? FROM (
+      SELECT on_hand_quantity AS quantity FROM inventory_stock_balances WHERE sku_id=?
+      UNION ALL SELECT in_transit_quantity FROM inventory_transfer_lines WHERE sku_id=?
+    ) physical
+    ON DUPLICATE KEY UPDATE costed_quantity=VALUES(costed_quantity),value_hkd=VALUES(value_hkd),updated_at=VALUES(updated_at)`,
+  [skuId, now, skuId, skuId]);
   return f;
 }
 async function draft(f, bins = f.bins) { f.header = await native("stocktake:create", command("stocktake.create", { warehouseId: f.warehouseId, binIds: bins })); return f; }
@@ -208,9 +221,13 @@ async function ready(f, quantities) {
   f.header = await native("stocktake:ready", workflow(f, "ready")); return f;
 }
 async function balances(f) { return (await db.query("SELECT * FROM inventory_stock_balances WHERE warehouse_id=? ORDER BY id", [f.warehouseId]))[0]; }
-async function waitFor(check, message, milliseconds = 10000) {
+async function waitFor(check, message, milliseconds = 10000, pollIntervalMs = 0) {
   const stop = performance.now() + milliseconds;
-  while (performance.now() < stop) { if (await check()) return; await setImmediate(); }
+  while (performance.now() < stop) {
+    if (await check()) return;
+    if (pollIntervalMs === 0) await setImmediate();
+    else await setTimeout(Math.min(pollIntervalMs, Math.max(0, stop - performance.now())));
+  }
   assert.fail(message);
 }
 async function processJob(operation, input, checkpoint, keepAlive = false) {
@@ -244,7 +261,8 @@ async function finish(entry) {
 async function terminate(entry) {
   if (!entry.exit) { assert.ok(entry.child.pid > 1 && children.has(entry)); process.kill(-entry.child.pid, "SIGKILL"); await waitFor(() => entry.exit !== null, "owned SIGKILL exit not observed"); }
   for (const threadId of entry.connections) {
-    await waitFor(async () => Number((await db.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID=?", [threadId]))[0][0].n) === 0 && Number((await db.query("SELECT COUNT(*) AS n FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id=?", [threadId]))[0][0].n) === 0, "owned connection/transaction termination not observed");
+    // InnoDB's transaction snapshot refreshes only after more than 100 ms without a read.
+    await waitFor(async () => Number((await db.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID=?", [threadId]))[0][0].n) === 0 && Number((await db.query("SELECT COUNT(*) AS n FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id=?", [threadId]))[0][0].n) === 0, "owned connection/transaction termination not observed", 10000, 150);
   }
   assert.ok(!entry.workSent || entry.connections.size > 0, "no work may begin without an observed owned connection");
   observations.push({ kind: "ownedChildTerminated", pid: entry.child.pid, connectionIds: [...entry.connections], transactionIds: [...entry.transactions], exit: entry.exit, databaseConnectionsGone: entry.connections.size > 0, noWorkSentBeforeReady: !entry.workSent }); children.delete(entry);
@@ -273,16 +291,120 @@ function signedHeaders(who, body, route) {
     "X-Device-Signature": sign("sha256", Buffer.from(input), { key: who.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url") };
 }
 async function httpWriter(w) {
-  const at = Math.max(nextAt, performance.now()); nextAt = at + interval;
-  if (at > performance.now()) await setTimeout(at - performance.now());
   const high = w.input.actor.userId === adjuster.id, who = high ? adjuster : operator;
   const { expectedVersion, transferId, movementId, ...payload } = w.input.payload;
   const route = w.kind === "receipt" ? "/api/v1/inventory/receipts" : w.kind === "issue" ? "/api/v1/inventory/issues"
     : w.kind.startsWith("move") ? "/api/v1/inventory/bin-moves" : w.kind.startsWith("adjust") ? "/api/v1/inventory/adjustments"
       : w.kind === "status" ? "/api/v1/inventory/status-transfers" : w.kind === "reverse" ? `/api/v1/inventory/movements/${movementId}/reverse` : `/api/v1/inventory/transfers/${transferId}/${w.kind}`;
   const body = { source: w.input.source, ...payload, ...(expectedVersion === undefined ? {} : { version: expectedVersion }), ...(high ? { password: who.password } : {}) };
-  const result = await fetch(origin + route, { method: "POST", headers: { Authorization: `Bearer ${who.token}`, "Content-Type": "application/json", "Idempotency-Key": randomUUID(), ...(high ? signedHeaders(who, body, route) : {}) }, body: JSON.stringify(body) });
+  return postHttp(route, who, body, high);
+}
+async function postHttp(route, who, body, high = false, key = randomUUID()) {
+  const at = Math.max(nextAt, performance.now()); nextAt = at + interval;
+  if (at > performance.now()) await setTimeout(at - performance.now());
+  const result = await fetch(origin + route, { method: "POST", headers: { Authorization: `Bearer ${who.token}`, "Content-Type": "application/json", "Idempotency-Key": key, ...(high ? signedHeaders(who, body, route) : {}) }, body: JSON.stringify(body) });
   return { status: result.status, body: await result.json() };
+}
+const postEvent = (route, who, input) => {
+  const eventId = randomUUID();
+  return postHttp(route, who, { ...input, eventId }, false, eventId);
+};
+const insertFixtureRow = async (table, row) => Number((await db.query(`INSERT INTO ${table} SET ?`, [row]))[0].insertId);
+async function goodsReceiptDraft(f, purchaser) {
+  const now = Date.now(), code = `SR-${randomUUID().slice(0, 12)}`, date = app.services.require("time").fileDate();
+  const [[currency]] = await db.query("SELECT name,decimal_places FROM currencies WHERE code='HKD'");
+  const [[sku]] = await db.query("SELECT sku_code,sku_name FROM item_skus WHERE id=?", [skuId]);
+  const [[uom]] = await db.query("SELECT u.id,uom.code FROM item_sku_uoms u JOIN item_uoms uom ON uom.id=u.uom_id WHERE u.sku_id=? AND u.uom_id=?", [skuId, uomId]);
+  const supplierId = await insertFixtureRow("suppliers", { supplier_code: code, supplier_code_key: code.toLowerCase(),
+    supplier_name: code, supplier_name_key: code.toLowerCase(), default_currency_code: "HKD", status: "active", created_at: now, updated_at: now });
+  const yearMonth = date.slice(0, 7).replace("-", "");
+  const [[sequence]] = await db.query("SELECT COALESCE(MAX(sequence_no),0)+1 AS next FROM purchase_orders WHERE document_year_month=?", [yearMonth]);
+  const poId = await insertFixtureRow("purchase_orders", { po_number: `PO-${yearMonth}-${String(sequence.next).padStart(6, "0")}`,
+    document_year_month: yearMonth, sequence_no: sequence.next, supplier_id: supplierId, supplier_code_snapshot: code, supplier_name_snapshot: code,
+    currency_code: "HKD", currency_name_snapshot: currency.name, currency_decimal_places_snapshot: currency.decimal_places,
+    order_date: date, buyer_id: purchaser.id, buyer_label: "Synthetic buyer", total_amount: "1", subtotal_amount: "1",
+    has_outstanding: 1, created_at: now, updated_at: now, created_by: purchaser.id, created_by_label: "Synthetic buyer",
+    updated_by: purchaser.id, updated_by_label: "Synthetic buyer" });
+  const lineId = await insertFixtureRow("purchase_order_lines", { purchase_order_id: poId, line_number: 1, sku_id: skuId,
+    sku_code_snapshot: sku.sku_code, sku_name_snapshot: sku.sku_name, tracking_policy_snapshot: "none", inventory_tracked_snapshot: 1,
+    base_uom_id: uomId, base_uom_code_snapshot: uom.code, purchase_sku_uom_id: uom.id, purchase_uom_code_snapshot: uom.code,
+    uom_to_base_factor_snapshot: 1, ordered_quantity: "1", ordered_base_quantity: 1, unit_price: "1", line_amount: "1",
+    has_outstanding: 1, created_at: now, updated_at: now });
+  await db.execute("UPDATE purchase_orders SET status='CONFIRMED',confirmed_at=? WHERE id=?", [now, poId]);
+  const made = await postEvent("/api/v1/goods-receipts/create", purchaser, { purchaseOrderId: poId, businessReceiptDate: date });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const { id, version } = made.body.data;
+  const lines = [{ purchaseOrderLineId: lineId, details: [{ inputUomId: uomId, receivedQuantity: "1",
+    warehouseId: f.warehouseId, binId: f.bins[0], stockStatus: "AVAILABLE" }] }];
+  return { id, poId, submit: () => postEvent(`/api/v1/goods-receipts/${id}/confirm`, purchaser,
+    { version, businessReceiptDate: date, lines }) };
+}
+async function shipmentDraft(f, shipper) {
+  const now = Date.now(), code = `SF-${randomUUID().slice(0, 12)}`, date = app.services.require("time").fileDate();
+  const customerId = await insertFixtureRow("customers", { customer_code: code, customer_code_key: code.toLowerCase(),
+    legal_name: code, legal_name_key: code.toLowerCase(), default_currency_code: "HKD", status: "active", created_at: now, updated_at: now });
+  const addressId = await insertFixtureRow("customer_addresses", { customer_id: customerId, label: "Synthetic",
+    address_line1: "Synthetic only", created_at: now, updated_at: now });
+  await insertFixtureRow("customer_address_purposes", { address_id: addressId, customer_id: customerId, purpose_code: "shipping",
+    is_default: 1, created_at: now, updated_at: now });
+  const [[warehouseRow]] = await db.query("SELECT warehouse_code,warehouse_name FROM inventory_warehouses WHERE id=?", [f.warehouseId]);
+  const [[sku]] = await db.query("SELECT sku_code,sku_name FROM item_skus WHERE id=?", [skuId]);
+  const [[uom]] = await db.query("SELECT u.id,uom.code FROM item_sku_uoms u JOIN item_uoms uom ON uom.id=u.uom_id WHERE u.sku_id=? AND u.uom_id=?", [skuId, uomId]);
+  const orderId = await insertFixtureRow("sales_orders", { sales_order_number: code, status: "CANCELLED", source_type: "MANUAL",
+    customer_id: customerId, customer_code_snapshot: code, customer_name_snapshot: code, currency_code: "HKD", fulfillment_warehouse_id: f.warehouseId,
+    warehouse_code_snapshot: warehouseRow.warehouse_code, warehouse_name_snapshot: warehouseRow.warehouse_name, order_date: date,
+    total_amount: "12", line_count: 1, created_at: now, updated_at: now, last_business_updated_at: now });
+  const lineId = await insertFixtureRow("sales_order_lines", { sales_order_id: orderId, line_no: 1, sku_id: skuId, sku_uom_id: uom.id,
+    item_name_snapshot: sku.sku_name, sku_code_snapshot: sku.sku_code, sku_name_snapshot: sku.sku_name, uom_code_snapshot: uom.code,
+    uom_name_snapshot: "Each", to_base_factor_snapshot: 1, tracking_policy_snapshot: "none", ordered_quantity: "12",
+    ordered_base_quantity: 12, unit_selling_price: "1", price_source: "MANUAL", line_amount: "12", cancelled_base_quantity: 12, created_at: now, updated_at: now });
+  // Seed the same confirmed Sales Reservation and durable ownership used by the dedicated Fulfillment fixture.
+  const event = randomUUID(), owner = { source_module: "SALES", source_document_type: "SALES_ORDER", source_document_id: String(orderId),
+    source_event_id: event, request_hash: "a".repeat(64), actor_label: shipper.role, created_at: now };
+  const root = await insertFixtureRow("inventory_operation_requests", { ...owner, command_type: "SALES_BATCH_RESERVE" });
+  const child = await insertFixtureRow("inventory_operation_requests", { ...owner, command_type: "SALES_LINE_RESERVE", source_line_id: String(lineId) });
+  const reservationId = await insertFixtureRow("inventory_reservations", { create_operation_id: child, warehouse_id: f.warehouseId, sku_id: skuId,
+    original_quantity: 12, outstanding_quantity: 12, purpose: "SALE", status: "ACTIVE", created_at: now, updated_at: now });
+  await insertFixtureRow("sales_order_line_reservations", { sales_order_line_id: lineId, inventory_reservation_id: reservationId,
+    inventory_operation_id: root, source_event_id: event, original_base_quantity: 12, outstanding_base_quantity: 12,
+    status: "ACTIVE", inventory_version: 1, created_at: now, updated_at: now });
+  await db.execute("UPDATE inventory_stock_controls SET reserved_quantity=12 WHERE warehouse_id=? AND sku_id=?", [f.warehouseId, skuId]);
+  await db.execute("UPDATE sales_orders SET status='CONFIRMED' WHERE id=?", [orderId]);
+  await db.execute("UPDATE sales_order_lines SET cancelled_base_quantity=0,reserved_outstanding_base_quantity=12 WHERE id=?", [lineId]);
+
+  async function send(route, data, status) {
+    const result = await postEvent(route, shipper, data);
+    assert.equal(result.status, status, JSON.stringify(result.body));
+    return result.body.data;
+  }
+  const created = await send("/api/v1/fulfillments/create", { salesOrderId: orderId, salesOrderVersion: 1,
+    lines: [{ salesOrderLineId: lineId, plannedBaseQuantity: "12" }] }, 201);
+  const fulfillmentLineId = Number(created.fulfillment.lines[0].id), route = `/api/v1/fulfillments/${created.outcome.id}`;
+  const stock = await balances(f);
+  const allocations = stock.map((row, i) => ({ inventoryReservationId: reservationId, inventoryBalanceId: Number(row.id),
+    balanceVersion: Number(row.version), baseQuantity: i === 0 ? "10" : "2" }));
+  const allocated = await send(`${route}/allocate`, { version: 1, lines: [{ fulfillmentLineId, overrideReason: "", allocations }] }, 200);
+  const legs = allocated.fulfillment.allocations.items;
+  assert.deepEqual(legs.map(row => Number(row.inventoryBalanceId)), allocations.map(row => row.inventoryBalanceId));
+  await send(`${route}/pick-confirm`, { version: 2, lines: [{ fulfillmentLineId, shortPickReason: "",
+    allocations: legs.map((row, i) => ({ fulfillmentAllocationId: Number(row.id), inventoryAllocationVersion: row.inventoryVersion,
+      pickedBaseQuantity: allocations[i].baseQuantity })) }] }, 200);
+  const draft = await send(`${route}/shipments/create`, { shippingAddressId: addressId, shippingAddressVersion: 1,
+    totalWeight: "1.25", weightUom: "KG" }, 201);
+  const { id, version } = draft.outcome;
+  return { id, reservationId, submit: eventId => postHttp(`/api/v1/shipments/${id}/confirm`, shipper, { eventId, version }, false, eventId) };
+}
+async function costState() {
+  return JSON.stringify([(await db.query("SELECT * FROM inventory_cost_pools WHERE sku_id=?", [skuId]))[0],
+    (await db.query("SELECT * FROM inventory_cost_entries WHERE sku_id=? ORDER BY id", [skuId]))[0]]);
+}
+async function receiptState({ id, poId }) {
+  return JSON.stringify([
+    (await db.query("SELECT * FROM goods_receipts WHERE id=?", [id]))[0],
+    (await db.query("SELECT * FROM goods_receipt_details WHERE goods_receipt_id=? ORDER BY id", [id]))[0],
+    (await db.query("SELECT * FROM purchase_orders WHERE id=?", [poId]))[0],
+    (await db.query("SELECT * FROM purchase_order_lines WHERE purchase_order_id=? ORDER BY id", [poId]))[0]
+  ]);
 }
 async function issueCommand(f) {
   const reservations = new InventoryReservationService(options());
@@ -349,7 +471,27 @@ async function writerBoundary(kind, variants = [false, true]) {
   }
 }
 
-integrationTest("ST041-S01 valid real HTTP Receipt rejects COUNTING/READY locked destination with no effects", async () => { await writerBoundary("receipt"); });
+integrationTest("ST041-S01 valid real HTTP Receipt rejects COUNTING/READY locked destination with no effects", async () => {
+  const purchaser = await actor(["purchasing.view", "receiving.operation"]);
+  for (const frozen of [false, true]) {
+    const w = await makeWriter("receipt"), control = await makeWriter("receipt");
+    assert.ok((await native(control.operation, control.input)).operationId);
+    const unlocked = await makeWriter("receipt"), accepted = await goodsReceiptDraft(unlocked.f, purchaser), candidate = await goodsReceiptDraft(w.f, purchaser);
+    await rejected(() => httpWriter(unlocked), "INVENTORY_COST_SOURCE_MISSING", true);
+    const received = await accepted.submit();
+    assert.equal(received.status, 200, JSON.stringify(received.body));
+    assert.equal(received.body.data.status, "CONFIRMED");
+    await lockWriter(w, frozen);
+    const before = await receiptState(candidate), beforeCosts = await costState();
+    await rejected(() => native(w.operation, w.input), w.code);
+    await rejected(() => httpWriter(w), "INVENTORY_COST_SOURCE_MISSING", true);
+    await rejected(candidate.submit, w.code, true);
+    assert.equal(await receiptState(candidate), before);
+    assert.equal(await costState(), beforeCosts);
+    observations.push({ kind: "writerBoundary", writer: "receipt", phase: frozen ? "READY_TO_POST" : "COUNTING",
+      nativeAndRealHttp: true, unlockedControls: true, code: w.code });
+  }
+});
 integrationTest("ST041-S02 ordinary/Receiving/Customer Return native aliases keep fixed authority and caller rollback", async () => {
   for (const frozen of [false, true]) for (const alias of ["postReceiptInTransaction", "postReceivingReceiptInTransaction", "postCustomerReturnReceiptInTransaction"]) {
     const w = await makeWriter("receipt"), control = await makeWriter("receipt"), who = alias === "postReceivingReceiptInTransaction" ? receiving : alias === "postCustomerReturnReceiptInTransaction" ? returning : operator;
@@ -362,12 +504,54 @@ integrationTest("ST041-S02 ordinary/Receiving/Customer Return native aliases kee
     await rejected(() => run(input(w.f))); observations.push({ kind: "realInternalAlias", alias, permission: who.permissions, frozen });
   }
 });
-integrationTest("ST041-S03 real HTTP Issue locks a later allocated Bucket and preserves entire Reservation", async () => { await writerBoundary("issue"); });
+integrationTest("ST041-S03 real HTTP Issue locks a later allocated Bucket and preserves entire Reservation", async () => {
+  const shipper = await actor(["fulfillment.view", "fulfillment.operation"]);
+  for (const frozen of [false, true]) {
+    const w = await makeWriter("issue"), control = await makeWriter("issue");
+    assert.ok((await native(control.operation, control.input)).operationId);
+    await rejected(() => httpWriter(control), "INVENTORY_COST_SOURCE_MISSING", true);
+    await lockWriter(w, frozen);
+    await rejected(() => native(w.operation, w.input), w.code);
+    await rejected(() => httpWriter(w), "INVENTORY_COST_SOURCE_MISSING", true);
+
+    const open = await shipmentDraft(await fixture(), shipper), shipment = await fixture(), locked = await shipmentDraft(shipment, shipper);
+    const received = await open.submit(randomUUID());
+    assert.equal(received.status, 200, JSON.stringify(received.body));
+    assert.equal(received.body.data.outcome, "SHIPPED");
+    assert.equal(received.body.data.inventoryMovementIds.length, 2);
+    await counting(shipment, [shipment.bins[1]]);
+    if (frozen) await ready(shipment);
+    const previousCosts = await costState(), eventId = randomUUID(), rejections = [];
+    const stock = await balances(shipment);
+    const prototype = InventoryFulfillmentService.prototype, postIssue = prototype.postFulfillmentIssueBatchInTransaction;
+    prototype.postFulfillmentIssueBatchInTransaction = async function (tx, input, proof) {
+      try { return await postIssue.call(this, tx, input, proof); }
+      catch (error) {
+        if (input.source.eventId === eventId) {
+          const members = input.payload.lines.flatMap(line => line.reservations);
+          rejections.push({ code: error.code, reservations: members.map(row => Number(row.inventoryReservationId)),
+            balances: members.flatMap(row => row.allocations.map(allocation => Number(allocation.inventoryBalanceId))) });
+        }
+        throw error;
+      }
+    };
+    try { await rejected(() => locked.submit(eventId), "FULFILLMENT_STATE_CONFLICT", true); }
+    finally { prototype.postFulfillmentIssueBatchInTransaction = postIssue; }
+    assert.deepEqual(rejections, [{ code: w.code, reservations: [locked.reservationId], balances: stock.map(row => Number(row.id)) }]);
+    assert.equal(await costState(), previousCosts);
+    const [[terminal]] = await db.query("SELECT status, public_error_code FROM fulfillment_operation_requests WHERE event_id=?", [eventId]);
+    assert.deepEqual(terminal, { status: "FAILED", public_error_code: "FULFILLMENT_STATE_CONFLICT" });
+    const [[retained]] = await db.query("SELECT status FROM shipments WHERE id=?", [locked.id]);
+    assert.equal(retained.status, "DRAFT");
+    observations.push({ kind: "writerBoundary", writer: "issue", phase: frozen ? "READY_TO_POST" : "COUNTING",
+      nativeAndRealHttp: true, unlockedControls: true, code: rejections[0].code });
+  }
+});
 integrationTest("ST041-S04 ordinary and Fulfillment Issue entrypoints reach the same lock with distinct fixed callers", async () => {
   for (const frozen of [false, true]) for (const method of ["postIssue", "postIssueInTransaction", "postFulfillmentIssueInTransaction"]) {
     const w = await makeWriter("issue"), control = await makeWriter("issue");
     const adapt = input => method !== "postFulfillmentIssueInTransaction" ? input : { actor: { userId: fulfillment.id, serviceName: "", claimedRoles: [fulfillment.role], claimedPermissions: fulfillment.permissions }, source: { documentId: randomUUID(), lineId: "1", eventId: randomUUID() }, correlationId: input.correlationId, payload: input.payload };
-    const run = input => { const body=adapt(input);return method === "postIssue" ? native("writer:postIssue", body) : db.withTransaction(tx => new InventoryPostingService(options())[method](tx, body),method==="postFulfillmentIssueInTransaction"?{eventAdmissionId:body.source.eventId}:{}); };
+    const run = input => { const body=adapt(input);return method === "postIssue" ? native("writer:postIssue", body) : db.context.storage.run({}, () => db.withTransaction(tx => new InventoryPostingService(options())[method](tx, body),method==="postFulfillmentIssueInTransaction"?{eventAdmissionId:body.source.eventId}:{})); };
     assert.ok((await run(control.input)).operationId); await lockWriter(w, frozen); await rejected(() => run(w.input));
     observations.push({ kind: "realInternalAlias", method, permission: method === "postFulfillmentIssueInTransaction" ? "fulfillment.operation" : "inventory.operation", frozen });
   }
