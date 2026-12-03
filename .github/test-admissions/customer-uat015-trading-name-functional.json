@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "decision": "Sam's 2026-11-24 extension of ordinary functional test admission until production go-live, recorded in AGENTS.md (e42addf99052906081004fe13c1daefe2645e308). PM e9f1e312 and 59c2d4d0 authorize this narrow UAT-015 correction and its three functional variants. Non-author review and trusted CI administrator registration apply to the exact candidate.",
+  "purpose": "Protect FR-021 and UAT-015: a shared trading name requires confirmation and permits creation, while an existing customer code or legal name still prevents creation.",
+  "data": "One synthetic customer summary and one new customer form per variant. Existing mocked client services; no database or new fixture file.",
+  "concurrency": "Sequential actions per variant with the existing client functional runner and worker configuration.",
+  "repetitions": "One per variant in each existing client functional CI run; three variants.",
+  "thresholds": "Trading-name match: zero create calls before confirmation and exactly one after confirmation. Code and legal-name matches: no confirmation action and zero create calls.",
+  "trigger": "Existing routine client functional checks on admitted PRs and daily main CI. Workflow, shard, coverage, and capacity routing unchanged.",
+  "cost": "All five tests in the focused file took 77 ms locally. Estimated incremental CI time under 2 seconds; no new job or runner allocation.",
+  "files": [
+    {
+      "path": "client/src/pages/customers/CustomerCreatePage.vue",
+      "mode": "100644",
+      "blob": "7f42b41053e0a249f324327395c28ee1cf35866e",
+      "kind": "support"
+    },
+    {
+      "path": "client/test/pages/customers/create.test.js",
+      "mode": "100644",
+      "blob": "7666e58fa9ebe2b685b6ed03a1e59636b7037650",
+      "kind": "functional",
+      "cases": [
+        "saves a Draft after confirming a trading name match",
+        "keeps a code match blocking customer creation",
+        "keeps a legalName match blocking customer creation"
+      ]
+    }
+  ]
+}
