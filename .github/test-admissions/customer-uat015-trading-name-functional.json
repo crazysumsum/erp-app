@@ -10,6 +10,12 @@
   "cost": "All five tests in the focused file took 77 ms locally. Estimated incremental CI time under 2 seconds; no new job or runner allocation.",
   "files": [
     {
+      "path": "client/src/pages/customers/CustomerCreatePage.vue",
+      "mode": "100644",
+      "blob": "7f42b41053e0a249f324327395c28ee1cf35866e",
+      "kind": "support"
+    },
+    {
       "path": "client/test/pages/customers/create.test.js",
       "mode": "100644",
       "blob": "7666e58fa9ebe2b685b6ed03a1e59636b7037650",
