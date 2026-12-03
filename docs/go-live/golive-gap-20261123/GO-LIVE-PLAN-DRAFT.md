@@ -85,6 +85,7 @@ UAT 後的合併（Claude TL 的建議，待 CI 管理員確認）：
   - 財務主管：財務的全部 ＋ `ap.invoice.price.override`（應付改價只給此角色；只有一位財務時，可把兩個角色配給同一帳號）
   - 庫存主管：`inventory.view inventory.mgmt inventory.adjust inventory.operation purchasing.view`
   - 不配給任何角色：`inventory.fefo.override`、`customer.bank.view`、`customer.bank.mgmt`、`sales.import`（要用訂單 CSV 匯入時另行決定）。
+  - 持 `customer.mgmt` 的角色須同時持 `business_master.view`（唯讀，供客戶建檔頁選幣別；TL 12-03 判定，上線後改用 Customer 專用幣別查詢）。正式表中只有 system-admin 持 `customer.mgmt`，它已有 `business_master.view`。
   - 配置完成後，所有帳號重新登入一次（S-04：改角色或權限會撤銷持有人的登入）。
 - 投產決定（F-09 TC-136）：最終候選版本確定後，由 PM 彙整 CI、驗收證據及未結 P0／P1，交 Sam 決定 GO 或 NO-GO。
 - 穩定性（11-27 審計）：上線前修 S-01、S-02、S-03(a)，都不改表。另外加三個 event 索引（S-03(b)，Sam 11-27「批准加索引」）：sales_audit_logs(event_id)、sales_order_status_history(event_id)、inventory_operation_requests(source_event_id)。其餘 S-04 至 S-18 上線後處理，S-14 及 S-16 優先。
