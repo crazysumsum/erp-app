@@ -79,3 +79,10 @@ export function normalizeBarcode(rawBarcode, barcodeType) {
 
   return trimmed;
 }
+
+/** 條碼搜尋不知道類型，純數字按 GTIN 去除分隔符，其他值保留內部條碼格式。 */
+export function normalizeBarcodeForLookup(rawBarcode) {
+  const trimmed = String(rawBarcode ?? "").trim();
+  const digitsOnly = trimmed.replace(/[ -]/g, "");
+  return /^\d+$/.test(digitsOnly) ? digitsOnly : trimmed;
+}

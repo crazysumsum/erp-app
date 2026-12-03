@@ -10,6 +10,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { parse } from "csv-parse/sync";
 import test from "node:test";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
@@ -162,13 +163,13 @@ async function seedFixture(db) {
       );
       return skuUom.insertId;
     },
-    async seedBarcode(skuId, skuUomId, { barcode, isPrimary = 1 } = {}) {
+    async seedBarcode(skuId, skuUomId, { barcode, barcodeType = "internal", isPrimary = 1 } = {}) {
       const code = barcode ?? `IT-BC-${randomUUID().slice(0, 8)}`;
       await db.execute(
         `INSERT INTO item_sku_barcodes
            (sku_id, sku_uom_id, barcode, normalized_barcode, barcode_type, is_primary, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'internal', ?, ?, ?)`,
-        [skuId, skuUomId, code, code, isPrimary, nowMs, nowMs]
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [skuId, skuUomId, code, code, barcodeType, isPrimary, nowMs, nowMs]
       );
       return code;
     },
@@ -188,16 +189,16 @@ async function seedFixture(db) {
   };
 }
 
-async function withViewer(t, application) {
+async function withViewer(t, application, permissionNames = ["item.view"]) {
   const db = application.services.require("mysqldatabase");
   const issueToken = tokenIssuer(application);
-  const role = await seedRole(db, { permissionNames: ["item.view"] });
+  const role = await seedRole(db, { permissionNames });
   const actor = await seedUser(db, {
     username: `it-item-read-${randomUUID().slice(0, 8)}`,
     password: "unused-password!",
     roleId: role.roleId
   });
-  const token = await issueToken(actor.userId, { roles: [role.roleName], permissions: ["item.view"] });
+  const token = await issueToken(actor.userId, { roles: [role.roleName], permissions: permissionNames });
 
   t.after(async () => {
     await cleanupUser(db, actor.userId);
@@ -618,6 +619,46 @@ test("GET /skus：exact barcode 命中都排第一", { skip }, async (t) => {
   assert.equal(body.data.total, 2);
   assert.equal(body.data.items[0].id, barcodeSkuId, "條碼完全相符要排第一");
   assert.equal(body.data.items[1].id, containsSkuId);
+});
+
+test("商品及 SKU 列表與 SKU 匯出可按非主要內部條碼或含空格 GTIN 查找", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token } = await withViewer(t, application, ["item.view", "item.mgmt"]);
+  const fixture = await seedFixture(db);
+  t.after(async () => {
+    await fixture.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const itemId = await fixture.seedItem({ status: "active" });
+  const skuCode = `BC-TEST-${randomUUID().slice(0, 8)}`;
+  const skuId = await fixture.seedSku(itemId, { skuCode });
+  const skuUomId = await fixture.seedSkuUom(skuId);
+  const internalBarcode = `INT-UAT-${randomUUID().slice(0, 8)}`;
+  await fixture.seedBarcode(skuId, skuUomId, { barcode: internalBarcode, isPrimary: 0 });
+  await fixture.seedBarcode(skuId, skuUomId, { barcode: "9501234567891", barcodeType: "ean13" });
+
+  const { url } = await application.start();
+  for (const term of ["9501 2345 67891", internalBarcode]) {
+    const query = `q=${encodeURIComponent(term)}&categoryId=${fixture.categoryId}`;
+    const items = await get(`${url}/api/v1/items?${query}`, token);
+    assert.equal(items.status, 200, JSON.stringify(items.body));
+    assert.equal(items.body.data.total, 1, `Item 列表應找到 ${term}`);
+    assert.deepEqual(items.body.data.items.map(({ id }) => id), [itemId]);
+
+    const skus = await get(`${url}/api/v1/skus?${query}`, token);
+    assert.equal(skus.status, 200, JSON.stringify(skus.body));
+    assert.equal(skus.body.data.total, 1, `SKU 列表應找到 ${term}`);
+    assert.deepEqual(skus.body.data.items.map(({ id }) => id), [skuId]);
+
+    const csv = await fetch(`${url}/api/v1/item-exports/skus?${query}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const content = await csv.text();
+    assert.equal(csv.status, 200, content);
+    const records = parse(content, { bom: true, columns: true });
+    assert.deepEqual(records.map((row) => row.skuCode), [skuCode], `SKU 匯出應找到 ${term}`);
+  }
 });
 
 test("GET /skus：itemId／status／purchasable／sellable 篩選", { skip }, async (t) => {

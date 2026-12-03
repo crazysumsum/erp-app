@@ -53,7 +53,7 @@ import {
 } from "./itemErrors.js";
 import { ITEM_LIST_SORT_FIELDS, ITEM_PRICE_CURRENCY, ITEM_PRICE_TAX_BASIS } from "./itemConstants.js";
 import { assertSkuActivatable, normalizeAndValidateSkuCode } from "./itemValidation.js";
-import { normalizeBarcode } from "./barcodeValidation.js";
+import { normalizeBarcode, normalizeBarcodeForLookup } from "./barcodeValidation.js";
 import { sanitizeCsvCell } from "./csvSafety.js";
 import { computeVariantSignature, typedValueToCanonicalString } from "./variantSignature.js";
 import { ItemAuditLogService } from "./ItemAuditLogService.js";
@@ -68,13 +68,6 @@ function isDuplicateEntry(error) {
  * UserAdminService.js 開頭對同一件事的說明。 */
 function escapeLikeTerm(value) {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
-/** GTIN 正規化的第一步（見 barcodeValidation.js）：條碼搜尋容忍使用者輸入帶
- * 空格或連字號，不要求先自己清乾淨才搜得到。這裡不做完整 GTIN 驗證——搜尋
- * 本來就該對錯字寬容，不是在重新驗證條碼合不合法。 */
-function stripBarcodeSeparators(value) {
-  return value.replace(/[ -]/g, "");
 }
 
 const ITEM_SORT_COLUMNS = Object.freeze({
@@ -2285,7 +2278,7 @@ export class ItemAdminService {
     const term = String(q ?? "").trim();
     if (term) {
       const escaped = escapeLikeTerm(term);
-      const barcodeDigits = stripBarcodeSeparators(term);
+      const normalizedBarcode = normalizeBarcodeForLookup(term);
       conditions.push(
         `(i.name LIKE ? OR EXISTS (
            SELECT 1 FROM item_skus es
@@ -2296,7 +2289,7 @@ export class ItemAdminService {
               ))
          ))`
       );
-      params.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`, barcodeDigits);
+      params.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`, normalizedBarcode);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -2740,14 +2733,14 @@ export class ItemAdminService {
 
     if (term) {
       const escaped = escapeLikeTerm(term);
-      const barcodeDigits = stripBarcodeSeparators(term);
+      const normalizedBarcode = normalizeBarcodeForLookup(term);
 
       conditions.push(
         `(s.sku_code = ? OR EXISTS (
            SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode = ?
          ) OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
       );
-      params.push(term, barcodeDigits, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
+      params.push(term, normalizedBarcode, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
 
       rankExpression = `CASE
         WHEN s.sku_code = ? THEN 0
@@ -2755,7 +2748,7 @@ export class ItemAdminService {
         WHEN s.sku_code LIKE ? THEN 1
         ELSE 2
       END`;
-      rankParams.push(term, barcodeDigits, `${escaped}%`);
+      rankParams.push(term, normalizedBarcode, `${escaped}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -2860,13 +2853,13 @@ export class ItemAdminService {
     const term = String(q ?? "").trim();
     if (term) {
       const escaped = escapeLikeTerm(term);
-      const barcodeDigits = stripBarcodeSeparators(term);
+      const normalizedBarcode = normalizeBarcodeForLookup(term);
       conditions.push(
         `(s.sku_code = ? OR EXISTS (
            SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode = ?
          ) OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
       );
-      params.push(term, barcodeDigits, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
+      params.push(term, normalizedBarcode, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
