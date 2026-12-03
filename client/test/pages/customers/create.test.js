@@ -47,6 +47,35 @@ describe("pages/customers/CustomerCreatePage.vue", () => {
     expect(customerService.create).toHaveBeenCalledWith(expect.objectContaining({ customerCode: "CUS-041", legalName: "Evergreen Customer", defaultCurrencyCode: "HKD", activate: false }));
     expect(body.text()).toContain("CUS-041"); expect(body.text()).toContain("草稿");
   });
+  it("saves a Draft after confirming a trading name match", async () => {
+    const { body } = await mountPage(); await fillRequired(body);
+    await input(body, "交易名稱（選填）").setValue("Evergreen");
+    customerService.checkDuplicates.mockResolvedValue({
+      code: [], legalName: [], tradingName: [{ id: 7, code: "CUS-007", legalName: "Evergreen Trading Ltd" }]
+    });
+    customerService.create.mockResolvedValue({ customer: { id: 41, code: "CUS-041", status: "draft" } });
+
+    await body.find('button[aria-label="儲存 Draft"]').trigger("click"); await flushPromises();
+    expect(body.text()).toContain("Evergreen Trading Ltd");
+    expect(customerService.create).not.toHaveBeenCalled();
+    await body.findAll("button").find((button) => button.text() === "確認不是重複，仍要建立").trigger("click");
+    await flushPromises();
+
+    expect(customerService.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tradingName: "Evergreen", activate: false }));
+    expect(body.text()).toContain("客戶 CUS-041 已建立");
+  });
+  it.each(["code", "legalName"])("keeps a %s match blocking customer creation", async (field) => {
+    const { body } = await mountPage(); await fillRequired(body);
+    customerService.checkDuplicates.mockResolvedValue({
+      code: [], legalName: [], tradingName: [], [field]: [{ id: 7, code: "CUS-007", legalName: "Evergreen Trading Ltd" }]
+    });
+
+    await body.find('button[aria-label="儲存 Draft"]').trigger("click"); await flushPromises();
+
+    expect(body.find('[role="alert"]').text()).toContain("找到可能重複的客戶");
+    expect(body.text()).not.toContain("確認不是重複，仍要建立");
+    expect(customerService.create).not.toHaveBeenCalled();
+  });
   it("asks for an approver only after the server requires activation approval", async () => {
     customerService.create.mockRejectedValueOnce(Object.assign(new Error("需要審批人"), { code: "APPROVER_REQUIRED" })).mockResolvedValueOnce({ customer: { id: 41, code: "CUS-041", status: "pending_approval" } });
     const { body } = await mountPage(); await fillRequired(body);
