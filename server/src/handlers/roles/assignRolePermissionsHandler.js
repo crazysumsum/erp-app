@@ -51,6 +51,7 @@ export class AssignRolePermissionsHandler extends BaseRequestHandler {
     super(services);
     this.roleAdmin = new RoleAdminService({
       database: services.require("mysqldatabase"),
+      tokenRevocation: services.require("tokenRevocation"),
       logger: services.require("logging").logger,
       time: services.require("time")
     });

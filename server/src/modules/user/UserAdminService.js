@@ -1,3 +1,4 @@
+import { changeAssignments } from "../authorization/changeAssignments.js";
 import { ApplicationError } from "../../framework/errors/ApplicationError.js";
 import { AuditLogService } from "../audit/AuditLogService.js";
 import {
@@ -485,7 +486,7 @@ export class UserAdminService {
     requestId,
     ip
   }) {
-    return this.database.withTransaction(async (connection) => {
+    return changeAssignments(this.database, this.tokenRevocation, "user_roles", async (connection) => {
       const actor = await assertActorFresh(connection, {
         actorId,
         claimedRoles,
@@ -551,8 +552,8 @@ export class UserAdminService {
         ip
       });
 
-      return { id: Number(id), roles: nextRoleNames };
-    }, { isolationLevel: "SERIALIZABLE" });
+      return { result: { id: Number(id), roles: nextRoleNames }, subjects: sameIdSet(currentRoleIds, roleIds) ? [] : [id] };
+    });
   }
 
   /**

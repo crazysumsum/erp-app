@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Supplier UAT-030 follows TL 3821691a and the approved finance role assignment.",
+  "decision": "Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Supplier UAT-030 follows TL 3821691a and the approved finance role assignment. PM 6c591269, TL 6b7f7d44 and 61b62562: 依 TL 安全審核 S-04。",
   "purpose": "Check final administrator permissions, delegation, account and role changes, bootstrap and recovery, migrated business permissions, and finance bank access.",
   "data": "Existing synthetic accounts, roles, suppliers and disposable database fixtures. New examples use at most three users per scenario. BT-M6 uses two existing in-memory roles, one blank create, one blank rename and one valid create. It uses no database.",
   "concurrency": "Existing functional runner and browser worker counts. The three BT-M6 service calls are sequential in one existing worker.",
@@ -52,7 +52,7 @@
     {
       "path": "server/test/roleAdminService.test.js",
       "mode": "100644",
-      "blob": "92375886295c2bba192400b96226c09c4c325985",
+      "blob": "10eaac31772fbf42403d533705986afc12708751",
       "kind": "functional",
       "cases": [
         "a disabled system administrator's secondary role cannot receive a business permission",

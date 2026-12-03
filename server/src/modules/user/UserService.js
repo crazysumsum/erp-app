@@ -71,7 +71,7 @@ export class UserService {
    * 例外，因為它是這條路徑上最尋常的結果，而且呼叫端對每一種原因的處理方式
    * 完全相同（回同一句錯誤）。真正的例外（資料庫掛了、雜湊壞了）照樣往上丟。
    */
-  async authenticate(username, password) {
+  async authenticate(username, password, readVersion) {
     const row = await this.#findByUsername(username);
     const result = await this.#checkPassword(row, password);
 
@@ -79,7 +79,9 @@ export class UserService {
       return result;
     }
 
-    return { ok: true, user: await this.#loadUser(row) };
+    // Capture the session version before loading the claims that it protects.
+    const session = readVersion ? { version: await readVersion(String(row.id)) } : {};
+    return { ok: true, ...session, user: await this.#loadUser(row) };
   }
 
   /**

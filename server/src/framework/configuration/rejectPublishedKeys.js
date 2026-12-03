@@ -9,6 +9,9 @@ const publishedFingerprints = new Set([
   "9e3da1715da618f14085eee2e6a1aab5460390afc7066c907567f158fbbb2b92", // historical server/.env.example
   "f8d78e8c0fb4e5b79920aa683d719364b3e7be1290be0a668e0ad1f315c6a506", // server test environment and JWT fixtures
   "1fd4c27ad9a74bb80ed552a1ff12550c2e474d1f3d2f6e2e3fb4d6c37ea9743d", // historical Supplier T51 rehearsal
+  "4785837ffd721def0a928526de8f42301d137a077b675a6c10719899fab652da", // CI related-browser job
+  "228d07ba6755606c8d0ec40791dc9bda296eb737241513e7e1cd17ecfa5215c3", // purchasing validation test
+  "6679797c0a11a55fef5c8d4ed06d0517ec1d373e40bca898580477ead492edbb", // historical configuration test
   // Decoded bytes of published bank encryption and lookup keys.
   "2af5e0495b7f11b9d90bc327ba78af9b9712dbbf0ab698d54b9128d037034c31",
   "6228cc72b2276c8b8780a15833f0e26d60109d83138edfeb28ef618b8d471b1a",

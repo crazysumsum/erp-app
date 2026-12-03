@@ -687,3 +687,59 @@ test("an actor holding neither user.mgmt nor role.mgmt cannot read GET /api/v1/r
   });
   assert.equal(listResponse.status, 403);
 });
+
+async function sessionChangeFixture(t, holderCount, permissionNames = ["ap.view"]) {
+  const application = await startApplication();
+  const db = application.services.require("mysqldatabase");
+  const password = "Integration-Test-S04!";
+  const actor = await seedUser(db, { username: randomUUID(), password, roleId: await systemAdminRoleId(db) });
+  const role = await seedRole(db, { permissionNames });
+  const holders = [];
+  t.after(async () => {
+    try {
+      for (const holder of holders) await cleanupUser(db, holder.userId);
+      await cleanupUser(db, actor.userId);
+      await role.cleanup();
+    } finally {
+      await application.shutdown("integration_test_complete");
+    }
+  });
+  for (let i = 0; i < holderCount; i++) {
+    holders.push(await seedUser(db, { username: randomUUID(), password, roleId: role.roleId }));
+  }
+  const device = await createTestDevice();
+  await seedApprovedDevice(db, { userId: actor.userId, device });
+  const { url } = await application.start();
+  const issue = tokenIssuer(application);
+  const admin = await issue(actor.userId, { roles: ["system-admin"], permissions: ADMIN_PERMISSIONS, did: device.deviceId });
+  async function change(path, fields) {
+    const request = await signedAuthed(device, admin, { path, body: { password, reason: "S-04 functional test", ...fields } });
+    const response = await fetch(url + path, request);
+    assert.equal(response.status, 200, JSON.stringify(await response.json()));
+  }
+  const token = (holder, permissions = permissionNames) => issue(holder.userId, { roles: [role.roleName], permissions });
+  const read = async bearer => (await fetch(url + "/api/v1/ap-invoices", { headers: { Authorization: "Bearer " + bearer } })).status;
+  return { db, role, holders, change, token, read };
+}
+
+test("S-04 user role assignment renews the target session", { skip }, async t => {
+  const { role, holders: [holder], change, token, read } = await sessionChangeFixture(t, 1);
+  const previous = await token(holder);
+  assert.equal(await read(previous), 200);
+  await change("/api/v1/users/" + holder.userId + "/roles/assign", { expectedRoleIds: [role.roleId], roleIds: [] });
+  assert.equal(await read(previous), 401);
+});
+
+test("S-04 role changes renew all member sessions", { skip }, async t => {
+  const { db, role, holders, change, token, read } = await sessionChangeFixture(t, 2, ["ap.view", "ar.view"]);
+  const original = await Promise.all(holders.map(holder => token(holder)));
+  for (const bearer of original) assert.equal(await read(bearer), 200);
+  const permissions = [await permissionId(db, "ap.view"), await permissionId(db, "ar.view")];
+  await change("/api/v1/roles/" + role.roleId + "/permissions/assign",
+    { expectedPermissionIds: permissions, permissionIds: permissions.slice(0, 1) });
+  for (const bearer of original) assert.equal(await read(bearer), 401);
+  const renewed = await token(holders[0], ["ap.view"]);
+  assert.equal(await read(renewed), 200);
+  await change("/api/v1/roles/" + role.roleId + "/delete", {});
+  assert.equal(await read(renewed), 401);
+});

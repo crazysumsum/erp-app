@@ -84,7 +84,16 @@ function createHandler(HandlerClass, { userService, ...overrides } = {}) {
   const handler = new HandlerClass(services);
 
   if (userService) {
-    handler.userService = userService;
+    if (HandlerClass === LoginHandler) {
+      handler.userService = {
+        async authenticate(username, password, readVersion) {
+          const result = await userService.authenticate(username, password);
+          return result.ok ? { ...result, version: await readVersion(String(result.user.id)) } : result;
+        }
+      };
+    } else {
+      handler.userService = userService;
+    }
   }
 
   return { handler, logger };
