@@ -196,4 +196,5 @@ UAT 後的合併（Claude TL 的建議，待 CI 管理員確認）：
 - **Customer 設定**：
   - `CUSTOMER_IMPORT_ROOT`：Customer CSV 匯入的私有目錄，須為絕對路徑，API／worker 可寫，並與 Supplier、Item 匯入及 Customer 附件分開。未設定時 Customer 匯入不可用（HTTP 503）。
   - Customer 四項銀行設定：須與對應的 `SUPPLIER_BANK_*` 一致（兩個 active ID 及兩個 key ring）；加密與查找使用不同的 key；實際值只經環境設定或 secret store 提供，不入 repo。
-  - 參考說明在分支 `codex/customer-sd01-env-example`（server/.env.example），尚未合併。
+  - 參考說明已在 main 的 `server/.env.example`（:90–99、:110–114，經 #449 合入）。原分支 `codex/customer-sd01-env-example` 不需再合併。
+- **期初應收（G1）**：正式入口是逐張登記，沒有 CSV 批次匯入。約 100 張未收舊發票要逐張輸入，並經財務簽認；須安排人手及時間（見切換指引）。
