@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "decision": "Sam 2026-11-24 extended ordinary functional testing through go-live (#395). PM bbad1e00 authorized the focused Item barcode regression for the UAT-001/007 P2 fix based on TL 4c3f6abe. Independent review and CI administrator registration are required.",
+  "purpose": "Prevent exact Item and SKU search and SKU export from missing a non-primary internal barcode containing separators. Preserve the existing formatted GTIN lookup.",
+  "data": "One synthetic Item, one SKU, one UOM mapping, one non-primary internal barcode and one EAN-13 barcode. One existing functional MySQL fixture and one synthetic actor. No real UAT rows or credentials.",
+  "concurrency": "One authenticated request at a time, using the existing test runner and shard settings.",
+  "repetitions": "Once per existing functional CI invocation. Two lookup terms across three read entry points, six requests in total.",
+  "thresholds": "Each term returns only the expected Item and SKU with matching identity, and SKU export contains exactly that SKU. Existing assertions and coverage floors apply.",
+  "trigger": "Existing functional server CI discovery. No workflow, capacity, runner, schedule or fixture scale changes.",
+  "cost": "One integration case using the existing app setup. No new job or environment. Incremental CI critical-path duration has not been measured.",
+  "files": [
+    {
+      "path": "server/test/integration/itemRead.integration.test.js",
+      "mode": "100644",
+      "blob": "953d7eccbccdd2b16573fc1cbd995474ff7a3084",
+      "kind": "functional",
+      "cases": [
+        "商品及 SKU 列表與 SKU 匯出可按非主要內部條碼或含空格 GTIN 查找"
+      ]
+    }
+  ]
+}

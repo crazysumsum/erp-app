@@ -17,6 +17,7 @@ import {
   uomConversionInvalid
 } from "./itemErrors.js";
 import { ITEM_LOOKUP_PURPOSES, ITEM_PRICE_CURRENCY, ITEM_PRICE_TAX_BASIS } from "./itemConstants.js";
+import { normalizeBarcodeForLookup } from "./barcodeValidation.js";
 
 const SKU_JOIN_ITEM_SELECT = `
   SELECT s.id, s.sku_code, s.sku_name, s.status AS sku_status, s.purchasable, s.sellable, s.inventory_tracked,
@@ -58,17 +59,6 @@ function saleUomProjection(row) {
   });
 }
 
-/** 掃描器輸入通常唔會夾埋話你聽係邊種 barcodeType，唔似寫入路徑（見
- * barcodeValidation.js 嘅 `normalizeBarcode()`）可以攞住 type 驗證兼正規
- * 化。呢度淨係做「搵嘢」，唔做寫入前嗰種嚴格驗證（唔合法嘅掃描結果應該
- * 「搵唔到」，唔應該拋一個 GTIN_INVALID 出嚟嚇親呼叫端）——數字就好似 GTIN
- * 咁樣剝走空格／連字號，其他就好似 internal 咁樣淨係 trim。 */
-function looseNormalizeBarcode(rawBarcode) {
-  const trimmed = String(rawBarcode ?? "").trim();
-  const digitsOnly = trimmed.replace(/[ -]/g, "");
-  return /^\d+$/.test(digitsOnly) ? digitsOnly : trimmed;
-}
-
 export class ItemLookupService {
   constructor({ database, logger, time } = {}) {
     if (!database) {
@@ -100,7 +90,7 @@ export class ItemLookupService {
   /** `normalized_barcode` 有 UNIQUE key，正常唔會撞到一個以上嘅 SKU——撞到
    * 即係資料事故，記 error 之後拋出嚟，唔可以任揀一筆當結果。 */
   async findByBarcode(barcode, options = {}) {
-    const normalized = looseNormalizeBarcode(barcode);
+    const normalized = normalizeBarcodeForLookup(barcode);
     const [rows] = await this.database.query(
       `${SKU_JOIN_ITEM_SELECT} JOIN item_sku_barcodes b ON b.sku_id = s.id WHERE b.normalized_barcode = ?`,
       [normalized]
@@ -211,7 +201,7 @@ export class ItemLookupService {
       conditions.push("(s.sku_code LIKE ? ESCAPE '!' OR s.sku_name LIKE ? ESCAPE '!' OR i.name LIKE ? ESCAPE '!')"); params.push(prefix, prefix, prefix);
     }
     if (barcode !== undefined) {
-      conditions.push("EXISTS (SELECT 1 FROM item_sku_barcodes b WHERE b.sku_id=s.id AND b.normalized_barcode=?)"); params.push(looseNormalizeBarcode(barcode));
+      conditions.push("EXISTS (SELECT 1 FROM item_sku_barcodes b WHERE b.sku_id=s.id AND b.normalized_barcode=?)"); params.push(normalizeBarcodeForLookup(barcode));
     }
     const where = `WHERE ${conditions.join(" AND ")}`;
     const [[count]] = await this.database.query(`SELECT COUNT(*) AS total FROM item_skus s JOIN items i ON i.id=s.item_id ${where}`, params);
