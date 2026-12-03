@@ -46,6 +46,9 @@ function assertDenied(variable, secret, overrides) {
 }
 
 test("production rejects published or constant JWT secrets and names only the setting", () => {
+  const browserJob = workflow.split(/^ {2}(?=\S)/m).find(job => job.startsWith("related-browser:\n"));
+  const browserJwt = browserJob.match(/^\s*JWT_SECRET: (\S+)$/m)[1];
+  assertDenied("JWT_SECRET", browserJwt, { NODE_ENV: "production", JWT_SECRET: browserJwt });
   for (const [mode, secret] of [["production", publicJwt], ["development", publicJwt], ["", publicJwt], ["staging", "x".repeat(48)]]) {
     assertDenied("JWT_SECRET", secret, { NODE_ENV: mode, JWT_SECRET: " " + secret + " " });
   }

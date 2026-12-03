@@ -4,6 +4,12 @@ import { describeMissingTable } from "../mysqldatabase/missingTableError.js";
 import { normalizeTokenRevocationConfig } from "./normalizeTokenRevocationConfig.js";
 
 const TABLE = "fr_token_versions";
+const BUMP_VERSION = `INSERT INTO ${TABLE} (subject, version, reason, updated_at)
+       VALUES (?, 1, ?, UNIX_TIMESTAMP())
+       ON DUPLICATE KEY UPDATE
+         version = version + 1,
+         reason = VALUES(reason),
+         updated_at = VALUES(updated_at)`;
 const SQL_FILE = "server/database/framework/jwt.sql";
 
 /**
@@ -151,16 +157,36 @@ export class TokenRevocationService extends BaseService {
     // version + 1 在資料庫裡算，不在這裡算：兩個實例同時撤銷同一個人時，各自
     // 讀到的舊值會是同一個，在應用層加一會讓其中一次撤銷被另一次蓋掉。交給
     // MySQL 做就是原子的，而且完全不牽涉任何一邊的時鐘。
-    await this.database.execute(
-      `INSERT INTO ${TABLE} (subject, version, reason, updated_at)
-       VALUES (?, 1, ?, UNIX_TIMESTAMP())
-       ON DUPLICATE KEY UPDATE
-         version = version + 1,
-         reason = VALUES(reason),
-         updated_at = VALUES(updated_at)`,
-      [key, String(reason).slice(0, 190)]
-    );
+    await this.database.execute(BUMP_VERSION, [key, String(reason).slice(0, 190)]);
+    return this.#publishVersion(key, reason);
+  }
 
+  async revokeInTransaction(connection, subjects, { reason }) {
+    // User IDs are unsigned integers; keep BIGINT strings intact when ordering locks.
+    const keys = [...new Set(subjects.map(String))].sort((a, b) => a.length - b.length || a.localeCompare(b));
+    for (const key of keys) {
+      await connection.execute(BUMP_VERSION, [key, reason]);
+    }
+  }
+
+  async publishCommitted(subjects, { reason }) {
+    for (const subject of subjects) {
+      try {
+        await this.#publishVersion(String(subject), reason);
+      } catch (error) {
+        // The database commit succeeded. The scheduled refresh also reads these versions.
+        try {
+          await this.logger.error("auth.revocation.publish_failed", "Committed version refresh failed", {
+            subject: String(subject), code: error.code
+          });
+        } catch {
+          // A logging failure cannot undo the commit either.
+        }
+      }
+    }
+  }
+
+  async #publishVersion(key, reason) {
     const version = await this.currentVersion(key);
 
     // 讀回來的值可能比這次寫的還新（別的實例也剛撤銷過）。那沒關係，也不該退

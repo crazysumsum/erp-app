@@ -130,6 +130,10 @@ function createFakeDatabase({
       return [{ affectedRows: 1 }];
     }
 
+    if (sql.includes("SELECT user_id FROM user_roles WHERE role_id")) {
+      return [[...state.users.keys()].filter(id => roleIdsOfUser(id).includes(params[0])).map(user_id => ({ user_id }))];
+    }
+
     if (sql.includes("SELECT 1 FROM user_roles holder")) {
       const [id, adminRole] = params;
       const held = [...state.users.keys()].some(userId =>
@@ -202,7 +206,7 @@ function collectingLogger() {
 
 function createService({ database, logger = collectingLogger() } = {}) {
   const time = createTestTime({ clock: () => new Date(NOW_MS) });
-  const service = new RoleAdminService({ database, logger, time });
+  const service = new RoleAdminService({ database, logger, time, tokenRevocation: { async revokeInTransaction() {}, async publishCommitted() {} } });
   return { service, logger };
 }
 
