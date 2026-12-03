@@ -198,3 +198,4 @@ UAT 後的合併（Claude TL 的建議，待 CI 管理員確認）：
   - Customer 四項銀行設定：須與對應的 `SUPPLIER_BANK_*` 一致（兩個 active ID 及兩個 key ring）；加密與查找使用不同的 key；實際值只經環境設定或 secret store 提供，不入 repo。
   - 參考說明已在 main 的 `server/.env.example`（:90–99、:110–114，經 #449 合入）。原分支 `codex/customer-sd01-env-example` 不需再合併。
 - **期初應收（G1）**：正式入口是逐張登記，沒有 CSV 批次匯入。約 100 張未收舊發票要逐張輸入，並經財務簽認；須安排人手及時間（見切換指引）。
+- **F-10（Sam 12-03 選 A）**：依 TL 安全審核 F-10 的本機部署清單處理；正式環境的資料庫帳號密碼及各項密鑰一律以新值建立。
