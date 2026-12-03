@@ -295,7 +295,7 @@ integrationTest("AP aging CSV matches the two filters and protects supplier name
   const other = await f.supplier();
   const invoice = await f.invoice(party, "100.0000", { due: -45 });
   await f.db.query("UPDATE ap_invoices SET supplier_name_snapshot = ? WHERE id = ?", ["@TEST(1,2)", invoice]);
-  await f.db.query("INSERT IGNORE INTO currencies (code, name, decimal_places, status, created_at, updated_at) VALUES ('XAP', 'AP synthetic FX', 2, 'ACTIVE', 1, 1)");
+  await f.db.query("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES ('XAP', 'AP synthetic FX', 2, 'ACTIVE', 1, 1, 1) ON DUPLICATE KEY UPDATE code = code");
   await f.invoice(party, "15.0000", { currency: "XAP" });
   await f.invoice(other, "325.0000");
   const exportCsv = (query, token) => fetch(f.url + "/api/v1/ap-aging/export" + query, {
