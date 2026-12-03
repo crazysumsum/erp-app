@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM assignment 4c398eff and recovery policy decision 16226007. Independent TL review 71897648 for source 107370edf3548b56be0c8faa2bf4ed0a1bd3b694. CI administrator precheck d6feb84d. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60.",
+  "decision": "PM assignment 4c398eff and recovery policy decision 16226007. Independent TL review 71897648 for source 107370edf3548b56be0c8faa2bf4ed0a1bd3b694. CI administrator precheck d6feb84d. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. PM 6c591269, TL 6b7f7d44 and 61b62562: 依 TL 安全審核 S-04。",
   "purpose": "Check effective permissions before account password reset and disable, including delegated recovery by system administrators and protection of system-admin targets by role.",
   "data": "Four functional cases using the existing in-memory directory and revocation fixtures. Each scenario uses two or three synthetic accounts. The positive case covers equal and strictly greater permission sets with separate fixtures.",
   "concurrency": "Serial calls in each case using the existing server test worker.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/userAdminService.test.js",
       "mode": "100644",
-      "blob": "b5deafe08d8218a107c8913c1144d3e197710cab",
+      "blob": "ca03af280ca9d9ddd2f47d73cd828c69d9fdf475",
       "kind": "functional",
       "cases": [
         "account administration checks all target permissions before changing credentials or status",

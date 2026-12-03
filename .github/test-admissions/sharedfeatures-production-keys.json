@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "PM assignment f11ea60e. Independent TL review 7854ccfc of product revision 3011abe02c1650ef4451cf784b4c6b6f6065d920. CI administrator precheck de5ef8a1 assigned the inputs to these receipts.",
+  "decision": "PM assignment f11ea60e. Independent TL review 7854ccfc of product revision 3011abe02c1650ef4451cf784b4c6b6f6065d920. CI administrator precheck de5ef8a1 assigned the inputs to these receipts. PM 60c1a07d and TL fe610fb4 approved one additional startup assertion.",
   "purpose": "Validate production key configuration at the API entry point and preserve explicit test and development behavior.",
-  "data": "Synthetic CLI environments, published fixture values and freshly generated keys. Twelve serial child processes across four cases stop before database access.",
+  "data": "Synthetic CLI environments, published fixture values and freshly generated keys. Thirteen serial child processes across four cases stop before database access.",
   "concurrency": "One child process at a time per test file. Existing functional workers and jobs.",
   "repetitions": "One execution per case in the existing server functional suite, with a 10-second timeout per child.",
   "thresholds": "Rejected key material stops startup with the setting name and generation instructions and is absent from diagnostics. Fresh keys and explicit nonproduction fixtures reach the subsequent configuration check.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/productionKeysStartup.test.js",
       "mode": "100644",
-      "blob": "d47ee59b1e62f85a0fca027c7295d28a19dc009a",
+      "blob": "a7a90353193e51ffc8c99b35159cf4446692a117",
       "kind": "functional",
       "cases": [
         "production rejects published or constant JWT secrets and names only the setting",

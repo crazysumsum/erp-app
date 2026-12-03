@@ -1,3 +1,4 @@
+import { changeAssignments } from "../authorization/changeAssignments.js";
 import { ApplicationError } from "../../framework/errors/ApplicationError.js";
 import { AuditLogService } from "../audit/AuditLogService.js";
 import {
@@ -14,10 +15,7 @@ import { assertActorFresh } from "../authorization/directoryLookups.js";
  * 角色的查詢、新增、修改、刪除、權限覆蓋；權限目錄查詢。
  * 設計說明見 docs/user_management/design_spec.md §3.1–§3.2、§1.4。
  *
- * 業務模組，不進 service container，依賴由呼叫端傳入——與 UserAdminService
- * 同一個理由。不需要 `tokenRevocation`：角色與權限的變更本來就要等 token
- * 過期或被撤銷才對一般業務端點生效（§1.5），這裡沒有「立即踢人下線」這件事
- * ——那是帳號層級的動作，屬於 UserAdminService。
+ * 變更權限或刪除角色時，與指派異動一起撤銷持有人的 session。
  */
 
 function notFound(id) {
@@ -77,7 +75,7 @@ function sameIdSet(a, b) {
 }
 
 export class RoleAdminService {
-  constructor({ database, logger, time } = {}) {
+  constructor({ database, logger, time, tokenRevocation } = {}) {
     if (!database || !logger || !time) {
       throw new TypeError("RoleAdminService requires database, logger and time");
     }
@@ -85,6 +83,7 @@ export class RoleAdminService {
     this.database = database;
     this.logger = logger;
     this.time = time;
+    this.tokenRevocation = tokenRevocation;
     this.auditLog = new AuditLogService({ database, logger, time });
   }
 
@@ -210,11 +209,12 @@ export class RoleAdminService {
    * CASCADE 直接做掉，而且管理員刪角色的意圖本來就是「這個角色不該再存在」。
    */
   async delete({ actorId, claimedRoles, claimedPermissions, id, reason, requestId, ip }) {
-    return this.database.withTransaction(async (connection) => {
+    return changeAssignments(this.database, this.tokenRevocation, "role_deleted", async (connection) => {
       const actor = await assertActorFresh(connection, { actorId, claimedRoles, claimedPermissions });
       const target = await this.#requireRole(connection, id);
       assertRoleNotProtected(target.name);
 
+      const subjects = await this.#holders(connection, id);
       await connection.execute("DELETE FROM roles WHERE id = ?", [id]);
 
       await this.auditLog.record(connection, {
@@ -229,7 +229,7 @@ export class RoleAdminService {
         ip
       });
 
-      return { id: Number(id) };
+      return { result: { id: Number(id) }, subjects };
     });
   }
 
@@ -245,7 +245,7 @@ export class RoleAdminService {
     requestId,
     ip
   }) {
-    return this.database.withTransaction(async (connection) => {
+    return changeAssignments(this.database, this.tokenRevocation, "role_permissions", async (connection) => {
       const actor = await assertActorFresh(connection, { actorId, claimedRoles, claimedPermissions });
       const target = await this.#requireRole(connection, id);
       assertRoleNotProtected(target.name);
@@ -286,6 +286,7 @@ export class RoleAdminService {
         delegationTargetIsActor: actor.roles.includes(target.name)
       });
 
+      const subjects = sameIdSet(currentPermissionIds, permissionIds) ? [] : await this.#holders(connection, id);
       await connection.execute("DELETE FROM role_permissions WHERE role_id = ?", [id]);
       for (const permissionId of permissionIds) {
         await connection.execute(
@@ -307,8 +308,8 @@ export class RoleAdminService {
         ip
       });
 
-      return { id: Number(id), permissions: nextPermissionNames };
-    }, { isolationLevel: "SERIALIZABLE" });
+      return { result: { id: Number(id), permissions: nextPermissionNames }, subjects };
+    });
   }
 
   /** 權限目錄，唯讀。 */
@@ -327,6 +328,11 @@ export class RoleAdminService {
   }
 
   // --- 內部 --------------------------------------------------------------
+
+  async #holders(connection, roleId) {
+    const [rows] = await connection.query("SELECT user_id FROM user_roles WHERE role_id = ? ORDER BY user_id FOR UPDATE", [roleId]);
+    return rows.map(row => row.user_id);
+  }
 
   async #requireRole(connection, id) {
     const [rows] = await connection.query(

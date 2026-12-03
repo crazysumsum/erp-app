@@ -88,6 +88,8 @@ export class RefreshTokenHandler extends BaseRequestHandler {
     const { claims, deviceBinding: binding } = req.auth;
     const subject = String(claims.sub);
 
+    const versionAtStart = await this.tokenRevocation.currentVersion(subject);
+
     // 重讀資料庫而不是把舊 claims 抄過去。findActiveById 只回傳 status 為
     // active 的人，所以停用的帳號在這裡就換不到新 token 了。
     //
@@ -118,7 +120,7 @@ export class RefreshTokenHandler extends BaseRequestHandler {
     //
     // 這裡不需要重新查一次設備狀態：版本號本身就是那個判準，而且比較就在讀到
     // 版本號的下一行，中間沒有任何 await，不會再開新的競態窗口。
-    if (claims.ver !== version) {
+    if (claims.ver !== versionAtStart || versionAtStart !== version) {
       this.writeLog("warn", "auth.token.version_stale", "Refresh token version no longer matches", {
         requestId: req.requestId || null,
         userId: Number(subject),

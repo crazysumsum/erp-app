@@ -264,6 +264,8 @@ function fakeTokenRevocation() {
   const revoked = [];
   return {
     revoked,
+    async revokeInTransaction() {},
+    async publishCommitted() {},
     revoke: async (subject, options) => {
       revoked.push({ subject, options });
     }

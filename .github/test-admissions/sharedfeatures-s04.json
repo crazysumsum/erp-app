@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "decision": "PM 6c591269, TL 6b7f7d44 and 61b62562: 依 TL 安全審核 S-04。 F-03／F-10: PM 60c1a07d, TL fe610fb4.",
+  "purpose": "Maintain S-04 functional coverage.",
+  "data": "Existing in-memory handler fixtures. The two MySQL examples are bound in ar-schema-permissions.",
+  "concurrency": "Existing functional workers.",
+  "repetitions": "Existing invocations.",
+  "thresholds": "Existing assertions and coverage floors.",
+  "trigger": "Existing server functional tests.",
+  "cost": "Existing handler cases use in-memory test doubles. No additional job.",
+  "files": [
+    {
+      "path": "server/test/authHandlers.test.js",
+      "mode": "100644",
+      "blob": "fc72412833603a62e8f8c65144cecd0bec42352f",
+      "kind": "functional",
+      "cases": [
+        "login issues a token carrying the roles and permissions claims"
+      ]
+    },
+    {
+      "path": "server/src/handlers/roles/assignRolePermissionsHandler.js",
+      "mode": "100644",
+      "blob": "6ee6f905334a1abe8ab504edc5d5a0697d763278",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/roles/deleteRoleHandler.js",
+      "mode": "100644",
+      "blob": "8fa2c3f8e7fc67b9383122098d5092ffe870c4e2",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/user/loginHandler.js",
+      "mode": "100644",
+      "blob": "544f6e4deb7f73bd1ec2730e37b18f046041f5bb",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/user/refreshTokenHandler.js",
+      "mode": "100644",
+      "blob": "1393cf14b1d882b6a612c380b46249a019f5d465",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/authorization/changeAssignments.js",
+      "mode": "100644",
+      "blob": "3ec4e9a131587baaeb8d66c1ea74b5b7cca22ec0",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/role/RoleAdminService.js",
+      "mode": "100644",
+      "blob": "a024abf3010f84eee3c6ce12fa6fa32b17fb2921",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/user/UserAdminService.js",
+      "mode": "100644",
+      "blob": "669521980c2be842dca8e440a6968624df4ffadd",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/user/UserService.js",
+      "mode": "100644",
+      "blob": "e56d67272839e128dd8687bf5ba42a490af2e4ac",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/services/tokenRevocation/TokenRevocationService.js",
+      "mode": "100644",
+      "blob": "897e82a4371f0bf632a3182e619906c7cc6cc15d",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/framework/configuration/rejectPublishedKeys.js",
+      "mode": "100644",
+      "blob": "fe7e37c3e8100d9b7ca1a64696cbe0d458528156",
+      "kind": "support"
+    }
+  ]
+}
