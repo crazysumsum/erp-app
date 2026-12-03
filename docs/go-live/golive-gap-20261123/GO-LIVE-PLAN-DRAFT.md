@@ -74,6 +74,18 @@ UAT 後的合併（Claude TL 的建議，待 CI 管理員確認）：
 - 角色名稱（TL 11-27 裁定，中文角色名修正一併上線）：部署前在目標庫執行 `SELECT id FROM roles WHERE name REGEXP '[[:cntrl:]]';`，結果須為空；若有，先改名再部署。
 - 主檔用語（11-27 UI/UX 方案 B）：上線前在貨幣主檔把 HKD 的名稱改為「港元」（代碼不變），其他預設主檔名稱也一併檢查是否為中文。
 - 權限收斂（F-09，合併後）：部署前後各執行一次 `docs/user_management/TASK-F-09.md` 裡的兩段唯讀 SELECT。一段盤點所有管理員帳號（含停用的）是否兼有業務角色，結果應為零列；另一段逐項核對管理員保留的 15 項權限。實際撤權由 F-09 migration 執行。
+- **角色及權限（TL 12-03 r2，依 499ec3f3 的 52 個權限）：** F-09 後業務權限全部要經角色介面配給業務角色；權限互不繼承，`*.mgmt` 不含 `*.view`，每個角色都要連查看權限一併勾選。正式環境按下表建立角色：
+  - system-admin：由 migration 決定，只有 15 個管理權限，不在角色介面加任何業務權限。
+  - 銷售：`sales.view sales.mgmt sales.operation customer.view item.view`
+  - 倉務：`fulfillment.view fulfillment.operation purchasing.view receiving.operation inventory.view inventory.operation item.view sales.view returns.view returns.customer.mgmt returns.supplier.mgmt`
+  - 倉務主管：倉務的全部 ＋ `receiving.expiry.override fulfillment.reverse`
+  - 採購：`purchasing.view purchasing.mgmt supplier.view item.view inventory.view`
+  - 採購主管：`purchasing.view purchasing.approval purchasing.settings supplier.view item.view`
+  - 財務：`ar.view ar.invoice.mgmt ar.receipt.mgmt ar.credit.mgmt ar.refund.mgmt ar.opening.mgmt ap.view ap.invoice.mgmt ap.payment.mgmt ap.credit.mgmt ap.refund.mgmt fulfillment.view customer.view sales.view business_master.view supplier.view purchasing.view supplier.bank.view supplier.bank.mgmt returns.view inventory.view`
+  - 財務主管：財務的全部 ＋ `ap.invoice.price.override`（應付改價只給此角色；只有一位財務時，可把兩個角色配給同一帳號）
+  - 庫存主管：`inventory.view inventory.mgmt inventory.adjust inventory.operation purchasing.view`
+  - 不配給任何角色：`inventory.fefo.override`、`customer.bank.view`、`customer.bank.mgmt`、`sales.import`（要用訂單 CSV 匯入時另行決定）。
+  - 配置完成後，所有帳號重新登入一次（S-04：改角色或權限會撤銷持有人的登入）。
 - 投產決定（F-09 TC-136）：最終候選版本確定後，由 PM 彙整 CI、驗收證據及未結 P0／P1，交 Sam 決定 GO 或 NO-GO。
 - 穩定性（11-27 審計）：上線前修 S-01、S-02、S-03(a)，都不改表。另外加三個 event 索引（S-03(b)，Sam 11-27「批准加索引」）：sales_audit_logs(event_id)、sales_order_status_history(event_id)、inventory_operation_requests(source_event_id)。其餘 S-04 至 S-18 上線後處理，S-14 及 S-16 優先。
 - 資料庫（請部署負責人核對，Claude TL 提出，未在正式環境條件下量度）：migration 會建立 trigger，MySQL 開啟 binlog 時須設 `log_bin_trust_function_creators` 或以有足夠權限的帳號執行；執行 migration 的管理帳號與應用程式帳號分開；MySQL 版本、字元集及定序與測試一致。
@@ -146,10 +158,10 @@ UAT 後的合併（Claude TL 的建議，待 CI 管理員確認）：
   - clamd 三項：客戶附件掃描用。
 - **共享儲存是硬性要求：** 必須掛整個 `server/storage`。程式內的 `storage/sales-imports` 及 `storage/uploads/tmp` 是寫死的相對路徑；如果只把各 `*_ROOT` 放上共享儲存，多機下銷售匯入會隨機失敗（已重現）。所有 app 主機的安裝路徑要相同。`server/logs` 也要放在持久目錄。
 - **回滾：** 只能回退程式，沒有 down migration。目前已有的 migration 都只是加表或加欄，舊版程式可以在新 schema 上運作；新增功能則會隨回滾消失。
-- **權限變更：**
-  - 寫入請求會即時以 `PERMISSION_STALE` 拒絕，用戶要重新登入。
-  - 讀取則最多約 15 分鐘才會失效。
-  - 要即時收回權限，就停用帳號（實測 0.2 秒生效）。
+- **權限變更（S-04 後）：**
+  - 改用戶角色、改角色權限或刪除角色後，持有人的登入在同一筆交易內撤銷，讀取和寫入一起失效，須重新登入。
+  - 單一實例即時生效；多實例下其他實例約 30 秒內生效。
+  - 停用帳號仍是即時收回的方式（實測 0.2 秒生效）。
 - **共享儲存上的檔案缺失：** 部分下載會回 500。運維遇到「檔案類操作回 500」時，先檢查共享儲存。
 - **時鐘：** 伺服器時鐘向前跳超過約 300 秒時（例如 VM 恢復、NTP 大幅校正），登入類 API 會 fail-closed 回 503，約 12 秒後恢復；跳 200 秒內不受影響。NTP 偏差須保持在 1 秒以內。
 - **未驗：** nginx 設定；客戶附件（演練環境沒有 clamd）。
