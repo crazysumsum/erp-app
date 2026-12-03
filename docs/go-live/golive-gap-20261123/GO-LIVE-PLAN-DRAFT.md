@@ -184,3 +184,16 @@ UAT 後的合併（Claude TL 的建議，待 CI 管理員確認）：
 - 驗收：唯讀交易重跑成本缺口查詢須 0 列；`fr_schema_migrations` 最後編號等於基準 SHA 的最大號。
 - 對正式上線的意義：正式環境從空庫部署，期初一律經期初匯入（成本必填），不會出現此問題；前提是期初不可用庫存調整代替。
 - UAT 時點（Sam 11-30）：「等所有代碼合併完成後再安排 UAT」。新驗收庫保持現狀，待上線前所有 PR（含 F-09）合併後一次以 `npm run migrate` 升級並重跑唯讀成本查詢；r7 總預演同期在獨立預演庫實跑；UAT 日期由 Sam 另定。
+
+## 12-03 範圍核對補記（部署清單）
+
+最終上線候選：main `c6e90e10`。以下來自 12-03 TL 範圍核對，部署時須逐項確認：
+
+- **期初順序（決定 B）**：正式環境先啟用成本（0130 已在 migration 內），再做期初匯入，期初單位成本必填；不可用庫存調整代替期初。
+- **成本啟用一次性初始化命令（SCOPE 5.1）**：未實作，正式環境不需要。按決定 B，正式環境從空庫部署，期初經匯入帶成本，不會有啟用前的無成本庫存。此項記為「不做」，不是缺口。
+- **網絡**：API 不直接對互聯網開放，遠端經 VPN 或 IP 白名單；`NODE_ENV=production`（已列於上方網絡一節）。
+- **只有一位管理員時的新設備**：用 `server/scripts/approveDevice.js` 核准，作為後備程序。
+- **Customer 設定**：
+  - `CUSTOMER_IMPORT_ROOT`：Customer CSV 匯入的私有目錄，須為絕對路徑，API／worker 可寫，並與 Supplier、Item 匯入及 Customer 附件分開。未設定時 Customer 匯入不可用（HTTP 503）。
+  - Customer 四項銀行設定：須與對應的 `SUPPLIER_BANK_*` 一致（兩個 active ID 及兩個 key ring）；加密與查找使用不同的 key；實際值只經環境設定或 secret store 提供，不入 repo。
+  - 參考說明在分支 `codex/customer-sd01-env-example`（server/.env.example），尚未合併。
