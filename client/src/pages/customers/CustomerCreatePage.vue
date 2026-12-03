@@ -15,17 +15,36 @@ import { useSessionStore } from "@/stores/session.js";
 const session = useSessionStore();
 const form = reactive({ customerCode: "", legalName: "", tradingName: "", defaultCurrencyCode: null, generalPhone: "", generalEmail: "", website: "", notes: "" });
 const currencies = ref([]); const dirty = ref(false); const submitting = ref(false); const error = ref(""); const created = ref(null); const approverRequired = ref(false); const approverUserId = ref(null); const approvers = ref([]);
+const tradingNameWarning = ref(null);
+let formRevision = 0;
 const valid = computed(() => form.customerCode.trim() && form.legalName.trim() && (!approverRequired.value || approverUserId.value));
-watch(form, () => { dirty.value = true; }, { deep: true });
+watch(form, () => {
+  dirty.value = true;
+  tradingNameWarning.value = null;
+  formRevision += 1;
+}, { flush: "sync" });
 onBeforeRouteLeave(() => !dirty.value || window.confirm("有未儲存的變更，確定要離開這一頁嗎？"));
 function payload(activate) { return { customerCode: form.customerCode.trim(), legalName: form.legalName.trim(), tradingName: form.tradingName.trim(), defaultCurrencyCode: form.defaultCurrencyCode, generalPhone: form.generalPhone.trim(), generalEmail: form.generalEmail.trim(), website: form.website.trim(), notes: form.notes.trim(), activate, ...(approverRequired.value ? { approverUserId: approverUserId.value } : {}) }; }
 async function loadCurrencies() { try { const result = await businessMasterService.currencyList({ page: 1, rowsPerPage: 100, status: "ACTIVE", sortBy: "code" }); currencies.value = result.rows.map((item) => ({ label: `${item.code} — ${item.name}`, value: item.code })); } catch (loadError) { notifyError(loadError.message || "載入貨幣失敗"); } }
-async function submit(activate) {
+async function submit(activate, warningConfirmed = false) {
   if (submitting.value || !valid.value) return;
+  tradingNameWarning.value = null;
+  const revision = formRevision;
   submitting.value = true; error.value = "";
   try {
-    const duplicates = await customerService.checkDuplicates(payload(false));
-    if ([...(duplicates.code ?? []), ...(duplicates.legalName ?? []), ...(duplicates.tradingName ?? [])].length) { error.value = "找到可能重複的客戶，請先確認資料。"; return; }
+    if (!warningConfirmed) {
+      const duplicates = await customerService.checkDuplicates(payload(false));
+      if (revision !== formRevision) return;
+
+      if (duplicates.code?.length || duplicates.legalName?.length) {
+        error.value = "找到可能重複的客戶，請先確認資料。";
+        return;
+      }
+      if (duplicates.tradingName?.length) {
+        tradingNameWarning.value = { activate, matches: duplicates.tradingName };
+        return;
+      }
+    }
     created.value = (await customerService.create(payload(activate))).customer; dirty.value = false; notifySuccess(`客戶 ${created.value.code} 已儲存`);
   } catch (submitError) {
     if (activate && submitError.code === "APPROVER_REQUIRED") {
@@ -56,6 +75,13 @@ onMounted(loadCurrencies);
         <div class="col-12"><q-input v-model="form.notes" label="備註（選填）" type="textarea" outlined dense maxlength="2000" autogrow /></div>
         <div v-if="approverRequired" class="col-12 col-md-6"><q-select v-model="approverUserId" :options="approvers.map((user) => ({ label: `${user.displayName} (${user.username})`, value: user.id }))" emit-value map-options label="審批人 *" outlined dense /></div>
       </div>
+      <q-banner v-if="tradingNameWarning" class="bg-amber-1 q-mt-md" rounded>
+        <div role="status">以下客戶使用相同交易名稱。請核對法定名稱及代碼。</div>
+        <ul class="q-my-sm">
+          <li v-for="match in tradingNameWarning.matches" :key="match.id">{{ match.code }} — {{ match.legalName }}</li>
+        </ul>
+        <q-btn outline color="primary" type="button" label="確認不是重複，仍要建立" :disable="!valid || submitting" @click="tradingNameWarning && submit(tradingNameWarning.activate, true)" />
+      </q-banner>
       <div class="row q-gutter-sm q-mt-lg">
         <q-btn color="secondary" label="儲存 Draft" aria-label="儲存 Draft" :loading="submitting" :disable="!form.customerCode.trim() || !form.legalName.trim()" @click="submit(false)" />
         <q-btn v-if="!approverRequired" color="primary" label="啟用或提交審批" aria-label="啟用或提交審批" :loading="submitting" :disable="!valid" @click="submit(true)" />
