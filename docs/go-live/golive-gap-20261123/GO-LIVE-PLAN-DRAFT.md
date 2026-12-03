@@ -48,7 +48,7 @@ UAT 後的合併（Claude TL 的建議，待 CI 管理員確認）：
 
 - **客戶預設帳單地址檢查（TL 12-03，UAT-053 發現）：** 發票確認時要讀客戶的預設帳單地址；沒有就回 409 `AR_BILLING_ADDRESS_REQUIRED`，草稿卡住，無法取號、收款和核銷。這與客戶是 active 還是 suspended 無關。客戶匯入完成後、開放開票前，在目標庫執行一次以下唯讀查詢，結果應為 0 行：
   `SELECT c.id,c.customer_code,c.status FROM customers c WHERE c.status IN ('active','suspended') AND NOT EXISTS (SELECT 1 FROM customer_addresses a JOIN customer_address_purposes p ON p.address_id=a.id AND p.customer_id=a.customer_id WHERE a.customer_id=c.id AND a.status='active' AND p.purpose_code='billing' AND p.is_default=1);`
-  有結果的客戶，由 Customer 管理員補一個 billing 預設地址（suspended 客戶也可補）。客戶匯入說明須標明 billing 用途必填。只有舊欠款、上線後不再交易的客戶不必補，因為期初應收登記不讀地址。
+  有結果的客戶，由 Customer 管理員補一個 billing 預設地址（suspended 客戶也可補）。客戶匯入 CSV 的 `addressPurposes` 欄須含 `billing*`（星號表示預設），例如 `billing*|shipping*`。只有舊欠款、上線後不再交易的客戶不必補，因為期初應收登記不讀地址。
 - **已知限制：期初應收不能系統列印。** 期初登記的發票沒有地址快照，列印會回 `AR_INVOICE_PRINT_SNAPSHOT_MISSING`。舊發票如需副本，請沿用原有系統或文件。
 
 退路（尚未定，須在總預演前寫明）：上線當日的放行條件；載入或對帳失敗時回到舊系統的做法，包括舊系統在簽認前保持可用、截數後已發生的單據如何補記。
