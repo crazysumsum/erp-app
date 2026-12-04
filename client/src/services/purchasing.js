@@ -6,7 +6,18 @@ const receiving = (path, params, signal) => httpClient.get(`/api/v1/receiving-lo
 const lookup = (kind, { signal, ...params } = {}) => httpClient.get(`/api/v1/purchasing-lookups/${kind}`, { params, signal }).then(({ items }) => items);
 
 export default {
-  lookupSuppliers(query) { return lookup("suppliers", query); },
+  async lookupSuppliers({ skuId, q, signal } = {}) {
+    if (skuId) {
+      try {
+        const { items } = await httpClient.get(`/api/v1/supplier-lookups/for-sku/${skuId}`, { params: { q, pageSize: 100 }, signal });
+        return items;
+      } catch (error) {
+        // A saved draft can still reference a SKU that has since become unavailable for purchase.
+        if (!["SKU_NOT_FOUND", "SKU_NOT_USABLE"].includes(error.code)) throw error;
+      }
+    }
+    return lookup("suppliers", { q, signal });
+  },
   getSupplierDefaults(id, { signal } = {}) { return httpClient.get(`/api/v1/purchasing-lookups/suppliers/${id}/defaults`, { signal }); },
   lookupSkus(query) { return lookup("skus", query); },
   lookupCurrencies(query) { return lookup("currencies", query); },

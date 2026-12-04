@@ -7,6 +7,7 @@ import { PurchasingAuditService } from "../../modules/purchasing/PurchasingAudit
 import { purchasingError } from "../../modules/purchasing/purchasingErrors.js";
 import { PurchasingOperationService } from "../../modules/purchasing/PurchasingOperationService.js";
 import { PurchasingSequenceService } from "../../modules/purchasing/PurchasingSequenceService.js";
+import { PurchasingSupplyProjectionService } from "../../modules/purchasing/PurchasingSupplyProjectionService.js";
 import { PURCHASE_ORDER_ID_PARAMS, validated } from "./purchasingSchemas.js";
 
 const ID = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
@@ -86,7 +87,8 @@ export function goodsReceiptService(services, logger) {
     auth: { sessionMaxAgeSeconds: jwt.sessionMaxAgeSeconds, clockToleranceSeconds: jwt.config.jwt.clockToleranceSeconds } });
   return new GoodsReceiptService({
     database, logger, time, config, sequences: new PurchasingSequenceService(), operations: new PurchasingOperationService(),
-    audit: new PurchasingAuditService({ auditDetailMaxBytes: config.auditDetailMaxBytes }), posting
+    audit: new PurchasingAuditService({ auditDetailMaxBytes: config.auditDetailMaxBytes }), posting,
+    supplyProjection: new PurchasingSupplyProjectionService({ database, logger, time })
   });
 }
 

@@ -41,6 +41,16 @@ function restoreView(view) {
   useAddress.value = view.useAddress; entryCurrency.value = view.entryCurrency;
 }
 const touched = new Set(), controllers = {};
+const pendingSku = ref(null);
+const supplierRankSku = computed(() => props.actor.canRankSuppliers
+  ? form.lines?.find(({ skuId }) => skuId) ?? pendingSku.value
+  : null);
+const supplierLabel = (row) => `${row.supplierCode} — ${row.displayName || row.supplierName}`;
+const supplierRankReasons = { exact_match: "搜尋完全相符", preferred: "首選供應商", recently_supplied: "最近曾供貨" };
+watch(() => supplierRankSku.value?.skuId, () => {
+  controllers.suppliers?.abort();
+  options.suppliers = [];
+});
 
 function toLine(line) {
   return { key: `line-${line.id}`, id: line.id, skuId: line.skuId, skuCode: line.skuCode, skuName: line.skuName, trackingPolicy: line.trackingPolicy, baseUomCode: line.baseUomCode,
@@ -48,6 +58,7 @@ function toLine(line) {
     zeroPriceReason: line.zeroPriceReason ?? "", expectedDeliveryDate: line.expectedDeliveryDate, lineNote: line.lineNote ?? "" };
 }
 function reset(document) {
+  pendingSku.value = null;
   Object.assign(form, { supplierId: document?.supplierId ?? null, orderingAddressId: document?.orderingAddressId ?? null, currencyCode: document?.currencyCode ?? "", paymentTermId: document?.paymentTermId ?? null,
     orderDate: document?.orderDate ?? today(), expectedDeliveryDate: document?.expectedDeliveryDate ?? null, defaultReceivingWarehouseId: document?.defaultReceivingWarehouseId ?? null,
     buyerId: document ? document.buyerId : props.actor.id, supplierReference: document?.supplierReference ?? "", notes: document?.notes ?? "", lines: (document?.lines ?? []).map(toLine) });
@@ -105,12 +116,12 @@ function nextSignal(kind) {
   controllers[kind] = new AbortController();
   return controllers[kind].signal;
 }
-async function search(kind, method, q, update) {
+async function search(kind, method, q, update, params = {}) {
   const signal = nextSignal(kind);
   lookupError.value = "";
   try {
-    const items = await purchasing[method]({ q, signal });
-    if (!signal.aborted) update(() => { options[kind] = items; });
+    const items = await purchasing[method]({ q, signal, ...params });
+    if (!signal.aborted) update(() => { if (!signal.aborted) options[kind] = items; });
   } catch (error) {
     if (!signal.aborted) { lookupError.value = error.message || "搜尋失敗，請重試"; update(() => {}); }
   }
@@ -244,7 +255,26 @@ async function submit() {
           <q-banner v-if="document?.currentMasterDifferences?.supplier?.status === 'blocked' && form.supplierId === document.supplierId"
             role="alert" class="bg-warning text-dark q-mb-md">此採購單的供應商已封鎖。請更換供應商並儲存草稿後再提交。</q-banner>
           <div class="row q-col-gutter-md">
-            <div class="col-12 col-md-6"><q-select :model-value="supplier" label="供應商 *" :options="options.suppliers" :option-label="row => `${row.supplierCode} — ${row.displayName || row.supplierName}`" use-input input-debounce="250" :rules="[required]" :error="!!fieldError('supplierId')" :error-message="fieldError('supplierId')" outlined dense @filter="(q, update) => search('suppliers', 'lookupSuppliers', q, update)" @update:model-value="chooseSupplier"><template #no-option><q-item><q-item-section>沒有符合條件的啟用供應商；請縮小搜尋。</q-item-section></q-item></template></q-select></div>
+            <div class="col-12 col-md-6">
+              <p v-if="supplierRankSku" id="po-supplier-ranking" class="text-caption q-mb-xs">
+                排序依第一個已選商品（{{ supplierRankSku.skuCode }}）
+              </p>
+              <q-select :model-value="supplier" label="供應商 *" :options="options.suppliers" :option-label="supplierLabel"
+                :aria-describedby="supplierRankSku ? 'po-supplier-ranking' : undefined"
+                use-input input-debounce="250" :rules="[required]" :error="!!fieldError('supplierId')" :error-message="fieldError('supplierId')"
+                outlined dense @filter="(q, update) => search('suppliers', 'lookupSuppliers', q, update, { skuId: supplierRankSku?.skuId })"
+                @update:model-value="chooseSupplier">
+                <template #option="{ itemProps, opt }">
+                  <q-item v-bind="itemProps">
+                    <q-item-section>
+                      <q-item-label>{{ supplierLabel(opt) }}</q-item-label>
+                      <q-item-label v-if="supplierRankReasons[opt.rankReason]" caption>{{ supplierRankReasons[opt.rankReason] }}</q-item-label>
+                    </q-item-section>
+                  </q-item>
+                </template>
+                <template #no-option><q-item><q-item-section>沒有符合條件的啟用供應商；請縮小搜尋。</q-item-section></q-item></template>
+              </q-select>
+            </div>
             <div class="col-12 col-md-3"><q-select :model-value="form.currencyCode || null" label="貨幣 *" :options="currencyOptions" option-value="code" :option-label="currencyLabel" emit-value map-options :rules="[required]" :error="!!fieldError('currencyCode')" :error-message="fieldError('currencyCode')" outlined dense @update:model-value="value => touch('currencyCode', value)" /></div>
             <div class="col-12 col-md-3"><q-select :model-value="form.paymentTermId" label="付款條款（選填）" :options="paymentTermOptions" option-value="id" :option-label="row => `${row.code} — ${row.name}`" emit-value map-options clearable :error="!!fieldError('paymentTermId')" :error-message="fieldError('paymentTermId')" outlined dense @update:model-value="value => touch('paymentTermId', value)" /></div>
             <div class="col-12 col-md-6">
@@ -260,7 +290,7 @@ async function submit() {
           <q-banner v-if="defaultCurrency && form.currencyCode !== defaultCurrency" class="bg-warning text-dark q-mb-md">貨幣與供應商預設（{{ defaultCurrency }}）不同。</q-banner>
           <q-banner v-if="form.lines.length && entryCurrency && form.currencyCode !== entryCurrency" class="bg-warning text-dark q-mb-md">貨幣已更改；單價不自動換算，請檢查每行單價。</q-banner>
         </section>
-        <PurchaseOrderLineEditor v-model="form.lines" :currency-code="form.currencyCode" :currency-places="places" :order-date="form.orderDate" :field-error="fieldError" />
+        <PurchaseOrderLineEditor v-model="form.lines" :currency-code="form.currencyCode" :currency-places="places" :order-date="form.orderDate" :field-error="fieldError" @sku-selected="pendingSku = $event" />
         <section aria-labelledby="po-notes-heading">
           <h2 id="po-notes-heading" class="text-h6 q-my-md">備註及參考</h2>
           <div class="row q-col-gutter-md">

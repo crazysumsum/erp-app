@@ -18,6 +18,8 @@ import { issuePurchaseReversalContext } from "../../src/modules/inventory/Invent
 import { PurchasingAuditService } from "../../src/modules/purchasing/PurchasingAuditService.js";
 import { readSupplierInvoiceSourcesInTransaction } from "../../src/modules/purchasing/readSupplierInvoiceSourcesInTransaction.js";
 import { PurchasingOperationService } from "../../src/modules/purchasing/PurchasingOperationService.js";
+import { PurchasingSupplyProjectionService, reconcileRecentPurchasingSupply } from "../../src/modules/purchasing/PurchasingSupplyProjectionService.js";
+import { SupplierRelationService } from "../../src/modules/supplier/SupplierRelationService.js";
 import { ReceiptReversalService } from "../../src/modules/purchasing/ReceiptReversalService.js";
 import { readPostedSupplierReturnQuantitiesInTransaction } from "../../src/modules/returns/readPostedSupplierReturnQuantitiesInTransaction.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
@@ -79,7 +81,7 @@ async function setup() {
       created_at: now, updated_at: now });
     const b1 = await bin(w1, "1"), b3 = await bin(w1, "3"), b2 = await bin(w2, "2");
     /** line A（SKU A，BOX×12，訂 2 BOX＝24）同 line B（SKU B，batch，訂 10 EA）；最後先改表頭狀態（line trigger）。 */
-    const order = async (status = "CONFIRMED", { minLifeB = null, supplierId = supplier, currencyCode = "HKD", paymentTerm = null } = {}) => {
+    const order = async (status = "CONFIRMED", { minLifeB = null, supplierId = supplier, currencyCode = "HKD", paymentTerm = null, supplierItemCode = "" } = {}) => {
       const [[{ next }]] = await db.query("SELECT COALESCE(MAX(sequence_no), 0) + 1 AS next FROM purchase_orders WHERE document_year_month = ?", [MONTH]);
       const [[vendor]] = await db.query("SELECT supplier_code, supplier_name FROM suppliers WHERE id = ?", [supplierId]);
       const [[currency]] = await db.query("SELECT name, decimal_places FROM currencies WHERE code = ?", [currencyCode]);
@@ -92,7 +94,8 @@ async function setup() {
       const line = (number, fields) => insert("purchase_order_lines", { purchase_order_id: id, line_number: number, inventory_tracked_snapshot: 1,
         base_uom_id: each, base_uom_code_snapshot: `E${tag}`, unit_price: "1.0000", line_amount: "1.0000", has_outstanding: 1, created_at: now, updated_at: now, ...fields });
       const lineA = await line(1, { sku_id: skuA, sku_code_snapshot: `GRC-${tag}-a`, sku_name_snapshot: "Confirm SKU a", tracking_policy_snapshot: "none",
-        purchase_sku_uom_id: boxA, purchase_uom_code_snapshot: `X${tag}`, uom_to_base_factor_snapshot: 12, ordered_quantity: "2", ordered_base_quantity: 24 });
+        purchase_sku_uom_id: boxA, purchase_uom_code_snapshot: `X${tag}`, supplier_item_code_snapshot: supplierItemCode,
+        uom_to_base_factor_snapshot: 12, ordered_quantity: "2", ordered_base_quantity: 24 });
       const lineB = await line(2, { sku_id: skuB, sku_code_snapshot: `GRC-${tag}-b`, sku_name_snapshot: "Confirm SKU b", tracking_policy_snapshot: "batch",
         purchase_sku_uom_id: eachB, purchase_uom_code_snapshot: `E${tag}`, uom_to_base_factor_snapshot: 1, ordered_quantity: "10", ordered_base_quantity: 10,
         minimum_receipt_life_days_snapshot: minLifeB });
@@ -888,4 +891,165 @@ integrationTest("收貨頁面選項：可收貨 PO（q 篩）、Active 倉、倉
     assert.ok(bins.includes(f.b1) && !bins.includes(f.b3) && !bins.includes(f.b2));
   } finally { await f.db.query("UPDATE inventory_bins SET status = 'ACTIVE' WHERE id = ?", [f.b3]); }
   assert.equal((await f.read("/api/v1/receiving-lookups/warehouses", f.viewer.token)).status, 403);
+});
+
+integrationTest("supply event per GR business line despite split physical details", async () => {
+  const f = await fixture(), order = await f.order(), id = await f.draft(order.id);
+  const lines = twoLines(f, order);
+  lines[1].details = [detail(f, { receivedQuantity: "5", lotNumber: "SUP-GR-LOT-A" }), detail(f, { receivedQuantity: "5", lotNumber: "SUP-GR-LOT-B" })];
+  const before = await countsFor(f);
+  const eventId = randomUUID();
+  const result = await f.confirm(id, 1, lines, { eventId });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const [events] = await f.db.query("SELECT event_id, source_line_id FROM supplier_supply_events WHERE source_type = 'goods_receipt' AND source_id = ? ORDER BY source_line_id", [id]);
+  assert.equal((await f.details(id)).length, 3);
+  assert.equal(events.length, 2);
+  assert.deepEqual(events.map(row => row.event_id), events.map(row => `goods_receipt:${id}:${row.source_line_id}`));
+  const replay = await f.confirm(id, 1, lines, { eventId });
+  assert.equal(replay.status, 200, JSON.stringify(replay.body));
+  assert.deepEqual(await countsFor(f), before.map(n => n + 2));
+});
+
+const projection = f => new PurchasingSupplyProjectionService({
+  database: f.db, logger: f.application.logger, time: f.application.services.require("time")
+});
+const countsFor = async f => {
+  const [[row]] = await f.db.query(`SELECT
+    (SELECT COUNT(*) FROM supplier_supply_events WHERE supplier_id=?) events,
+    (SELECT COUNT(*) FROM supplier_audit_logs WHERE supplier_id=? AND action='supplier_sku.supply') audits`, [f.supplier, f.supplier]);
+  return [Number(row.events), Number(row.audits)];
+};
+
+integrationTest("supply reconciliation recovers a previously failed projection after SKU retirement", async () => {
+  const f = await fixture(), order = await f.order(), id = await f.draft(order.id);
+  const original = SupplierRelationService.prototype.recordSupply;
+  const before = await countsFor(f);
+  const [moves, onHand] = await f.stock();
+  SupplierRelationService.prototype.recordSupply = async () => { throw Error("synthetic projection failure"); };
+  try {
+    const result = await f.confirm(id, 1, [twoLines(f, order)[0]]);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+  } finally { SupplierRelationService.prototype.recordSupply = original; }
+  assert.deepEqual(await f.stock(), [moves + 1, onHand + 12]);
+  assert.equal((await f.header(id)).status, "CONFIRMED");
+  const confirmedSince = Number((await f.header(id)).confirmed_at);
+  assert.deepEqual(await countsFor(f), before);
+  await f.db.query("UPDATE item_skus SET status='inactive', purchasable=0 WHERE id=?", [f.skuA]);
+  try {
+    const service = projection(f);
+    const pending = [];
+    const preview = await service.reconcile({ confirmedSince, onMissing: item => pending.push(item) });
+    assert.equal(preview.applied, 0);
+    assert.equal(pending.filter(item => item.sourceId === id).length, 1);
+    assert.deepEqual(await countsFor(f), before);
+    assert.equal((await service.reconcile({ apply: true, confirmedSince })).failed, 0);
+    assert.deepEqual(await countsFor(f), before.map(n => n + 1));
+    assert.equal((await service.reconcile({ apply: true, confirmedSince })).missing, 0);
+    assert.deepEqual(await countsFor(f), before.map(n => n + 1));
+    assert.deepEqual(await f.stock(), [moves + 1, onHand + 12]);
+    const [[row]] = await f.db.query(`SELECT s.status, s.purchasable, r.relationship_status
+      FROM item_skus s JOIN supplier_sku_refs r ON r.sku_id=s.id WHERE s.id=? AND r.supplier_id=?`, [f.skuA, f.supplier]);
+    assert.deepEqual([row.status, Number(row.purchasable), row.relationship_status], ["inactive", 0, "alternative"]);
+  } finally { await f.db.query("UPDATE item_skus SET status='active', purchasable=1 WHERE id=?", [f.skuA]); }
+});
+
+integrationTest("supply verifier refuses draft, mismatched source and forged payload without projection effects", async () => {
+  const f = await fixture(), order = await f.order("CONFIRMED", { supplierItemCode: "Historical code" }), id = await f.draft(order.id);
+  const before = await countsFor(f);
+  const service = projection(f);
+  const lines = [twoLines(f, order)[0]];
+  const updated = await f.send(`/api/v1/goods-receipts/${id}/update`, { body: {
+    eventId: randomUUID(), version: 1, businessReceiptDate: RECEIPT_DATE, lines
+  } });
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  const sourceLine = async () => (await f.db.query(
+    `SELECT gr_line.id, po_line.purchase_sku_uom_id, po_line.supplier_item_code_snapshot
+      FROM goods_receipt_lines gr_line JOIN purchase_order_lines po_line ON po_line.id=gr_line.purchase_order_line_id
+     WHERE gr_line.goods_receipt_id=?`, [id]))[0][0];
+  const sourceCommand = (line, suppliedAt) => ({ eventId: `goods_receipt:${id}:${line.id}`, sourceType: "goods_receipt", sourceId: id,
+    sourceLineId: Number(line.id), supplierId: f.supplier, skuId: f.skuA, purchaseSkuUomId: Number(line.purchase_sku_uom_id),
+    suppliedAt, supplierItemCode: line.supplier_item_code_snapshot });
+  const invalid = { publicCode: "SUPPLIER_SUPPLY_INVALID", statusCode: 409 };
+  await assert.rejects(service.relations.recordSupply(sourceCommand(await sourceLine(), Date.now())), invalid);
+  const original = SupplierRelationService.prototype.recordSupply;
+  SupplierRelationService.prototype.recordSupply = async () => { throw Error("synthetic projection failure"); };
+  try {
+    const posted = await f.confirm(id, 2, lines);
+    assert.equal(posted.status, 200, JSON.stringify(posted.body));
+  } finally { SupplierRelationService.prototype.recordSupply = original; }
+  const command = sourceCommand(await sourceLine(), Number((await f.header(id)).confirmed_at));
+  await assert.rejects(service.relations.recordSupply({ ...command, purchaseSkuUomId: command.purchaseSkuUomId + 111 }), invalid);
+  await assert.rejects(service.relations.recordSupply({ ...command, supplierItemCode: "Changed code" }), invalid);
+  await assert.rejects(service.relations.recordSupply({ ...command, sourceId: id + 1 }), invalid);
+  await assert.rejects(service.relations.recordSupply({ ...command, eventId: "other-event" }), invalid);
+  assert.deepEqual(await countsFor(f), before);
+  const both = await Promise.all([service.relations.recordSupply(command), service.relations.recordSupply(command)]);
+  assert.deepEqual(both.map(({ replayed }) => replayed).sort(), [false, true]);
+  await assert.rejects(service.relations.recordSupply({ ...command, suppliedAt: command.suppliedAt + 1 }), { publicCode: "IDEMPOTENCY_CONFLICT" });
+  assert.deepEqual(await countsFor(f), before.map(n => n + 1));
+});
+
+integrationTest("startup supply reconciliation uses the last 30 days and concurrent instances write one event and audit", { timeout: 10_000 }, async () => {
+  const f = await fixture(), order = await f.order(), id = await f.draft(order.id);
+  const before = await countsFor(f);
+  const original = SupplierRelationService.prototype.recordSupply;
+  SupplierRelationService.prototype.recordSupply = async () => { throw new Error("synthetic projection failure"); };
+  try {
+    const posted = await f.confirm(id, 1, [twoLines(f, order)[0]]);
+    assert.equal(posted.status, 200, JSON.stringify(posted.body));
+  } finally { SupplierRelationService.prototype.recordSupply = original; }
+  const confirmedAt = Number((await f.header(id)).confirmed_at);
+  const thirtyDays = 30 * 24 * 60 * 60 * 1000;
+  const logger = f.application.logger, database = f.db;
+  await reconcileRecentPurchasingSupply({ database, logger, time: { nowMs: () => confirmedAt + thirtyDays + 1 } });
+  assert.deepEqual(await countsFor(f), before);
+  const run = () => reconcileRecentPurchasingSupply({ database, logger, time: { nowMs: () => confirmedAt + thirtyDays } });
+  const lookup = SupplierRelationService.prototype.findRecordedSupplySources;
+  const bothRead = Promise.withResolvers();
+  let readers = 0, results;
+  SupplierRelationService.prototype.findRecordedSupplySources = async function (...args) {
+    const recorded = await lookup.apply(this, args);
+    if (args[0].sources.some(({ sourceId }) => sourceId === id)) {
+      assert.ok(!recorded.some(({ sourceId }) => sourceId === id));
+      readers += 1;
+      if (readers === 2) bothRead.resolve();
+      await bothRead.promise;
+    }
+    return recorded;
+  };
+  try { results = await Promise.all([run(), run()]); }
+  finally { SupplierRelationService.prototype.findRecordedSupplySources = lookup; }
+  assert.equal(readers, 2);
+  assert.deepEqual(results.map(({ applied, failed }) => [applied, failed]).sort(), [[0, 0], [1, 0]]);
+  assert.deepEqual(await countsFor(f), before.map(n => n + 1));
+});
+
+integrationTest("supply history stays fixed when the original receipt is fully reversed", async () => {
+  const f = await fixture(), order = await f.order(), id = await f.draft(order.id);
+  const posted = await f.confirm(id, 1, [twoLines(f, order)[0]]);
+  assert.equal(posted.status, 200, JSON.stringify(posted.body));
+  const [[source]] = await f.db.query("SELECT id FROM goods_receipt_details WHERE goods_receipt_id = ?", [id]);
+  const eventRows = async () => (await f.db.query("SELECT event_id, supplied_at FROM supplier_supply_events WHERE source_id = ?", [id]))[0];
+  const initialEvents = await eventRows(), initialCounts = await countsFor(f);
+  assert.equal(initialEvents.length, 1);
+  const [[initialRelation]] = await f.db.query("SELECT last_supplied_at FROM supplier_sku_refs WHERE supplier_id = ? AND sku_id = ?", [f.supplier, f.skuA]);
+  const password = `Synthetic-${randomUUID()}-A1!`;
+  const permissions = ["purchasing.view", "inventory.adjust"];
+  const actor = await f.person(`supply_reverse_${id}`, permissions, password), device = await createTestDevice();
+  const deviceRow = await f.insert("user_devices", { user_id: actor.id, device_id: device.deviceId, public_key: device.publicKeyDer,
+    status: "approved", requested_at: Date.now() });
+  f.cleanups.push(() => f.db.query("DELETE FROM user_devices WHERE id = ?", [deviceRow]));
+  const token = await actor.issue(permissions, { did: device.deviceId });
+  const path = `/api/v1/goods-receipts/${id}/reversals/create`;
+  const body = { eventId: randomUUID(), version: 2, reason: "確認供貨歷史保留", password,
+    details: [{ goodsReceiptDetailId: Number(source.id), baseQuantity: 12 }] };
+  const headers = await device.headers({ method: "POST", path, body: JSON.stringify(body), token });
+  const reversed = await f.send(path, { token, body, headers });
+  assert.equal(reversed.status, 200, JSON.stringify(reversed.body));
+  assert.equal((await f.header(id)).status, "REVERSED");
+  await projection(f).projectReceipt(id);
+  assert.deepEqual(await eventRows(), initialEvents);
+  assert.deepEqual(await countsFor(f), initialCounts);
+  const [[relation]] = await f.db.query("SELECT last_supplied_at FROM supplier_sku_refs WHERE supplier_id = ? AND sku_id = ?", [f.supplier, f.skuA]);
+  assert.deepEqual(relation, initialRelation);
 });

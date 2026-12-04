@@ -24,7 +24,8 @@ const live = (gen, handle) => (value) => { if (gen === generation) handle(value)
 const commands = { save: useCommandEvent(), submit: useCommandEvent(), generation: () => generation,
   saved: (result, gen) => live(gen, saved)(result), submitted: (result, gen) => live(gen, submitted)(result),
   failed: (failure, gen) => live(gen, (value) => notifyError(value.message || "操作失敗"))(failure) };
-const actor = computed(() => ({ id: session.user.id, label: session.user.displayName || session.user.username }));
+const actor = computed(() => ({ id: session.user.id, label: session.user.displayName || session.user.username,
+  canRankSuppliers: session.permissions.includes("supplier.view") }));
 const editable = computed(() => session.permissions.includes("purchasing.mgmt") && document.value?.allowedActions.includes("edit"));
 // Form 冇顯示（例如提交其實成功但回應丟失，GET 返嚟已經唔可以編輯；或者讀取失敗、冇權）時，未確定嘅原操作喺頁面顯示：
 // 當下有 view＋mgmt 就用原 action／目標／body 重試；冇權只顯示被擋。唔當目前狀態係原 event 嘅結果。

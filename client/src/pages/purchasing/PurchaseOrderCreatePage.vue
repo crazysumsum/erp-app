@@ -19,7 +19,8 @@ onBeforeUnmount(() => { generation += 1; });
 const commands = { save: useCommandEvent(), submit: useCommandEvent(), generation: () => generation,
   saved: (result, gen) => { if (gen === generation) saved(result); }, submitted: () => {},
   failed: (failure, gen) => { if (gen === generation) notifyError(failure.message || "儲存失敗"); } };
-const actor = computed(() => ({ id: session.user.id, label: session.user.displayName || session.user.username }));
+const actor = computed(() => ({ id: session.user.id, label: session.user.displayName || session.user.username,
+  canRankSuppliers: session.permissions.includes("supplier.view") }));
 async function saved(result) {
   notifySuccess(`採購單 ${result.number} 已儲存為草稿。`);
   result.warnings.forEach((warning) => notifyWarning(warningText(warning)));

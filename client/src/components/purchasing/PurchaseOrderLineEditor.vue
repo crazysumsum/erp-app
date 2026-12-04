@@ -8,7 +8,7 @@ const props = defineProps({
   modelValue: { type: Array, required: true }, currencyCode: { type: String, default: "" }, currencyPlaces: { type: Number, default: null },
   orderDate: { type: String, default: "" }, fieldError: { type: Function, default: () => "" }
 });
-const emit = defineEmits(["update:modelValue"]);
+const emit = defineEmits(["update:modelValue", "sku-selected"]);
 const TRACKING = { none: "不追蹤", batch: "批次", batch_expiry: "批次及到期日" };
 const MAX_LINES = 100;
 const skus = ref([]), selectedSku = ref(null), selectedUom = ref(null), barcode = ref(""), loading = ref(false), error = ref(""), message = ref("");
@@ -17,7 +17,10 @@ onBeforeUnmount(() => controller?.abort());
 
 const uomOption = (uom) => `${uom.uomCode} — ${uom.uomName}（1 = ${uom.toBaseFactor} ${selectedSku.value?.baseUomCode ?? ""}）`;
 const chosenUom = computed(() => selectedSku.value?.uoms.find((uom) => uom.skuUomId === selectedUom.value) ?? null);
-watch(selectedSku, (sku) => { selectedUom.value = (sku?.uoms.find((uom) => uom.isDefaultPurchase) ?? sku?.uoms.find((uom) => uom.isBase) ?? sku?.uoms[0])?.skuUomId ?? null; });
+watch(selectedSku, (sku) => {
+  selectedUom.value = (sku?.uoms.find((uom) => uom.isDefaultPurchase) ?? sku?.uoms.find((uom) => uom.isBase) ?? sku?.uoms[0])?.skuUomId ?? null;
+  emit("sku-selected", sku);
+});
 
 async function lookup(query, update) {
   controller?.abort();
