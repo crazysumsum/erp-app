@@ -37,7 +37,7 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft" }
     if (request.method() === "POST" && path === "/api/v1/customers/7/attachments/5/download-session") return ok({ token: "browser-attachment-session", expiresAt: Date.now() + 60_000 });
     if (request.method() === "GET" && path === "/api/v1/customers/7/attachments/5/preview") return route.fulfill({ status: request.headers()["x-customer-attachment-session"] === "browser-attachment-session" ? 200 : 403, headers: { "content-type": "image/png", "cache-control": "private, no-store", pragma: "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'", "access-control-allow-origin": "http://127.0.0.1:5204" }, body: Buffer.from("89504e470d0a1a0a0000000049454e44ae426082", "hex") });
     if (request.method() === "POST" && path === "/api/v1/customers/7/bank-accounts/9/reveal") return ok({ id: 9, accountNumber: "123456789001", revealedAt: Date.now(), expiresInSeconds: 30 });
-    if (request.method() === "GET" && path === "/api/v1/business-master/currencies") return ok({ items: [{ code: "HKD", name: "Hong Kong Dollar" }], total: 1 });
+    if (request.method() === "GET" && path === "/api/v1/customer-lookups/currencies") return ok({ items: [{ code: "HKD", name: "Hong Kong Dollar", decimalPlaces: 2, status: "ACTIVE", version: 1 }] });
     if (request.method() === "POST" && path === "/api/v1/customers/duplicates/check") return ok({ code: [], legalName: [], tradingName: [] });
     if (request.method() === "POST" && path === "/api/v1/customers/create") return ok({ customer: { ...customer, id: 41, code: body.customerCode, legalName: body.legalName, status: body.activate ? "active" : "draft" }, operation: { id: "op-41" } });
     if (request.method() === "POST" && path === "/api/v1/customers/7/addresses/create") { state.addresses.push({ id: 9, customerId: 7, ...body, status: "active", version: 1 }); return ok({ id: 9, customerId: 7, status: "active", version: 1, purposes: body.purposes }); }
@@ -112,9 +112,12 @@ test("@technical a manager creates a Draft through the visible form", async ({ p
   await page.goto("/customers/new");
   await page.getByLabel("客戶代碼 *").fill("CUS-041");
   await page.getByLabel("法定名稱 *").fill("New Customer");
+  await page.getByLabel("預設貨幣（選填）").click();
+  await page.getByRole("option", { name: "HKD — Hong Kong Dollar" }).click();
   await page.getByRole("button", { name: "儲存 Draft" }).click();
   await expect(page.getByText("客戶 CUS-041 已建立；狀態：草稿")).toBeVisible();
-  expect(calls.find((call) => call.path === "/api/v1/customers/create")?.body).toMatchObject({ customerCode: "CUS-041", legalName: "New Customer", activate: false });
+  expect(calls.find((call) => call.path === "/api/v1/customers/create")?.body).toMatchObject({ customerCode: "CUS-041", legalName: "New Customer", defaultCurrencyCode: "HKD", activate: false });
+  expect(calls.filter((call) => call.path === "/api/v1/customer-lookups/currencies")).toHaveLength(1);
   expect(problems).toEqual([]);
 });
 

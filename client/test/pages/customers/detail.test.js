@@ -5,7 +5,7 @@ import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { h } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/services/customer.js", () => ({ default: { getById: vi.fn(), completeness: vi.fn(), update: vi.fn() }, service: { name: "customer" } }));
+vi.mock("@/services/customer.js", () => ({ default: { getById: vi.fn(), completeness: vi.fn(), update: vi.fn(), withdrawApproval: vi.fn() }, service: { name: "customer" } }));
 vi.mock("@/framework/ui/notify.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
 import customerService from "@/services/customer.js";
@@ -61,5 +61,26 @@ describe("pages/customers/CustomerDetailPage.vue", () => {
     expect(body.text()).toContain("CUS-008 — Second Customer");
     expect(customerService.getById).toHaveBeenLastCalledWith(8);
     expect(customerService.completeness).toHaveBeenLastCalledWith(8);
+  });
+  it("lets only an eligible pending requester withdraw and reloads the Draft", async () => {
+    const pending = { ...CUSTOMER, status: "pending_approval", withdrawalRequest: { id: 12, version: 3 } };
+    const { body, wrapper } = await mountPage({ getById: async () => pending });
+    const withdraw = () => body.find('button[aria-label="撤回啟用審批"]');
+    expect(withdraw().exists()).toBe(true);
+
+    useSessionStore().user.permissions = ["customer.view"];
+    await flushPromises();
+    expect(withdraw().exists()).toBe(false);
+    useSessionStore().user.permissions = ["customer.view", "customer.mgmt"];
+    await flushPromises();
+    customerService.withdrawApproval.mockResolvedValue(undefined);
+    customerService.getById.mockResolvedValue(CUSTOMER);
+    await withdraw().trigger("click");
+    await flushPromises();
+
+    expect(customerService.withdrawApproval).toHaveBeenCalledExactlyOnceWith(7, { approvalRequestId: 12, version: 3 });
+    expect(body.text()).toContain("草稿");
+    expect(withdraw().exists()).toBe(false);
+    wrapper.unmount();
   });
 });

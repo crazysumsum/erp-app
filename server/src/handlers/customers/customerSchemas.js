@@ -156,7 +156,11 @@ export const CUSTOMER_DETAIL = Object.freeze({
     everActivatedAt: { type: ["integer", "null"], minimum: 0 }, createdAt: { type: "integer", minimum: 0 },
     createdBy: NULLABLE_ID, updatedBy: NULLABLE_ID,
     addresses: { type: "array", items: DETAIL_ADDRESS }, contacts: { type: "array", items: DETAIL_CONTACT },
-    identifiers: { type: "array", items: IDENTIFIER_RESPONSE }, credit: CREDIT_POLICY_RESPONSE
+    identifiers: { type: "array", items: IDENTIFIER_RESPONSE }, credit: CREDIT_POLICY_RESPONSE,
+    withdrawalRequest: {
+      type: "object", additionalProperties: false, required: ["id", "version"],
+      properties: { id: POSITIVE_SAFE_INTEGER, version: POSITIVE_SAFE_INTEGER }
+    }
   }
 });
 
