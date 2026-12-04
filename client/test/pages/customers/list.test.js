@@ -17,8 +17,8 @@ import { useSessionStore } from "@/stores/session.js";
 
 const ROW = { id: 7, code: "CUS-007", legalName: "Evergreen Customer", displayName: "Evergreen", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, status: "active", version: 2, updatedAt: 1_700_000_000_000 };
 
-async function mountPage({ permissions = ["customer.view", "customer.mgmt"], initialRoute = "/customers" } = {}) {
-  customerService.list.mockResolvedValue({ rows: [ROW], rowsNumber: 1 });
+async function mountPage({ permissions = ["customer.view", "customer.mgmt"], initialRoute = "/customers", total = 1 } = {}) {
+  customerService.list.mockResolvedValue({ rows: [ROW], rowsNumber: total });
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: page.path, component: CustomersPage }, { path: "/customers/new", component: { template: "<div>create</div>" } }, { path: "/customers/:id", component: { template: "<div>detail</div>" } }
   ] });
@@ -41,10 +41,16 @@ describe("pages/customers/CustomersPage.vue", () => {
     expect(body.find('a[href="/customers/7"]').exists()).toBe(true);
   });
 
-  it("keeps exact/prefix search, status and sorting in shareable URL state", async () => {
-    const { router } = await mountPage({ initialRoute: "/customers?page=2&q=evergreen&status=active&sortBy=legalName&descending=false" });
-    expect(customerService.list).toHaveBeenCalledWith(expect.objectContaining({ page: 2, filter: "evergreen", status: "active", sortBy: "legalName", descending: false }));
+  it("keeps exact/prefix search, status, sorting and page size in shareable URL state", async () => {
+    const { router, wrapper } = await mountPage({ initialRoute: "/customers?page=2&pageSize=10&q=evergreen&status=active&sortBy=legalName&descending=false", total: 20 });
+    expect(customerService.list).toHaveBeenCalledWith(expect.objectContaining({ page: 2, rowsPerPage: 10, filter: "evergreen", status: "active", sortBy: "legalName", descending: false }));
     expect(router.currentRoute.value.query.q).toBe("evergreen");
+    expect(router.currentRoute.value.query.pageSize).toBe("10");
+    wrapper.unmount();
+
+    const fallback = await mountPage({ initialRoute: "/customers?pageSize=17" });
+    expect(customerService.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, rowsPerPage: 20 }));
+    expect(fallback.router.currentRoute.value.query.pageSize).toBe("20");
   });
 
   it("exports exactly the visible search, status and sort without sensitive detail fields", async () => {

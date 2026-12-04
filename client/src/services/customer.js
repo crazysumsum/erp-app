@@ -17,6 +17,10 @@ export default {
     }).then(({ items, total }) => ({ rows: items, rowsNumber: total }));
   },
   getById(id, { signal } = {}) { return httpClient.get(`/api/v1/customers/${id}`, { signal }); },
+  auditLogs(id, { page, rowsPerPage, signal } = {}) {
+    return httpClient.get(`/api/v1/customers/${id}/audit-logs`, { params: { page, pageSize: rowsPerPage }, signal })
+      .then(({ items, total }) => ({ rows: items, rowsNumber: total }));
+  },
   currencyOptions({ signal } = {}) { return httpClient.get("/api/v1/customer-lookups/currencies", { signal }); },
   completeness(id, { signal } = {}) { return httpClient.get(`/api/v1/customers/${id}/completeness`, { signal }); },
   getOperation(operationId, { signal } = {}) { return httpClient.get(`/api/v1/customer-operations/${operationId}`, { signal }); },

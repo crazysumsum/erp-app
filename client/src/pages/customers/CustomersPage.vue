@@ -9,7 +9,7 @@ export const page = {
 </script>
 
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -32,9 +32,18 @@ const canManage = computed(() => can(session, { permissions: ["customer.mgmt"] }
 const initialQuery = route.query;
 const searchText = ref(typeof initialQuery.q === "string" ? initialQuery.q : "");
 const statusFilter = ref(typeof initialQuery.status === "string" ? initialQuery.status : null);
-const initialPagination = { page: Number(initialQuery.page) > 0 ? Number(initialQuery.page) : 1, rowsPerPage: appConfig.defaultPageSize, rowsNumber: 0, sortBy: ["code", "legalName", "accountManager", "status", "updatedAt"].includes(initialQuery.sortBy) ? initialQuery.sortBy : "updatedAt", descending: initialQuery.descending !== "false" };
-const currentRequest = ref({ page: initialPagination.page, sortBy: initialPagination.sortBy, descending: initialPagination.descending });
+const requestedPage = typeof initialQuery.page === "string" ? Number(initialQuery.page) : 1;
+const requestedPageSize = typeof initialQuery.pageSize === "string" ? Number(initialQuery.pageSize) : appConfig.defaultPageSize;
+const initialPagination = ref({
+  page: Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1,
+  rowsPerPage: appConfig.pageSizeOptions.includes(requestedPageSize) ? requestedPageSize : appConfig.defaultPageSize,
+  rowsNumber: 0,
+  sortBy: ["code", "legalName", "accountManager", "status", "updatedAt"].includes(initialQuery.sortBy) ? initialQuery.sortBy : "updatedAt",
+  descending: initialQuery.descending !== "false"
+});
+const currentRequest = shallowRef(initialPagination.value);
 const table = ref(null);
+const tableKey = ref(0);
 const exporting = ref(false);
 const columns = [
   { name: "code", label: "客戶代碼", field: "code", align: "left", sortable: true },
@@ -46,8 +55,20 @@ const columns = [
   { name: "actions", label: "", field: "id", align: "right" }
 ];
 
-function syncUrl() { router.replace({ query: { page: currentRequest.value.page, sortBy: currentRequest.value.sortBy, descending: String(currentRequest.value.descending), q: searchText.value || undefined, status: statusFilter.value || undefined } }); }
-function fetchCustomers(request) { currentRequest.value = { page: request.page, sortBy: request.sortBy, descending: request.descending }; syncUrl(); return customerService.list({ ...request, status: statusFilter.value }); }
+async function fetchCustomers(request) {
+  currentRequest.value = request;
+  const { page, rowsPerPage, sortBy, descending } = request;
+  const status = statusFilter.value;
+  void router.replace({ query: { page, pageSize: rowsPerPage, sortBy, descending: String(descending), q: searchText.value || undefined, status: status || undefined } });
+  const result = await customerService.list({ ...request, status });
+  const lastPage = Math.max(1, Math.ceil(result.rowsNumber / rowsPerPage));
+  // A row returned during a concurrent count change is still useful. Correct an empty, out-of-range page only.
+  if (currentRequest.value === request && result.rows.length === 0 && page > lastPage) {
+    initialPagination.value = { page: lastPage, rowsPerPage, sortBy, descending, rowsNumber: result.rowsNumber };
+    tableKey.value += 1;
+  }
+  return result;
+}
 function formatDate(value) { return new Date(value).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" }); }
 function downloadBlob(blob, filename) { const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url); }
 async function exportCustomers() {
@@ -83,7 +104,7 @@ watch(statusFilter, () => table.value?.reload());
       <q-select v-model="statusFilter" dense outlined emit-value map-options :options="statusOptions" label="狀態" style="width: 160px" />
     </div>
     <div class="q-px-md q-pb-md">
-      <DataTable ref="table" :fetch="fetchCustomers" :columns="columns" :filter="searchText" :initial-pagination="initialPagination" sticky-actions>
+      <DataTable :key="tableKey" ref="table" :fetch="fetchCustomers" :columns="columns" :filter="searchText" :initial-pagination="initialPagination" sticky-actions>
         <template #body-cell-legalName="{ value }"><EllipsisCell :text="value" max-width="240px" /></template>
         <template #body-cell-displayName="{ value }"><EllipsisCell :text="value || '—'" max-width="180px" /></template>
         <template #body-cell-status="{ value }"><q-td class="text-left"><q-badge :color="STATUS_COLOR[value]" :label="STATUS_LABEL[value] ?? value" /></q-td></template>
