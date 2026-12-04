@@ -29,7 +29,11 @@ async function mountPage() {
   }));
   customerService.checkDuplicates.mockResolvedValue({ code: [], legalName: [], tradingName: [] });
   customerApprovalService.eligibleApprovers.mockResolvedValue({ items: [{ id: 2, username: "checker", displayName: "Checker" }] });
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: page.path, component: CustomerCreatePage }, { path: "/customers", component: { template: "<div>customers</div>" } }] });
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: page.path, component: CustomerCreatePage },
+    { path: "/customers", component: { template: "<div>customers</div>" } },
+    { path: "/customers/:id", component: { template: "<div>customer detail</div>" } }
+  ] });
   await router.push(page.path); await router.isReady();
   useSessionStore().user = { id: 1, permissions: ["customer.mgmt"], roles: [] };
   wrapper = mount(Host, { global: { plugins: [Quasar, router] }, attachTo: document.body });
@@ -53,6 +57,10 @@ describe("pages/customers/CustomerCreatePage.vue", () => {
     await body.find('button[aria-label="儲存 Draft"]').trigger("click"); await flushPromises();
     expect(customerService.create).toHaveBeenCalledWith(expect.objectContaining({ customerCode: "CUS-041", legalName: "Evergreen Customer", defaultCurrencyCode: "HKD", activate: false }));
     expect(body.text()).toContain("CUS-041"); expect(body.text()).toContain("草稿");
+    expect(body.text()).toContain("補齊資料後啟用或提交審批");
+    expect(body.findAll("a").find((link) => link.text() === "查看客戶詳情")?.attributes("href")).toBe("/customers/41");
+    expect(body.find('button[aria-label="儲存 Draft"]').exists()).toBe(false);
+    expect(body.find('button[aria-label="啟用或提交審批"]').exists()).toBe(false);
   });
   it("loads Currency options for a Customer Manager without Business Master rights", async () => {
     await mountPage();
@@ -114,5 +122,9 @@ describe("pages/customers/CustomerCreatePage.vue", () => {
     approver.vm.$emit("update:modelValue", 2); await flushPromises();
     await body.find('button[aria-label="確認提交審批"]').trigger("click"); await flushPromises();
     expect(customerService.create).toHaveBeenLastCalledWith(expect.objectContaining({ activate: true, approverUserId: 2 }));
+    expect(body.text()).toContain("待審批");
+    expect(body.text()).toContain("可在客戶詳情查看審批進度");
+    expect(body.findAll("a").find((link) => link.text() === "查看客戶詳情")?.attributes("href")).toBe("/customers/41");
+    expect(body.find('button[aria-label="確認提交審批"]').exists()).toBe(false);
   });
 });
