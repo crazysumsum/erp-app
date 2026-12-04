@@ -65,7 +65,8 @@ integrationTest("Local TC-080/081/083 real Customer security and contention", { 
     "customer_operation_requests", "customer_addresses",
     "customer_address_purposes", "customer_contacts", "customer_contact_purposes",
     "customer_identifiers", "customer_credit_profiles", "customer_bank_accounts",
-    "currencies", "payment_terms", "customer_activation_requests", "customer_settings"
+    "currencies", "payment_terms", "customer_activation_requests", "customer_settings",
+    "customer_categories", "customer_industries", "customer_territories"
   ];
   const expectedPrivileges = readTables.map((table) => `${config.database}.${table}:SELECT:NO`);
   for (const table of readTables) {

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM c91c8062 approved this exact functional scope under Sam's 2026-11-26 delegation. TL 6e25dec5 approved the read projections. PM 48d904ea approved normal integration of #475 first. Preserve the 12 unchanged pins from the formerly complete A receipt verbatim (TL 6f805ddd; CI registration 9f458a13). The shared receipt updates only the Customer spec blob. PM 1fc053f3 adds the frontend-only Bank Manager attachment entry correction and one case in the existing Vitest attachment panel file.",
+  "decision": "PM c91c8062 approved this exact functional scope under Sam's 2026-11-26 delegation. TL 6e25dec5 approved the read projections. PM 48d904ea approved normal integration of #475 first. Preserve the 12 unchanged pins from the formerly complete A receipt verbatim (TL 6f805ddd; CI registration 9f458a13). The shared receipt updates only the Customer spec blob. PM 1fc053f3 adds the frontend-only Bank Manager attachment entry correction and one case in the existing Vitest attachment panel file. After #476's first CI failure, PM 886fed00 and TL 1a961fb1 approved three table-level SELECTs for the existing restricted test account. The mixed-file pin records the unchanged audit-08 and audit-09 classifications, prerequisites and scale. It does not authorize capacity execution.",
   "purpose": "Verify Customer business filters, URL/refresh/export round-tripping promptly, safe list labels and overview projection, and least-privilege filter options. Preserve A pagination/history/Draft/ownership and #473 functionality. Match the Customer attachment form's available sensitivity classifications to existing management permissions.",
   "data": "Two MySQL HTTP cases with three synthetic Customers in total, existing catalogs/associated roles, and Hong Kong date boundaries. Existing Vitest cases use one row. Existing Chromium list case retains the same 20 synthetic rows and adds currency filter then refresh. The existing attachment panel suite gains one case with two synthetic permission variants and its original attachment fixture.",
   "concurrency": "Existing workers only. Sequential fixture actions and assertions.",
@@ -162,6 +162,24 @@
       "cases": [
         "Customer currency options use only customer.view and expose active picker fields"
       ]
+    },
+    {
+      "path": "server/test/integration/customerOperationalGuards.integration.test.js",
+      "mode": "100644",
+      "blob": "3c1eb4ec9370ea14eb63aae18ac6852612c51e1e",
+      "kind": "mixed",
+      "cases": [
+        "Local TC-080/081/083 real Customer security and contention",
+        "LOCAL-081-DML: real actor, idempotent create, read, update and correlated audit",
+        "LOCAL-081-DENY: actual MySQL denies DDL, audit mutation and self-grants",
+        "LOCAL-081-BANK: real non-null Currency bank commands use catalog SELECT only and append-only audit",
+        "LOCAL-081-BANK-DENY: fresh permission and audit failure deny plaintext without bank mutation",
+        "LOCAL-080-BANK-DB: stored integrity failure emits only a safe correlated event",
+        "LOCAL-083-DEFAULT: 100 same-version commands reconcile defaults, versions and real audit",
+        "LOCAL-083-DECISION: 100 approve/reject contenders produce exactly one audited transition",
+        "LOCAL-081-SESSION: revoking the owned SQL account also closes its verified live sessions"
+      ],
+      "capacityIds": ["audit-08", "audit-09"]
     },
     {
       "path": "server/test/integration/customerUatHistory.integration.test.js",
