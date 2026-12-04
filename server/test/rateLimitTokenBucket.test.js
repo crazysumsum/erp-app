@@ -71,6 +71,39 @@ test("tokens come back continuously, not all at once when the window ends", asyn
   assert.equal((await consume()).allowed, true);
 });
 
+test("reservations hold quota during refill and refund once to their original bucket", async () => {
+  let now = 10_000;
+  const store = new MemoryRateLimitStore({ now: () => now, maxTrackedKeys: 1 });
+  const key = "ip:192.0.2.1";
+  const options = { limit: 20, windowMs: 600_000, reserve: true };
+  const reservations = [];
+  for (let attempt = 0; attempt < options.limit; attempt += 1) {
+    const reservation = await store.consume(key, options);
+    assert.equal(reservation.allowed, true);
+    reservations.push(reservation);
+  }
+
+  now += options.windowMs;
+  assert.equal((await store.consume(key, options)).allowed, false, "pending reservations occupy quota through refill");
+
+  reservations[0].settle(true);
+  reservations[0].settle(true);
+  assert.equal((await store.consume(key, options)).allowed, true);
+  assert.equal((await store.consume(key, options)).allowed, false, "repeated settlement refunds only one slot");
+
+  const retiredBucket = store.buckets.get(key);
+  const retiredSnapshot = { ...retiredBucket };
+  const singleSlot = { ...options, limit: 1 };
+  await store.consume("ip:192.0.2.2", singleSlot);
+  assert.equal(store.buckets.has(key), false);
+  assert.equal((await store.consume(key, singleSlot)).allowed, true);
+  const replacementSnapshot = { ...store.buckets.get(key) };
+
+  reservations[1].settle(true);
+  assert.deepEqual(store.buckets.get(key), replacementSnapshot, "stale settlement leaves the replacement unchanged");
+  assert.deepEqual(retiredBucket, retiredSnapshot, "stale settlement is ignored");
+});
+
 test("refilling stops at capacity, so idling does not bank extra requests", async () => {
   const { consume, advance } = createStore();
 

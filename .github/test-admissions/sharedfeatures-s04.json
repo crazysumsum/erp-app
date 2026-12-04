@@ -1,21 +1,27 @@
 {
   "version": 1,
-  "decision": "PM 6c591269, TL 6b7f7d44 and 61b62562: 依 TL 安全審核 S-04。 F-03／F-10: PM 60c1a07d, TL fe610fb4.",
-  "purpose": "Maintain S-04 functional coverage.",
-  "data": "Existing in-memory handler fixtures. The two MySQL examples are bound in ar-schema-permissions.",
-  "concurrency": "Existing functional workers.",
-  "repetitions": "Existing invocations.",
-  "thresholds": "Existing assertions and coverage floors.",
+  "decision": "PM 6c591269, TL 6b7f7d44 and 61b62562: 依 TL 安全審核 S-04。 F-03／F-10: PM 60c1a07d, TL fe610fb4. Login Scheme A: Sam via PM faaebe8b on 2026-12-04, functional scope PM 14b6d376 and reservation design TL 64c9bb9f/cda5a9cb. PM 506b0357/1c6c088a approved the single storage regression required by TL 54b3ddb1/32668f9d.",
+  "purpose": "Maintain S-04 functional coverage. Confirm only login failures consume the per-IP quota, including verification of the existing IPv6 /64 and atomic admission boundaries.",
+  "data": "Existing in-memory handler fixtures. The two MySQL examples are bound in ar-schema-permissions. Login uses stub users, signatures and device approvals, including 25 sequential accepted or pending-device attempts in the respective cases. The storage case uses an injected clock, 20 in-memory reservations, and at most 25 sequential consume calls overall.",
+  "concurrency": "Existing functional workers. One additional in-process batch of 25 stub authentication requests to one IP.",
+  "repetitions": "Existing invocations. Run each of the five added login cases once, alongside the updated existing throttle case. Run the storage regression once using the existing server runner.",
+  "thresholds": "Existing assertions and coverage floors. Accept valid or authenticated pending-device requests without consuming failure quota. At limit, reject before authentication with 429 and Retry-After; no more than 20 of 25 concurrent requests reach authentication. In-flight reservations still occupy quota after a virtual window; duplicate refunds and stale settlements cannot change quota.",
   "trigger": "Existing server functional tests.",
-  "cost": "Existing handler cases use in-memory test doubles. No additional job.",
+  "cost": "Existing handler cases use in-memory test doubles. No additional job. Added login cases use in-process doubles and no capacity workload. The storage regression has no external dependencies, wait, or real concurrency.",
   "files": [
     {
       "path": "server/test/authHandlers.test.js",
       "mode": "100644",
-      "blob": "fc72412833603a62e8f8c65144cecd0bec42352f",
+      "blob": "d18c5a97b1cd902bd8498f6d997b5a59f13f8f49",
       "kind": "functional",
       "cases": [
-        "login issues a token carrying the roles and permissions claims"
+        "login issues a token carrying the roles and permissions claims",
+        "login throttles repeated failed requests from the same client IP",
+        "login accepts 25 successful attempts from the same IP without using its failure quota",
+        "login rejects valid credentials before authentication after 20 failures from the same IP",
+        "login leaves the failure quota intact when a verified new device is waiting for approval",
+        "login shares the failure bucket across IPv6 addresses in the same /64",
+        "login reserves at most 20 authentication slots across 25 concurrent failures from one IP"
       ]
     },
     {
@@ -33,7 +39,7 @@
     {
       "path": "server/src/handlers/user/loginHandler.js",
       "mode": "100644",
-      "blob": "544f6e4deb7f73bd1ec2730e37b18f046041f5bb",
+      "blob": "5a4451ab534063066dabf5d633d8354aff9effe3",
       "kind": "support"
     },
     {
@@ -77,6 +83,21 @@
       "mode": "100644",
       "blob": "fe7e37c3e8100d9b7ca1a64696cbe0d458528156",
       "kind": "support"
+    },
+    {
+      "path": "server/src/services/requestLimiter/RateLimitStore.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "a0e822f1e9c3438b10f4436eaca2e18fb780d581"
+    },
+    {
+      "path": "server/test/rateLimitTokenBucket.test.js",
+      "mode": "100644",
+      "blob": "c4e2fd8ebdc2766ed5dd632f4dbf4b998e273760",
+      "kind": "functional",
+      "cases": [
+        "reservations hold quota during refill and refund once to their original bucket"
+      ]
     }
   ]
 }

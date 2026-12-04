@@ -803,7 +803,7 @@ test("login never puts the password in the log context", async () => {
   );
 });
 
-test("login throttles repeated requests from the same client IP", async () => {
+test("login throttles repeated failed requests from the same client IP", async () => {
   const { handler, logger } = createHandler(LoginHandler, {
     userService: {
       async authenticate() {
@@ -817,6 +817,7 @@ test("login throttles repeated requests from the same client IP", async () => {
     input: { body: { username: "alice", password: "wrong" } }
   };
   const res = fakeRes();
+  handler.loginIpLimiter.now = () => 0;
 
   // 節流門檻是每個 IP 20 次／10 分鐘（見 loginHandler.js 的 LOGIN_IP_LIMIT）。
   // 用掉整個配額，每一次都應該正常打進 authenticate，回 401 而不是 429。
@@ -878,6 +879,100 @@ test("login throttle tracks each client IP independently", async () => {
       return true;
     }
   );
+});
+
+function createLoginThrottleHarness({ deviceBinding, waitForAuthentication = Promise.resolve() } = {}) {
+  const jwt = fakeJwt();
+  let authCalls = 0;
+  const { handler } = createHandler(LoginHandler, {
+    userService: {
+      async authenticate(_username, password) {
+        authCalls += 1;
+        await waitForAuthentication;
+        return password === "right" ? { ok: true, user: SAMPLE_USER } : { ok: false, reason: AUTH_FAILURE.BAD_PASSWORD };
+      }
+    },
+    services: { jwt, tokenRevocation: fakeTokenRevocation(), ...(deviceBinding && { deviceBinding }) }
+  });
+  handler.loginIpLimiter.now = () => 0;
+
+  return {
+    jwt,
+    get authCalls() { return authCalls; },
+    attempt({ password = "wrong", ip, headers, res = fakeRes() } = {}) {
+      return handler.execute(fakeRequest({ ip, headers, body: { username: "alice", password } }), res);
+    }
+  };
+}
+
+test("login accepts 25 successful attempts from the same IP without using its failure quota", async () => {
+  const harness = createLoginThrottleHarness();
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const response = await harness.attempt({ password: "right" });
+    assert.equal(response.data.token, "signed.jwt.token");
+  }
+  assert.equal(harness.authCalls, 25);
+  assert.equal(harness.jwt.issued.length, 25);
+});
+
+test("login rejects valid credentials before authentication after 20 failures from the same IP", async () => {
+  const harness = createLoginThrottleHarness();
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await assert.rejects(() => harness.attempt(), { statusCode: 401, code: "LOGIN_FAILED" });
+  }
+  const res = fakeRes();
+  await assert.rejects(() => harness.attempt({ password: "right", res }), {
+    statusCode: 429, code: "LOGIN_RATE_LIMITED", publicCode: "Too Many Requests"
+  });
+  assert.equal(res.headers["Retry-After"], "30");
+  assert.equal(harness.authCalls, 20);
+  assert.equal(harness.jwt.issued.length, 0);
+});
+
+test("login leaves the failure quota intact when a verified new device is waiting for approval", async () => {
+  const deviceBinding = fakeDeviceBinding({ binding: null });
+  const harness = createLoginThrottleHarness({ deviceBinding });
+  const headers = { "x-device-public-key": Buffer.from("test-key").toString("base64url") };
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    await assert.rejects(() => harness.attempt({ password: "right", headers }), {
+      statusCode: 403, code: "DEVICE_PENDING_APPROVAL"
+    });
+  }
+  assert.equal(deviceBinding.requested.length, 25);
+  assert.equal(harness.jwt.issued.length, 0);
+});
+
+test("login shares the failure bucket across IPv6 addresses in the same /64", async () => {
+  const harness = createLoginThrottleHarness();
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const ip = attempt % 2 === 0 ? "2001:db8:1234:1::1" : "2001:db8:1234:1::2";
+    await assert.rejects(() => harness.attempt({ ip }), { statusCode: 401, code: "LOGIN_FAILED" });
+  }
+  await assert.rejects(() => harness.attempt({ ip: "2001:db8:1234:1::3" }), {
+    statusCode: 429, code: "LOGIN_RATE_LIMITED"
+  });
+  assert.equal(harness.authCalls, 20);
+  await assert.rejects(() => harness.attempt({ ip: "2001:db8:1234:2::1" }), {
+    statusCode: 401, code: "LOGIN_FAILED"
+  });
+  assert.equal(harness.authCalls, 21);
+});
+
+test("login reserves at most 20 authentication slots across 25 concurrent failures from one IP", async () => {
+  const gate = createDeferred();
+  const harness = createLoginThrottleHarness({ waitForAuthentication: gate.promise });
+  const attempts = Promise.allSettled(Array.from({ length: 25 }, () => harness.attempt()));
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+  const startedBeforeRelease = harness.authCalls;
+  gate.resolve();
+
+  const outcomes = await attempts;
+  assert.equal(startedBeforeRelease, 20);
+  assert.equal(harness.authCalls, 20);
+  assert.deepEqual(outcomes.map((outcome) => [outcome.status, outcome.reason?.statusCode]),
+    [...Array.from({ length: 20 }, () => ["rejected", 401]), ...Array.from({ length: 5 }, () => ["rejected", 429])]);
 });
 
 test("logout revokes every token for the subject", async () => {
