@@ -46,11 +46,11 @@ function throwBlocking(issues, prefix, codes = DRAFT_BLOCKING_CODES) {
  * 冇業務寫入嘅 4xx 拒絕另開短 transaction 寫 REJECTED audit（§4.15）。
  */
 export class GoodsReceiptService {
-  constructor({ database, logger, time, config, sequences, operations, audit, posting }) {
-    if (!database || !logger || !time || !config || !sequences || !operations || !audit || !posting) {
+  constructor({ database, logger, time, config, sequences, operations, audit, posting, supplyProjection }) {
+    if (!database || !logger || !time || !config || !sequences || !operations || !audit || !posting || !supplyProjection) {
       throw new TypeError("GoodsReceiptService requires all of its dependencies");
     }
-    Object.assign(this, { database, logger, time, config, sequences, operations, audit, posting });
+    Object.assign(this, { database, logger, time, config, sequences, operations, audit, posting, supplyProjection });
   }
 
   create({ claims, input, context = {} }) {
@@ -66,8 +66,19 @@ export class GoodsReceiptService {
   }
 
   /** `req` 係 confirm handler 嘅真實 request：Inventory 嘅 issuer 要用佢發一次性 capsule。 */
-  confirm({ claims, goodsReceiptId, input, context = {}, req }) {
-    return this.#command({ kind: "CONFIRM", claims, goodsReceiptId, input, context, req });
+  async confirm({ claims, goodsReceiptId, input, context = {}, req }) {
+    const result = await this.#command({ kind: "CONFIRM", claims, goodsReceiptId, input, context, req });
+    try {
+      await this.supplyProjection.projectReceipt(goodsReceiptId);
+    } catch (error) {
+      try {
+        await this.logger.warn("purchasing.supply.read_failed", "Committed receipt supply sources could not be read",
+          { goodsReceiptId, code: error?.code ?? "unknown" });
+      } catch {
+        // A logging failure cannot change the result of a committed receipt.
+      }
+    }
+    return result;
   }
 
   #request({ kind, input }) {

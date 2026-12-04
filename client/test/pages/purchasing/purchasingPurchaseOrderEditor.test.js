@@ -48,9 +48,15 @@ describe("TASK-020 新增頁", () => {
     expect(createPage.path).toBe("/purchasing/purchase-orders/new");
     await open("/purchasing/purchase-orders/new", { stubs: { PurchaseOrderForm: FormStub } });
     expect(wrapper.find("h1").text()).toBe("新增採購單");
-    expect(JSON.parse(wrapper.find('[data-testid="stub"]').text())).toEqual({ id: 5, label: "採購員甲" });
-    expect(wrapper.findComponent(FormStub).props("document")).toBeUndefined();
+    const form = wrapper.findComponent(FormStub);
+    expect(form.props("actor")).toEqual({ id: 5, label: "採購員甲", canRankSuppliers: false });
+    expect(form.props("document")).toBeUndefined();
     expect(purchasing.getPurchaseOrder).not.toHaveBeenCalled();
+
+    const session = useSessionStore();
+    session.user = { ...session.user, permissions: [...MANAGE, "supplier.view"] };
+    await flushPromises();
+    expect(form.props("actor").canRankSuppliers).toBe(true);
   });
   it("儲存後取代歷史去編輯頁，warning 用文字顯示", async () => {
     const router = await open("/purchasing/purchase-orders/new", { stubs: { PurchaseOrderForm: FormStub } });

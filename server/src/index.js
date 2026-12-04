@@ -35,6 +35,20 @@ async function bootstrap() {
 
   const { url } = await application.start();
   console.log(`API listening on ${url}`);
+
+  void import("./modules/purchasing/PurchasingSupplyProjectionService.js")
+    .then(({ reconcileRecentPurchasingSupply }) => reconcileRecentPurchasingSupply({
+      database: application.services.require("mysqldatabase"),
+      time: application.services.require("time"),
+      logger: application.logger
+    }))
+    .catch(async () => {
+      try {
+        await application.logger.warn("purchasing.supply.startup_failed", "Recent supply reconciliation could not finish", { failedRuns: 1 });
+      } catch {
+        // The API is already listening even if the reconciliation warning cannot be written.
+      }
+    });
 }
 
 bootstrap().catch(async (error) => {

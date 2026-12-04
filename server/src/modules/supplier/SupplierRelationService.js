@@ -300,6 +300,23 @@ export class SupplierRelationService {
     }
   }
 
+  async findRecordedSupplySources({ sourceType, sources }) {
+    if (sourceType !== "goods_receipt" || !Array.isArray(sources) || sources.length > 100) {
+      throw invalidSupplierInput("SUPPLIER_SUPPLY_INVALID", "供貨記錄來源不正確");
+    }
+    if (!sources.length) return [];
+    const ids = sources.flatMap((source) => [
+      positiveId(source?.sourceId, "sourceId", "SUPPLIER_SUPPLY_INVALID"),
+      positiveId(source?.sourceLineId, "sourceLineId", "SUPPLIER_SUPPLY_INVALID")
+    ]);
+    const [rows] = await this.database.query(
+      `SELECT source_id, source_line_id FROM supplier_supply_events
+        WHERE source_type = ? AND (source_id, source_line_id) IN (${sources.map(() => "(?, ?)").join(", ")})`,
+      [sourceType, ...ids]
+    );
+    return rows.map(({ source_id, source_line_id }) => ({ sourceId: Number(source_id), sourceLineId: Number(source_line_id) }));
+  }
+
   /**
    * Purchasing 完成 GR 之後嘅投影（設計 §6.8）。同一個 event 重送回原結果；同一個 event 或者同一張來源單據行
    * 內容唔同就 `IDEMPOTENCY_CONFLICT`。來源由 `verifySource(connection, command)` 證明（Purchasing 提供）。

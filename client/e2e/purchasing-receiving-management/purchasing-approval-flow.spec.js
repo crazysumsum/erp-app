@@ -61,7 +61,10 @@ test.beforeAll(async () => {
 
   // The real API in-process (fulfillment p1 style); its database settings come from DB_* through the default source.
   const source = defaultConfigurationSource();
-  app = await createApplication({ configurationSource: { ...source,
+  app = await createApplication({ serviceDiscoveryOptions: { additionalModuleUrls: [
+    new URL("../../../server/src/modules/businessMaster/BusinessMasterService.js", import.meta.url).href,
+    new URL("../../../server/src/modules/supplier/SupplierProviderServices.js", import.meta.url).href
+  ] }, configurationSource: { ...source,
     application: { ...source.application, host: "127.0.0.1", port: Number(process.env.PURCHASING_TEST_API_PORT) },
     security: { ...source.security, cors: { ...source.security.cors, allowedOrigins: `http://127.0.0.1:${process.env.PURCHASING_TEST_CLIENT_PORT}` } },
     scheduler: { ...source.scheduler, jobs: { ...source.scheduler.jobs, "sales.backorderAllocate": { enabled: false }, "sales.importWorker": { enabled: false },
@@ -440,4 +443,47 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   expect(unexpectedResponses).toEqual([`409 ${confirmPath}`, `403 ${reversePath}`]);
   await context.close();
   expect(browserErrors).toEqual([]);
+  await test.step("preferred supplier rank after selecting SKU, with alternative still selectable", async () => {
+    const buyer = { username: `pw-rank-${run}`, name: `PW Rank ${run}`, password: `Pw-rank-${run}-Aa1!` };
+    createUser(buyer.username, buyer.name, buyer.password);
+    const now = Date.now();
+    const [role] = await db.execute("INSERT INTO roles (name, created_at) VALUES (?, ?)", [buyer.username, now]);
+    await db.query("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name IN (?)",
+      [role.insertId, ["purchasing.view", "purchasing.mgmt", "supplier.view"]]);
+    await db.execute("INSERT INTO user_roles (user_id, role_id) SELECT id, ? FROM users WHERE username = ?", [role.insertId, buyer.username]);
+    await db.execute(`INSERT INTO supplier_sku_refs (supplier_id, sku_id, relationship_status, created_at, updated_at)
+      SELECT id, ?, 'preferred', ?, ? FROM suppliers WHERE supplier_code = ?
+      ON DUPLICATE KEY UPDATE relationship_status = 'preferred', updated_at = ?`, [skuId, now, now, supplierCode, now]);
+    await db.query("INSERT INTO suppliers SET ?", [{ supplier_code: supplierCode + "-ALT", supplier_code_key: supplierCode.toLowerCase() + "-alt",
+      supplier_name: "Alternate " + run, display_name: "Alternate " + run, supplier_name_key: "alternate " + run,
+      default_currency_code: "HKD", status: "active", created_at: now, updated_at: now }]);
+
+    const { context, page } = await actorPage(browser);
+    try {
+      await login(page, buyer);
+      await page.goto("/purchasing/purchase-orders/new");
+      const select = page.getByLabel("供應商 *", { exact: true });
+      const generic = lookupFilled(page, "suppliers", "");
+      await select.click();
+      expect((await generic).status()).toBe(200);
+      await select.press("Escape");
+
+      await pickLookup(page, { label: "搜尋貨品", kind: "skus", text: skuCode, optionPrefix: `${skuCode} — ` });
+      await expect(page.getByText(`排序依第一個已選商品（${skuCode}）`)).toBeVisible();
+      const ranked = response(page, "GET", `/api/v1/supplier-lookups/for-sku/${skuId}`);
+      await select.click();
+      const result = await ranked;
+      expect(result.status()).toBe(200);
+      expect((await result.json()).data.items[0]).toMatchObject({ supplierCode, rankReason: "preferred" });
+      await fieldSettled(page, "供應商 *");
+      await expect(page.getByRole("option").first()).toContainText("首選供應商");
+      await select.fill(supplierCode + "-ALT");
+      const alternate = page.getByRole("option", { name: new RegExp(`^${supplierCode}-ALT`) });
+      await expect(alternate).toBeVisible();
+      await select.press("ArrowDown");
+      await select.press("Enter");
+      await expect(page.getByText(new RegExp(`^${supplierCode}-ALT —`)).first()).toBeVisible();
+    } finally { await context.close(); }
+    expect(browserErrors).toEqual([]);
+  });
 });
