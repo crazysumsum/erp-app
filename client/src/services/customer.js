@@ -22,6 +22,7 @@ export default {
       .then(({ items, total }) => ({ rows: items, rowsNumber: total }));
   },
   currencyOptions({ signal } = {}) { return httpClient.get("/api/v1/customer-lookups/currencies", { signal }); },
+  filterOptions({ signal } = {}) { return httpClient.get("/api/v1/customer-lookups/filter-options", { signal }); },
   completeness(id, { signal } = {}) { return httpClient.get(`/api/v1/customers/${id}/completeness`, { signal }); },
   getOperation(operationId, { signal } = {}) { return httpClient.get(`/api/v1/customer-operations/${operationId}`, { signal }); },
   addresses(id, { page, rowsPerPage, signal } = {}) { return httpClient.get(`/api/v1/customers/${id}/addresses`, { params: { page, pageSize: rowsPerPage }, signal }); },

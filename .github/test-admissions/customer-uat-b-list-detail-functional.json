@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "decision": "PM c91c8062 approved this exact functional scope under Sam's 2026-11-26 delegation. TL 6e25dec5 approved the read projections. PM 48d904ea approved normal integration of #475 first. Preserve the 12 unchanged pins from the formerly complete A receipt verbatim (TL 6f805ddd; CI registration 9f458a13). The shared receipt updates only the Customer spec blob. PM 1fc053f3 adds the frontend-only Bank Manager attachment entry correction and one case in the existing Vitest attachment panel file. After #476's first CI failure, PM 886fed00 and TL 1a961fb1 approved three table-level SELECTs for the existing restricted test account. The mixed-file pin records the unchanged audit-08 and audit-09 classifications, prerequisites and scale. It does not authorize capacity execution.",
+  "purpose": "Verify Customer business filters, URL/refresh/export round-tripping promptly, safe list labels and overview projection, and least-privilege filter options. Preserve A pagination/history/Draft/ownership and #473 functionality. Match the Customer attachment form's available sensitivity classifications to existing management permissions.",
+  "data": "Two MySQL HTTP cases with three synthetic Customers in total, existing catalogs/associated roles, and Hong Kong date boundaries. Existing Vitest cases use one row. Existing Chromium list case retains the same 20 synthetic rows and adds currency filter then refresh. The existing attachment panel suite gains one case with two synthetic permission variants and its original attachment fixture.",
+  "concurrency": "Existing workers only. Sequential fixture actions and assertions.",
+  "repetitions": "Once per existing functional runner project and timezone. No added trigger, shard or job.",
+  "thresholds": "Filter hits and misses match exact signed-off scope, no unrelated options, account manager projection id/name only, missing customer.view denied, same active filters in list and CSV, original pagination and Chromium testcase count preserved. Each single-sensitivity manager sees an upload entry and only its allowed classification.",
+  "trigger": "Existing admitted functional PR and eligible main functional CI. No capacity execution.",
+  "cost": "Incremental functional case time estimated at Vitest under 2 s, Chromium 3–6 s, two targeted MySQL fixtures about 2 s on isolated author runtime; CI runner effects unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/customers/CustomerAttachmentPanel.vue",
+      "mode": "100644",
+      "blob": "46b27b9153117f0d13efaf04bc9da0b0eca28c0d",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/customers/CustomerBankPanel.vue",
+      "mode": "100644",
+      "blob": "16754c023c3732b6e72807ce2759a549f08669e5",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/customers/CustomerHistoryPanel.vue",
+      "mode": "100644",
+      "blob": "9f7b8b69e3374ef93ccab30940e06a2cfe0bf308",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/customers/CustomerCreatePage.vue",
+      "mode": "100644",
+      "blob": "a5f6081f2073e389c366f114b3b1e7e9bfb8be96",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/customers/CustomerDetailPage.vue",
+      "mode": "100644",
+      "blob": "4ebeffb056cc1907939aaf06e2bc6f54cab960d4",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/customers/CustomersPage.vue",
+      "mode": "100644",
+      "blob": "1f3c3b995493562c096a59c5847fcca4738c94e6",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/services/customer.js",
+      "mode": "100644",
+      "blob": "c2b1399fee9a7c03f62c11be1a9c76335bce4004",
+      "kind": "support"
+    },
+    {
+      "path": "client/test/components/customers/attachment-panel.test.js",
+      "mode": "100644",
+      "blob": "b079ca57bedc7d74e7ee2cdf0483a88cf6d95d5d",
+      "kind": "functional",
+      "cases": [
+        "offers uploads with only the sensitivity the manager can maintain"
+      ]
+    },
+    {
+      "path": "client/test/components/customers/bank-panel.test.js",
+      "mode": "100644",
+      "blob": "5457e3308855b6de1b888499bd7219c306b3b5af",
+      "kind": "functional",
+      "cases": [
+        "omits blank SWIFT when creating a bank account",
+        "omits blank SWIFT when clearing it on an existing bank account",
+        "keeps nonblank SWIFT examplhh subject to server validation",
+        "keeps nonblank SWIFT examplhh001 subject to server validation",
+        "keeps nonblank SWIFT invalid subject to server validation"
+      ]
+    },
+    {
+      "path": "client/test/pages/customers/create.test.js",
+      "mode": "100644",
+      "blob": "173945c9883313f23006d790edc7a825f3703255",
+      "kind": "functional",
+      "cases": [
+        "loads Currency options for a Customer Manager without Business Master rights",
+        "saves a Draft after confirming a trading name match",
+        "keeps a code match blocking customer creation",
+        "keeps a legalName match blocking customer creation"
+      ]
+    },
+    {
+      "path": "client/test/pages/customers/detail.test.js",
+      "mode": "100644",
+      "blob": "b0abce37755a06fb9e04a2e1f27c37beba2ec636",
+      "kind": "functional",
+      "cases": [
+        "shows the Draft transaction restriction and loads Customer history on demand",
+        "lets only an eligible pending requester withdraw and reloads the Draft",
+        "renders root detail, Draft status and accessible basic edit"
+      ]
+    },
+    {
+      "path": "client/test/pages/customers/list.test.js",
+      "mode": "100644",
+      "blob": "f916bfc714ef2d5f4a72aba16dd9cb49b01ddc1f",
+      "kind": "functional",
+      "cases": [
+        "keeps exact/prefix search, status, sorting and page size in shareable URL state",
+        "exports exactly the visible search, status and sort without sensitive detail fields"
+      ]
+    },
+    {
+      "path": "server/src/handlers/customer-lookups/listCustomerCurrencyOptionsHandler.js",
+      "mode": "100644",
+      "blob": "1a681fca74591ae8251ceffe11f7cadf182e7d3d",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/customer-lookups/listCustomerFilterOptionsHandler.js",
+      "mode": "100644",
+      "blob": "701d9cbfc09db78c5e9d6c3789e36552ddf6f980",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/customers/customerHandlers.js",
+      "mode": "100644",
+      "blob": "ad5025e67977c935d5004d3247869ca1cd7b5302",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/customers/customerSchemas.js",
+      "mode": "100644",
+      "blob": "615698825342d855cc2fe8837bfcfc0e1bc7a517",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/customers/listCustomerAuditLogsHandler.js",
+      "mode": "100644",
+      "blob": "f693beb0892d35b74492ab9953452469c180bdd8",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/customer/CustomerAuditLogService.js",
+      "mode": "100644",
+      "blob": "6a1721a5729aa81564ba74fe406bcacd4c7a55db",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/customer/CustomerService.js",
+      "mode": "100644",
+      "blob": "df85bdf42bd5a914747176441d324b3c51c78c30",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/customer/customerProjections.js",
+      "mode": "100644",
+      "blob": "cdcf3c32dc0112e4de3f372375afe06d58b9f4a1",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/customerCurrencyOptionsHandler.test.js",
+      "mode": "100644",
+      "blob": "db62ce75182a1efdcdce39765265f89014ef8d1c",
+      "kind": "functional",
+      "cases": [
+        "Customer currency options use only customer.view and expose active picker fields"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerOperationalGuards.integration.test.js",
+      "mode": "100644",
+      "blob": "3c1eb4ec9370ea14eb63aae18ac6852612c51e1e",
+      "kind": "mixed",
+      "cases": [
+        "Local TC-080/081/083 real Customer security and contention",
+        "LOCAL-081-DML: real actor, idempotent create, read, update and correlated audit",
+        "LOCAL-081-DENY: actual MySQL denies DDL, audit mutation and self-grants",
+        "LOCAL-081-BANK: real non-null Currency bank commands use catalog SELECT only and append-only audit",
+        "LOCAL-081-BANK-DENY: fresh permission and audit failure deny plaintext without bank mutation",
+        "LOCAL-080-BANK-DB: stored integrity failure emits only a safe correlated event",
+        "LOCAL-083-DEFAULT: 100 same-version commands reconcile defaults, versions and real audit",
+        "LOCAL-083-DECISION: 100 approve/reject contenders produce exactly one audited transition",
+        "LOCAL-081-SESSION: revoking the owned SQL account also closes its verified live sessions"
+      ],
+      "capacityIds": ["audit-08", "audit-09"]
+    },
+    {
+      "path": "server/test/integration/customerUatHistory.integration.test.js",
+      "mode": "100644",
+      "blob": "9dc178122c2c9357c31891e237458787172162fc",
+      "kind": "functional",
+      "cases": [
+        "Customer Viewer history is scoped, ordered, masked and excludes access events",
+        "Customer history returns 403 to an actor without customer.view",
+        "UAT-005 Customer child routes preserve ownership and the public not-found response"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerUatListFilters.integration.test.js",
+      "mode": "100644",
+      "blob": "63a91a7c038abdbfee3fd9c5489eaab4ce17c2bc",
+      "kind": "functional",
+      "cases": [
+        "Customer list filters retain inclusive Hong Kong date bounds and safe list/detail labels",
+        "Customer filter options expose only referenced labels to customer.view"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerUatRemediation.integration.test.js",
+      "mode": "100644",
+      "blob": "e0b57f2f34b7b56792d8f218e10e76862e65ca69",
+      "kind": "functional",
+      "cases": [
+        "Customer UAT withdrawal stays requester-scoped and currency options exclude inactive values"
+      ]
+    }
+  ]
+}

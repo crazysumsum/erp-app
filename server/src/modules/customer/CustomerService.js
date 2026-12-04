@@ -31,6 +31,16 @@ const CUSTOMER_COLUMNS = `id, customer_code, customer_code_key, legal_name, lega
 
 const DUPLICATE_COLUMNS = CUSTOMER_COLUMNS;
 
+const LIST_REFERENCE_COLUMNS = "term.name AS payment_term_name, manager.display_name AS account_manager_name";
+const LIST_REFERENCE_JOINS = `LEFT JOIN payment_terms term ON term.id = c.default_payment_term_id
+  LEFT JOIN users manager ON manager.id = c.account_manager_user_id`;
+const DETAIL_REFERENCE_COLUMNS = `${LIST_REFERENCE_COLUMNS}, category.name AS category_name,
+  industry.name AS industry_name, territory.name AS territory_name`;
+const DETAIL_REFERENCE_JOINS = `${LIST_REFERENCE_JOINS}
+  LEFT JOIN customer_categories category ON category.id = c.category_id
+  LEFT JOIN customer_industries industry ON industry.id = c.industry_id
+  LEFT JOIN customer_territories territory ON territory.id = c.territory_id`;
+
 const SORT_COLUMNS = Object.freeze({
   code: "customer_code_key",
   legalName: "legal_name_key",
@@ -409,11 +419,14 @@ export class CustomerService {
     const actor = await this.actorVerifier(this.database, { actorId, claimedRoles, claimedPermissions });
     const canManage = CUSTOMER_ROUTE_POLICIES.generalManage.options.permissions.every(permission => actor?.permissions?.includes(permission));
     const [row, duplicate] = canManage
-      ? (await this.database.query(`SELECT c.*, r.id AS withdrawal_id, r.version AS withdrawal_version, r.requested_by
+      ? (await this.database.query(`SELECT c.*, ${DETAIL_REFERENCE_COLUMNS}, r.id AS withdrawal_id, r.version AS withdrawal_version, r.requested_by
           FROM customers c LEFT JOIN customer_activation_requests r
             ON r.customer_id = c.id AND c.status = 'pending_approval' AND r.status = 'pending'
+          ${DETAIL_REFERENCE_JOINS}
           WHERE c.id = ? LIMIT 2`, [id]))[0]
-      : [await this.#get(this.database, id)];
+      : (await this.database.query(`SELECT c.*, ${DETAIL_REFERENCE_COLUMNS}
+          FROM (SELECT ${CUSTOMER_COLUMNS} FROM customers WHERE id = ?) c
+          ${DETAIL_REFERENCE_JOINS}`, [id]))[0];
     if (!row) throw customerNotFound(id);
     if (duplicate) await this.logger?.warn("customer.approval.pending_duplicate", "Multiple pending requests on customer detail", { customerId: id });
     const [addresses, contacts, identifiers, creditRows] = await Promise.all([
@@ -569,9 +582,12 @@ export class CustomerService {
     const ids = idRows.map((row) => Number(row.id));
     if (ids.length === 0) return { items: [], total: Number(countRows[0].total), page: safePage, pageSize: safePageSize };
     const [rows] = await reader.query(
-      `SELECT ${CUSTOMER_COLUMNS}, COALESCE((SELECT cp.credit_status FROM customer_credit_profiles cp WHERE cp.customer_id = customers.id), 'not_configured') AS credit_status
-         FROM customers
-        WHERE id IN (${ids.map(() => "?").join(",")})`,
+      `SELECT c.*, ${LIST_REFERENCE_COLUMNS}
+         FROM (
+           SELECT ${CUSTOMER_COLUMNS}, COALESCE((SELECT cp.credit_status FROM customer_credit_profiles cp WHERE cp.customer_id = customers.id), 'not_configured') AS credit_status
+             FROM customers WHERE id IN (${ids.map(() => "?").join(",")})
+         ) c
+         ${LIST_REFERENCE_JOINS}`,
       ids
     );
     const summariesById = new Map(rows.map((row) => [Number(row.id), toCustomerSummary(row)]));

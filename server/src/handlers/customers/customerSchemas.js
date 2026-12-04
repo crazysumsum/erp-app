@@ -116,6 +116,7 @@ export const CUSTOMER_SUMMARY = Object.freeze({
     id: { type: "integer", minimum: 1 }, code: { type: "string" }, legalName: { type: "string" },
     displayName: { type: "string" }, generalPhone: { type: "string" }, generalEmail: { type: "string" },
     defaultCurrencyCode: NULLABLE_CURRENCY, defaultPaymentTermId: NULLABLE_ID, accountManagerUserId: NULLABLE_ID,
+    defaultPaymentTermName: { type: ["string", "null"] }, accountManagerName: { type: ["string", "null"] },
     categoryId: NULLABLE_ID, industryId: NULLABLE_ID, territoryId: NULLABLE_ID,
     creditStatus: { type: "string", enum: ["not_configured", "normal", "on_hold"] },
     status: { type: "string" }, version: { type: "integer", minimum: 1 }, updatedAt: { type: "integer", minimum: 0 }
@@ -155,6 +156,7 @@ export const CUSTOMER_DETAIL = Object.freeze({
     ...CUSTOMER_SUMMARY.properties, tradingName: { type: "string" }, website: { type: "string" }, notes: { type: "string" },
     everActivatedAt: { type: ["integer", "null"], minimum: 0 }, createdAt: { type: "integer", minimum: 0 },
     createdBy: NULLABLE_ID, updatedBy: NULLABLE_ID,
+    categoryName: { type: ["string", "null"] }, industryName: { type: ["string", "null"] }, territoryName: { type: ["string", "null"] },
     addresses: { type: "array", items: DETAIL_ADDRESS }, contacts: { type: "array", items: DETAIL_CONTACT },
     identifiers: { type: "array", items: IDENTIFIER_RESPONSE }, credit: CREDIT_POLICY_RESPONSE,
     withdrawalRequest: {

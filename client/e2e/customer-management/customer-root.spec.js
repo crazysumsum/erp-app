@@ -29,13 +29,19 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
     const headers = { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "http://127.0.0.1:5204" };
     const ok = (data) => route.fulfill({ status: 200, headers, body: JSON.stringify({ success: true, data, meta: { requestId: "customer-browser" } }) });
     if (path === "/api/v1/user/me") return ok(sessionUser);
+    if (path === "/api/v1/customer-lookups/filter-options") return ok({
+      currencies: [{ code: "HKD", name: "Hong Kong Dollar", status: "ACTIVE" }, { code: "USD", name: "US Dollar", status: "INACTIVE" }],
+      paymentTerms: [], accountManagers: []
+    });
     if (request.method() === "GET" && path === "/api/v1/customers") {
       if (!listRows) return ok({ items: [{ ...customer, status: customerStatus }], total: 1 });
       const pageNumber = Number(url.searchParams.get("page") ?? 1);
       const pageSize = Number(url.searchParams.get("pageSize") ?? 20);
       const offset = (pageNumber - 1) * pageSize;
       const query = url.searchParams.get("q")?.toLowerCase();
-      const matching = listRows.filter(row => !query || row.legalName.toLowerCase().includes(query));
+      const currency = url.searchParams.get("currencyCode");
+      const matching = listRows.filter(row => (!query || row.legalName.toLowerCase().includes(query)) &&
+        (!currency || row.defaultCurrencyCode === currency));
       return ok({ items: matching.slice(offset, offset + pageSize).map(row => ({ ...row, status: customerStatus })), total: matching.length });
     }
     if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)$/u.test(path)) { const id = Number(path.split("/").at(-1)); return ok({ ...customer, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : customer.legalName, status: customerStatus, tradingName: "Evergreen", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", version: 2, ...state }); }
@@ -92,7 +98,7 @@ function collectConsole(page, { ignore = [] } = {}) {
 
 test("@technical list keeps the query in the URL and opens a customer detail", async ({ page }) => {
   const listRows = Array.from({ length: 20 }, (_, index) => index === 10 ? customer : {
-    ...customer, id: 100 + index, code: `${index < 10 ? "A" : "Z"}-PAGE-${String(index + 1).padStart(2, "0")}`, legalName: `Fixture ${index + 1}`
+    ...customer, defaultCurrencyCode: index < 10 ? "USD" : "HKD", id: 100 + index, code: `${index < 10 ? "A" : "Z"}-PAGE-${String(index + 1).padStart(2, "0")}`, legalName: `Fixture ${index + 1}`
   });
   const problems = collectConsole(page); const calls = await installApi(page, { listRows });
   await page.goto("/customers?q=Evergreen");
@@ -125,6 +131,19 @@ test("@technical list keeps the query in the URL and opens a customer detail", a
   await page.goto("/customers?page=99&pageSize=10&sortBy=code&descending=false");
   await expectSecondPage();
   await expect(page).toHaveURL(/page=2(?:&|$)/);
+  await page.getByText("更多篩選", { exact: true }).click();
+  await page.getByRole("combobox", { name: "預設貨幣" }).click();
+  await page.getByRole("option", { name: "USD · US Dollar（已停用）", exact: true }).click();
+  await page.getByRole("button", { name: "套用篩選" }).click();
+  await expect(rowLinks.first()).toHaveAccessibleName(`查看 ${listRows[0].code} 詳情`);
+  await expect(page).toHaveURL(/currencyCode=USD/);
+  const filteredRequest = calls.filter(call => call.path === "/api/v1/customers").at(-1).query;
+  expect(filteredRequest).toMatchObject({ page: "1", pageSize: "10", sortBy: "code", sortDirection: "asc", currencyCode: "USD" });
+  await page.reload();
+  await expect(rowLinks).toHaveCount(10);
+  expect(await rowLinks.evaluateAll(links => links.map(link => link.getAttribute("aria-label"))))
+    .toEqual(listRows.slice(0, 10).map(row => `查看 ${row.code} 詳情`));
+  expect(calls.filter(call => call.path === "/api/v1/customers").at(-1).query).toEqual(filteredRequest);
   expect(problems).toEqual([]);
 });
 

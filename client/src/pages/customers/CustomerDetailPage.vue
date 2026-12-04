@@ -36,7 +36,37 @@ function loadForm(value) { Object.assign(form, { legalName: value.legalName, tra
 async function load() { const id = Number(route.params.id); loading.value = true; error.value = null; try { const [nextCustomer, nextCompleteness] = await Promise.all([customerService.getById(id), customerService.completeness(id)]); if (id !== Number(route.params.id)) return; customer.value = nextCustomer; completeness.value = nextCompleteness; loadForm(nextCustomer); } catch (loadError) { if (id === Number(route.params.id)) error.value = loadError; } finally { if (id === Number(route.params.id)) loading.value = false; } }
 function startEdit() { loadForm(customer.value); editError.value = ""; stale.value = false; editing.value = true; }
 async function reloadLatest() { try { customer.value = await customerService.getById(Number(route.params.id)); loadForm(customer.value); stale.value = false; editError.value = ""; } catch (reloadError) { editError.value = reloadError.message || "載入最新資料失敗"; notifyError(editError.value); } }
-async function save() { if (submitting.value || stale.value || form.reason.trim().length < 5) return; submitting.value = true; editError.value = ""; try { customer.value = (await customerService.update(customer.value.id, { ...form, reason: form.reason.trim(), version: customer.value.version })).customer; loadForm(customer.value); editing.value = false; notifySuccess(`客戶 ${customer.value.code} 的一般資料已更新`); } catch (saveError) { if (saveError.code === "VERSION_CONFLICT") { stale.value = true; editError.value = "此客戶已被其他人修改；你的輸入仍保留，請載入最新資料後再提交。"; } else editError.value = saveError.message || "更新失敗"; notifyError(editError.value); } finally { submitting.value = false; } }
+const overviewReferences = [
+  ["defaultPaymentTermId", "defaultPaymentTermName", "付款條件"],
+  ["accountManagerUserId", "accountManagerName", "客戶負責人"],
+  ["categoryId", "categoryName", "客戶分類"],
+  ["industryId", "industryName", "行業"],
+  ["territoryId", "territoryName", "地區"]
+];
+async function save() {
+  if (submitting.value || stale.value || form.reason.trim().length < 5) return;
+  submitting.value = true;
+  editError.value = "";
+  const previous = customer.value;
+  try {
+    const updated = (await customerService.update(previous.id, { ...form, reason: form.reason.trim(), version: previous.version })).customer;
+    const unchangedNames = Object.fromEntries(overviewReferences
+      .filter(([id, name]) => updated[id] === previous[id] && updated[name] === undefined)
+      .map(([, name]) => [name, previous[name]]));
+    customer.value = { ...updated, ...unchangedNames };
+    loadForm(customer.value);
+    editing.value = false;
+    notifySuccess(`客戶 ${customer.value.code} 的一般資料已更新`);
+  } catch (saveError) {
+    if (saveError.code === "VERSION_CONFLICT") {
+      stale.value = true;
+      editError.value = "此客戶已被其他人修改；你的輸入仍保留，請載入最新資料後再提交。";
+    } else editError.value = saveError.message || "更新失敗";
+    notifyError(editError.value);
+  } finally {
+    submitting.value = false;
+  }
+}
 async function withdrawApproval() {
   const request = withdrawalRequest.value;
   if (!request || withdrawing.value) return;
@@ -74,6 +104,9 @@ watch(() => route.params.id, () => { editing.value = false; submitting.value = f
         <q-tab-panels v-if="!editing" v-model="tab" animated><q-tab-panel name="overview"><q-list bordered separator>
           <q-item><q-item-section><q-item-label caption>交易名稱</q-item-label><q-item-label>{{ customer.tradingName || '—' }}</q-item-label></q-item-section></q-item>
           <q-item><q-item-section><q-item-label caption>預設貨幣</q-item-label><q-item-label>{{ customer.defaultCurrencyCode || '未設定' }}</q-item-label></q-item-section></q-item>
+          <q-item v-for="[, name, label] in overviewReferences" :key="name">
+            <q-item-section><q-item-label caption>{{ label }}</q-item-label><q-item-label>{{ customer[name] || "未設定" }}</q-item-label></q-item-section>
+          </q-item>
           <q-item><q-item-section><q-item-label caption>電話／電郵</q-item-label><q-item-label>{{ customer.generalPhone || '—' }}／{{ customer.generalEmail || '—' }}</q-item-label></q-item-section></q-item>
           <q-item><q-item-section><q-item-label caption>備註</q-item-label><q-item-label class="pre-line">{{ customer.notes || '—' }}</q-item-label></q-item-section></q-item>
         </q-list></q-tab-panel><q-tab-panel name="addresses"><CustomerAddressPanel :customer-id="customer.id" :addresses="customer.addresses" :can-manage="canManage && customer.status !== 'archived'" @refresh="load" /></q-tab-panel><q-tab-panel name="contacts"><CustomerContactPanel :customer-id="customer.id" :contacts="customer.contacts" :can-manage="canManage && customer.status !== 'archived'" @refresh="load" /></q-tab-panel><q-tab-panel name="identifiers"><CustomerIdentifierPanel :customer-id="customer.id" :identifiers="customer.identifiers" :can-manage="canManage && customer.status !== 'archived'" @refresh="load" /></q-tab-panel><q-tab-panel name="credit"><CustomerCreditPanel :customer-id="customer.id" :policy="customer.credit" :can-manage="canManage && customer.status !== 'archived'" @refresh="load" /></q-tab-panel><q-tab-panel name="banks"><CustomerBankPanel :customer-id="customer.id" :can-manage="canManageBank && customer.status !== 'archived'" :can-reveal="canRevealBank" /></q-tab-panel><q-tab-panel name="attachments"><CustomerAttachmentPanel :customer-id="customer.id" :customer-status="customer.status" :can-manage-general="canManage && customer.status !== 'archived'" :can-view-sensitive="canRevealBank" :can-manage-sensitive="canManageBank && customer.status !== 'archived'" /></q-tab-panel><q-tab-panel name="history"><CustomerHistoryPanel :key="customer.id" :customer-id="customer.id" /></q-tab-panel></q-tab-panels>

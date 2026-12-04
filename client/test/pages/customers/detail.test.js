@@ -28,9 +28,13 @@ describe("pages/customers/CustomerDetailPage.vue", () => {
   beforeEach(() => { setActivePinia(createPinia()); document.body.innerHTML = ""; vi.clearAllMocks(); });
   it("renders root detail, Draft status and accessible basic edit", async () => {
     expect(page.requires.permissions).toEqual(["customer.view"]);
-    const { body } = await mountPage();
+    const { body } = await mountPage({ getById: async () => ({
+      ...CUSTOMER, defaultPaymentTermName: "下月結", accountManagerName: "李主管",
+      categoryName: "企業客戶", industryName: "零售", territoryName: "香港"
+    }) });
     expect(body.text()).toContain("CUS-007"); expect(body.text()).toContain("草稿");
     expect(body.text()).toContain("銀行帳戶");
+    for (const value of ["下月結", "李主管", "企業客戶", "零售", "香港"]) expect(body.text()).toContain(value);
     await body.find('button[aria-label="編輯一般資料"]').trigger("click"); await flushPromises();
     expect(body.find('button[aria-label="儲存一般資料"]').exists()).toBe(true);
   });
