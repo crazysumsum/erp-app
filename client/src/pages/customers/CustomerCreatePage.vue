@@ -7,7 +7,6 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
-import businessMasterService from "@/services/businessMaster.js";
 import customerApprovalService from "@/services/customerApproval.js";
 import customerService from "@/services/customer.js";
 import { useSessionStore } from "@/stores/session.js";
@@ -25,7 +24,7 @@ watch(form, () => {
 }, { flush: "sync" });
 onBeforeRouteLeave(() => !dirty.value || window.confirm("有未儲存的變更，確定要離開這一頁嗎？"));
 function payload(activate) { return { customerCode: form.customerCode.trim(), legalName: form.legalName.trim(), tradingName: form.tradingName.trim(), defaultCurrencyCode: form.defaultCurrencyCode, generalPhone: form.generalPhone.trim(), generalEmail: form.generalEmail.trim(), website: form.website.trim(), notes: form.notes.trim(), activate, ...(approverRequired.value ? { approverUserId: approverUserId.value } : {}) }; }
-async function loadCurrencies() { try { const result = await businessMasterService.currencyList({ page: 1, rowsPerPage: 100, status: "ACTIVE", sortBy: "code" }); currencies.value = result.rows.map((item) => ({ label: `${item.code} — ${item.name}`, value: item.code })); } catch (loadError) { notifyError(loadError.message || "載入貨幣失敗"); } }
+async function loadCurrencies() { try { const { items } = await customerService.currencyOptions(); currencies.value = items.map((item) => ({ label: `${item.code} — ${item.name}`, value: item.code })); } catch (loadError) { notifyError(loadError.message || "載入貨幣失敗"); } }
 async function submit(activate, warningConfirmed = false) {
   if (submitting.value || !valid.value) return;
   tradingNameWarning.value = null;

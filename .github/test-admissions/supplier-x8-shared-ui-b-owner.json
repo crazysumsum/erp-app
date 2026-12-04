@@ -21,7 +21,7 @@
     {
       "path": "client/e2e/customer-management/customer-root.spec.js",
       "mode": "100644",
-      "blob": "227c5d572c552ca862940e34c965f320ede12bf1",
+      "blob": "9158078363825d7bd815e8ad513c70c749953f2a",
       "kind": "functional",
       "cases": [
         "@technical DEF-034002 typed Customer searches display the newest results and clearing restores rows",
