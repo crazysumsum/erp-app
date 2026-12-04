@@ -3,8 +3,9 @@ export const page = { name: "customer-create", path: "/customers/new", title: "�
 </script>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
+import CustomerBusinessFields from "@/components/customers/CustomerBusinessFields.vue";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import customerApprovalService from "@/services/customerApproval.js";
@@ -12,19 +13,19 @@ import customerService from "@/services/customer.js";
 import { useSessionStore } from "@/stores/session.js";
 
 const session = useSessionStore();
-const form = reactive({ customerCode: "", legalName: "", tradingName: "", defaultCurrencyCode: null, generalPhone: "", generalEmail: "", website: "", notes: "" });
-const currencies = ref([]); const dirty = ref(false); const submitting = ref(false); const error = ref(""); const created = ref(null); const approverRequired = ref(false); const approverUserId = ref(null); const approvers = ref([]);
+const form = reactive({ customerCode: "", legalName: "", tradingName: "", generalPhone: "", generalEmail: "", website: "", notes: "" });
+const references = reactive({ defaultCurrencyCode: null, defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null });
+const dirty = ref(false); const submitting = ref(false); const error = ref(""); const created = ref(null); const approverRequired = ref(false); const approverUserId = ref(null); const approvers = ref([]);
 const tradingNameWarning = ref(null);
 let formRevision = 0;
 const valid = computed(() => form.customerCode.trim() && form.legalName.trim() && (!approverRequired.value || approverUserId.value));
-watch(form, () => {
+watch([form, references], () => {
   dirty.value = true;
   tradingNameWarning.value = null;
   formRevision += 1;
 }, { flush: "sync" });
 onBeforeRouteLeave(() => !dirty.value || window.confirm("有未儲存的變更，確定要離開這一頁嗎？"));
-function payload(activate) { return { customerCode: form.customerCode.trim(), legalName: form.legalName.trim(), tradingName: form.tradingName.trim(), defaultCurrencyCode: form.defaultCurrencyCode, generalPhone: form.generalPhone.trim(), generalEmail: form.generalEmail.trim(), website: form.website.trim(), notes: form.notes.trim(), activate, ...(approverRequired.value ? { approverUserId: approverUserId.value } : {}) }; }
-async function loadCurrencies() { try { const { items } = await customerService.currencyOptions(); currencies.value = items.map((item) => ({ label: `${item.code} — ${item.name}`, value: item.code })); } catch (loadError) { notifyError(loadError.message || "載入貨幣失敗"); } }
+function payload(activate) { return { customerCode: form.customerCode.trim(), legalName: form.legalName.trim(), tradingName: form.tradingName.trim(), ...references, generalPhone: form.generalPhone.trim(), generalEmail: form.generalEmail.trim(), website: form.website.trim(), notes: form.notes.trim(), activate, ...(approverRequired.value ? { approverUserId: approverUserId.value } : {}) }; }
 async function submit(activate, warningConfirmed = false) {
   if (submitting.value || !valid.value) return;
   tradingNameWarning.value = null;
@@ -54,7 +55,6 @@ async function submit(activate, warningConfirmed = false) {
     notifyError(error.value || submitError.message || "建立客戶失敗");
   } finally { submitting.value = false; }
 }
-onMounted(loadCurrencies);
 </script>
 
 <template>
@@ -67,7 +67,7 @@ onMounted(loadCurrencies);
         <div class="col-12 col-md-6"><q-input v-model="form.customerCode" label="客戶代碼 *" outlined dense maxlength="64" /></div>
         <div class="col-12 col-md-6"><q-input v-model="form.legalName" label="法定名稱 *" outlined dense maxlength="190" /></div>
         <div class="col-12 col-md-6"><q-input v-model="form.tradingName" label="交易名稱（選填）" outlined dense maxlength="190" @update:model-value="dirty = true" /></div>
-        <div class="col-12 col-md-6"><q-select v-model="form.defaultCurrencyCode" :options="currencies" emit-value map-options clearable label="預設貨幣（選填）" outlined dense /></div>
+        <CustomerBusinessFields :form="references" optional-labels @change="(field, value) => references[field] = value" />
         <div class="col-12 col-md-6"><q-input v-model="form.generalPhone" label="一般電話（選填）" outlined dense maxlength="50" /></div>
         <div class="col-12 col-md-6"><q-input v-model="form.generalEmail" label="一般電郵（選填）" type="email" outlined dense maxlength="254" /></div>
         <div class="col-12"><q-input v-model="form.website" label="網站（選填）" type="url" outlined dense maxlength="500" /></div>

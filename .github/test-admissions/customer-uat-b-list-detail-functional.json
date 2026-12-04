@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM c91c8062 approved this exact functional scope under Sam's 2026-11-26 delegation. TL 6e25dec5 approved the read projections. PM 48d904ea approved normal integration of #475 first. Preserve the 12 unchanged pins from the formerly complete A receipt verbatim (TL 6f805ddd; CI registration 9f458a13). The shared receipt updates only the Customer spec blob. PM 1fc053f3 adds the frontend-only Bank Manager attachment entry correction and one case in the existing Vitest attachment panel file. After #476's first CI failure, PM 886fed00 and TL 1a961fb1 approved three table-level SELECTs for the existing restricted test account. The mixed-file pin records the unchanged audit-08 and audit-09 classifications, prerequisites and scale. It does not authorize capacity execution.",
-  "purpose": "Verify Customer business filters, URL/refresh/export round-tripping promptly, safe list labels and overview projection, and least-privilege filter options. Preserve A pagination/history/Draft/ownership and #473 functionality. Match the Customer attachment form's available sensitivity classifications to existing management permissions.",
-  "data": "Two MySQL HTTP cases with three synthetic Customers in total, existing catalogs/associated roles, and Hong Kong date boundaries. Existing Vitest cases use one row. Existing Chromium list case retains the same 20 synthetic rows and adds currency filter then refresh. The existing attachment panel suite gains one case with two synthetic permission variants and its original attachment fixture.",
-  "concurrency": "Existing workers only. Sequential fixture actions and assertions.",
-  "repetitions": "Once per existing functional runner project and timezone. No added trigger, shard or job.",
-  "thresholds": "Filter hits and misses match exact signed-off scope, no unrelated options, account manager projection id/name only, missing customer.view denied, same active filters in list and CSV, original pagination and Chromium testcase count preserved. Each single-sensitivity manager sees an upload entry and only its allowed classification.",
+  "decision": "PM c91c8062 approved this exact functional scope under Sam's 2026-11-26 delegation. TL 6e25dec5 approved the read projections. PM 48d904ea approved normal integration of #475 first. Preserve the 12 unchanged pins from the formerly complete A receipt verbatim (TL 6f805ddd; CI registration 9f458a13). The shared receipt updates only the Customer spec blob. PM 1fc053f3 adds the frontend-only Bank Manager attachment entry correction and one case in the existing Vitest attachment panel file. After #476's first CI failure, PM 886fed00 and TL 1a961fb1 approved three table-level SELECTs for the existing restricted test account. The mixed-file pin records the unchanged audit-08 and audit-09 classifications, prerequisites and scale. It does not authorize capacity execution. Sam's production go-live extension (PR #395) and PM 89e215bf authorize the UAT-060/061 functional scope. TL abcbb267 approved the edit-options boundary. Carry forward the previously admitted Customer cases and the audited audit-08/audit-09 references unchanged.",
+  "purpose": "Verify Customer business filters, URL/refresh/export round-tripping promptly, safe list labels and overview projection, and least-privilege filter options. Preserve A pagination/history/Draft/ownership and #473 functionality. Match the Customer attachment form's available sensitivity classifications to existing management permissions. UAT-060 verifies edit-only active business options and saves or retains assigned references. UAT-061 guards the closed catalog HTTP response after a committed write.",
+  "data": "Two MySQL HTTP cases with three synthetic Customers in total, existing catalogs/associated roles, and Hong Kong date boundaries. Existing Vitest cases use one row. Existing Chromium list case retains the same 20 synthetic rows and adds currency filter then refresh. The existing attachment panel suite gains one case with two synthetic permission variants and its original attachment fixture. UAT-061 uses one Customer Settings user and one row per catalog (three rows). UAT-060 uses two Customer role fixtures, two terms and two directory candidates, and one Customer with bounded options in each UI case.",
+  "concurrency": "Existing workers only. Sequential fixture actions and assertions. The UAT-060/061 HTTP cases issue sequential functional commands and the existing Customer Chromium project keeps one worker.",
+  "repetitions": "Once per existing functional runner project and timezone. No added trigger, shard or job. UAT-061 has nine signed HTTP calls. UAT-060 uses three GETs, one create Vitest case, one edit Vitest case, and extends the existing Chromium Draft case with at most 12 selections and two writes.",
+  "thresholds": "Filter hits and misses match exact signed-off scope, no unrelated options, account manager projection id/name only, missing customer.view denied, same active filters in list and CSV, original pagination and Chromium testcase count preserved. Each single-sensitivity manager sees an upload entry and only its allowed classification. Catalog create/update/deactivate must return 201/200/200 for each catalog with exact response keys, versions and nine audit entries. Edit options expose active allowed projections only, deny Viewer and stale authority, retain unavailable current values, and read back the saved references. Chromium remains 20 cases.",
   "trigger": "Existing admitted functional PR and eligible main functional CI. No capacity execution.",
-  "cost": "Incremental functional case time estimated at Vitest under 2 s, Chromium 3–6 s, two targeted MySQL fixtures about 2 s on isolated author runtime; CI runner effects unmeasured.",
+  "cost": "Incremental functional case time estimated at Vitest under 2 s, Chromium 3–6 s, two targeted MySQL fixtures about 2 s on isolated author runtime; CI runner effects unmeasured. UAT-060/061 private author estimates: HTTP fixtures 2–5 seconds, Vitest up to 1 second, existing Chromium case 2–6 seconds incremental. CI critical path unmeasured.",
   "files": [
     {
       "path": "client/src/components/customers/CustomerAttachmentPanel.vue",
@@ -22,6 +22,12 @@
       "kind": "support"
     },
     {
+      "path": "client/src/components/customers/CustomerBusinessFields.vue",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "8081d921c8c8a109007c562e873342b014d5a420"
+    },
+    {
       "path": "client/src/components/customers/CustomerHistoryPanel.vue",
       "mode": "100644",
       "blob": "9f7b8b69e3374ef93ccab30940e06a2cfe0bf308",
@@ -30,13 +36,13 @@
     {
       "path": "client/src/pages/customers/CustomerCreatePage.vue",
       "mode": "100644",
-      "blob": "a5f6081f2073e389c366f114b3b1e7e9bfb8be96",
+      "blob": "74e35b8176ae16f39c01543b7bad0a7ea86775fa",
       "kind": "support"
     },
     {
       "path": "client/src/pages/customers/CustomerDetailPage.vue",
       "mode": "100644",
-      "blob": "4ebeffb056cc1907939aaf06e2bc6f54cab960d4",
+      "blob": "5660dd5e687b1921162d89f50b4437125e378f19",
       "kind": "support"
     },
     {
@@ -48,7 +54,7 @@
     {
       "path": "client/src/services/customer.js",
       "mode": "100644",
-      "blob": "c2b1399fee9a7c03f62c11be1a9c76335bce4004",
+      "blob": "87b2047556f811d02f2ead7b78db0ed282c93968",
       "kind": "support"
     },
     {
@@ -76,24 +82,26 @@
     {
       "path": "client/test/pages/customers/create.test.js",
       "mode": "100644",
-      "blob": "173945c9883313f23006d790edc7a825f3703255",
+      "blob": "ba77d6a2d2e4f79fda53d0efd5b61698d3ffa852",
       "kind": "functional",
       "cases": [
         "loads Currency options for a Customer Manager without Business Master rights",
         "saves a Draft after confirming a trading name match",
         "keeps a code match blocking customer creation",
-        "keeps a legalName match blocking customer creation"
+        "keeps a legalName match blocking customer creation",
+        "saves the selected business references when a Customer Manager creates a Draft"
       ]
     },
     {
       "path": "client/test/pages/customers/detail.test.js",
       "mode": "100644",
-      "blob": "b0abce37755a06fb9e04a2e1f27c37beba2ec636",
+      "blob": "f36ea1b9090e64fb302b51e9b5c5d9270aec071f",
       "kind": "functional",
       "cases": [
         "shows the Draft transaction restriction and loads Customer history on demand",
         "lets only an eligible pending requester withdraw and reloads the Draft",
-        "renders root detail, Draft status and accessible basic edit"
+        "renders root detail, Draft status and accessible basic edit",
+        "saves edited business references and preserves a disabled current manager"
       ]
     },
     {
@@ -111,6 +119,12 @@
       "mode": "100644",
       "blob": "1a681fca74591ae8251ceffe11f7cadf182e7d3d",
       "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/customer-lookups/listCustomerEditOptionsHandler.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "360630711e9a26ffec4891e77126421862e09b43"
     },
     {
       "path": "server/src/handlers/customer-lookups/listCustomerFilterOptionsHandler.js",
@@ -141,6 +155,12 @@
       "mode": "100644",
       "blob": "6a1721a5729aa81564ba74fe406bcacd4c7a55db",
       "kind": "support"
+    },
+    {
+      "path": "server/src/modules/customer/CustomerCatalogService.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "ffa462e00a6853c2e71bea95aba91849b52744ad"
     },
     {
       "path": "server/src/modules/customer/CustomerService.js",
@@ -179,7 +199,20 @@
         "LOCAL-083-DECISION: 100 approve/reject contenders produce exactly one audited transition",
         "LOCAL-081-SESSION: revoking the owned SQL account also closes its verified live sessions"
       ],
-      "capacityIds": ["audit-08", "audit-09"]
+      "capacityIds": [
+        "audit-08",
+        "audit-09"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerUat060061.integration.test.js",
+      "mode": "100644",
+      "kind": "functional",
+      "blob": "7559859ddfe01f17aab071ab74de5f8a12e64b14",
+      "cases": [
+        "Customer catalog writes return closed HTTP responses for all three catalogs",
+        "Customer edit options are fresh, active-only and scoped to Customer managers"
+      ]
     },
     {
       "path": "server/test/integration/customerUatHistory.integration.test.js",

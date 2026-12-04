@@ -3,9 +3,19 @@ import { Buffer } from "node:buffer";
 
 const user = { id: 1, username: "customer-manager", displayName: "Customer Manager", roles: [], permissions: ["customer.view", "customer.mgmt"] };
 const customer = { id: 7, code: "CUS-007", legalName: "Evergreen Customer", displayName: "Evergreen", defaultCurrencyCode: "HKD", status: "draft", updatedAt: "2026-09-22T00:00:00.000Z" };
+const editOptions = {
+  paymentTerms: [{ id: 11, code: "NET30", name: "月結三十天" }, { id: 21, code: "NET60", name: "月結六十天" }],
+  accountManagers: [{ id: 12, name: "第一位負責人" }, { id: 22, name: "第二位負責人" }]
+};
+const catalogs = {
+  categories: [{ id: 13, name: "企業客戶" }, { id: 23, name: "零售客戶" }],
+  industries: [{ id: 14, name: "批發行業" }, { id: 24, name: "製造行業" }],
+  territories: [{ id: 15, name: "香港地區" }, { id: 25, name: "澳門地區" }]
+};
 
-async function installApi(page, { sessionUser = user, customerStatus = "draft", listRows } = {}) {
+async function installApi(page, { sessionUser = user, customerStatus = "draft", listRows, businessFields = false } = {}) {
   const calls = [];
+  let createdCustomer = null;
   const importJob = { id: 12, templateVersion: "v1", mode: "upsert", activationMode: "draft", sourceStorageStatus: "active", resultStorageStatus: null, status: "ready_with_errors", totalCount: 2, validCount: 1, warningCount: 0, invalidCount: 1, successCount: 0, failedCount: 0, skippedCount: 0, lastErrorCode: "", errorSummary: "", createdBy: 1, confirmedBy: null, createdAt: 1700000000000, updatedAt: 1700000000000, confirmedAt: null, completedAt: null, version: 2 };
   const importRows = [
     { rowNumber: 1, operation: "create", matchCustomerId: null, expectedCustomerVersion: null, normalizedPayload: { customerCode: "CUS-NEW" }, status: "valid", appliedCustomerId: null, errors: [], warnings: [], startedAt: null, completedAt: null, version: 1 },
@@ -33,6 +43,7 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
       currencies: [{ code: "HKD", name: "Hong Kong Dollar", status: "ACTIVE" }, { code: "USD", name: "US Dollar", status: "INACTIVE" }],
       paymentTerms: [], accountManagers: []
     });
+    if (path === "/api/v1/customer-lookups/edit-options") return ok(businessFields ? editOptions : { paymentTerms: [], accountManagers: [] });
     if (request.method() === "GET" && path === "/api/v1/customers") {
       if (!listRows) return ok({ items: [{ ...customer, status: customerStatus }], total: 1 });
       const pageNumber = Number(url.searchParams.get("page") ?? 1);
@@ -46,6 +57,18 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
     }
     if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)$/u.test(path)) { const id = Number(path.split("/").at(-1)); return ok({ ...customer, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : customer.legalName, status: customerStatus, tradingName: "Evergreen", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", version: 2, ...state }); }
     if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)\/completeness$/u.test(path)) return ok({ customerId: Number(path.split("/")[4]), issues: [], warnings: [{ field: "credit", code: "CREDIT_POLICY_MISSING", message: "尚未設定信用政策（不等同 0 額度）" }] });
+    if (request.method() === "GET" && path === "/api/v1/customers/41" && createdCustomer) {
+      const { defaultPaymentTermId, accountManagerUserId, categoryId, industryId, territoryId } = createdCustomer;
+      return ok({
+        ...createdCustomer,
+        defaultPaymentTermName: editOptions.paymentTerms.find(({ id }) => id === defaultPaymentTermId)?.name,
+        accountManagerName: editOptions.accountManagers.find(({ id }) => id === accountManagerUserId)?.name,
+        categoryName: catalogs.categories.find(({ id }) => id === categoryId)?.name,
+        industryName: catalogs.industries.find(({ id }) => id === industryId)?.name,
+        territoryName: catalogs.territories.find(({ id }) => id === territoryId)?.name
+      });
+    }
+    if (request.method() === "GET" && path === "/api/v1/customers/41/completeness") return ok({ customerId: 41, issues: [], warnings: [] });
     if (request.method() === "GET" && path === "/api/v1/customers/7/audit-logs") return ok({
       items: [{ id: 1, occurredAt: 1700000000000, actorUsername: "customer-manager", action: "customer.update", targetType: "customer",
         targetLabel: "CUS-007", reason: "修訂法定名稱", detail: { before: { legalName: "Old Name" }, after: { legalName: "Evergreen Customer" } }, requestId: "history-fixture" }],
@@ -56,9 +79,22 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
     if (request.method() === "POST" && path === "/api/v1/customers/7/attachments/5/download-session") return ok({ token: "browser-attachment-session", expiresAt: Date.now() + 60_000 });
     if (request.method() === "GET" && path === "/api/v1/customers/7/attachments/5/preview") return route.fulfill({ status: request.headers()["x-customer-attachment-session"] === "browser-attachment-session" ? 200 : 403, headers: { "content-type": "image/png", "cache-control": "private, no-store", pragma: "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'", "access-control-allow-origin": "http://127.0.0.1:5204" }, body: Buffer.from("89504e470d0a1a0a0000000049454e44ae426082", "hex") });
     if (request.method() === "POST" && path === "/api/v1/customers/7/bank-accounts/9/reveal") return ok({ id: 9, accountNumber: "123456789001", revealedAt: Date.now(), expiresInSeconds: 30 });
-    if (request.method() === "GET" && path === "/api/v1/customer-lookups/currencies") return ok({ items: [{ code: "HKD", name: "Hong Kong Dollar", decimalPlaces: 2, status: "ACTIVE", version: 1 }] });
+    if (request.method() === "GET" && path === "/api/v1/customer-lookups/currencies") return ok({ items: [
+      { code: "HKD", name: "Hong Kong Dollar", decimalPlaces: 2, status: "ACTIVE", version: 1 },
+      ...(businessFields ? [{ code: "USD", name: "US Dollar", decimalPlaces: 2, status: "ACTIVE", version: 1 }] : [])
+    ] });
     if (request.method() === "POST" && path === "/api/v1/customers/duplicates/check") return ok({ code: [], legalName: [], tradingName: [] });
-    if (request.method() === "POST" && path === "/api/v1/customers/create") return ok({ customer: { ...customer, id: 41, code: body.customerCode, legalName: body.legalName, status: body.activate ? "active" : "draft" }, operation: { id: "op-41" } });
+    if (request.method() === "POST" && path === "/api/v1/customers/create") {
+      createdCustomer = {
+        ...customer, ...body, id: 41, code: body.customerCode, status: body.activate ? "active" : "draft", version: 1,
+        addresses: [], contacts: [], identifiers: [], credit: state.credit
+      };
+      return ok({ customer: createdCustomer, operation: { id: "op-41" } });
+    }
+    if (request.method() === "POST" && path === "/api/v1/customers/41/update" && createdCustomer) {
+      createdCustomer = { ...createdCustomer, ...body, version: createdCustomer.version + 1 };
+      return ok({ customer: createdCustomer, operation: { id: "op-41-update" } });
+    }
     if (request.method() === "POST" && path === "/api/v1/customers/7/addresses/create") { state.addresses.push({ id: 9, customerId: 7, ...body, status: "active", version: 1 }); return ok({ id: 9, customerId: 7, status: "active", version: 1, purposes: body.purposes }); }
     if (request.method() === "POST" && path === "/api/v1/customers/7/suspend") return route.fulfill({ status: 409, headers, body: JSON.stringify({ success: false, error: { code: "VERSION_CONFLICT", message: "客戶已被其他人修改" } }) });
     if (request.method() === "POST" && path === "/api/v1/customers/7/activate") {
@@ -73,7 +109,10 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
     if (request.method() === "POST" && path === "/api/v1/customer-approvals/11/reassign") return ok({ id: 11, assignedApproverId: body.approverUserId, version: 2, replayed: false });
     if (request.method() === "GET" && path === "/api/v1/customer-settings") return ok({ requireActivationApproval: false, version: 4, updatedAt: 1700000000000, updatedBy: 1 });
     if (request.method() === "POST" && path === "/api/v1/customer-settings/update") return ok({ requireActivationApproval: body.requireActivationApproval, version: 5, updatedAt: 1700000001000, updatedBy: 3 });
-    if (request.method() === "GET" && path.startsWith("/api/v1/customer-catalog/")) return ok({ items: [] });
+    if (request.method() === "GET" && path.startsWith("/api/v1/customer-catalog/")) {
+      const items = businessFields ? catalogs[path.split("/").at(-1)] ?? [] : [];
+      return ok({ items: items.map(item => ({ ...item, status: "active" })) });
+    }
     if (request.method() === "POST" && path === "/api/v1/customer-catalog/categories/create") return ok({ id: 21, code: body.code, name: body.name, description: body.description, status: "active", sortOrder: body.sortOrder, version: 1, createdAt: 1, updatedAt: 1 });
     if (request.method() === "GET" && path === "/api/v1/customer-imports/template") return route.fulfill({ status: 200, headers: { ...headers, "content-type": "text/csv; charset=utf-8", "content-disposition": "attachment; filename=customer-import-template.csv" }, body: "customerCode,legalName\r\n" });
     if (request.method() === "POST" && path === "/api/v1/customer-imports/upload") return ok({ ...importJob, status: "uploaded", sourceStorageStatus: "active", version: 1 });
@@ -166,16 +205,50 @@ test("@technical core customer actions remain reachable at approved viewport wid
 });
 
 test("@technical a manager creates a Draft through the visible form", async ({ page }) => {
-  const problems = collectConsole(page); const calls = await installApi(page);
+  const problems = collectConsole(page); const calls = await installApi(page, { businessFields: true });
+  const fields = [
+    ["預設貨幣", "HKD — Hong Kong Dollar", "USD — US Dollar"],
+    ["付款條件", "NET30 — 月結三十天", "NET60 — 月結六十天"],
+    ["客戶負責人", "第一位負責人", "第二位負責人"],
+    ["客戶分類", "企業客戶", "零售客戶"],
+    ["行業", "批發行業", "製造行業"],
+    ["地區", "香港地區", "澳門地區"]
+  ];
   await page.goto("/customers/new");
   await page.getByLabel("客戶代碼 *").fill("CUS-041");
   await page.getByLabel("法定名稱 *").fill("New Customer");
-  await page.getByLabel("預設貨幣（選填）").click();
-  await page.getByRole("option", { name: "HKD — Hong Kong Dollar" }).click();
+  for (const [label, creation] of fields) {
+    await page.getByLabel(`${label}（選填）`, { exact: true }).click();
+    await page.getByRole("option", { name: creation, exact: true }).click();
+  }
   await page.getByRole("button", { name: "儲存 Draft" }).click();
   await expect(page.getByText("客戶 CUS-041 已建立；狀態：草稿")).toBeVisible();
-  expect(calls.find((call) => call.path === "/api/v1/customers/create")?.body).toMatchObject({ customerCode: "CUS-041", legalName: "New Customer", defaultCurrencyCode: "HKD", activate: false });
+  expect(calls.find((call) => call.path === "/api/v1/customers/create")?.body).toMatchObject({
+    customerCode: "CUS-041", legalName: "New Customer", defaultCurrencyCode: "HKD", activate: false,
+    defaultPaymentTermId: 11, accountManagerUserId: 12, categoryId: 13, industryId: 14, territoryId: 15
+  });
   expect(calls.filter((call) => call.path === "/api/v1/customer-lookups/currencies")).toHaveLength(1);
+  await page.goto("/customers/41");
+  await expect(page.getByRole("heading", { name: "CUS-041 — New Customer" })).toBeVisible();
+  for (const value of ["HKD", "月結三十天", "第一位負責人", "企業客戶", "批發行業", "香港地區"]) {
+    await expect(page.getByText(value, { exact: true })).toBeVisible();
+  }
+  await page.getByRole("button", { name: "編輯一般資料" }).click();
+  for (const [label, , edited] of fields) {
+    await page.getByLabel(label, { exact: true }).click();
+    await page.getByRole("option", { name: edited, exact: true }).click();
+  }
+  await page.getByLabel("修改原因 *").fill("更新客戶業務欄位");
+  await page.getByRole("button", { name: "儲存一般資料" }).click();
+  await expect(page.getByText("版本 2")).toBeVisible();
+  expect(calls.find((call) => call.path === "/api/v1/customers/41/update")?.body).toMatchObject({
+    defaultCurrencyCode: "USD", defaultPaymentTermId: 21, accountManagerUserId: 22,
+    categoryId: 23, industryId: 24, territoryId: 25, version: 1, reason: "更新客戶業務欄位"
+  });
+  await page.reload();
+  for (const value of ["USD", "月結六十天", "第二位負責人", "零售客戶", "製造行業", "澳門地區"]) {
+    await expect(page.getByText(value, { exact: true })).toBeVisible();
+  }
   expect(problems).toEqual([]);
 });
 

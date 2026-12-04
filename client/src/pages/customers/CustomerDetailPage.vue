@@ -9,6 +9,7 @@ import PageHeader from "@/framework/layout/PageHeader.vue";
 import CustomerAddressPanel from "@/components/customers/CustomerAddressPanel.vue";
 import CustomerAttachmentPanel from "@/components/customers/CustomerAttachmentPanel.vue";
 import CustomerBankPanel from "@/components/customers/CustomerBankPanel.vue";
+import CustomerBusinessFields from "@/components/customers/CustomerBusinessFields.vue";
 import CustomerCompletenessBanner from "@/components/customers/CustomerCompletenessBanner.vue";
 import CustomerContactPanel from "@/components/customers/CustomerContactPanel.vue";
 import CustomerCreditPanel from "@/components/customers/CustomerCreditPanel.vue";
@@ -57,6 +58,9 @@ async function save() {
     loadForm(customer.value);
     editing.value = false;
     notifySuccess(`客戶 ${customer.value.code} 的一般資料已更新`);
+    if (overviewReferences.some(([id, name]) => updated[id] !== previous[id] && updated[name] === undefined)) {
+      await load();
+    }
   } catch (saveError) {
     if (saveError.code === "VERSION_CONFLICT") {
       stale.value = true;
@@ -110,7 +114,24 @@ watch(() => route.params.id, () => { editing.value = false; submitting.value = f
           <q-item><q-item-section><q-item-label caption>電話／電郵</q-item-label><q-item-label>{{ customer.generalPhone || '—' }}／{{ customer.generalEmail || '—' }}</q-item-label></q-item-section></q-item>
           <q-item><q-item-section><q-item-label caption>備註</q-item-label><q-item-label class="pre-line">{{ customer.notes || '—' }}</q-item-label></q-item-section></q-item>
         </q-list></q-tab-panel><q-tab-panel name="addresses"><CustomerAddressPanel :customer-id="customer.id" :addresses="customer.addresses" :can-manage="canManage && customer.status !== 'archived'" @refresh="load" /></q-tab-panel><q-tab-panel name="contacts"><CustomerContactPanel :customer-id="customer.id" :contacts="customer.contacts" :can-manage="canManage && customer.status !== 'archived'" @refresh="load" /></q-tab-panel><q-tab-panel name="identifiers"><CustomerIdentifierPanel :customer-id="customer.id" :identifiers="customer.identifiers" :can-manage="canManage && customer.status !== 'archived'" @refresh="load" /></q-tab-panel><q-tab-panel name="credit"><CustomerCreditPanel :customer-id="customer.id" :policy="customer.credit" :can-manage="canManage && customer.status !== 'archived'" @refresh="load" /></q-tab-panel><q-tab-panel name="banks"><CustomerBankPanel :customer-id="customer.id" :can-manage="canManageBank && customer.status !== 'archived'" :can-reveal="canRevealBank" /></q-tab-panel><q-tab-panel name="attachments"><CustomerAttachmentPanel :customer-id="customer.id" :customer-status="customer.status" :can-manage-general="canManage && customer.status !== 'archived'" :can-view-sensitive="canRevealBank" :can-manage-sensitive="canManageBank && customer.status !== 'archived'" /></q-tab-panel><q-tab-panel name="history"><CustomerHistoryPanel :key="customer.id" :customer-id="customer.id" /></q-tab-panel></q-tab-panels>
-        <q-card v-else flat bordered><q-card-section><div class="row q-col-gutter-md"><div class="col-12 col-md-6"><q-input v-model="form.legalName" label="法定名稱 *" outlined dense maxlength="190" /></div><div class="col-12 col-md-6"><q-input v-model="form.tradingName" label="交易名稱" outlined dense maxlength="190" /></div><div class="col-12 col-md-6"><q-input v-model="form.generalPhone" label="一般電話" outlined dense maxlength="50" /></div><div class="col-12 col-md-6"><q-input v-model="form.generalEmail" label="一般電郵" outlined dense maxlength="254" /></div><div class="col-12"><q-input v-model="form.website" label="網站" outlined dense maxlength="500" /></div><div class="col-12"><q-input v-model="form.notes" label="備註" type="textarea" outlined dense maxlength="2000" autogrow /></div><div class="col-12"><q-input v-model="form.reason" label="修改原因 *" type="textarea" outlined dense maxlength="500" hint="最少 5 個字元；會寫入稽核記錄。" /></div></div></q-card-section><q-card-actions align="right"><q-btn flat label="取消" @click="editing = false" /><q-btn color="primary" label="儲存一般資料" aria-label="儲存一般資料" :loading="submitting" :disable="stale || form.reason.trim().length < 5" @click="save" /></q-card-actions></q-card>
+        <q-card v-else flat bordered>
+          <q-card-section>
+            <div class="row q-col-gutter-md">
+              <div class="col-12 col-md-6"><q-input v-model="form.legalName" label="法定名稱 *" outlined dense maxlength="190" /></div>
+              <div class="col-12 col-md-6"><q-input v-model="form.tradingName" label="交易名稱" outlined dense maxlength="190" /></div>
+              <CustomerBusinessFields :form="form" :current="customer" @change="(field, value) => form[field] = value" />
+              <div class="col-12 col-md-6"><q-input v-model="form.generalPhone" label="一般電話" outlined dense maxlength="50" /></div>
+              <div class="col-12 col-md-6"><q-input v-model="form.generalEmail" label="一般電郵" outlined dense maxlength="254" /></div>
+              <div class="col-12"><q-input v-model="form.website" label="網站" outlined dense maxlength="500" /></div>
+              <div class="col-12"><q-input v-model="form.notes" label="備註" type="textarea" outlined dense maxlength="2000" autogrow /></div>
+              <div class="col-12"><q-input v-model="form.reason" label="修改原因 *" type="textarea" outlined dense maxlength="500" hint="最少 5 個字元；會寫入稽核記錄。" /></div>
+            </div>
+          </q-card-section>
+          <q-card-actions align="right">
+            <q-btn flat label="取消" @click="editing = false" />
+            <q-btn color="primary" label="儲存一般資料" aria-label="儲存一般資料" :loading="submitting" :disable="stale || form.reason.trim().length < 5" @click="save" />
+          </q-card-actions>
+        </q-card>
       </template>
     </main>
   </div>

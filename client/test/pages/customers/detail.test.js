@@ -1,14 +1,16 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { Quasar } from "quasar";
+import { QSelect, Quasar } from "quasar";
 import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { h } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/services/customer.js", () => ({ default: { getById: vi.fn(), completeness: vi.fn(), update: vi.fn(), withdrawApproval: vi.fn(), auditLogs: vi.fn() }, service: { name: "customer" } }));
+vi.mock("@/services/customer.js", () => ({ default: { getById: vi.fn(), completeness: vi.fn(), update: vi.fn(), withdrawApproval: vi.fn(), auditLogs: vi.fn(), currencyOptions: vi.fn(), editOptions: vi.fn() }, service: { name: "customer" } }));
+vi.mock("@/services/customerCatalog.js", () => ({ default: { list: vi.fn() }, service: { name: "customerCatalog" } }));
 vi.mock("@/framework/ui/notify.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
 import customerService from "@/services/customer.js";
+import customerCatalog from "@/services/customerCatalog.js";
 import CustomerDetailPage, { page } from "@/pages/customers/CustomerDetailPage.vue";
 import { useSessionStore } from "@/stores/session.js";
 
@@ -16,6 +18,14 @@ const CUSTOMER = { id: 7, code: "CUS-007", legalName: "Evergreen Customer", disp
 const Host = { render: () => h(RouterView) };
 async function mountPage({ getById = async () => CUSTOMER } = {}) {
   customerService.getById.mockImplementation(getById);
+  customerService.currencyOptions.mockResolvedValue({ items: [{ code: "USD", name: "US Dollar" }] });
+  customerService.editOptions.mockResolvedValue({
+    paymentTerms: [{ id: 11, code: "NET30", name: "月結 30 天" }],
+    accountManagers: [{ id: 12, name: "負責人甲" }]
+  });
+  customerCatalog.list.mockImplementation(async (catalog) => ({
+    items: [{ id: { categories: 13, industries: 14, territories: 15 }[catalog], name: catalog, status: "active" }]
+  }));
   customerService.completeness.mockResolvedValue({ customerId: 7, issues: [], warnings: [] });
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: page.path, component: CustomerDetailPage }, { path: "/customers", component: { template: "<div>customers</div>" } }] });
   await router.push("/customers/7"); await router.isReady();
@@ -73,6 +83,40 @@ describe("pages/customers/CustomerDetailPage.vue", () => {
     await body.find('button[aria-label="儲存一般資料"]').trigger("click"); await flushPromises();
     expect(body.text()).toContain("Evergreen Customer Limited");
     expect(body.text()).toContain("版本 3");
+  });
+  it("saves edited business references and preserves a disabled current manager", async () => {
+    const existing = { ...CUSTOMER, accountManagerUserId: 99, accountManagerName: "原負責人" };
+    const changes = {
+      defaultCurrencyCode: "USD", defaultPaymentTermId: 11, accountManagerUserId: 99,
+      categoryId: 13, industryId: 14, territoryId: 15
+    };
+    const saved = { ...existing, ...changes, categoryName: "企業客戶", version: 3 };
+    const { body, wrapper } = await mountPage({ getById: async () => existing });
+    customerService.update.mockResolvedValueOnce({ customer: saved });
+    customerService.getById.mockResolvedValueOnce(saved);
+    await body.find('button[aria-label="編輯一般資料"]').trigger("click");
+    await flushPromises();
+    const selectFor = (label) => wrapper.findAllComponents(QSelect).find((item) => item.props("label") === label);
+    const manager = selectFor("客戶負責人");
+    expect(manager?.props("modelValue")).toBe(99);
+    expect(manager.props("options")).toEqual([
+      expect.objectContaining({ label: expect.stringContaining("原負責人"), value: 99, disable: true }),
+      { label: "負責人甲", value: 12 }
+    ]);
+    for (const [label, value] of [["預設貨幣", "USD"], ["付款條件", 11], ["客戶分類", 13], ["行業", 14], ["地區", 15]]) {
+      const select = selectFor(label);
+      expect(select?.props("options")).toContainEqual(expect.objectContaining({ value }));
+      select.vm.$emit("update:modelValue", value);
+    }
+    await input(body, "修改原因 *").setValue("更新客戶業務欄位");
+    await body.find('button[aria-label="儲存一般資料"]').trigger("click");
+    await flushPromises();
+    expect(customerService.update).toHaveBeenCalledExactlyOnceWith(7, expect.objectContaining({
+      ...changes, version: 2, reason: "更新客戶業務欄位"
+    }));
+    expect(body.text()).toContain("企業客戶");
+    expect(body.text()).toContain("版本 3");
+    wrapper.unmount();
   });
   it("reloads the reused page when the customer route id changes", async () => {
     const { body, router } = await mountPage({ getById: async (id) => ({ ...CUSTOMER, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : CUSTOMER.legalName }) });

@@ -5,12 +5,14 @@ import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { h } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/services/customer.js", () => ({ default: { create: vi.fn(), checkDuplicates: vi.fn(), currencyOptions: vi.fn() }, service: { name: "customer" } }));
+vi.mock("@/services/customer.js", () => ({ default: { create: vi.fn(), checkDuplicates: vi.fn(), currencyOptions: vi.fn(), editOptions: vi.fn() }, service: { name: "customer" } }));
+vi.mock("@/services/customerCatalog.js", () => ({ default: { list: vi.fn() }, service: { name: "customerCatalog" } }));
 vi.mock("@/services/customerApproval.js", () => ({ default: { eligibleApprovers: vi.fn() }, service: { name: "customerApproval" } }));
 vi.mock("@/framework/ui/notify.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
 import customerApprovalService from "@/services/customerApproval.js";
 import customerService from "@/services/customer.js";
+import customerCatalog from "@/services/customerCatalog.js";
 import CustomerCreatePage, { page } from "@/pages/customers/CustomerCreatePage.vue";
 import { useSessionStore } from "@/stores/session.js";
 
@@ -18,6 +20,13 @@ const Host = { render: () => h(RouterView) };
 let wrapper;
 async function mountPage() {
   customerService.currencyOptions.mockResolvedValue({ items: [{ code: "HKD", name: "Hong Kong Dollar" }] });
+  customerService.editOptions.mockResolvedValue({
+    paymentTerms: [{ id: 11, code: "NET30", name: "月結 30 天" }],
+    accountManagers: [{ id: 12, name: "負責人甲" }]
+  });
+  customerCatalog.list.mockImplementation(async (catalog) => ({
+    items: [{ id: { categories: 13, industries: 14, territories: 15 }[catalog], name: catalog, status: "active" }]
+  }));
   customerService.checkDuplicates.mockResolvedValue({ code: [], legalName: [], tradingName: [] });
   customerApprovalService.eligibleApprovers.mockResolvedValue({ items: [{ id: 2, username: "checker", displayName: "Checker" }] });
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: page.path, component: CustomerCreatePage }, { path: "/customers", component: { template: "<div>customers</div>" } }] });
@@ -50,6 +59,22 @@ describe("pages/customers/CustomerCreatePage.vue", () => {
     expect(customerService.currencyOptions).toHaveBeenCalledOnce();
     const currency = wrapper.findAllComponents(QSelect).find((select) => select.props("label") === "預設貨幣（選填）");
     expect(currency.props("options")).toEqual([{ label: "HKD — Hong Kong Dollar", value: "HKD" }]);
+  });
+  it("saves the selected business references when a Customer Manager creates a Draft", async () => {
+    customerService.create.mockResolvedValue({ customer: { id: 41, code: "CUS-041", status: "draft" } });
+    const { body } = await mountPage();
+    await fillRequired(body);
+    for (const [label, value] of [["付款條件", 11], ["客戶負責人", 12], ["客戶分類", 13], ["行業", 14], ["地區", 15]]) {
+      const select = wrapper.findAllComponents(QSelect).find((item) => item.props("label") === `${label}（選填）`);
+      expect(select?.props("options")).toEqual([expect.objectContaining({ value })]);
+      select.vm.$emit("update:modelValue", value);
+    }
+    await body.find('button[aria-label="儲存 Draft"]').trigger("click");
+    await flushPromises();
+    expect(customerService.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      defaultCurrencyCode: "HKD", defaultPaymentTermId: 11, accountManagerUserId: 12,
+      categoryId: 13, industryId: 14, territoryId: 15, activate: false
+    }));
   });
   it("saves a Draft after confirming a trading name match", async () => {
     const { body } = await mountPage(); await fillRequired(body);

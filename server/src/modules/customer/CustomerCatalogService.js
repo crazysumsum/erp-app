@@ -99,7 +99,7 @@ export class CustomerCatalogService {
 
   async create(catalog, input) {
     const table = tableFor(catalog);
-    const value = catalogInput(input);
+    const { codeKey, ...value } = catalogInput(input);
     const reason = requireReason(input.reason);
     return this.database.withTransaction(async (connection) => {
       const actor = await this.authorize(connection, input);
@@ -110,7 +110,7 @@ export class CustomerCatalogService {
           `INSERT INTO ${table}
              (code, code_key, name, description, status, sort_order, version, created_at, created_by, updated_at, updated_by)
            VALUES (?, ?, ?, ?, 'active', ?, 1, ?, ?, ?, ?)`,
-          [value.code, value.codeKey, value.name, value.description, value.sortOrder, nowMs, input.actorId, nowMs, input.actorId]
+          [value.code, codeKey, value.name, value.description, value.sortOrder, nowMs, input.actorId, nowMs, input.actorId]
         );
         id = Number(result.insertId);
       } catch (error) {
@@ -130,7 +130,7 @@ export class CustomerCatalogService {
   async update(catalog, input) {
     const table = tableFor(catalog);
     const id = requireId(input.id);
-    const value = catalogInput(input);
+    const { codeKey, ...value } = catalogInput(input);
     const reason = requireReason(input.reason);
     return this.database.withTransaction(async (connection) => {
       const actor = await this.authorize(connection, input);
@@ -145,7 +145,7 @@ export class CustomerCatalogService {
               SET code = ?, code_key = ?, name = ?, description = ?, sort_order = ?, version = version + 1,
                   updated_at = ?, updated_by = ?
             WHERE id = ? AND version = ?`,
-          [value.code, value.codeKey, value.name, value.description, value.sortOrder, nowMs, input.actorId, id, input.version]
+          [value.code, codeKey, value.name, value.description, value.sortOrder, nowMs, input.actorId, id, input.version]
         );
       } catch (error) {
         if (duplicate(error)) throw customerCatalogTaken();
