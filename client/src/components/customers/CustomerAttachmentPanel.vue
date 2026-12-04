@@ -20,10 +20,18 @@ const allDocumentTypes = [
 ];
 const documentTypes = computed(() => allDocumentTypes.filter(({ value }) => value !== "bank_proof" || props.canManageSensitive));
 const sensitivityOptions = computed(() => [
-  { label: "一般", value: "general" }, ...(props.canManageSensitive ? [{ label: "銀行敏感", value: "bank_sensitive" }] : [])
+  ...(props.canManageGeneral ? [{ label: "一般", value: "general" }] : []),
+  ...(props.canManageSensitive ? [{ label: "銀行敏感", value: "bank_sensitive" }] : [])
 ]);
 
-function reset() { Object.assign(form, { displayName: "", documentType: "contract", sensitivity: "general", sortOrder: 0, notes: "", reason: "" }); file.value = null; editId.value = null; }
+function reset() {
+  Object.assign(form, {
+    displayName: "", documentType: "contract", sensitivity: sensitivityOptions.value[0]?.value ?? "general",
+    sortOrder: 0, notes: "", reason: ""
+  });
+  file.value = null;
+  editId.value = null;
+}
 function start(item = null) {
   reset(); editing.value = true;
   if (item) Object.assign(form, { displayName: item.displayName, documentType: item.documentType, sensitivity: item.sensitivity, sortOrder: item.sortOrder, notes: item.notes, reason: "" });
@@ -46,7 +54,7 @@ async function load() {
   finally { if (isCurrentCustomer(context)) loading.value = false; }
 }
 async function save() {
-  if (saving.value || form.reason.trim().length < 5 || (!editId.value && !file.value)) return;
+  if (saving.value || !canManageSensitivity(form.sensitivity) || form.reason.trim().length < 5 || (!editId.value && !file.value)) return;
   const context = captureCustomer();
   saving.value = true; error.value = "";
   try {
@@ -112,7 +120,7 @@ onBeforeUnmount(() => { customerGeneration += 1; clearPreview(); window.removeEv
 
 <template>
   <section aria-labelledby="customer-attachment-heading">
-    <div class="row items-center justify-between q-mb-sm"><div><h2 id="customer-attachment-heading" class="text-h6 q-my-none">附件</h2><p class="text-caption text-grey-8 q-my-xs">附件為選填；銀行敏感文件需重新驗證才能預覽或下載。</p></div><q-btn v-if="canManageGeneral && !editing" color="primary" flat label="新增附件" @click="start()" /></div>
+    <div class="row items-center justify-between q-mb-sm"><div><h2 id="customer-attachment-heading" class="text-h6 q-my-none">附件</h2><p class="text-caption text-grey-8 q-my-xs">附件為選填；銀行敏感文件需重新驗證才能預覽或下載。</p></div><q-btn v-if="sensitivityOptions.length && !editing" color="primary" flat label="新增附件" @click="start()" /></div>
     <q-banner v-if="error" class="bg-negative text-white q-mb-md" role="alert">{{ error }}<template #action><q-btn v-if="!editing" flat label="重試" @click="load" /></template></q-banner>
     <q-banner v-if="restrictedCount" class="bg-grey-2 q-mb-md" role="status">另有 {{ restrictedCount }} 份受限制文件</q-banner>
     <q-skeleton v-if="loading" type="rect" height="100px" aria-label="載入附件" />

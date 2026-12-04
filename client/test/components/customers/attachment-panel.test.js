@@ -1,5 +1,5 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
-import { Quasar } from "quasar";
+import { QSelect, Quasar } from "quasar";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/customer.js", () => ({ default: {
@@ -38,6 +38,24 @@ describe("CustomerAttachmentPanel", () => {
     expect(body.text()).toContain("另有 1 份受限制文件");
     expect(body.text()).not.toContain("Bank proof");
     expect(body.text()).not.toContain("proof.pdf");
+  });
+
+  it("offers uploads with only the sensitivity the manager can maintain", async () => {
+    for (const [canManageGeneral, canManageSensitive, sensitivity] of [
+      [false, true, "bank_sensitive"],
+      [true, false, "general"]
+    ]) {
+      const { wrapper, body } = await mounted({
+        canManageGeneral, canManageSensitive, canViewSensitive: canManageSensitive
+      });
+      const upload = body.findAll("button").find(button => button.text() === "新增附件");
+      expect(upload).toBeDefined();
+      await upload.trigger("click");
+      const field = wrapper.findAllComponents(QSelect).find(select => select.props("label") === "敏感級別 *");
+      expect(field.props("modelValue")).toBe(sensitivity);
+      expect(field.props("options").map(option => option.value)).toEqual([sensitivity]);
+      wrapper.unmount();
+    }
   });
 
   it("reauthenticates sensitive preview without putting the token in URL or storage", async () => {
