@@ -26,6 +26,8 @@ const canManageBank = computed(() => can(session, { permissions: ["customer.view
 const customer = ref(null); const loading = ref(true); const error = ref(null); const editing = ref(false); const submitting = ref(false); const editError = ref(""); const stale = ref(false);
 const completeness = ref({ issues: [], warnings: [] });
 const tab = ref("overview");
+const withdrawing = ref(false);
+const withdrawalRequest = computed(() => canManage.value && customer.value?.status === "pending_approval" ? customer.value.withdrawalRequest : undefined);
 const form = reactive({ legalName: "", tradingName: "", defaultCurrencyCode: null, defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", reason: "" });
 const dirty = computed(() => editing.value && Object.entries(form).some(([key, value]) => key !== "reason" && value !== customer.value?.[key]));
 onBeforeRouteLeave(() => !dirty.value || window.confirm("有未儲存的變更，確定要離開這一頁嗎？"));
@@ -34,6 +36,22 @@ async function load() { const id = Number(route.params.id); loading.value = true
 function startEdit() { loadForm(customer.value); editError.value = ""; stale.value = false; editing.value = true; }
 async function reloadLatest() { try { customer.value = await customerService.getById(Number(route.params.id)); loadForm(customer.value); stale.value = false; editError.value = ""; } catch (reloadError) { editError.value = reloadError.message || "載入最新資料失敗"; notifyError(editError.value); } }
 async function save() { if (submitting.value || stale.value || form.reason.trim().length < 5) return; submitting.value = true; editError.value = ""; try { customer.value = (await customerService.update(customer.value.id, { ...form, reason: form.reason.trim(), version: customer.value.version })).customer; loadForm(customer.value); editing.value = false; notifySuccess(`客戶 ${customer.value.code} 的一般資料已更新`); } catch (saveError) { if (saveError.code === "VERSION_CONFLICT") { stale.value = true; editError.value = "此客戶已被其他人修改；你的輸入仍保留，請載入最新資料後再提交。"; } else editError.value = saveError.message || "更新失敗"; notifyError(editError.value); } finally { submitting.value = false; } }
+async function withdrawApproval() {
+  const request = withdrawalRequest.value;
+  if (!request || withdrawing.value) return;
+  const id = customer.value.id;
+  withdrawing.value = true;
+  try {
+    await customerService.withdrawApproval(id, { approvalRequestId: request.id, version: request.version });
+    notifySuccess("已撤回啟用審批");
+    if (id === Number(route.params.id)) await load();
+  } catch (error) {
+    notifyError(error.message || "無法撤回啟用審批");
+    if (id === Number(route.params.id) && ["VERSION_CONFLICT", "APPROVAL_REQUEST_NOT_OPEN"].includes(error.code)) await load();
+  } finally {
+    withdrawing.value = false;
+  }
+}
 onMounted(load);
 watch(() => route.params.id, () => { editing.value = false; submitting.value = false; editError.value = ""; stale.value = false; tab.value = "overview"; customer.value = null; void load(); });
 </script>
@@ -45,7 +63,9 @@ watch(() => route.params.id, () => { editing.value = false; submitting.value = f
       <q-skeleton v-if="loading" type="rect" height="180px" aria-label="載入客戶詳情" />
       <q-banner v-else-if="error" class="bg-negative text-white" role="alert">{{ error.message || '載入客戶失敗' }}<template #action><q-btn v-if="error.code === 'CUSTOMER_NOT_FOUND'" flat label="返回客戶列表" to="/customers" /><q-btn v-else flat label="重試" @click="load" /></template></q-banner>
       <template v-else-if="customer">
-        <div class="row items-center q-gutter-sm q-mb-md"><q-badge :color="customer.status === 'active' ? 'positive' : 'warning'" :label="STATUS[customer.status] ?? customer.status" /><span class="text-caption text-grey-7">版本 {{ customer.version }}</span><q-btn v-if="canManage && !editing && customer.status !== 'archived'" color="primary" label="編輯一般資料" aria-label="編輯一般資料" @click="startEdit" /><CustomerStatusActions v-if="!editing" :customer="customer" :can-manage="canManage" :can-approve="canApprove" :user-id="session.user?.id" :username="session.user?.username" @refresh="load" @deleted="router.push('/customers')" /></div>
+        <div class="row items-center q-gutter-sm q-mb-md"><q-badge :color="customer.status === 'active' ? 'positive' : 'warning'" :label="STATUS[customer.status] ?? customer.status" /><span class="text-caption text-grey-7">版本 {{ customer.version }}</span><q-btn v-if="canManage && !editing && customer.status !== 'archived'" color="primary" label="編輯一般資料" aria-label="編輯一般資料" @click="startEdit" /><CustomerStatusActions v-if="!editing" :customer="customer" :can-manage="canManage" :can-approve="canApprove" :user-id="session.user?.id" :username="session.user?.username" @refresh="load" @deleted="router.push('/customers')" />
+          <q-btn v-if="withdrawalRequest && !editing" outline dense color="primary" label="撤回啟用審批" aria-label="撤回啟用審批" :loading="withdrawing" @click="withdrawApproval" />
+        </div>
         <q-banner v-if="editError" class="bg-negative text-white q-mb-md" role="alert">{{ editError }}<template v-if="stale" #action><q-btn flat label="載入最新資料" @click="reloadLatest" /></template></q-banner>
         <CustomerCompletenessBanner v-if="!editing" :completeness="completeness" />
         <q-tabs v-if="!editing" v-model="tab" align="left" dense active-color="primary"><q-tab name="overview" label="概覽" /><q-tab name="addresses" :label="`地址 (${customer.addresses.length})`" /><q-tab name="contacts" :label="`聯絡人 (${customer.contacts.length})`" /><q-tab name="identifiers" :label="`識別資料 (${customer.identifiers.length})`" /><q-tab name="credit" label="信用政策" /><q-tab name="banks" label="銀行帳戶" /><q-tab name="attachments" label="附件" /></q-tabs>

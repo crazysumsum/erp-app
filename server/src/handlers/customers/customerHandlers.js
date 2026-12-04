@@ -45,7 +45,7 @@ function commandInput(req) {
 class CustomerHandler extends BaseRequestHandler {
   constructor(services = {}) {
     super(services);
-    this.customer = new CustomerService({ database: services.require("mysqldatabase"), time: services.require("time"), references: optionalService(services, "customer.references") });
+    this.customer = new CustomerService({ database: services.require("mysqldatabase"), time: services.require("time"), logger: this.logger, references: optionalService(services, "customer.references") });
     this.party = new CustomerPartyService({ database: services.require("mysqldatabase"), time: services.require("time") });
     this.credit = new CustomerCreditService({ database: services.require("mysqldatabase"), time: services.require("time") });
     this.approvals = new CustomerApprovalService({ database: services.require("mysqldatabase"), time: services.require("time") });

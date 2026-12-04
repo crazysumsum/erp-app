@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "decision": "Sam's 2026-12-04 local UAT sign-off instruction, relayed by PM f8dd4a75. PM 22c49bf4 authorizes the functional workloads and rebind of the existing Customer browser spec's sole pin in the shared receipt. TL f51ac6e6, ed52d49d and 3bb701a8 confirm exact API and browser scopes. Independent exact review and trusted CI administrator registration remain required.",
+  "purpose": "UAT-037 requester withdrawal, UAT-040 optional SWIFT/BIC and Customer currency picker without Business Master permissions.",
+  "data": "One synthetic actor/form per client variant. One in-memory currency row for the route test. Isolated MySQL fixture uses five synthetic users/roles, one Customer, one approval and two currencies. Existing browser case uses one mocked active currency.",
+  "concurrency": "Sequential actions per case and existing CI workers; no added workload concurrency.",
+  "repetitions": "One per functional variant; no new browser job, trigger or schedule.",
+  "thresholds": "Only the freshly authorized requester sees approval id/version and can withdraw. Blank SWIFT is absent when serialized; nonblank remains subject to existing validation. Currency options are active-only and route denies missing authority or extra filters.",
+  "trigger": "Existing client and server functional CI on admitted PRs and daily main. Existing Customer technical browser workflow and original cases preserved.",
+  "cost": "Focused native integration took about 1.3 s locally; component and handler cases add less than one second locally. Existing browser coverage gains one HKD selection. Estimated CI increase under 5 s, runner cost unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/customers/CustomerBankPanel.vue",
+      "mode": "100644",
+      "blob": "16754c023c3732b6e72807ce2759a549f08669e5",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/customers/CustomerCreatePage.vue",
+      "mode": "100644",
+      "blob": "a5f6081f2073e389c366f114b3b1e7e9bfb8be96",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/customers/CustomerDetailPage.vue",
+      "mode": "100644",
+      "blob": "689bb91a851d15327b7ece0480fa64917be0a66e",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/services/customer.js",
+      "mode": "100644",
+      "blob": "b67802a7c1b1d4cc026cddf6a8313df8e0d87708",
+      "kind": "support"
+    },
+    {
+      "path": "client/test/components/customers/bank-panel.test.js",
+      "mode": "100644",
+      "blob": "5457e3308855b6de1b888499bd7219c306b3b5af",
+      "kind": "functional",
+      "cases": [
+        "omits blank SWIFT when creating a bank account",
+        "omits blank SWIFT when clearing it on an existing bank account",
+        "keeps nonblank SWIFT examplhh subject to server validation",
+        "keeps nonblank SWIFT examplhh001 subject to server validation",
+        "keeps nonblank SWIFT invalid subject to server validation"
+      ]
+    },
+    {
+      "path": "client/test/pages/customers/create.test.js",
+      "mode": "100644",
+      "blob": "173945c9883313f23006d790edc7a825f3703255",
+      "kind": "functional",
+      "cases": [
+        "loads Currency options for a Customer Manager without Business Master rights",
+        "saves a Draft after confirming a trading name match",
+        "keeps a code match blocking customer creation",
+        "keeps a legalName match blocking customer creation"
+      ]
+    },
+    {
+      "path": "client/test/pages/customers/detail.test.js",
+      "mode": "100644",
+      "blob": "07a7524da83098f0a46442f1434eac849ff38f07",
+      "kind": "functional",
+      "cases": [
+        "lets only an eligible pending requester withdraw and reloads the Draft"
+      ]
+    },
+    {
+      "path": "server/src/handlers/customer-lookups/listCustomerCurrencyOptionsHandler.js",
+      "mode": "100644",
+      "blob": "1a681fca74591ae8251ceffe11f7cadf182e7d3d",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/customers/customerHandlers.js",
+      "mode": "100644",
+      "blob": "ad5025e67977c935d5004d3247869ca1cd7b5302",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/customers/customerSchemas.js",
+      "mode": "100644",
+      "blob": "c8a22e21c4fd610a2c413085b98079302abec942",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/customer/CustomerService.js",
+      "mode": "100644",
+      "blob": "e6e569f966f4ad77c50ee8a37786450040820005",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/customerCurrencyOptionsHandler.test.js",
+      "mode": "100644",
+      "blob": "db62ce75182a1efdcdce39765265f89014ef8d1c",
+      "kind": "functional",
+      "cases": [
+        "Customer currency options use only customer.view and expose active picker fields"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerUatRemediation.integration.test.js",
+      "mode": "100644",
+      "blob": "e0b57f2f34b7b56792d8f218e10e76862e65ca69",
+      "kind": "functional",
+      "cases": [
+        "Customer UAT withdrawal stays requester-scoped and currency options exclude inactive values"
+      ]
+    }
+  ]
+}

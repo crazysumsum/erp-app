@@ -19,6 +19,7 @@ import {
   normalizeTradingName
 } from "./customerNormalization.js";
 import { toCustomerDetail, toCustomerSummary } from "./customerProjections.js";
+import { CUSTOMER_ROUTE_POLICIES } from "./customerPermissions.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { BusinessMasterProvider } from "../businessMaster/BusinessMasterProvider.js";
 import { BusinessMasterRepository } from "../businessMaster/BusinessMasterRepository.js";
@@ -178,10 +179,11 @@ async function insertImportChildren(connection, { customerId, payload, nowMs, ac
 }
 
 export class CustomerService {
-  constructor({ database, time, audit = new CustomerAuditLogService(), operations = new CustomerOperationService(), actorVerifier = assertActorFresh, businessMaster, approvals, references = new CustomerReferenceProviderRegistry() } = {}) {
+  constructor({ database, time, logger, audit = new CustomerAuditLogService(), operations = new CustomerOperationService(), actorVerifier = assertActorFresh, businessMaster, approvals, references = new CustomerReferenceProviderRegistry() } = {}) {
     if (!database || !time) throw new TypeError("CustomerService requires database and time");
     this.database = database;
     this.time = time;
+    this.logger = logger;
     this.audit = audit;
     this.operations = operations;
     this.actorVerifier = actorVerifier;
@@ -404,9 +406,16 @@ export class CustomerService {
   }
 
   async get({ actorId, claimedRoles, claimedPermissions, id }) {
-    await this.actorVerifier(this.database, { actorId, claimedRoles, claimedPermissions });
-    const row = await this.#get(this.database, id);
+    const actor = await this.actorVerifier(this.database, { actorId, claimedRoles, claimedPermissions });
+    const canManage = CUSTOMER_ROUTE_POLICIES.generalManage.options.permissions.every(permission => actor?.permissions?.includes(permission));
+    const [row, duplicate] = canManage
+      ? (await this.database.query(`SELECT c.*, r.id AS withdrawal_id, r.version AS withdrawal_version, r.requested_by
+          FROM customers c LEFT JOIN customer_activation_requests r
+            ON r.customer_id = c.id AND c.status = 'pending_approval' AND r.status = 'pending'
+          WHERE c.id = ? LIMIT 2`, [id]))[0]
+      : [await this.#get(this.database, id)];
     if (!row) throw customerNotFound(id);
+    if (duplicate) await this.logger?.warn("customer.approval.pending_duplicate", "Multiple pending requests on customer detail", { customerId: id });
     const [addresses, contacts, identifiers, creditRows] = await Promise.all([
       this.database.query(`SELECT id, customer_id, label, recipient_company_department, address_line1, address_line2,
           address_line3, city, state_region, postal_code, country_code, phone, notes, sort_order, status, version
@@ -424,10 +433,14 @@ export class CustomerService {
       this.#purposes("address", id, addresses[0]),
       this.#purposes("contact", id, contacts[0])
     ]);
-    return toCustomerDetail(row, this.#detailRelations({
+    const detail = toCustomerDetail(row, this.#detailRelations({
       addresses: addresses[0], addressPurposes, contacts: contacts[0],
       contactPurposes, identifiers: identifiers[0], credit: creditRows[0][0]
     }));
+    if (canManage && !duplicate && row.withdrawal_id && Number(row.requested_by) === actorId) {
+      detail.withdrawalRequest = { id: Number(row.withdrawal_id), version: Number(row.withdrawal_version) };
+    }
+    return detail;
   }
 
   async getCompleteness({ actorId, claimedRoles, claimedPermissions, id }) {
