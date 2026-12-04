@@ -5,7 +5,7 @@ import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { h } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/services/customer.js", () => ({ default: { getById: vi.fn(), completeness: vi.fn(), update: vi.fn(), withdrawApproval: vi.fn() }, service: { name: "customer" } }));
+vi.mock("@/services/customer.js", () => ({ default: { getById: vi.fn(), completeness: vi.fn(), update: vi.fn(), withdrawApproval: vi.fn(), auditLogs: vi.fn() }, service: { name: "customer" } }));
 vi.mock("@/framework/ui/notify.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
 import customerService from "@/services/customer.js";
@@ -37,6 +37,21 @@ describe("pages/customers/CustomerDetailPage.vue", () => {
     for (const value of ["下月結", "李主管", "企業客戶", "零售", "香港"]) expect(body.text()).toContain(value);
     await body.find('button[aria-label="編輯一般資料"]').trigger("click"); await flushPromises();
     expect(body.find('button[aria-label="儲存一般資料"]').exists()).toBe(true);
+  });
+  it("shows the Draft transaction restriction and loads Customer history on demand", async () => {
+    customerService.auditLogs.mockResolvedValue({ rows: [], rowsNumber: 0 });
+    const { body, router, wrapper } = await mountPage({
+      getById: async (id) => ({ ...CUSTOMER, id, status: id === 7 ? "draft" : "active" })
+    });
+    expect(body.text()).toContain("不可建立新交易");
+    expect(customerService.auditLogs).not.toHaveBeenCalled();
+    await body.findAll('[role="tab"]').find(tab => tab.text() === "變更歷程").trigger("click");
+    await flushPromises();
+    expect(customerService.auditLogs).toHaveBeenCalledWith(7, expect.objectContaining({ page: 1, rowsPerPage: 20 }));
+    await router.push("/customers/8");
+    await flushPromises();
+    expect(body.text()).not.toContain("不可建立新交易");
+    wrapper.unmount();
   });
   it("keeps the edit visible when the server reports a version conflict", async () => {
     customerService.update.mockRejectedValueOnce(Object.assign(new Error("stale"), { code: "VERSION_CONFLICT" }));

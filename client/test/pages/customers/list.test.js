@@ -17,8 +17,8 @@ import { useSessionStore } from "@/stores/session.js";
 
 const ROW = { id: 7, code: "CUS-007", legalName: "Evergreen Customer", displayName: "Evergreen", defaultCurrencyCode: "HKD", defaultPaymentTermId: 8, defaultPaymentTermName: "下月結", accountManagerName: "李主管", generalEmail: "example@test.invalid", creditStatus: "on_hold", status: "active", version: 2, updatedAt: 1_700_000_000_000 };
 
-async function mountPage({ permissions = ["customer.view", "customer.mgmt"], initialRoute = "/customers" } = {}) {
-  customerService.list.mockResolvedValue({ rows: [ROW], rowsNumber: 1 });
+async function mountPage({ permissions = ["customer.view", "customer.mgmt"], initialRoute = "/customers", total = 1 } = {}) {
+  customerService.list.mockResolvedValue({ rows: [ROW], rowsNumber: total });
   customerService.filterOptions.mockResolvedValue({ currencies: [], paymentTerms: [], accountManagers: [] });
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: page.path, component: CustomersPage }, { path: "/customers/new", component: { template: "<div>create</div>" } }, { path: "/customers/:id", component: { template: "<div>detail</div>" } }
@@ -42,10 +42,10 @@ describe("pages/customers/CustomersPage.vue", () => {
     expect(body.find('a[href="/customers/7"]').exists()).toBe(true);
   });
 
-  it("keeps exact/prefix search, status and sorting in shareable URL state", async () => {
-    const { router, body } = await mountPage({ initialRoute: "/customers?page=2&q=evergreen&status=active&sortBy=legalName&descending=false&currencyCode=HKD&paymentTermId=8&accountManagerUserId=9&creditStatus=on_hold&createdFrom=2026-12-04&updatedTo=2026-12-04" });
+  it("keeps exact/prefix search, status, sorting and page size in shareable URL state", async () => {
+    const { router, body, wrapper } = await mountPage({ initialRoute: "/customers?page=2&pageSize=10&q=evergreen&status=active&sortBy=legalName&descending=false&currencyCode=HKD&paymentTermId=8&accountManagerUserId=9&creditStatus=on_hold&createdFrom=2026-12-04&updatedTo=2026-12-04", total: 20 });
     expect(customerService.list).toHaveBeenCalledWith(expect.objectContaining({
-      page: 2, filter: "evergreen", status: "active", sortBy: "legalName", descending: false,
+      page: 2, rowsPerPage: 10, filter: "evergreen", status: "active", sortBy: "legalName", descending: false,
       currencyCode: "HKD", paymentTermId: 8, accountManagerUserId: 9, creditStatus: "on_hold",
       createdFrom: Date.parse("2026-12-04T00:00:00.000+08:00"), updatedTo: Date.parse("2026-12-04T23:59:59.999+08:00")
     }));
@@ -57,9 +57,15 @@ describe("pages/customers/CustomersPage.vue", () => {
     expect(body.text()).toContain("暫停授信");
     await body.findAll("button").find(button => button.text() === "清除進階篩選").trigger("click");
     await flushPromises();
-    expect(router.currentRoute.value.query).toMatchObject({ page: "1", q: "evergreen", status: "active" });
+    expect(router.currentRoute.value.query).toMatchObject({ page: "1", pageSize: "10", q: "evergreen", status: "active" });
     expect(router.currentRoute.value.query).not.toHaveProperty("currencyCode");
     expect(customerService.list.mock.lastCall[0]).not.toHaveProperty("paymentTermId");
+    expect(router.currentRoute.value.query.pageSize).toBe("10");
+    wrapper.unmount();
+
+    const fallback = await mountPage({ initialRoute: "/customers?pageSize=17" });
+    expect(customerService.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, rowsPerPage: 20 }));
+    expect(fallback.router.currentRoute.value.query.pageSize).toBe("20");
   });
 
   it("exports exactly the visible search, status and sort without sensitive detail fields", async () => {
