@@ -65,12 +65,17 @@ export class RateLimitStore {
 /** 淘汰時隨機取樣的數量。見 evictOne()。 */
 export const EVICTION_SAMPLE_SIZE = 8;
 
+function refilledTokens(bucket, now, limit, ratePerMs) {
+  // 驗證中的請求已預扣。回填不得補回仍在等待結果的額度。
+  const availableLimit = limit - (bucket.pending ?? 0);
+  // 時鐘回撥時不能倒扣 token。
+  return Math.min(availableLimit, bucket.tokens + Math.max(0, now - bucket.refilledAt) * ratePerMs);
+}
+
 /**
  * 記憶體 token bucket。
  *
- * 一個桶就是兩個數字，所以狀態是 O(1)——先前的滑動窗口日誌是 O(limit)，每個
- * key 存一個時間戳陣列，而且每個請求都要 filter() 出一個新陣列。這裡的熱路徑
- * 不配置任何物件（既有的桶就地改兩個欄位），佔用也不再隨 limit 成長。
+ * 普通桶只存兩個數字，需預扣結算的桶另存未結算次數；每個 key 的狀態維持 O(1)。
  *
  * 但 key 的**數量**是另一回事，而且它是外部可控的：
  *
@@ -106,17 +111,16 @@ export class MemoryRateLimitStore extends RateLimitStore {
     };
   }
 
-  async consume(key, { limit, windowMs }) {
+  /**
+   * reserve 供登入使用。放行時須在驗證結束後呼叫 settle(refund)，包括失敗路徑。
+   */
+  async consume(key, { limit, windowMs, reserve = false }) {
     const now = this.now();
     const ratePerMs = limit / windowMs;
     const bucket = this.buckets.get(key);
     // 沒有桶就是滿桶。不必先建立再扣，第一次請求少一次配置。
     //
-    // Math.max(0, ...) 擋時鐘回撥：NTP 往回調時 elapsed 會是負的，少了這層
-    // 會反過來倒扣 token。
-    const tokens = bucket
-      ? Math.min(limit, bucket.tokens + Math.max(0, now - bucket.refilledAt) * ratePerMs)
-      : limit;
+    const tokens = bucket ? refilledTokens(bucket, now, limit, ratePerMs) : limit;
 
     // 這一輪的清理有可能刪掉的正是這個 key 的桶（閒置夠久就會）。tokens 已經
     // 先算好了，而下面是無條件 set() 而不是就地改 bucket，所以刪掉也會補回來。
@@ -147,7 +151,21 @@ export class MemoryRateLimitStore extends RateLimitStore {
 
     this.buckets.set(key, next);
 
-    return { allowed: true, remaining: Math.floor(tokens - 1), retryAfterMs: 0 };
+    const result = { allowed: true, remaining: Math.floor(tokens - 1), retryAfterMs: 0 };
+    if (reserve) {
+      next.pending = (next.pending ?? 0) + 1;
+      let settled = false;
+      result.settle = (refund) => {
+        // 舊桶被淘汰或關閉後，不能把額度退到同 key 的新桶。
+        if (settled || this.buckets.get(key) !== next) return;
+        settled = true;
+        const settledAt = Math.max(next.refilledAt, this.now());
+        next.tokens = refilledTokens(next, settledAt, limit, ratePerMs) + (refund ? 1 : 0);
+        next.refilledAt = settledAt;
+        next.pending -= 1;
+      };
+    }
+    return result;
   }
 
   /**
@@ -243,7 +261,7 @@ export class MemoryRateLimitStore extends RateLimitStore {
   }
 
   /**
-   * 刪除 cutoff 之前就沒再動過的桶。
+   * 刪除 cutoff 之前就沒再動過、也沒有待結算額度的桶。
    *
    * 呼叫端傳進來的 cutoff 是 now - windowMs，而從空桶回滿正好需要 windowMs
    * （容量 limit ÷ 速率 limit/windowMs），所以「閒置到 cutoff 之前」與「已經
@@ -254,7 +272,7 @@ export class MemoryRateLimitStore extends RateLimitStore {
     let removedKeys = 0;
 
     for (const [key, bucket] of this.buckets) {
-      if (bucket.refilledAt <= cutoff) {
+      if (!bucket.pending && bucket.refilledAt <= cutoff) {
         this.buckets.delete(key);
         removedKeys += 1;
       }

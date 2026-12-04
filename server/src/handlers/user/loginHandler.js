@@ -139,7 +139,8 @@ export class LoginHandler extends BaseRequestHandler {
     const quotaKey = clientQuotaKey(clientIp, IPV6_PREFIX_LENGTH);
     const rateLimit = await this.loginIpLimiter.consume(quotaKey, {
       limit: LOGIN_IP_LIMIT,
-      windowMs: LOGIN_IP_WINDOW_MS
+      windowMs: LOGIN_IP_WINDOW_MS,
+      reserve: true
     });
 
     if (!rateLimit.allowed) {
@@ -161,6 +162,18 @@ export class LoginHandler extends BaseRequestHandler {
       });
     }
 
+    try {
+      const response = await this.#login(req);
+      rateLimit.settle(true);
+      return response;
+    } catch (error) {
+      // 此錯誤只會在密碼正確且設備驗簽通過後，由設備驗證回傳。
+      rateLimit.settle(error instanceof ApplicationError && error.statusCode === 403 && error.code === "DEVICE_PENDING_APPROVAL");
+      throw error;
+    }
+  }
+
+  async #login(req) {
     const { username, password } = req.input.body;
     const result = await this.userService.authenticate(username, password, subject => this.tokenRevocation.currentVersion(subject));
 
