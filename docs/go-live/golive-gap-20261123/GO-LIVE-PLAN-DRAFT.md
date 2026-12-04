@@ -89,6 +89,7 @@ UAT 後的合併（Claude TL 的建議，待 CI 管理員確認）：
   - 財務：`ar.view ar.invoice.mgmt ar.receipt.mgmt ar.credit.mgmt ar.refund.mgmt ar.opening.mgmt ap.view ap.invoice.mgmt ap.payment.mgmt ap.credit.mgmt ap.refund.mgmt fulfillment.view customer.view sales.view business_master.view supplier.view purchasing.view supplier.bank.view supplier.bank.mgmt returns.view inventory.view`
   - 財務主管：財務的全部 ＋ `ap.invoice.price.override`（應付改價只給此角色；只有一位財務時，可把兩個角色配給同一帳號）
   - 庫存主管：`inventory.view inventory.mgmt inventory.adjust inventory.operation purchasing.view`
+    - 庫存調整不另拆角色（Sam 12-04「A 不拆」）。系統已支援拆分；日後倉務有兩位或以上主管、需要覆核時，可另設「庫存調整」（view＋adjust＋operation＋purchasing.view），並從庫存主管移除 adjust，不需改程式。UAT 專用的「庫存調整（UAT-088）」不列入正式清單。
   - 不配給任何角色：`inventory.fefo.override`、`customer.bank.view`、`customer.bank.mgmt`、`sales.import`（要用訂單 CSV 匯入時另行決定）。
   - 客戶建檔頁的幣別選單已改用 Customer 專用查詢（只需 `customer.view`，只回 ACTIVE 幣別；PR #473，main 0296bddd）。12-03 暫定「`customer.mgmt` 須同時持 `business_master.view`」的要求撤回。
   - 配置完成後，所有帳號重新登入一次（S-04：改角色或權限會撤銷持有人的登入）。
