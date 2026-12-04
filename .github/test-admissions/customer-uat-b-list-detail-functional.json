@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "decision": "PM c91c8062 approved this exact functional scope under Sam's 2026-11-26 delegation. TL 6e25dec5 approved the read projections. PM 48d904ea approved normal integration of #475 first. Preserve the 12 unchanged pins from the formerly complete A receipt verbatim (TL 6f805ddd; CI registration 9f458a13). The shared receipt updates only the Customer spec blob. PM 1fc053f3 adds the frontend-only Bank Manager attachment entry correction and one case in the existing Vitest attachment panel file. After #476's first CI failure, PM 886fed00 and TL 1a961fb1 approved three table-level SELECTs for the existing restricted test account. The mixed-file pin records the unchanged audit-08 and audit-09 classifications, prerequisites and scale. It does not authorize capacity execution. Sam's production go-live extension (PR #395) and PM 89e215bf authorize the UAT-060/061 functional scope. TL abcbb267 approved the edit-options boundary. Carry forward the previously admitted Customer cases and the audited audit-08/audit-09 references unchanged.",
-  "purpose": "Verify Customer business filters, URL/refresh/export round-tripping promptly, safe list labels and overview projection, and least-privilege filter options. Preserve A pagination/history/Draft/ownership and #473 functionality. Match the Customer attachment form's available sensitivity classifications to existing management permissions. UAT-060 verifies edit-only active business options and saves or retains assigned references. UAT-061 guards the closed catalog HTTP response after a committed write.",
+  "decision": "PM c91c8062 approved this exact functional scope under Sam's 2026-11-26 delegation. TL 6e25dec5 approved the read projections. PM 48d904ea approved normal integration of #475 first. Preserve the 12 unchanged pins from the formerly complete A receipt verbatim (TL 6f805ddd; CI registration 9f458a13). The shared receipt updates only the Customer spec blob. PM 1fc053f3 adds the frontend-only Bank Manager attachment entry correction and one case in the existing Vitest attachment panel file. After #476's first CI failure, PM 886fed00 and TL 1a961fb1 approved three table-level SELECTs for the existing restricted test account. The mixed-file pin records the unchanged audit-08 and audit-09 classifications, prerequisites and scale. It does not authorize capacity execution. Sam's production go-live extension (PR #395) and PM 89e215bf authorize the UAT-060/061 functional scope. TL abcbb267 approved the edit-options boundary. Carry forward the previously admitted Customer cases and the audited audit-08/audit-09 references unchanged. PM 703d743a, 3f8c0196 and f430b703 close the scope of Customer UAT-062/063 after #477: extend existing functional cases only for the protected code-change entry and post-create result. No case, trigger, job, shard or threshold is added.",
+  "purpose": "Verify Customer business filters, URL/refresh/export round-tripping promptly, safe list labels and overview projection, and least-privilege filter options. Preserve A pagination/history/Draft/ownership and #473 functionality. Match the Customer attachment form's available sensitivity classifications to existing management permissions. UAT-060 verifies edit-only active business options and saves or retains assigned references. UAT-061 guards the closed catalog HTTP response after a committed write. Verify the existing signed code-change endpoint from the Customer Manager's separate form and prevent resubmission after the create result is shown.",
   "data": "Two MySQL HTTP cases with three synthetic Customers in total, existing catalogs/associated roles, and Hong Kong date boundaries. Existing Vitest cases use one row. Existing Chromium list case retains the same 20 synthetic rows and adds currency filter then refresh. The existing attachment panel suite gains one case with two synthetic permission variants and its original attachment fixture. UAT-061 uses one Customer Settings user and one row per catalog (three rows). UAT-060 uses two Customer role fixtures, two terms and two directory candidates, and one Customer with bounded options in each UI case.",
   "concurrency": "Existing workers only. Sequential fixture actions and assertions. The UAT-060/061 HTTP cases issue sequential functional commands and the existing Customer Chromium project keeps one worker.",
-  "repetitions": "Once per existing functional runner project and timezone. No added trigger, shard or job. UAT-061 has nine signed HTTP calls. UAT-060 uses three GETs, one create Vitest case, one edit Vitest case, and extends the existing Chromium Draft case with at most 12 selections and two writes.",
-  "thresholds": "Filter hits and misses match exact signed-off scope, no unrelated options, account manager projection id/name only, missing customer.view denied, same active filters in list and CSV, original pagination and Chromium testcase count preserved. Each single-sensitivity manager sees an upload entry and only its allowed classification. Catalog create/update/deactivate must return 201/200/200 for each catalog with exact response keys, versions and nine audit entries. Edit options expose active allowed projections only, deny Viewer and stale authority, retain unavailable current values, and read back the saved references. Chromium remains 20 cases.",
+  "repetitions": "Once per existing functional runner project and timezone. No added trigger, shard or job. UAT-061 has nine signed HTTP calls. UAT-060 uses three GETs, one create Vitest case, one edit Vitest case, and extends the existing Chromium Draft case with at most 12 selections and two writes. The existing lifecycle Chromium case adds one signed code-change request, and the existing Draft case follows the detail link. The two existing Vitest suites keep their case counts.",
+  "thresholds": "Filter hits and misses match exact signed-off scope, no unrelated options, account manager projection id/name only, missing customer.view denied, same active filters in list and CSV, original pagination and Chromium testcase count preserved. Each single-sensitivity manager sees an upload entry and only its allowed classification. Catalog create/update/deactivate must return 201/200/200 for each catalog with exact response keys, versions and nine audit entries. Edit options expose active allowed projections only, deny Viewer and stale authority, retain unavailable current values, and read back the saved references. Chromium remains 20 cases. Customer Code remains outside ordinary edit. Protected submission requires reason and current password, emits device signature headers via the shared client, and reads back the updated code. Create success shows code, status, next step and the correct detail link with the submission controls gone.",
   "trigger": "Existing admitted functional PR and eligible main functional CI. No capacity execution.",
   "cost": "Incremental functional case time estimated at Vitest under 2 s, Chromium 3–6 s, two targeted MySQL fixtures about 2 s on isolated author runtime; CI runner effects unmeasured. UAT-060/061 private author estimates: HTTP fixtures 2–5 seconds, Vitest up to 1 second, existing Chromium case 2–6 seconds incremental. CI critical path unmeasured.",
   "files": [
@@ -36,13 +36,13 @@
     {
       "path": "client/src/pages/customers/CustomerCreatePage.vue",
       "mode": "100644",
-      "blob": "74e35b8176ae16f39c01543b7bad0a7ea86775fa",
+      "blob": "8b4813f88e2f32689709d00432dfa0833b4e34e0",
       "kind": "support"
     },
     {
       "path": "client/src/pages/customers/CustomerDetailPage.vue",
       "mode": "100644",
-      "blob": "5660dd5e687b1921162d89f50b4437125e378f19",
+      "blob": "49650ff7ef52b2d6bf455cfb668e4ad857939706",
       "kind": "support"
     },
     {
@@ -82,20 +82,22 @@
     {
       "path": "client/test/pages/customers/create.test.js",
       "mode": "100644",
-      "blob": "ba77d6a2d2e4f79fda53d0efd5b61698d3ffa852",
+      "blob": "628af02aa341a558afcde06931616345e9f6378d",
       "kind": "functional",
       "cases": [
         "loads Currency options for a Customer Manager without Business Master rights",
         "saves a Draft after confirming a trading name match",
         "keeps a code match blocking customer creation",
         "keeps a legalName match blocking customer creation",
-        "saves the selected business references when a Customer Manager creates a Draft"
+        "saves the selected business references when a Customer Manager creates a Draft",
+        "requires customer.mgmt and saves a minimal Draft",
+        "asks for an approver only after the server requires activation approval"
       ]
     },
     {
       "path": "client/test/pages/customers/detail.test.js",
       "mode": "100644",
-      "blob": "f36ea1b9090e64fb302b51e9b5c5d9270aec071f",
+      "blob": "87d754f45bbbabd2a5f0075ab7b169fd1362d899",
       "kind": "functional",
       "cases": [
         "shows the Draft transaction restriction and loads Customer history on demand",

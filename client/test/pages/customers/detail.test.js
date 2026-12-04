@@ -5,7 +5,7 @@ import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { h } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/services/customer.js", () => ({ default: { getById: vi.fn(), completeness: vi.fn(), update: vi.fn(), withdrawApproval: vi.fn(), auditLogs: vi.fn(), currencyOptions: vi.fn(), editOptions: vi.fn() }, service: { name: "customer" } }));
+vi.mock("@/services/customer.js", () => ({ default: { getById: vi.fn(), completeness: vi.fn(), update: vi.fn(), changeCode: vi.fn(), withdrawApproval: vi.fn(), auditLogs: vi.fn(), currencyOptions: vi.fn(), editOptions: vi.fn() }, service: { name: "customer" } }));
 vi.mock("@/services/customerCatalog.js", () => ({ default: { list: vi.fn() }, service: { name: "customerCatalog" } }));
 vi.mock("@/framework/ui/notify.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
@@ -38,7 +38,7 @@ describe("pages/customers/CustomerDetailPage.vue", () => {
   beforeEach(() => { setActivePinia(createPinia()); document.body.innerHTML = ""; vi.clearAllMocks(); });
   it("renders root detail, Draft status and accessible basic edit", async () => {
     expect(page.requires.permissions).toEqual(["customer.view"]);
-    const { body } = await mountPage({ getById: async () => ({
+    const { body, wrapper } = await mountPage({ getById: async () => ({
       ...CUSTOMER, defaultPaymentTermName: "下月結", accountManagerName: "李主管",
       categoryName: "企業客戶", industryName: "零售", territoryName: "香港"
     }) });
@@ -47,6 +47,31 @@ describe("pages/customers/CustomerDetailPage.vue", () => {
     for (const value of ["下月結", "李主管", "企業客戶", "零售", "香港"]) expect(body.text()).toContain(value);
     await body.find('button[aria-label="編輯一般資料"]').trigger("click"); await flushPromises();
     expect(body.find('button[aria-label="儲存一般資料"]').exists()).toBe(true);
+    expect(body.find('button[aria-label="特批更正客戶代碼"]').exists()).toBe(false);
+    expect(body.findAll("input").some((field) => field.element.value === "CUS-007")).toBe(false);
+    await body.findAll("button").find((button) => button.text() === "取消").trigger("click");
+    await body.find('button[aria-label="特批更正客戶代碼"]').trigger("click");
+    await flushPromises();
+    const dialog = body.find('[role="dialog"]');
+    expect(dialog.text()).toContain("已核准裝置");
+    const button = dialog.find('button[type="submit"]');
+    expect(button.element.disabled).toBe(true);
+    await input(dialog, "新客戶代碼 *").setValue(" CUS-007A ");
+    await input(dialog, "更正原因 *").setValue(" 更正客戶主檔代碼 ");
+    expect(button.element.disabled).toBe(true);
+    await input(dialog, "目前密碼 *").setValue("test-password");
+    expect(button.element.disabled).toBe(false);
+    const updated = { ...CUSTOMER, code: "CUS-007A", version: 3 };
+    customerService.changeCode.mockResolvedValueOnce(updated);
+    customerService.getById.mockResolvedValueOnce(updated);
+    await dialog.find("form").trigger("submit");
+    await flushPromises();
+    expect(customerService.changeCode).toHaveBeenCalledExactlyOnceWith(7, {
+      customerCode: "CUS-007A", reason: "更正客戶主檔代碼", password: "test-password", version: 2
+    });
+    expect(body.text()).toContain("CUS-007A");
+    expect(body.text()).toContain("版本 3");
+    wrapper.unmount();
   });
   it("shows the Draft transaction restriction and loads Customer history on demand", async () => {
     customerService.auditLogs.mockResolvedValue({ rows: [], rowsNumber: 0 });

@@ -16,6 +16,7 @@ const catalogs = {
 async function installApi(page, { sessionUser = user, customerStatus = "draft", listRows, businessFields = false } = {}) {
   const calls = [];
   let createdCustomer = null;
+  let correctedCustomer = null;
   const importJob = { id: 12, templateVersion: "v1", mode: "upsert", activationMode: "draft", sourceStorageStatus: "active", resultStorageStatus: null, status: "ready_with_errors", totalCount: 2, validCount: 1, warningCount: 0, invalidCount: 1, successCount: 0, failedCount: 0, skippedCount: 0, lastErrorCode: "", errorSummary: "", createdBy: 1, confirmedBy: null, createdAt: 1700000000000, updatedAt: 1700000000000, confirmedAt: null, completedAt: null, version: 2 };
   const importRows = [
     { rowNumber: 1, operation: "create", matchCustomerId: null, expectedCustomerVersion: null, normalizedPayload: { customerCode: "CUS-NEW" }, status: "valid", appliedCustomerId: null, errors: [], warnings: [], startedAt: null, completedAt: null, version: 1 },
@@ -55,7 +56,7 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
         (!currency || row.defaultCurrencyCode === currency));
       return ok({ items: matching.slice(offset, offset + pageSize).map(row => ({ ...row, status: customerStatus })), total: matching.length });
     }
-    if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)$/u.test(path)) { const id = Number(path.split("/").at(-1)); return ok({ ...customer, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : customer.legalName, status: customerStatus, tradingName: "Evergreen", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", version: 2, ...state }); }
+    if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)$/u.test(path)) { const id = Number(path.split("/").at(-1)); return ok({ ...customer, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : customer.legalName, status: customerStatus, tradingName: "Evergreen", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", version: 2, ...state, ...(id === 7 ? correctedCustomer : null) }); }
     if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)\/completeness$/u.test(path)) return ok({ customerId: Number(path.split("/")[4]), issues: [], warnings: [{ field: "credit", code: "CREDIT_POLICY_MISSING", message: "尚未設定信用政策（不等同 0 額度）" }] });
     if (request.method() === "GET" && path === "/api/v1/customers/41" && createdCustomer) {
       const { defaultPaymentTermId, accountManagerUserId, categoryId, industryId, territoryId } = createdCustomer;
@@ -94,6 +95,13 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
     if (request.method() === "POST" && path === "/api/v1/customers/41/update" && createdCustomer) {
       createdCustomer = { ...createdCustomer, ...body, version: createdCustomer.version + 1 };
       return ok({ customer: createdCustomer, operation: { id: "op-41-update" } });
+    }
+    if (request.method() === "POST" && path === "/api/v1/customers/7/code/change") {
+      const requestHeaders = request.headers();
+      calls.at(-1).signed = ["x-device-id", "x-device-signature", "x-device-timestamp", "x-device-nonce", "idempotency-key"]
+        .every((name) => Boolean(requestHeaders[name]));
+      correctedCustomer = { code: body.customerCode, version: 3 };
+      return ok({ ...customer, ...correctedCustomer });
     }
     if (request.method() === "POST" && path === "/api/v1/customers/7/addresses/create") { state.addresses.push({ id: 9, customerId: 7, ...body, status: "active", version: 1 }); return ok({ id: 9, customerId: 7, status: "active", version: 1, purposes: body.purposes }); }
     if (request.method() === "POST" && path === "/api/v1/customers/7/suspend") return route.fulfill({ status: 409, headers, body: JSON.stringify({ success: false, error: { code: "VERSION_CONFLICT", message: "客戶已被其他人修改" } }) });
@@ -228,7 +236,12 @@ test("@technical a manager creates a Draft through the visible form", async ({ p
     defaultPaymentTermId: 11, accountManagerUserId: 12, categoryId: 13, industryId: 14, territoryId: 15
   });
   expect(calls.filter((call) => call.path === "/api/v1/customer-lookups/currencies")).toHaveLength(1);
-  await page.goto("/customers/41");
+  await expect(page.getByText("補齊資料後啟用或提交審批。")).toBeVisible();
+  await expect(page.getByRole("button", { name: "儲存 Draft" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "啟用或提交審批" })).toHaveCount(0);
+  const detailLink = page.getByRole("link", { name: "查看客戶詳情" });
+  await expect(detailLink).toHaveAttribute("href", "/customers/41");
+  await detailLink.click();
   await expect(page.getByRole("heading", { name: "CUS-041 — New Customer" })).toBeVisible();
   for (const value of ["HKD", "月結三十天", "第一位負責人", "企業客戶", "批發行業", "香港地區"]) {
     await expect(page.getByText(value, { exact: true })).toBeVisible();
@@ -352,7 +365,7 @@ test("@technical unauthorized attachment list exposes only a restricted count", 
 test("@technical lifecycle actions follow role boundaries and keep conflicts actionable", async ({ page }) => {
   const problems = collectConsole(page, { ignore: ["status of 409"] });
   const manager = { ...user, permissions: ["customer.view", "customer.mgmt"] };
-  await installApi(page, { sessionUser: manager, customerStatus: "active" });
+  const calls = await installApi(page, { sessionUser: manager, customerStatus: "active" });
   await page.goto("/customers/7");
   await expect(page.getByRole("button", { name: "暫停" })).toBeVisible();
   await expect(page.getByRole("button", { name: "封鎖" })).toHaveCount(0);
@@ -362,6 +375,22 @@ test("@technical lifecycle actions follow role boundaries and keep conflicts act
   await page.getByRole("button", { name: "確認暫停" }).click();
   await expect(page.getByRole("button", { name: "載入最新資料" })).toBeVisible();
   await expect(page.getByLabel("目前密碼 *")).toHaveValue("");
+  await page.getByRole("button", { name: "載入最新資料" }).click();
+  await page.getByRole("button", { name: "特批更正客戶代碼" }).click();
+  const dialog = page.getByRole("dialog", { name: "特批更正客戶代碼" });
+  await expect(dialog.getByText("目前代碼：CUS-007")).toBeVisible();
+  await dialog.getByLabel("新客戶代碼 *").fill("CUS-007A");
+  await dialog.getByLabel("更正原因 *").fill("更正客戶代碼誤植");
+  await expect(dialog.getByRole("button", { name: "確認更正代碼" })).toBeDisabled();
+  await dialog.getByLabel("目前密碼 *").fill("browser-secret");
+  await dialog.getByRole("button", { name: "確認更正代碼" }).click();
+  await expect(page.getByRole("heading", { name: "CUS-007A — Evergreen Customer" })).toBeVisible();
+  await expect(page.getByText("版本 3")).toBeVisible();
+  expect(calls.find((call) => call.path === "/api/v1/customers/7/code/change")).toMatchObject({
+    signed: true, body: { customerCode: "CUS-007A", version: 2, reason: "更正客戶代碼誤植", password: "browser-secret" }
+  });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "CUS-007A — Evergreen Customer" })).toBeVisible();
   expect(problems).toEqual([]);
 });
 

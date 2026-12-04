@@ -29,6 +29,14 @@ const customer = ref(null); const loading = ref(true); const error = ref(null); 
 const completeness = ref({ issues: [], warnings: [] });
 const tab = ref("overview");
 const withdrawing = ref(false);
+const codeChange = ref(null);
+const canChangeCode = computed(() => can(session, { permissions: ["customer.view", "customer.mgmt"] }));
+const codeChangeValid = computed(() => {
+  const draft = codeChange.value;
+  if (!draft || draft.conflict) return false;
+  const code = draft.customerCode.trim();
+  return Boolean(code && code !== draft.currentCode && draft.reason.trim().length >= 5 && draft.password);
+});
 const withdrawalRequest = computed(() => canManage.value && customer.value?.status === "pending_approval" ? customer.value.withdrawalRequest : undefined);
 const form = reactive({ legalName: "", tradingName: "", defaultCurrencyCode: null, defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", reason: "" });
 const dirty = computed(() => editing.value && Object.entries(form).some(([key, value]) => key !== "reason" && value !== customer.value?.[key]));
@@ -87,8 +95,36 @@ async function withdrawApproval() {
     withdrawing.value = false;
   }
 }
+function openCodeChange() {
+  if (!canChangeCode.value || editing.value || !customer.value) return;
+  const { id, code, version } = customer.value;
+  codeChange.value = { id, currentCode: code, version, customerCode: "", reason: "", password: "", error: "", conflict: false, submitting: false };
+}
+async function submitCodeChange() {
+  const draft = codeChange.value;
+  if (!canChangeCode.value || !codeChangeValid.value || draft.submitting) return;
+  const { id, version, password } = draft;
+  const payload = { customerCode: draft.customerCode.trim(), reason: draft.reason.trim(), version, password };
+  draft.password = "";
+  draft.error = "";
+  draft.submitting = true;
+  try {
+    const updated = await customerService.changeCode(id, payload);
+    if (codeChange.value !== draft) return;
+    codeChange.value = null;
+    notifySuccess(`客戶代碼已更正為 ${updated.code}`);
+    await load();
+  } catch (changeError) {
+    if (codeChange.value !== draft) return;
+    draft.conflict = changeError.code === "VERSION_CONFLICT";
+    draft.error = draft.conflict ? "客戶資料已更新，請載入最新資料後再確認更正。" : changeError.message || "更正客戶代碼失敗";
+  } finally {
+    draft.submitting = false;
+  }
+}
 onMounted(load);
-watch(() => route.params.id, () => { editing.value = false; submitting.value = false; editError.value = ""; stale.value = false; tab.value = "overview"; customer.value = null; void load(); });
+watch(canChangeCode, (allowed) => { if (!allowed) codeChange.value = null; });
+watch(() => route.params.id, () => { editing.value = false; submitting.value = false; editError.value = ""; stale.value = false; tab.value = "overview"; codeChange.value = null; customer.value = null; void load(); });
 </script>
 
 <template>
@@ -99,6 +135,7 @@ watch(() => route.params.id, () => { editing.value = false; submitting.value = f
       <q-banner v-else-if="error" class="bg-negative text-white" role="alert">{{ error.message || '載入客戶失敗' }}<template #action><q-btn v-if="error.code === 'CUSTOMER_NOT_FOUND'" flat label="返回客戶列表" to="/customers" /><q-btn v-else flat label="重試" @click="load" /></template></q-banner>
       <template v-else-if="customer">
         <div class="row items-center q-gutter-sm q-mb-md"><q-badge :color="customer.status === 'active' ? 'positive' : 'warning'" :label="STATUS[customer.status] ?? customer.status" /><span class="text-caption text-grey-7">版本 {{ customer.version }}</span><q-btn v-if="canManage && !editing && customer.status !== 'archived'" color="primary" label="編輯一般資料" aria-label="編輯一般資料" @click="startEdit" /><CustomerStatusActions v-if="!editing" :customer="customer" :can-manage="canManage" :can-approve="canApprove" :user-id="session.user?.id" :username="session.user?.username" @refresh="load" @deleted="router.push('/customers')" />
+          <q-btn v-if="canChangeCode && !editing" outline dense color="primary" label="特批更正客戶代碼" aria-label="特批更正客戶代碼" @click="openCodeChange" />
           <q-btn v-if="withdrawalRequest && !editing" outline dense color="primary" label="撤回啟用審批" aria-label="撤回啟用審批" :loading="withdrawing" @click="withdrawApproval" />
         </div>
         <q-banner v-if="editError" class="bg-negative text-white q-mb-md" role="alert">{{ editError }}<template v-if="stale" #action><q-btn flat label="載入最新資料" @click="reloadLatest" /></template></q-banner>
@@ -134,6 +171,32 @@ watch(() => route.params.id, () => { editing.value = false; submitting.value = f
         </q-card>
       </template>
     </main>
+    <q-dialog :model-value="codeChange !== null" persistent aria-labelledby="customer-code-change-title">
+      <q-card v-if="codeChange" style="width: min(560px, 94vw)">
+        <q-form @submit.prevent="submitCodeChange">
+          <q-card-section>
+            <h2 id="customer-code-change-title" class="text-h6 q-ma-none">特批更正客戶代碼</h2>
+            <div>目前代碼：{{ codeChange.currentCode }}</div>
+            <div>請使用已核准裝置。更正原因會寫入稽核記錄。</div>
+          </q-card-section>
+          <q-card-section class="q-gutter-md q-pt-none">
+            <q-banner v-if="codeChange.error" class="bg-negative text-white" role="alert">
+              {{ codeChange.error }}
+              <template v-if="codeChange.conflict" #action>
+                <q-btn flat label="載入最新資料" @click="codeChange = null; load()" />
+              </template>
+            </q-banner>
+            <q-input v-model="codeChange.customerCode" :disable="codeChange.submitting" outlined dense label="新客戶代碼 *" maxlength="64" autofocus />
+            <q-input v-model="codeChange.reason" :disable="codeChange.submitting" outlined dense type="textarea" label="更正原因 *" maxlength="500" hint="最少 5 個字元" />
+            <q-input v-model="codeChange.password" :disable="codeChange.submitting" outlined dense type="password" label="目前密碼 *" maxlength="1024" autocomplete="current-password" />
+          </q-card-section>
+          <q-card-actions align="right">
+            <q-btn flat label="取消" :disable="codeChange.submitting" @click="codeChange = null" />
+            <q-btn color="primary" label="確認更正代碼" type="submit" :disable="!codeChangeValid" :loading="codeChange.submitting" />
+          </q-card-actions>
+        </q-form>
+      </q-card>
+    </q-dialog>
   </div>
 </template>
 
