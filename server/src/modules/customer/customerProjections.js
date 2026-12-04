@@ -17,6 +17,8 @@ export function toCustomerSummary(row) {
     defaultCurrencyCode: row.default_currency_code,
     defaultPaymentTermId: numberOrNull(row.default_payment_term_id),
     accountManagerUserId: numberOrNull(row.account_manager_user_id),
+    ...(row.payment_term_name !== undefined && { defaultPaymentTermName: row.payment_term_name }),
+    ...(row.account_manager_name !== undefined && { accountManagerName: row.account_manager_name }),
     categoryId: numberOrNull(row.category_id),
     industryId: numberOrNull(row.industry_id),
     territoryId: numberOrNull(row.territory_id),
@@ -37,6 +39,9 @@ export function toCustomerDetail(row, { addresses = [], contacts = [], identifie
     createdAt: Number(row.created_at),
     createdBy: numberOrNull(row.created_by),
     updatedBy: numberOrNull(row.updated_by),
+    ...(row.category_name !== undefined && {
+      categoryName: row.category_name, industryName: row.industry_name, territoryName: row.territory_name
+    }),
     addresses,
     contacts,
     identifiers,
