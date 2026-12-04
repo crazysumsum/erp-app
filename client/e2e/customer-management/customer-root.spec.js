@@ -100,7 +100,13 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
       const requestHeaders = request.headers();
       calls.at(-1).signed = ["x-device-id", "x-device-signature", "x-device-timestamp", "x-device-nonce", "idempotency-key"]
         .every((name) => Boolean(requestHeaders[name]));
-      correctedCustomer = { code: body.customerCode, version: 3 };
+      if (!correctedCustomer) correctedCustomer = { code: customer.code, version: 3 };
+      if (body.version !== correctedCustomer.version) {
+        return route.fulfill({ status: 409, headers, body: JSON.stringify({
+          success: false, error: { code: "VERSION_CONFLICT", message: "客戶已被其他人修改" }
+        }) });
+      }
+      correctedCustomer = { code: body.customerCode, version: correctedCustomer.version + 1 };
       return ok({ ...customer, ...correctedCustomer });
     }
     if (request.method() === "POST" && path === "/api/v1/customers/7/addresses/create") { state.addresses.push({ id: 9, customerId: 7, ...body, status: "active", version: 1 }); return ok({ id: 9, customerId: 7, status: "active", version: 1, purposes: body.purposes }); }
@@ -352,6 +358,7 @@ test("@technical unauthorized attachment list exposes only a restricted count", 
   await expect(page.getByText("Customer contract")).toBeVisible();
   await expect(page.getByText("Bank proof image")).toHaveCount(0);
   await expect(page.getByText("bank-proof.png")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "特批更正客戶代碼" })).toHaveCount(0);
   await expect(page.getByText("不可建立新交易", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "變更歷程" }).click();
   await expect(page.getByText("修訂法定名稱")).toBeVisible();
@@ -384,10 +391,26 @@ test("@technical lifecycle actions follow role boundaries and keep conflicts act
   await expect(dialog.getByRole("button", { name: "確認更正代碼" })).toBeDisabled();
   await dialog.getByLabel("目前密碼 *").fill("browser-secret");
   await dialog.getByRole("button", { name: "確認更正代碼" }).click();
-  await expect(page.getByRole("heading", { name: "CUS-007A — Evergreen Customer" })).toBeVisible();
-  await expect(page.getByText("版本 3")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toContainText("客戶資料已更新，請載入最新資料後再確認更正");
   expect(calls.find((call) => call.path === "/api/v1/customers/7/code/change")).toMatchObject({
     signed: true, body: { customerCode: "CUS-007A", version: 2, reason: "更正客戶代碼誤植", password: "browser-secret" }
+  });
+  await expect(dialog.getByLabel("目前密碼 *")).toHaveValue("");
+  await dialog.getByLabel("目前密碼 *").fill("browser-secret");
+  await expect(dialog.getByRole("button", { name: "確認更正代碼" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "載入最新資料" }).click();
+  await expect(page.getByText("版本 3")).toBeVisible();
+  await page.getByRole("button", { name: "特批更正客戶代碼" }).click();
+  await dialog.getByLabel("新客戶代碼 *").fill("CUS-007A");
+  await dialog.getByLabel("更正原因 *").fill("更正客戶代碼誤植");
+  await dialog.getByLabel("目前密碼 *").fill("browser-secret");
+  await dialog.getByRole("button", { name: "確認更正代碼" }).click();
+  await expect(page.getByRole("heading", { name: "CUS-007A — Evergreen Customer" })).toBeVisible();
+  await expect(page.getByText("版本 4")).toBeVisible();
+  const codeCalls = calls.filter((call) => call.path === "/api/v1/customers/7/code/change");
+  expect(codeCalls).toHaveLength(2);
+  expect(codeCalls[1]).toMatchObject({
+    signed: true, body: { customerCode: "CUS-007A", version: 3, reason: "更正客戶代碼誤植", password: "browser-secret" }
   });
   await page.reload();
   await expect(page.getByRole("heading", { name: "CUS-007A — Evergreen Customer" })).toBeVisible();
