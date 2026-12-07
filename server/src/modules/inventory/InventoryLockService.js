@@ -1,5 +1,6 @@
 import { INVENTORY_STOCK_STATUSES } from "./inventoryConstants.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { inventoryStringHasInvalidCharacters } from "./inventorySafeJson.js";
 import { assertInventoryTransaction } from "./inventoryValidation.js";
 
@@ -187,7 +188,7 @@ export class InventoryLockService {
       // All scope inserts must finish before acquiring an absent active-lock gap.
       const draft = await writeDraft(locked);
       locked.binLocks = await lockActiveBinLocks(connection, binIds);
-      if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+      if (locked.binLocks.length) throw await stocktakeBinLocked(connection, locked);
       return { ...locked, draft };
     } catch (error) {
       if (RETRYABLE_LOCK_ERRORS.has(error?.cause?.code ?? error?.code)) throw inventoryError("CONCURRENT_OPERATION");

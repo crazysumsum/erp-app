@@ -1,5 +1,6 @@
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { InventoryReservationService } from "../../modules/inventory/InventoryReservationService.js";
+import { withInventoryStocktakeLockDisclosure } from "./inventoryStocktakeLockDisclosure.js";
 import {
   ALLOCATION_CREATE, ALLOCATION_CREATE_RESPONSE, ALLOCATION_REALLOCATE,
   ALLOCATION_RELEASE, ALLOCATION_RELEASE_RESPONSE, EMPTY, OPERATION_POLICY, RESERVATION_ID_PARAMS
@@ -44,7 +45,8 @@ export class CreateInventoryAllocationHandler extends AllocationHandler {
   static handlerName = "createInventoryAllocation";
   static api = allocationApi("create", ALLOCATION_CREATE, ALLOCATION_CREATE_RESPONSE);
   async execute(req) {
-    return this.response(await this.inventory.allocate(this.command(req, "allocation.create")));
+    const command = this.inventory.allocate(this.command(req, "allocation.create"));
+    return this.response(await withInventoryStocktakeLockDisclosure(command, req, this.inventory.database));
   }
 }
 
@@ -52,7 +54,8 @@ export class ReleaseInventoryAllocationHandler extends AllocationHandler {
   static handlerName = "releaseInventoryAllocation";
   static api = allocationApi("release", ALLOCATION_RELEASE, ALLOCATION_RELEASE_RESPONSE);
   async execute(req) {
-    return this.response(await this.inventory.releaseAllocation(this.command(req, "allocation.release")));
+    const command = this.inventory.releaseAllocation(this.command(req, "allocation.release"));
+    return this.response(await withInventoryStocktakeLockDisclosure(command, req, this.inventory.database));
   }
 }
 
@@ -60,6 +63,7 @@ export class ReallocateInventoryAllocationHandler extends AllocationHandler {
   static handlerName = "reallocateInventoryAllocation";
   static api = allocationApi("reallocate", ALLOCATION_REALLOCATE, ALLOCATION_CREATE_RESPONSE);
   async execute(req) {
-    return this.response(await this.inventory.reallocateAllocation(this.command(req, "allocation.reallocate")));
+    const command = this.inventory.reallocateAllocation(this.command(req, "allocation.reallocate"));
+    return this.response(await withInventoryStocktakeLockDisclosure(command, req, this.inventory.database));
   }
 }

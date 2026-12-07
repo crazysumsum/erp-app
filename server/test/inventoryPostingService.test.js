@@ -380,7 +380,8 @@ test("REV032-COMPATIBILITY current unusable/serial/tracking/location/counting/ov
       originals: [originalMovement({ movement_type: "ADJUSTMENT", direction: "OUT", balance_before: 7 })],
       originalOperation: { command_type: "ADJUSTMENT_POST", result_summary: { status: "POSTED", operationId: 81, movementGroupId: "original-group", lineCount: 1 } } }]) {
     const fixture = await reversalSetup(options), before = fixture.database.state;
-    await assert.rejects(() => fixture.submit(), { code: "REVERSAL_NOT_ALLOWED" }); assert.deepEqual(fixture.database.state, before);
+    const code = options.initialState?.binLocks ? "BIN_LOCKED_BY_STOCKTAKE" : "REVERSAL_NOT_ALLOWED";
+    await assert.rejects(() => fixture.submit(), { code }); assert.deepEqual(fixture.database.state, before);
   }
   const fixture = await reversalSetup();
   await assert.rejects(() => fixture.service.reverseMovement(reversalCommand(), {}), { code: "PERMISSION_STALE" });

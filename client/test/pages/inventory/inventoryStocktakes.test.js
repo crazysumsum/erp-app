@@ -192,6 +192,23 @@ describe("TASK040 Stocktake client foundation", () => {
     expect(opened.wrapper.text()).toContain("不代表完整"); expect(document.body.querySelector('a[download]')).toBeNull();
     opened.wrapper.unmount(); mounted.pop(); document.body.innerHTML = "";
   });
+  it.each([
+    { label: "duplicate dimension", details: { rule: "DUPLICATE_DIMENSION" },
+      message: "這個 SKU／批次／庫位已在本盤點單內，請直接在該行輸入盤點數量，不必再加入。" },
+    { label: "general conflict", details: undefined, message: "盤點狀態已改變" }
+  ])("UAT-084 shows the localized add-line message for $label", async ({ details, message }) => {
+    const intent = await owner();
+    const { stocktakeError } = await helpers();
+    intent.prepare("add_line", 7, { binId: 2, skuId: 3, lotId: null, stockStatus: "AVAILABLE" });
+    const failure = { status: 409, code: "STOCKTAKE_STATE_CONFLICT", details };
+    const send = vi.fn().mockRejectedValue(failure);
+    // The add-line form translates the intent's projected error again before displaying it.
+    const error = await intent.send(send).catch(stocktakeError);
+    expect(error).toMatchObject({ status: 409, code: "STOCKTAKE_STATE_CONFLICT", message });
+    expect(error.details).toBeUndefined();
+    expect(intent.state.status).toBe("REJECTED");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
   it("ST040-C24 localized allowlisted errors discard object/English details instead of leaking or crashing FormPanel", async () => {
     const { stocktakeError } = await helpers();
     for (const details of [{ field: "quantity" }, [{ location: "body", path: "/quantity", message: "SELECT secret" }]]) {

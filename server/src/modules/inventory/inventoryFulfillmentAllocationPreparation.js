@@ -3,6 +3,7 @@ import { loadInventoryCandidates,loadFulfillmentReallocationCandidates } from ".
 import { assessFulfillmentAllocationSelection } from "./inventoryFulfillmentAllocation.js";
 import { fulfillmentInventoryFields,fulfillmentInventoryId,fulfillmentInventoryVersion,normalizeFulfillmentInventoryBatch } from "./inventoryFulfillmentValidation.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { number,proveOwnedAllocations } from "./inventoryFulfillmentStock.js";
 // Keep first-match semantics; duplicate/complete-set checks remain at their original boundaries.
 const firstBy=(rows,key)=>{const index=new Map();for(const row of rows){const id=key(row);if(!index.has(id))index.set(id,row);}return index;};
@@ -148,7 +149,8 @@ export async function lockFulfillmentPickScope(tx,input,{inventory,time}){
  const profiles=await inventory.itemLookup.getFulfillmentInventoryProfilesInTransaction(tx,skuIds,{atMs:time.nowMs()});if(profiles.length!==skuIds.length)fail("INVENTORY_DEPENDENCY_UNAVAILABLE");
  const {warehouses}=await inventory.locks.lockForCommand(tx,{warehouseIds:[Number(warehouseId)]});if(warehouses.length!==1)fail("INVENTORY_DEPENDENCY_UNAVAILABLE");
  const [controls]=await tx.query(`SELECT id,warehouse_id,sku_id,reserved_quantity,version FROM inventory_stock_controls WHERE warehouse_id=? AND sku_id IN (${skuIds.map(()=>"?").join(",")}) ORDER BY warehouse_id,sku_id FOR UPDATE`,[warehouseId,...skuIds]);if(controls.length!==skuIds.length)fail("INVENTORY_DEPENDENCY_UNAVAILABLE");
- const binIds=[...new Set(references.map(row=>number(row.bin_id)))],lockedBins=await inventory.locks.lockForCommand(tx,{warehouseIds:[Number(warehouseId)],binIds});if(lockedBins.bins.length!==binIds.length||lockedBins.bins.some(row=>String(row.warehouse_id)!==warehouseId))fail("INVENTORY_SOURCE_CONFLICT");if(lockedBins.binLocks.length)fail("BIN_LOCKED_BY_STOCKTAKE");
+ const binIds=[...new Set(references.map(row=>number(row.bin_id)))],lockedBins=await inventory.locks.lockForCommand(tx,{warehouseIds:[Number(warehouseId)],binIds});if(lockedBins.bins.length!==binIds.length||lockedBins.bins.some(row=>String(row.warehouse_id)!==warehouseId))fail("INVENTORY_SOURCE_CONFLICT");
+ if(lockedBins.binLocks.length)throw await stocktakeBinLocked(tx,lockedBins);
  const lots=references.filter(row=>row.lot_id!==null).map(row=>({skuId:number(row.sku_id),normalizedLotNumber:row.normalized_lot_number})),lotIds=new Set(references.filter(row=>row.lot_id!==null).map(row=>String(row.lot_id))),lockedLots=await inventory.locks.lockForCommand(tx,{lots});if(lockedLots.lots.length!==lotIds.size||lockedLots.lots.some(row=>!lotIds.has(String(row.id))))fail("INVENTORY_SOURCE_CONFLICT");
  const [balances]=await tx.query(`SELECT * FROM inventory_stock_balances WHERE id IN (${balanceIds.map(()=>"?").join(",")}) ORDER BY warehouse_id,sku_id,bin_id,lot_scope,stock_status FOR UPDATE`,balanceIds);if(balances.length!==balanceIds.length)fail("INVENTORY_DEPENDENCY_UNAVAILABLE");
  for(const row of balances){const original=byReference.get(String(row.id));if(!original||["warehouse_id","sku_id","bin_id","lot_id","stock_status"].some(key=>String(row[key])!==String(original[key])))fail("INVENTORY_SOURCE_CONFLICT");number(row.on_hand_quantity);number(row.allocated_quantity);if(BigInt(row.allocated_quantity)>BigInt(row.on_hand_quantity))fail("INVENTORY_DEPENDENCY_UNAVAILABLE");}

@@ -4,6 +4,7 @@ import { normalizePurchaseReversal } from "./inventoryPurchaseValidation.js";
 import { claimPurchaseReversal, completePurchaseReversal, readPurchaseReceipt } from "./inventoryPurchaseReceipts.js";
 import { parseInventorySummary } from "./inventorySafeJson.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { lockInventoryCorrectionCosts, persistInventoryCostBatch, readInventoryCostInstallation } from "./inventoryCostLedger.js";
 import { originalCostShare, outboundCost } from "./inventoryCostMath.js";
 import { calculateInventoryAvailability, meetsMinimumRemainingLife, validateInventoryLotInput } from "./inventoryValidation.js";
@@ -78,7 +79,7 @@ export async function reversePurchaseReceiptBatchInTransaction(service, tx, inpu
   const locked = await service.locks.lockForCommand(tx, { warehouseIds: scopes.map(row => row.warehouseId), stockControls: scopes,
     binIds: dimensions.map(row => number(row.bin_id, 1)), lots: discoveredLots.map(row => ({
       skuId: number(row.sku_id, 1), normalizedLotNumber: row.normalized_lot_number })), now: batch.timestamp });
-  if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+  if (locked.binLocks.length) throw await stocktakeBinLocked(tx, locked);
   for (const row of dimensions) {
     const warehouse = locked.warehouses.find(w => Number(w.id) === Number(row.warehouse_id));
     const bin = locked.bins.find(b => Number(b.id) === Number(row.bin_id));

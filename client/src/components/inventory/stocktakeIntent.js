@@ -1,7 +1,9 @@
 import { shallowReactive, shallowRef } from "vue";
 import { ERROR_CODE_MESSAGES } from "@/framework/http/errorMessages.js";
 import { stocktakeConflict } from "./stocktakeConflict.js";
+import { stocktakeBinLockMessage } from "./stocktakeBinLockMessage.js";
 
+const duplicateLines = new WeakSet();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const ACTION_STATUS = { create: "DRAFT", update: "DRAFT", start: "COUNTING", count: "COUNTING", add_line: "COUNTING",
   ready: "READY_TO_POST", post: "POSTED", cancel: "CANCELLED" };
@@ -13,7 +15,7 @@ function frozen(value) {
   if (value && typeof value === "object") { Object.values(value).forEach(frozen); Object.freeze(value); }
   return value;
 }
-export function stocktakeError(error) {
+export function stocktakeError(error, action) {
   const known = typeof error?.code === "string" && Object.hasOwn(ERROR_CODE_MESSAGES, error.code);
   const safe = new Error(known ? ERROR_CODE_MESSAGES[error.code] : "無法完成操作；請核對原結果，未自動重送。");
   if (known) safe.code = error.code;
@@ -31,6 +33,13 @@ export function stocktakeError(error) {
   }
   const conflictMessage = known ? stocktakeConflict(error, safe) : null;
   if (conflictMessage) safe.message = conflictMessage;
+  const lockMessage = stocktakeBinLockMessage(error, safe);
+  if (lockMessage) safe.message = lockMessage;
+  if (duplicateLines.has(error) || (action === "add_line" && error?.status === 409 &&
+      error.code === "STOCKTAKE_STATE_CONFLICT" && error.details?.rule === "DUPLICATE_DIMENSION")) {
+    duplicateLines.add(safe);
+    safe.message = "這個 SKU／批次／庫位已在本盤點單內，請直接在該行輸入盤點數量，不必再加入。";
+  }
   // Validation details still use only the existing translation whitelist.
   if (Array.isArray(error?.details)) {
     const messages = new Set(Object.values(ERROR_CODE_MESSAGES));
@@ -152,7 +161,8 @@ export function createStocktakeIntent({ actorId, storage, active, lookup }) {
   async function send(execute, password) {
     if (!current() || !original || state.busy || !["PREPARED", "UNKNOWN", "REJECTED"].includes(state.status)) fail("只能查詢原結果，不能重建提交。");
     try { if (!matches()) fail("復原識別已變更。"); } catch { state.status = "BLOCKED"; fail("無法核對復原識別，尚未送出。"); }
-    if (["post", "cancel"].includes(state.record.action) && (!password || password.length > 1024)) fail("每次嘗試必須重新輸入密碼。");
+    const action = state.record.action;
+    if (["post", "cancel"].includes(action) && (!password || password.length > 1024)) fail("每次嘗試必須重新輸入密碼。");
     state.busy = true; state.status = "SENDING";
     try {
       const response = await execute(password ? { ...original, password } : original);
@@ -164,7 +174,7 @@ export function createStocktakeIntent({ actorId, storage, active, lookup }) {
           !["CONCURRENT_OPERATION", "IDEMPOTENCY_IN_PROGRESS"].includes(error.code);
         everUnknown ||= !rejected; state.status = rejected ? "REJECTED" : "UNKNOWN";
       }
-      throw stocktakeError(error);
+      throw stocktakeError(error, action);
     } finally { password = null; if (current()) state.busy = false; }
   }
   async function retry(execute, password) { if (await query()) return state.receipt; if (!current()) return null; return send(execute, password); }
