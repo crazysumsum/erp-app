@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from "vue";
+import { ref, useId } from "vue";
 import { useDialogPluginComponent } from "quasar";
 
 /**
@@ -21,6 +21,7 @@ defineEmits([...useDialogPluginComponent.emits]);
 
 const { dialogRef, onDialogHide, onDialogOK, onDialogCancel } = useDialogPluginComponent();
 
+const titleId = useId();
 const formRef = ref(null);
 const reason = ref("");
 const password = ref("");
@@ -39,10 +40,10 @@ async function submit() {
 </script>
 
 <template>
-  <q-dialog ref="dialogRef" persistent @hide="onDialogHide">
+  <q-dialog ref="dialogRef" :aria-labelledby="titleId" persistent @hide="onDialogHide">
     <q-card style="min-width: 360px">
       <q-card-section>
-        <h2 class="text-h6 q-ma-none">{{ title }}</h2>
+        <h2 :id="titleId" class="text-h6 q-ma-none">{{ title }}</h2>
       </q-card-section>
 
       <q-card-section v-if="message" class="q-pt-none">{{ message }}</q-card-section>
