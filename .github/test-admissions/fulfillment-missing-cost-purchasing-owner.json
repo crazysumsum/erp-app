@@ -463,7 +463,7 @@
     {
       "path": "server/src/modules/purchasing/GoodsReceiptService.js",
       "mode": "100644",
-      "blob": "54aede0f1bcd151889ad48653f76fbcad89c6002",
+      "blob": "03dd354d0c3615e27cfe52fe3783a55fa7187eaa",
       "kind": "support",
       "cases": []
     },
@@ -588,14 +588,14 @@
     {
       "path": "server/src/modules/purchasing/GoodsReceiptPostingService.js",
       "mode": "100644",
-      "blob": "e0556a25c8f90b75b8430ea0a8ec3e5a13cff8b9",
+      "blob": "3ca1727d87c8812d95a92fe6ce33a315c73638f0",
       "kind": "support",
       "cases": []
     },
     {
       "path": "server/test/integration/purchasingGoodsReceiptConfirm.integration.test.js",
       "mode": "100644",
-      "blob": "daa2144e527ff76daf35686a26b889ae38bcce5e",
+      "blob": "1b4690cdc1be8300c7ac174004f4d184c6fa89da",
       "kind": "functional",
       "cases": [
         "TASK-032 C1 確認兩行：一次 Inventory 過帳、GR CONFIRMED、PO progress 及狀態、history、Audit；收齊後 FULLY_RECEIVED（AC-036、AC-040）",
@@ -624,7 +624,9 @@
         "supply reconciliation recovers a previously failed projection after SKU retirement",
         "supply verifier refuses draft, mismatched source and forged payload without projection effects",
         "startup supply reconciliation uses the last 30 days and concurrent instances write one event and audit",
-        "supply history stays fixed when the original receipt is fully reversed"
+        "supply history stays fixed when the original receipt is fully reversed",
+        "UAT-082 GR Confirm shows the locked Bin and Stocktake number with inventory.view",
+        "UAT-082 GR Confirm shows only the locked Bin without inventory.view"
       ]
     },
     {
