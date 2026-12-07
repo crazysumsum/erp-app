@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "Sam chose both pre-launch reports on 2026-12-02 (“A 上線前補做”, PM 7727579f). TL fd629e0e, dc6ea588 and 9c43fc3d define SKU margin and the snapshot, access and presentation rules. Under the ordinary functional PR policy through go-live, PM c9945823 approved the two MySQL cases and requested one page permission/CSV case; CI precheck 9d7fdca6 and TL review 2ab84eea requested exact pins.",
+  "decision": "Sam chose both pre-launch reports on 2026-12-02 (“A 上線前補做”, PM 7727579f). TL fd629e0e, dc6ea588 and 9c43fc3d define SKU margin and the snapshot, access and presentation rules. Under the ordinary functional PR policy through go-live, PM c9945823 approved the two MySQL cases and requested one page permission/CSV case; CI precheck 9d7fdca6 and TL review 2ab84eea requested exact pins. Sam selected movement-date option B on 2026-12-07 (“都照建議”). PM 78b28c0e approved the functional regression. TL b8ece7b1 confirmed that cost recognition uses the later of invoice date and Hong Kong posting date.",
   "purpose": "Catch double-counting or inconsistent margin across AR, shipment and inventory records, disclosure to single-permission users, and loss of the CSV action on the authorized page.",
-  "data": "One isolated projection of ten migrated tables: 4 invoices, 7 invoice lines, 4 credit notes, 8 credit lines, 6 issue details, 1 reversal, 2 returns and 8 cost entries including a rounding-boundary row. HTTP uses the existing arHttpFixture; scratchDatabase and arHttpFixture retain their main-branch receipt owners. Client mounts one page with an in-memory router, two permission states, one empty report and one simulated export error.",
+  "data": "Ten projected migrated tables, 6 invoices, 9 invoice lines, 5 credit notes, 10 credit lines, 9 issue details, 3 reversal details, 3 return lines and 14 cost entries. Includes a partial unknown cost, split issues, r7 adjustment days, a pre-invoice reversal, an uninvoiced issue and a rounding boundary. The existing HTTP fixture and single mounted page retain their original workload.",
   "concurrency": "One report reader with one controlled credit confirmation from a second connection. Three permission sets each issue two sequential GETs (query and CSV). One client mount.",
   "repetitions": "Each named case runs once per existing functional-suite invocation.",
-  "thresholds": "Exact four-place values, two-place rate, same-snapshot totals, HK date, currency/unknown/unallocated handling and sanitized CSV; only the dual-permission token receives 200 on both endpoints. In the mounted page, AR-only access is refused, dual access shows the report, and CSV is enabled only after loading and receives the applied filters.",
+  "thresholds": "Exact four-place values, two-place rate, same-snapshot totals, HK date, currency/unknown/unallocated handling and sanitized CSV; only the dual-permission token receives 200 on both endpoints. In the mounted page, AR-only access is refused, dual access shows the report, and CSV is enabled only after loading and receives the applied filters. Pre-invoice issue/reversal net on invoice date; later returns and reversals follow the HK day boundary. R7 revenue 60 then -15, return cost -5.5714, cumulative profit 28.2857, zero invoiced quantity on adjustment day, no rate on nonpositive revenue, equivalent CSV.",
   "trigger": "Existing server integration and client Vitest functional PR jobs.",
-  "cost": "Local 2026-12-02 Asia/Taipei: MySQL run finished 10:10:38, 2/2, 42 ms and 967 ms (1.37 s including runner); client started 10:29:33, 1/1, 25 ms (0.79 s including runner). Hosted runner increment unmeasured. Existing runners, workers and thresholds.",
+  "cost": "Local isolated MySQL 26.7.0 on 2026-12-07: 2/2 in 1.48 s including runner, client 1/1 in 0.78 s. Existing jobs and worker counts. Hosted runner increment unmeasured.",
   "files": [
     {
       "path": "server/test/integration/skuMargin.integration.test.js",
       "mode": "100644",
-      "blob": "c5a4b939648ddacbc6d2118143101ddc2c3d57ff",
+      "blob": "95e8da297412e4af95e9d3bb41393e2d8e8f10ae",
       "kind": "functional",
       "cases": [
         "SKU margin reconciles invoice, credit, issue, return and reversal values in one MySQL snapshot",
@@ -22,7 +22,7 @@
     {
       "path": "client/test/pages/sales/skuMargin.test.js",
       "mode": "100644",
-      "blob": "ec3ab6280d6a4d25e22fb912edc82d2413163077",
+      "blob": "b91cce9071bd3dca6398b414ed657310da7925de",
       "kind": "functional",
       "cases": [
         "requires both permissions to show SKU margin and enables CSV for the applied report"
@@ -31,19 +31,19 @@
     {
       "path": "server/src/modules/reports/skuMargin.js",
       "mode": "100644",
-      "blob": "6a197b555986c5383c295461f50df8fe1be15883",
+      "blob": "669d28a3be009c0bdb2170fb649490f7a6be56e1",
       "kind": "support"
     },
     {
       "path": "server/src/handlers/reports/skuMarginHandlers.js",
       "mode": "100644",
-      "blob": "f13043cf89ca71e7169cf14d100025f8f788663b",
+      "blob": "3c867dab0a2c911746c68f251a6879487a883bcb",
       "kind": "support"
     },
     {
       "path": "client/src/pages/sales/SkuMarginPage.vue",
       "mode": "100644",
-      "blob": "59483f3ef4fadb013e549b8e0f2911f667793224",
+      "blob": "58abc0735b3fae1093912142e5055fb532840f36",
       "kind": "support"
     },
     {
