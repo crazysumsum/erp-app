@@ -54,7 +54,7 @@ async function save() {
   const created = await command.run(body, purchasing.createGoodsReceipt, "create", { action: "create" }).catch(async (error) => {
     if (error.status === 400 && error.code === "PURCHASING_INPUT_INVALID" && error.details?.field === "businessReceiptDate") {
       const orderDate = order?.orderDate ?? (await purchasing.getPurchaseOrder(body.purchaseOrderId).catch(() => null))?.orderDate;
-      if (orderDate) error.message = `收貨日期須介於採購單日期 ${orderDate} 與今日（香港）${today()} 之間。`;
+      if (orderDate) error.message = `須介於採購單日期 ${orderDate} 與今日（香港）${today()} 之間。`;
     }
     throw withFieldDetails(error);
   });
@@ -80,9 +80,16 @@ async function save() {
               <template #no-option><q-item><q-item-section>沒有可收貨的採購單。</q-item-section></q-item></template>
             </q-select>
           </div>
-          <div class="col-12 col-md-3"><q-input v-model="form.businessReceiptDate" label="收貨日期 *" type="date" :rules="[required]" :disable="command.isUncertain('create')" outlined dense
-            :error="!!fieldError('businessReceiptDate')" :error-message="fieldError('businessReceiptDate')" /></div>
-          <div class="col-12 col-md-3"><q-input v-model="form.supplierDeliveryNote" label="送貨單號（選填）" maxlength="190" :disable="command.isUncertain('create')" outlined dense /></div>
+          <div class="col-12 col-md-3">
+            <label for="goods-receipt-business-date" class="block q-mb-xs text-caption">收貨日期 *</label>
+            <q-input v-model="form.businessReceiptDate" for="goods-receipt-business-date" type="date" :rules="[required]"
+              :disable="command.isUncertain('create')" outlined dense
+              :error="!!fieldError('businessReceiptDate')" :error-message="fieldError('businessReceiptDate')" />
+          </div>
+          <div class="col-12 col-md-3">
+            <label for="goods-receipt-delivery-note" class="block q-mb-xs text-caption">送貨單號（選填）</label>
+            <q-input v-model="form.supplierDeliveryNote" for="goods-receipt-delivery-note" maxlength="190" :disable="command.isUncertain('create')" outlined dense />
+          </div>
           <div class="col-12"><q-input v-model="form.notes" label="備註（選填）" type="textarea" autogrow maxlength="2000" :disable="command.isUncertain('create')" outlined dense /></div>
         </div>
         <div class="row q-gutter-sm q-mt-md">
