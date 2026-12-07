@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "decision": "PM 4c8f89c0 and 50634b5a (2026-12-07) approved D1/D2 and precisely two routine functional cases under Sam's pre-go-live policy. TL 680b10c0 approved the narrow header changes; D3 separate.",
+  "purpose": "Verify the approved-origin CORS preflight permits the existing attachment session header, and the production CSP permits object URLs only for images.",
+  "data": "One synthetic loopback HTTP preflight and one in-process test of both CSP forms. No customer data or DB fixtures.",
+  "concurrency": "No new worker configuration or concurrent requests.",
+  "repetitions": "Each case runs once via its existing functional runner.",
+  "thresholds": "Preflight 204 for the configured origin, authorization and session header allowed. Only img-src gains blob: in both CSP forms. Existing coverage and CI thresholds apply.",
+  "trigger": "Existing server and client functional suites.",
+  "cost": "Two small functional cases; no new CI job or capacity execution.",
+  "files": [
+    {
+      "path": "server/test/customerAttachmentCors.test.js",
+      "mode": "100644",
+      "blob": "49ca04cc1049274009db673c9a99f6ccdd3513a7",
+      "kind": "functional",
+      "cases": [
+        "customer attachment preflight permits the session header from an allowed origin"
+      ]
+    },
+    {
+      "path": "client/test/content-security-policy.test.js",
+      "mode": "100644",
+      "blob": "7f483f051f39768c9f93b9c53ca7fbf669342c03",
+      "kind": "functional",
+      "cases": [
+        "production CSP allows blob images and keeps all other directives restricted"
+      ]
+    },
+    {
+      "path": "server/config/security.js",
+      "mode": "100644",
+      "blob": "8cf5ffac0771cc5cca9f955657ee0ead3d0bc1ae",
+      "kind": "support"
+    },
+    {
+      "path": "client/config/csp.js",
+      "mode": "100644",
+      "blob": "70876b8bb541a7de4aa07a93d188d02e5c4fff19",
+      "kind": "support"
+    }
+  ]
+}
