@@ -13,7 +13,10 @@ const metadata = {
   sha256: Buffer.alloc(32, 1), storageClass: "general_private", scanStatus: "clean"
 };
 
-function createHarness({ finalizeError = null, authorize = null, replay = null } = {}) {
+function createHarness({
+  finalizeError = null, authorize = null, replay = null,
+  customer = { id: 7, customer_code: "CUS-7" }, hasAttachmentReferences = false
+} = {}) {
   const events = [];
   const operationId = randomUUID();
   const row = {
@@ -26,8 +29,11 @@ function createHarness({ finalizeError = null, authorize = null, replay = null }
     async query(sql) {
       events.push(["query", String(sql)]);
       if (String(sql).includes("FROM customer_operation_requests")) return [[{ status: "processing" }]];
-      if (String(sql).includes("FROM customers")) return [[{ id: 7, customer_code: "CUS-7" }]];
+      if (String(sql).includes("FROM customers")) return [[customer]];
       if (String(sql).includes("FROM customer_attachments")) return [[row]];
+      if (String(sql).includes("information_schema.key_column_usage") && hasAttachmentReferences) {
+        return [[{ table_name: "referencing_record" }]];
+      }
       return [[]];
     },
     async execute(sql, params) {
@@ -52,7 +58,8 @@ function createHarness({ finalizeError = null, authorize = null, replay = null }
   const storage = {
     async stage() { events.push(["storage", "stage"]); return metadata; },
     async finalize() { events.push(["storage", "finalize"]); if (finalizeError) throw finalizeError; },
-    async discardTemp() { events.push(["storage", "discard"]); }
+    async discardTemp() { events.push(["storage", "discard"]); },
+    async delete() { events.push(["storage", "delete"]); }
   };
   const service = new CustomerAttachmentService({
     database, storage, time: { nowMs: () => 101 },
@@ -161,6 +168,27 @@ test("Customer attachment upload exposes a failed durable operation as terminal 
   fixture.row.status = "storage_error";
   await assert.rejects(() => fixture.service.create(input()), (error) => error.publicCode === "CUSTOMER_ATTACHMENT_OPERATION_CONFLICT");
   assert.equal(fixture.events.some(([kind]) => kind === "storage"), false);
+});
+
+test("Customer attachment deletion preserves attachments when retention is required", async () => {
+  for (const [scenario, status, everActivatedAt, hasAttachmentReferences] of [
+    ["active customer", "active", null, false],
+    ["previously activated customer", "draft", 100, false],
+    ["referenced attachment", "draft", null, true]
+  ]) {
+    const { service, events } = createHarness({
+      customer: { id: 7, status, ever_activated_at: everActivatedAt },
+      hasAttachmentReferences
+    });
+
+    await assert.rejects(
+      () => service.delete(input({ attachmentId: 9, version: 2, reason: "Remove unused attachment" })),
+      { publicCode: "CUSTOMER_ATTACHMENT_DELETE_NOT_ALLOWED", statusCode: 409 },
+      scenario
+    );
+    assert.equal(events.some(([kind]) => kind === "execute"), false, scenario);
+    assert.equal(events.some(([kind, action]) => kind === "storage" && action === "delete"), false, scenario);
+  }
 });
 
 test("Customer attachment recovery performs file recovery outside its short CAS transaction", async () => {
