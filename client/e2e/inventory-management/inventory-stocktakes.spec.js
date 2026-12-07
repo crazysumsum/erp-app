@@ -156,6 +156,72 @@ async function loginExisting(page, who) {
   await page.getByRole("button", { name: "登入", exact: true }).click(); await expect(page).toHaveURL(new URL("/", process.env.INVENTORY_STOCKTAKE_CLIENT_ORIGIN).href);
 }
 
+test("Bin Move UAT-057/058 posts two rows with matching dimensions and explains a real Stocktake lock", async ({ page }) => {
+  const now = Date.now();
+  const [bin] = await db.execute("INSERT INTO inventory_bins (warehouse_id,bin_code,normalized_code,created_at,updated_at) VALUES (?,'EXISTING','existing',?,?)", [fixture.warehouseId, now, now]);
+  await db.execute("INSERT INTO inventory_stock_balances (warehouse_id,bin_id,sku_id,stock_status,on_hand_quantity,fifo_anchor_date,version,created_at,updated_at) VALUES (?,?,?,'AVAILABLE',0,NULL,4,?,?)", [fixture.warehouseId, bin.insertId, fixture.skuId, now, now]);
+  const operator = await makeActor(["inventory.view", "inventory.operation"]);
+  await login(page, operator);
+  await page.goto("/inventory/bin-moves");
+  await expect(page.getByRole("heading", { name: "庫位移動", exact: true })).toBeVisible();
+  const choose = async (scope, name, search, option) => {
+    await scope.getByRole("combobox", { name, exact: true }).fill(search);
+    await page.getByRole("option", { name: option }).click();
+  };
+  const fillLine = async (number, destination, quantity, checkSame = false) => {
+    const line = page.getByRole("group", { name: `第 ${number} 行` });
+    await choose(line, "來源庫存", fixture.skuCode, new RegExp(`${fixture.skuCode}.*COUNT`, "u"));
+    if (checkSame) {
+      await line.getByRole("combobox", { name: "目的庫位" }).fill("COUNT");
+      await expect(page.getByText("沒有符合條件的資料", { exact: true })).toBeVisible();
+      await expect(page.getByRole("option", { name: /COUNT/u })).toHaveCount(0);
+    }
+    await choose(line, "目的庫位", destination, destination);
+    await expect(line.getByText(fixture.uomCode, { exact: true })).toBeVisible();
+    await line.getByLabel("移動數量").fill(quantity);
+  };
+  await choose(page, "倉庫", fixture.warehouseCode, new RegExp(fixture.warehouseCode, "u"));
+  await fillLine(1, "EMPTY", "2", true);
+  await page.getByRole("button", { name: "新增明細" }).click();
+  await fillLine(2, "EXISTING", "1");
+
+  const locked = await draft(page, [fixture.bins[1]]);
+  const started = await success(page, "startStocktake", locked.id, { source: source(locked.id), expectedVersion: locked.version });
+  const stocktake = await success(page, "getStocktake", started.id);
+  expect(stocktake.number).toMatch(/^ST-[1-9][0-9]*$/u);
+  const apiPath = "/api/v1/inventory/bin-moves";
+  expectedFailures.push({ path: apiPath, status: 409 });
+  await page.getByRole("button", { name: "核對明細" }).click();
+  await page.getByRole("button", { name: "確認移動" }).click();
+  await expect(page.getByRole("alert")).toContainText(stocktake.number);
+  await expect(page.getByRole("alert")).toContainText(/盤點/u);
+  const [unchanged] = await db.query("SELECT bin_id,on_hand_quantity FROM inventory_stock_balances WHERE warehouse_id=? ORDER BY bin_id", [fixture.warehouseId]);
+  expect(unchanged.map(row => [row.bin_id, row.on_hand_quantity])).toEqual([[fixture.bins[0], 5], [bin.insertId, 0]]);
+
+  await success(page, "cancelStocktake", started.id, { ...terminal({ header: started }), password: operator.password });
+  await page.getByRole("button", { name: "核對明細" }).click();
+  const response = page.waitForResponse(reply => new URL(reply.url()).pathname === apiPath && reply.status() === 200);
+  await page.getByRole("button", { name: "確認移動" }).click();
+  const posted = await response;
+  expect(posted.request().postDataJSON().lines.map(row => [row.destinationBinId, row.quantity, row.expectedDestinationVersion])).toEqual([
+    [fixture.bins[1], 2, null], [bin.insertId, 1, 4]
+  ]);
+  await expect(page.getByRole("status").filter({ hasText: "已完成庫位移動" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "查看 COUNT 庫存" }).first()).toHaveAttribute("href", new RegExp(`binId=${fixture.bins[0]}(?:&|$)`, "u"));
+  await expect(page.getByRole("link", { name: "查看 EMPTY 庫存" })).toHaveAttribute("href", new RegExp(`binId=${fixture.bins[1]}(?:&|$)`, "u"));
+  const [balances] = await db.query("SELECT bin_id,sku_id,lot_id,stock_status,on_hand_quantity FROM inventory_stock_balances WHERE warehouse_id=? ORDER BY bin_id", [fixture.warehouseId]);
+  expect(balances.map(row => [row.bin_id, row.sku_id, row.lot_id, row.stock_status, row.on_hand_quantity])).toEqual([
+    [fixture.bins[0], fixture.skuId, null, "AVAILABLE", 2], [fixture.bins[1], fixture.skuId, null, "AVAILABLE", 2], [bin.insertId, fixture.skuId, null, "AVAILABLE", 1]
+  ]);
+  const [legs] = await db.query("SELECT operation_request_id AS operation_id,movement_group_id,direction FROM inventory_movements WHERE warehouse_id=? AND movement_type='BIN_MOVE' ORDER BY id", [fixture.warehouseId]);
+  expect(legs).toHaveLength(4);
+  expect(new Set(legs.map(row => row.operation_id)).size).toBe(1);
+  expect(new Set(legs.map(row => row.movement_group_id)).size).toBe(1);
+  expect(legs.map(row => row.direction).sort()).toEqual(["IN", "IN", "OUT", "OUT"]);
+  await page.getByRole("link", { name: "查看庫存異動" }).click();
+  await expect(page).toHaveURL(/\/inventory\/movements\?.*sourceDocumentId=/u);
+});
+
 test("ST040-B01 actual menu/login and VIEW OP ADJ Item-only roles separate reads and actions", async ({ page, browser }) => {
   await login(page); await page.getByRole("link", { name: /盤點管理/u }).click(); await expect(page).toHaveURL(new RegExp(UI, "u"));
   await expect(page.getByRole("button", { name: "新增盤點草稿", exact: true })).toBeVisible(); const created = await draft(page);

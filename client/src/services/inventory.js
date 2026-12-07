@@ -124,6 +124,7 @@ export default {
   postAdjustment(payload, { signal } = {}) { return write("/api/v1/inventory/adjustments", payload, { signed: true, ...(signal ? { signal } : {}) }); },
   postStatusTransfer(payload, { signal } = {}) { return write("/api/v1/inventory/status-transfers", payload, { signed: true, ...(signal ? { signal } : {}) }); },
   reverseMovement(id, payload, { signal } = {}) { return write(`/api/v1/inventory/movements/${id}/reverse`, payload, { signed: true, ...(signal ? { signal } : {}) }); },
+  postBinMove(payload, { signal } = {}) { return write("/api/v1/inventory/bin-moves", payload, { signal }); },
   postIssue(payload) { return write("/api/v1/inventory/issues", payload); },
   listReservations(options) { return list("/api/v1/inventory/reservations", options); },
   getReservation(id, { signal } = {}) { return httpClient.get(`/api/v1/inventory/reservations/${id}`, { signal }); },
