@@ -474,7 +474,7 @@
     {
       "path": "server/src/modules/purchasing/GoodsReceiptService.js",
       "mode": "100644",
-      "blob": "8950c1d13e10dc217ea0ba6676c60ac423ace242",
+      "blob": "03dd354d0c3615e27cfe52fe3783a55fa7187eaa",
       "kind": "support",
       "cases": []
     },
@@ -599,14 +599,14 @@
     {
       "path": "server/src/modules/purchasing/GoodsReceiptPostingService.js",
       "mode": "100644",
-      "blob": "e0556a25c8f90b75b8430ea0a8ec3e5a13cff8b9",
+      "blob": "3ca1727d87c8812d95a92fe6ce33a315c73638f0",
       "kind": "support",
       "cases": []
     },
     {
       "path": "server/test/integration/purchasingGoodsReceiptConfirm.integration.test.js",
       "mode": "100644",
-      "blob": "5f61220bfa8e71059fdb5d202740f6e665e28f11",
+      "blob": "1b4690cdc1be8300c7ac174004f4d184c6fa89da",
       "kind": "functional",
       "cases": [
         "TASK-032 C1 確認兩行：一次 Inventory 過帳、GR CONFIRMED、PO progress 及狀態、history、Audit；收齊後 FULLY_RECEIVED（AC-036、AC-040）",
@@ -628,7 +628,9 @@
         "真 HTTP 收貨沖銷與退供競爭，${winnerKind} 先鎖單時合計仍不超實收",
         "收貨沖銷部分與全部過帳可重送，已開票或退回超限時拒絕，稽核失敗整筆回滾",
         "部分沖銷後應付來源只取正淨量，省略全數沖銷行並拒絕整張已沖銷",
-        "Goods receipt confirmation posts stock over HTTP with a 190-code-point Unicode role"
+        "Goods receipt confirmation posts stock over HTTP with a 190-code-point Unicode role",
+        "UAT-082 GR Confirm shows the locked Bin and Stocktake number with inventory.view",
+        "UAT-082 GR Confirm shows only the locked Bin without inventory.view"
       ]
     },
     {
