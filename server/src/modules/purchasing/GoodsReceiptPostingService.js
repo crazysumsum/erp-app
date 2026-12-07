@@ -77,7 +77,7 @@ export class GoodsReceiptPostingService {
    * §3.5 第 8～9 步：一次 Inventory batch；結果集合要同 details 完全一樣，否則 rollback。之後寫 movement IDs、PO progress、
    * PO status（同 history）、GR CONFIRMED。0120／0121 喺 parent confirmed_at 有值之後凍結 children，所以 header 最後先寫。
    */
-  async post(tx, { req, gr, po, poLines, rows, detailIds, confirm, actor, request, version, nowMs, correlationId }) {
+  async post(tx, { req, gr, po, poLines, rows, detailIds, confirm, actor, permissions, request, version, nowMs, correlationId }) {
     const command = { actor: { userId: actor.id, serviceName: "", claimedRoles: req.auth.claims.roles, claimedPermissions: req.auth.claims.permissions },
       correlationId: correlation(correlationId), source: { documentId: String(gr.id), eventId: request.eventId }, lines: [] };
     const costInputs = [];
@@ -108,6 +108,18 @@ export class GoodsReceiptPostingService {
     try {
       result = await this.inventory.postPurchaseReceiptBatchInTransaction(tx, command);
     } catch (error) {
+      if (error instanceof ApplicationError && error.code === "BIN_LOCKED_BY_STOCKTAKE") {
+        const lock = error.details?.stocktakeLock;
+        const binCode = lock?.binCode ?? null;
+        const stocktakeNumber = permissions.includes("inventory.view") ? lock?.stocktakeNumber : null;
+        const binLabel = binCode ? `庫位 ${binCode} ` : "庫位";
+        const publicDetails = { stocktakeLock: stocktakeNumber ? { binCode, stocktakeNumber, count: lock.count } : { binCode } };
+        const publicMessage = stocktakeNumber
+          ? `${binLabel}正在盤點 ${stocktakeNumber}，暫時不能異動。請到盤點管理查詢，待盤點過帳或取消後再試。`
+          : `${binLabel}正在盤點，暫時不能異動。請聯絡庫存人員。`;
+        // The HTTP error logger records internal details, so forward only the public projection.
+        throw new ApplicationError(error.message, { code: error.code, statusCode: error.statusCode, publicDetails, publicMessage });
+      }
       if (error instanceof ApplicationError && LOCATION_CODES.includes(error.code)) throw purchasingError(error.code);
       throw error;
     }

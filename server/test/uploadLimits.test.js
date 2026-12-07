@@ -423,6 +423,28 @@ test("an upload middleware with no gate still works", async (t) => {
   assert.equal(req.files.length, 1);
 });
 
+test("multipart upload preserves a raw UTF-8 filename", async (t) => {
+  const middleware = createUploadMiddleware({
+    config: uploadConfig(await uploadDirectory(t), {
+      memoryOnly: true,
+      allowedMimeTypes: ["application/pdf"]
+    }),
+    logger: null,
+    fileTypes
+  });
+  const fileName = "報價單.pdf";
+  const body = Buffer.from(
+    `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\n` +
+    `Content-Type: application/pdf\r\n\r\n%PDF-1.4\n%%EOF\r\n--${BOUNDARY}--\r\n`,
+    "utf8"
+  );
+
+  const { error, req } = await send(middleware, body);
+
+  assert.equal(error, null);
+  assert.equal(req.files[0].originalName, fileName);
+});
+
 test("memory-only uploads expose the verified buffer without writing plaintext", async (t) => {
   const directory = await uploadDirectory(t);
   const middleware = createUploadMiddleware({

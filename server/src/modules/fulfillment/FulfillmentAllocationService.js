@@ -75,7 +75,7 @@ export class FulfillmentAllocationService {
       const locked=fulfillmentAllocationPreviewScope(snapshot,request,requested.asOf);
       if(JSON.stringify(locked)!==JSON.stringify(requested))throw fulfillmentError("VERSION_CONFLICT");
       const source=await this.sales.readLockedFulfillmentClaimSourceFactsInTransaction(tx,intent);let result;
-      try{result=await this.inventoryLookup.previewFulfillmentAllocationInTransaction(tx,locked);}catch(error){
+      try{result=await this.inventoryLookup.previewFulfillmentAllocationInTransaction(tx,locked,{includeStocktakeExclusion:true});}catch(error){
         if(["ALLOCATION_STATE_CONFLICT","INVENTORY_SOURCE_CONFLICT","INVENTORY_QUANTITY_INVALID"].includes(error.code))await this.#validateInventoryContract(()=>{throw error;},correlationId);
         if(error.code==="INVENTORY_DEPENDENCY_UNAVAILABLE")throw fulfillmentError("FULFILLMENT_DEPENDENCY_UNAVAILABLE");throw error;
       }

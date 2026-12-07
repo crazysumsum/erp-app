@@ -30,6 +30,7 @@ const securityConfig = {
       "Authorization",
       "X-Request-Id",
       "Idempotency-Key",
+      "X-Customer-Attachment-Session",
       "X-Device-Id",
       "X-Device-Timestamp",
       "X-Device-Nonce",

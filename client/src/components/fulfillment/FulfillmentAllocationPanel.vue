@@ -12,6 +12,24 @@ const scope=ref(null),selected=ref(null),page=ref(1),preview=ref(null),optionsSn
 let controller;
 const operate=computed(()=>["fulfillment.view","fulfillment.operation"].every(permission=>session.permissions.includes(permission))),action=computed(()=>props.document.status==="DRAFT"?"allocate":"reallocate"),allowed=computed(()=>operate.value&&props.document.allowedActions.includes(action.value)),label=computed(()=>action.value==="allocate"?"分配庫存":"重新分配庫存"),key=()=>`fulfillment.allocation:${session.user?.id}:${props.document.id}`,draftKey=()=>`fulfillment.allocationDraft:${session.user?.id}:${props.document.id}`;
 const claims=computed(()=>scope.value?.candidateResult.demands.map((member,index)=>({label:`${props.document.lines.find(line=>line.id===member.fulfillmentLineId)?.skuCode} · 第 ${index+1} 筆預留 · ${member.requestedQuantity}`,value:member.claimId}))??[]),member=computed(()=>scope.value?.candidateResult.demands.find(row=>row.claimId===selected.value)),currentLine=computed(()=>props.document.lines.find(line=>line.id===member.value?.fulfillmentLineId)),chosen=computed(()=>selections[selected.value]??[]),locked=computed(()=>busy.value||!!pending.value||unreadable.value),ready=computed(()=>preview.value?.canSubmit===true&&!!assessedRequest.value&&!locked.value&&!checking.value&&allowed.value);
+const stocktakeNotice=computed(()=>{
+ const claim=preview.value?.selectedClaim,lock=preview.value?.stocktakeExclusion;
+ if(claim?.prefixStatus!=="READY"||!lock||!Number.isSafeInteger(lock.binCount)||lock.binCount<1||
+    typeof lock.excludedBaseQuantity!=="string"||!/^[1-9][0-9]{0,64}$/u.test(lock.excludedBaseQuantity))return "";
+ const number=lock.stocktakeNumber;
+ const visible=typeof number==="string"&&/^ST-[1-9][0-9]{0,15}$/u.test(number)&&Number.isSafeInteger(Number(number.slice(3)));
+ const reference=visible?`其中一張盤點單為 ${number}，請到盤點管理核對`:"請聯絡庫存人員";
+ return `另有 ${lock.excludedBaseQuantity} ${claim.baseUom.uomCode} 位於 ${lock.binCount} 個盤點中的庫位，${reference}。待盤點過帳或取消後再試。`;
+});
+function allocationIssueMessage(issue){
+ const claim=preview.value?.selectedClaim;
+ if(issue.code==="FULFILLMENT_INPUT_INVALID"&&issue.claimId===claim?.claimId&&
+    claim.page===1&&claim.options.length===0&&stocktakeNotice.value&&
+    BigInt(preview.value.stocktakeExclusion.excludedBaseQuantity)>=BigInt(member.value.requestedQuantity)){
+  return "盤點中的庫存暫不可分配";
+ }
+ return fulfillmentFailure({status:409,code:issue.code}).message;
+}
 watch(error,value=>{if(value)nextTick(()=>summary.value?.focus());});
 function invalidate(){if(checking.value)controller?.abort();checking.value=false;preview.value=null;assessedRequest.value=null;}
 watch([selections,reasons],invalidate,{deep:true});
@@ -55,7 +73,7 @@ async function submit(){
  if(session.user?.id!==actor||props.document.id!==id||!ready.value||signature!==JSON.stringify(request()))return;await send(intent);
 }
 const columns=[{name:"bin",label:"庫位",field:"binCode",align:"left"},{name:"lot",label:"批號",field:row=>row.lotNumber??"無批號",align:"left"},{name:"expiry",label:"到期日／剩餘天數",field:row=>row.expiryDate?`${row.expiryDate}／${row.remainingDays}天`:"無到期日",align:"left"},{name:"receipt",label:"首次入庫日",field:row=>row.firstReceiptDate??"不適用",align:"left"},{name:"default",label:"原推薦量（參考）",field:row=>member.value?.candidates.find(candidate=>candidate.inventoryBalanceId===row.inventoryBalanceId)?.recommendedQuantity??"未載入原推薦",align:"right"},{name:"physical",label:"實體可用",field:"physicalFreeQuantity",align:"right"},{name:"credit",label:"自身釋放額度",field:"ownReleaseCredit",align:"right"},{name:"prior",label:"前序已選",field:"priorSelectedQuantity",align:"right"},{name:"available",label:"目前可選",field:"availableQuantity",align:"right"},{name:"rank",label:"推薦順序",field:"rank",align:"right"},{name:"quantity",label:"分配數量（基本單位）",field:"inventoryBalanceId",align:"right"}],stateLabels={UNKNOWN:"尚未可判定",NONE:"正常順序",FIFO:"偏離 FIFO",FEFO:"偏離 FEFO",READY:"已完整",INCOMPLETE:"未完整",INVALID:"需修正",REQUIRED:"需要原因",UNUSED:"正常順序不可填原因",VALID:"原因有效",NOT_REQUIRED:"不需要",GRANTED:"有權限",DENIED:"沒有權限"};
-const assessments=[{name:"line",label:"履約行",field:row=>props.document.lines.find(line=>line.id===row.fulfillmentLineId)?.lineNo,align:"left"},{name:"state",label:"數量檢查",field:row=>stateLabels[row.selectionStatus],align:"left"},{name:"override",label:"順序判定",field:row=>stateLabels[row.overrideType],align:"left"},{name:"reason",label:"原因",field:row=>stateLabels[row.reasonStatus],align:"left"},{name:"permission",label:"FEFO 權限",field:row=>stateLabels[row.fefoPermission],align:"left"},{name:"issues",label:"需修正項目",field:row=>(row.issues??[]).map(issue=>[issue.claimId?claims.value.find(claim=>claim.value===issue.claimId)?.label??"該筆預留":"",issue.inventoryBalanceId?location(issue.inventoryBalanceId,scope.value?.candidateResult.demands.find(demand=>demand.claimId===issue.claimId)?.candidates):"",fulfillmentFailure({status:409,code:issue.code}).message].filter(Boolean).join("／")).join("；"),align:"left"}];
+const assessments=[{name:"line",label:"履約行",field:row=>props.document.lines.find(line=>line.id===row.fulfillmentLineId)?.lineNo,align:"left"},{name:"state",label:"數量檢查",field:row=>stateLabels[row.selectionStatus],align:"left"},{name:"override",label:"順序判定",field:row=>stateLabels[row.overrideType],align:"left"},{name:"reason",label:"原因",field:row=>stateLabels[row.reasonStatus],align:"left"},{name:"permission",label:"FEFO 權限",field:row=>stateLabels[row.fefoPermission],align:"left"},{name:"issues",label:"需修正項目",field:row=>(row.issues??[]).map(issue=>[issue.claimId?claims.value.find(claim=>claim.value===issue.claimId)?.label??"該筆預留":"",issue.inventoryBalanceId?location(issue.inventoryBalanceId,scope.value?.candidateResult.demands.find(demand=>demand.claimId===issue.claimId)?.candidates):"",allocationIssueMessage(issue)].filter(Boolean).join("／")).join("；"),align:"left"}];
 </script>
 <template><section v-if="operate&&(allowed||pending||rejected||unreadable)" aria-label="庫存分配" class="q-mt-lg"><h2 class="text-h6">{{ label }}</h2><p>先載入推薦，可按預留逐項改選庫位。每次修改後，請重新檢查所有選擇。</p>
  <q-banner v-if="pending" role="status" class="bg-warning text-dark q-mb-md">原分配結果尚未確認，請沿用原操作確認。<template #action><q-btn flat label="確認原分配操作結果" :loading="busy" @click="send(pending)" /></template></q-banner>
@@ -66,6 +84,7 @@ const assessments=[{name:"line",label:"履約行",field:row=>props.document.line
   <q-select v-model="selected" :options="claims" emit-value map-options label="選擇預留" outlined @update:model-value="chooseClaim" /><p v-if="member">本筆需求 {{ member.requestedQuantity }} {{ currentLine?.baseUom?.code }}</p>
   <p v-if="member">原推薦（參考）：{{ defaultReference }}。此參考保留原推薦，與目前實際選擇分開顯示。</p>
   <q-btn flat label="更新候選並檢查全部選擇" :loading="checking" @click="assess" />
+  <p v-if="stocktakeNotice" role="status">{{ stocktakeNotice }}</p>
   <div v-if="optionsSnapshot" role="status"><p v-if="optionsSnapshot.prefixStatus!=='READY'">前序預留尚未完成或需修正，暫未提供本筆候選。</p><DataTable :rows="optionsSnapshot.options" :columns="columns" row-key="inventoryBalanceId" :initial-pagination="{page:1,rowsPerPage:100}"><template #body-cell-quantity="{row}"><q-td><q-input :model-value="amount(row)" :aria-label="`分配數量：${stockLocationLabel(row, document.warehouse?.code)}`" label="分配數量" inputmode="numeric" maxlength="16" dense outlined @update:model-value="value=>setQuantity(row,value)" /></q-td></template><template #bottom><div class="row q-gutter-sm q-pa-sm"><q-btn flat label="前頁候選" :disable="page<=1||checking" @click="nextPage(page-1)" /><span>第 {{ page }} 頁</span><q-btn flat label="後頁候選" :disable="!optionsSnapshot.hasMore||checking" @click="nextPage(page+1)" /></div></template></DataTable></div>
   <section v-if="chosen.length" aria-label="本筆已選庫位"><h3 class="text-subtitle1">本筆已選庫位</h3><div v-for="leg in chosen" :key="leg.inventoryBalanceId" class="row items-center q-gutter-sm q-mb-sm"><span>{{ location(leg.inventoryBalanceId) }}</span><q-input v-model="leg.baseQuantity" :aria-label="`已選數量：${location(leg.inventoryBalanceId)}`" label="已選數量" inputmode="numeric" maxlength="16" dense outlined /><q-btn flat label="移除此庫位" @click="selections[selected]=chosen.filter(row=>row!==leg)" /></div></section>
   <q-input v-if="currentLine" v-model="reasons[currentLine.id]" :label="`偏離原因：${currentLine.skuCode}`" hint="如果偏離建議的分配順序，請填寫 5 至 500 字原因；依建議順序分配時請留空" type="textarea" maxlength="1000" outlined />
