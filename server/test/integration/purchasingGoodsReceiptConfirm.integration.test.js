@@ -170,6 +170,46 @@ async function assertUntouched(f, id, poRow, before) {
 }
 const snapshot = async (f, poRow) => [await f.progress(poRow.id), await f.po(poRow.id), await f.stock()];
 
+async function confirmAgainstCountingStocktake({ canView, bin, binCode }) {
+  const f = await fixture();
+  const permissions = ["inventory.view", "inventory.operation", "purchasing.view", "receiving.operation"];
+  const operator = await f.person(`stocktake_${bin}`, permissions);
+  const root = "/api/v1/inventory/stocktakes";
+  const stocktakeCommand = (path, documentId, body) => f.send(path, {
+    token: operator.token, key: randomUUID(),
+    body: { source: { module: "inventory", documentType: "STOCKTAKE", documentId, eventId: randomUUID() }, ...body }
+  });
+  const created = await stocktakeCommand(`${root}/create`, randomUUID(), { warehouseId: f.w1, binIds: [f[bin]] });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const { id: stocktakeId, version, operationId } = created.body.data;
+  const stocktakeNumber = `ST-${operationId}`;
+  const started = await stocktakeCommand(`${root}/${stocktakeId}/start`, String(stocktakeId), { expectedVersion: version });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal(started.body.data.status, "COUNTING");
+  try {
+    const order = await f.order(), id = await f.draft(order.id);
+    const before = await snapshot(f, order), eventId = randomUUID();
+    const lines = [{ purchaseOrderLineId: order.lineA, details: [detail(f, { binId: f[bin] })] }];
+    const response = await f.confirm(id, 1, lines, { token: canView ? operator.token : f.receiver.token, eventId });
+    assert.deepEqual(failure(response).slice(0, 2), [409, "BIN_LOCKED_BY_STOCKTAKE"]);
+    assert.deepEqual(response.body.error.details, { stocktakeLock: canView ? { binCode, stocktakeNumber, count: 1 } : { binCode } });
+    assert.match(response.body.error.message, canView ? /待盤點過帳或取消後再試/u : /請聯絡庫存人員/u);
+    if (!canView) assert.ok(!JSON.stringify(response.body).includes(stocktakeNumber));
+    await assertUntouched(f, id, order, before);
+    assert.equal((await f.lookup(eventId, canView ? operator.token : f.receiver.token)).status, 404);
+  } finally {
+    await f.db.query("DELETE FROM inventory_bin_locks WHERE stocktake_id = ?", [stocktakeId]);
+  }
+}
+
+integrationTest("UAT-082 GR Confirm shows the locked Bin and Stocktake number with inventory.view", async () => {
+  await confirmAgainstCountingStocktake({ canView: true, bin: "b1", binCode: "B1" });
+});
+
+integrationTest("UAT-082 GR Confirm shows only the locked Bin without inventory.view", async () => {
+  await confirmAgainstCountingStocktake({ canView: false, bin: "b3", binCode: "B3" });
+});
+
 integrationTest("BT-M4 收貨日期介於採購單日期至香港今日，建立、儲存與確認拒絕越界", async () => {
   const f = await fixture(), order = await f.order();
   const tomorrow = new Date(Date.parse(`${f.today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
