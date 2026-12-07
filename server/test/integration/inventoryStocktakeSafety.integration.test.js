@@ -15,6 +15,8 @@ import { InventoryTransferService } from "../../src/modules/inventory/InventoryT
 import { InventoryReservationService } from "../../src/modules/inventory/InventoryReservationService.js";
 import { InventoryOperationService } from "../../src/modules/inventory/InventoryOperationService.js";
 import { InventoryFulfillmentService } from "../../src/modules/inventory/InventoryFulfillmentService.js";
+import { summarizeStocktakeExcludedCandidates } from "../../src/modules/inventory/InventoryPickSequenceService.js";
+import { discloseInventoryStocktakeLock } from "../../src/handlers/inventory/inventoryStocktakeLockDisclosure.js";
 import { issueInventoryHighRiskContext } from "../../src/modules/inventory/inventoryHighRiskContext.js";
 import { issueInventoryStocktakeCancelContext } from "../../src/modules/inventory/inventoryStocktakeCancelContext.js";
 import { inventoryCommandFixture } from "../../test-support/inventoryFixtures.js";
@@ -183,13 +185,14 @@ async function authority(kind, revoked) {
   if (kind === "jwt") changed = (await db.execute("UPDATE fr_token_versions SET version=? WHERE subject=?", [revoked ? 1 : 0, String(adjuster.id)]))[0];
   assert.equal(changed.affectedRows, 1, "authority fixture must actually change exactly its owned row");
 }
-async function rejected(work, code = "BIN_LOCKED_BY_STOCKTAKE", http = false) {
+async function rejected(work, code = "BIN_LOCKED_BY_STOCKTAKE", http = false, check = () => {}) {
   const before = await snapshot(!http), priorAudit = Number((await db.query("SELECT COALESCE(MAX(id),0) AS id FROM inventory_audit_logs"))[0][0].id);
   if (http) {
     const result = await work(); assert.ok(result.status >= 400 && result.status < 500, JSON.stringify(result.body)); assert.equal(result.body.error.code, code);
+    check(result.body.error);
     const [added] = await db.query("SELECT * FROM inventory_audit_logs WHERE id>?", [priorAudit]);
     assert.ok(added.every(row => ["REJECTED", "FAILED"].includes(row.outcome)), "rejected attempts must never record successful business Audit");
-  } else await assert.rejects(work, { code });
+  } else await assert.rejects(work, error => { assert.equal(error.code, code); check(error); return true; });
   assert.equal(await snapshot(!http), before);
 }
 async function warehouse() {
@@ -449,12 +452,37 @@ async function makeWriter(kind, sourceStatus = "AVAILABLE", destinationStatus = 
       f = { warehouseId: destinationWarehouseId, bins: destinationBins };
     }
   }
-  assert.ok(input && operation); return { kind, f, input, operation, code: kind === "reverse" ? "REVERSAL_NOT_ALLOWED" : "BIN_LOCKED_BY_STOCKTAKE" };
+  assert.ok(input && operation); return { kind, f, input, operation, code: "BIN_LOCKED_BY_STOCKTAKE" };
 }
 const writerKinds = ["receipt", "issue", "moveSource", "moveDestination", "dispatch", "receive", "adjustIn", "adjustOut", "status", "reverse"];
 async function lockWriter(w, frozen) {
   await counting(w.f, [w.f.bins[["receipt", "adjustIn", "adjustOut", "status", "moveSource"].includes(w.kind) ? 0 : w.f.bins.length - 1]]);
   if (frozen) await ready(w.f);
+}
+async function expectedStocktakeLock(f) {
+  const [rows] = await db.query(`SELECT s.id, s.stocktake_number, b.id AS bin_id, b.bin_code
+    FROM inventory_bin_locks k JOIN inventory_stocktakes s ON s.id=k.stocktake_id
+    JOIN inventory_bins b ON b.id=k.bin_id
+    WHERE k.stocktake_id=? AND k.released_at IS NULL ORDER BY b.id`, [f.header.id]);
+  assert.ok(rows.length > 0);
+  const [first] = rows;
+  return { stocktakeId: Number(first.id), stocktakeNumber: first.stocktake_number,
+    binId: Number(first.bin_id), binCode: first.bin_code, count: rows.length };
+}
+async function expectSourceDocumentReversal(f, movementId, movementType) {
+  const input = command("movement.reverse", { movementId: Number(movementId), reasonText: "Synthetic complete group reversal",
+    expectedBalances: (await balances(f)).map(row => ({ balanceId: Number(row.id), expectedVersion: Number(row.version) })) }, adjuster);
+  await rejected(() => httpWriter({ kind: "reverse", input }), "INVENTORY_COST_SOURCE_MISSING", true,
+    error => assert.deepEqual(error.details, { reason: "SOURCE_DOCUMENT_REVERSAL_REQUIRED", movementType }));
+}
+function expectPrivateLock(lock) {
+  return error => {
+    assert.deepEqual(error.details, { stocktakeLock: lock });
+    assert.equal(error.publicDetails, undefined);
+  };
+}
+function expectPublicLock({ stocktakeNumber, binCode, count }) {
+  return error => assert.deepEqual(error.details, { stocktakeLock: { stocktakeNumber, binCode, count } });
 }
 async function writerBoundary(kind, variants = [false, true]) {
   for (const frozen of variants) {
@@ -462,7 +490,10 @@ async function writerBoundary(kind, variants = [false, true]) {
     // An independent unlocked fixture establishes the same route/caller/data can actually commit.
     const control = await makeWriter(kind); assert.ok((await native(control.operation, control.input)).operationId);
     const httpControl = await makeWriter(kind), response = await httpWriter(httpControl); assert.equal(response.status, 200, JSON.stringify(response.body));
-    await lockWriter(w, frozen); await rejected(() => native(w.operation, w.input), w.code); await rejected(() => httpWriter(w), w.code, true);
+    await lockWriter(w, frozen);
+    const lock = await expectedStocktakeLock(w.f);
+    await rejected(() => native(w.operation, w.input), w.code, false, expectPrivateLock(lock));
+    await rejected(() => httpWriter(w), w.code, true, expectPublicLock(lock));
     if (kind.startsWith("move")) {
       const aliasControl = await makeWriter(kind); assert.ok((await native("writer:postBinMoveInTransaction", aliasControl.input)).operationId);
       await rejected(() => native("writer:postBinMoveInTransaction", w.input));
@@ -470,6 +501,40 @@ async function writerBoundary(kind, variants = [false, true]) {
     observations.push({ kind: "writerBoundary", writer: kind, phase: frozen ? "READY_TO_POST" : "COUNTING", nativeAndRealHttp: true, unlockedControls: true, code: w.code });
   }
 }
+
+integrationTest("UAT-082 reports two affected Bin locks without leaking internal identifiers", async () => {
+  const w = await makeWriter("moveSource");
+  await counting(w.f);
+  const lock = await expectedStocktakeLock(w.f);
+  assert.equal(lock.count, 2);
+  await rejected(() => native(w.operation, w.input), w.code, false, expectPrivateLock(lock));
+  await rejected(() => httpWriter(w), w.code, true, expectPublicLock(lock));
+  await db.withTransaction(async tx => {
+    const query = { warehouseId: w.f.warehouseId, skuId, currentDate: time.fileDate(),
+      minimumRemainingDays: 0, trackingPolicy: "none" };
+    assert.deepEqual(await summarizeStocktakeExcludedCandidates(tx, query, null, true),
+      { excludedBaseQuantity: "20", binCount: 2, stocktakeNumber: lock.stocktakeNumber });
+    assert.deepEqual(await summarizeStocktakeExcludedCandidates(tx, query, null, false),
+      { excludedBaseQuantity: "20", binCount: 2, stocktakeNumber: null });
+  });
+});
+
+integrationTest("UAT-082 does not disclose a stocktake number to an operator without inventory.view", async () => {
+  const who = await actor(["inventory.operation"]);
+  const w = await makeWriter("dispatch");
+  await lockWriter(w, false);
+  const response = await postHttp(`/api/v1/inventory/transfers/${w.input.payload.transferId}/dispatch`, who,
+    { source: w.input.source, version: w.input.payload.expectedVersion });
+  assert.equal(response.status, 403);
+  const lock = await expectedStocktakeLock(w.f);
+  const { stocktakeNumber } = lock;
+  assert.ok(!JSON.stringify(response.body).includes(stocktakeNumber));
+  const error = await native(w.operation, w.input).catch(cause => cause);
+  expectPrivateLock(lock)(error);
+  await discloseInventoryStocktakeLock(error, { auth: { claims: { sub: String(who.id),
+    roles: [who.role], permissions: who.permissions } } }, db);
+  assert.equal(error.publicDetails, undefined);
+});
 
 integrationTest("ST041-S01 valid real HTTP Receipt rejects COUNTING/READY locked destination with no effects", async () => {
   const purchaser = await actor(["purchasing.view", "receiving.operation"]);
@@ -481,9 +546,11 @@ integrationTest("ST041-S01 valid real HTTP Receipt rejects COUNTING/READY locked
     const received = await accepted.submit();
     assert.equal(received.status, 200, JSON.stringify(received.body));
     assert.equal(received.body.data.status, "CONFIRMED");
+    const [[movement]] = await db.query("SELECT inventory_movement_id FROM goods_receipt_details WHERE goods_receipt_id=?", [accepted.id]);
+    await expectSourceDocumentReversal(unlocked.f, movement.inventory_movement_id, "RECEIPT");
     await lockWriter(w, frozen);
     const before = await receiptState(candidate), beforeCosts = await costState();
-    await rejected(() => native(w.operation, w.input), w.code);
+    await rejected(() => native(w.operation, w.input), w.code, false, expectPrivateLock(await expectedStocktakeLock(w.f)));
     await rejected(() => httpWriter(w), "INVENTORY_COST_SOURCE_MISSING", true);
     await rejected(candidate.submit, w.code, true);
     assert.equal(await receiptState(candidate), before);
@@ -514,11 +581,12 @@ integrationTest("ST041-S03 real HTTP Issue locks a later allocated Bucket and pr
     await rejected(() => native(w.operation, w.input), w.code);
     await rejected(() => httpWriter(w), "INVENTORY_COST_SOURCE_MISSING", true);
 
-    const open = await shipmentDraft(await fixture(), shipper), shipment = await fixture(), locked = await shipmentDraft(shipment, shipper);
+    const openFixture = await fixture(), open = await shipmentDraft(openFixture, shipper), shipment = await fixture(), locked = await shipmentDraft(shipment, shipper);
     const received = await open.submit(randomUUID());
     assert.equal(received.status, 200, JSON.stringify(received.body));
     assert.equal(received.body.data.outcome, "SHIPPED");
     assert.equal(received.body.data.inventoryMovementIds.length, 2);
+    await expectSourceDocumentReversal(openFixture, received.body.data.inventoryMovementIds[0], "ISSUE");
     await counting(shipment, [shipment.bins[1]]);
     if (frozen) await ready(shipment);
     const previousCosts = await costState(), eventId = randomUUID(), rejections = [];

@@ -5,6 +5,7 @@ import { InventoryAuditService } from "./InventoryAuditService.js";
 import { InventoryLockService } from "./InventoryLockService.js";
 import { InventoryOperationService, inventoryEventAdmissionOptions } from "./InventoryOperationService.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { inventoryStringHasInvalidCharacters } from "./inventorySafeJson.js";
 import { assertCompleteTransferLines, assertTransferWarehouses, transferTransition } from "./inventoryStateMachines.js";
 import { inventoryPositiveInteger, validateInventoryCommandContext,
@@ -359,7 +360,8 @@ export class InventoryTransferService {
           line.expiryDate !== currentLines[i].expiry_date_snapshot) throw inventoryError("LOT_DATA_CONFLICT");
     }
     const touchedBins = new Set(dispatching ? lines.map((r) => r.sourceBinId) : payload.lines.map((r) => r.destinationBinId));
-    if (locked.binLocks.some((r) => touchedBins.has(Number(r.bin_id)))) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+    const blockers = locked.binLocks.filter(row => touchedBins.has(Number(row.bin_id)));
+    if (blockers.length) throw await stocktakeBinLocked(tx, locked, blockers);
     return { locked, header, lines: currentLines, validated, references };
   }
 

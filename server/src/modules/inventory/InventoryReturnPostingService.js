@@ -7,6 +7,7 @@ import { consumeInventoryReturnContext } from "./InventoryReturnContext.js";
 import { lockInventoryCorrectionCosts, persistInventoryCostBatch, readInventoryCostInstallation } from "./inventoryCostLedger.js";
 import { inboundCost, originalCostShare, outboundCost } from "./inventoryCostMath.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { meetsMinimumRemainingLife } from "./inventoryValidation.js";
 
 const variants = {
@@ -80,7 +81,7 @@ export class InventoryReturnPostingService {
       binIds: lines.map(line => Number(line.binId)),
       lots: lotKeys.map(row => ({ skuId: Number(row.sku_id), normalizedLotNumber: row.normalized_lot_number })), now: at
     });
-    if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+    if (locked.binLocks.length) throw await stocktakeBinLocked(tx, locked);
     const warehouses = new Map(locked.warehouses.map(warehouse => [String(warehouse.id), warehouse]));
     const bins = new Map(locked.bins.map(bin => [String(bin.id), bin]));
     for (const line of lines) {

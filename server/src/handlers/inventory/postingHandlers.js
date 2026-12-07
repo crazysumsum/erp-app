@@ -8,6 +8,7 @@ import { checkInventoryHighRiskContext, consumeInventoryHighRiskContext, issueIn
 import { inventoryEventAdmissionOptions } from "../../modules/inventory/InventoryOperationService.js";
 import { readInventoryCostInstallation } from "../../modules/inventory/inventoryCostLedger.js";
 import { InventoryPostingService } from "../../modules/inventory/InventoryPostingService.js";
+import { discloseInventoryStocktakeLock, withInventoryStocktakeLockDisclosure } from "./inventoryStocktakeLockDisclosure.js";
 import {
   ADJUSTMENT_CREATE,
   ADJUSTMENT_RESPONSE,
@@ -98,7 +99,10 @@ class HighRiskPostingHandler extends BaseRequestHandler {
       if (this.constructor.action === "movement.reverse") return this.response(await this.inventory.reverseMovement(command, context));
       return this.response(await (this.constructor.action === "adjustment.post"
         ? this.inventory.postAdjustment(command, context) : this.inventory.postStatusTransfer(command, context)));
-    } catch (error) { await this.#failure(req, error); throw error; }
+    } catch (error) {
+      await this.#failure(req, error);
+      throw await discloseInventoryStocktakeLock(error, req, this.inventory.database);
+    }
   }
 
   async #failure(req, error) {
@@ -173,7 +177,7 @@ export class PostInventoryReceiptHandler extends BaseRequestHandler {
 
   async execute(req) {
     const { source, ...payload } = req.input.body;
-    return this.response(await postUnpricedStock(this.inventory, "postReceiptInTransaction", {
+    const command = postUnpricedStock(this.inventory, "postReceiptInTransaction", {
       actor: {
         userId: Number(req.auth.claims.sub),
         serviceName: "",
@@ -184,7 +188,8 @@ export class PostInventoryReceiptHandler extends BaseRequestHandler {
       source,
       correlationId: req.requestId ?? "",
       payload
-    }, "成本已啟用，請使用採購收貨、期初庫存或庫存調整過帳。"));
+    }, "成本已啟用，請使用採購收貨、期初庫存或庫存調整過帳。");
+    return this.response(await withInventoryStocktakeLockDisclosure(command, req, this.inventory.database));
   }
 }
 
@@ -210,12 +215,13 @@ export class PostInventoryBinMoveHandler extends BaseRequestHandler {
 
   async execute(req) {
     const { source, ...payload } = req.input.body;
-    return this.response(await this.inventory.postBinMove({
+    const command = this.inventory.postBinMove({
       actor: { userId: Number(req.auth.claims.sub), serviceName: "",
         claimedRoles: req.auth.claims.roles, claimedPermissions: req.auth.claims.permissions },
       authorization: { purpose: "bin_move.post", requiredCallerPermission: "inventory.operation" },
       source, correlationId: req.requestId ?? "", payload
-    }));
+    });
+    return this.response(await withInventoryStocktakeLockDisclosure(command, req, this.inventory.database));
   }
 }
 
@@ -241,7 +247,7 @@ export class PostInventoryIssueHandler extends BaseRequestHandler {
 
   async execute(req) {
     const { source, version, ...payload } = req.input.body;
-    return this.response(await postUnpricedStock(this.inventory, "postIssueInTransaction", {
+    const command = postUnpricedStock(this.inventory, "postIssueInTransaction", {
       actor: {
         userId: Number(req.auth.claims.sub), serviceName: "",
         claimedRoles: req.auth.claims.roles, claimedPermissions: req.auth.claims.permissions
@@ -249,6 +255,7 @@ export class PostInventoryIssueHandler extends BaseRequestHandler {
       authorization: { purpose: "issue.post", requiredCallerPermission: "inventory.operation" },
       source, correlationId: req.requestId ?? "",
       payload: { ...payload, expectedVersion: version }
-    }, "成本已啟用，請使用履約出貨或庫存調整過帳。"));
+    }, "成本已啟用，請使用履約出貨或庫存調整過帳。");
+    return this.response(await withInventoryStocktakeLockDisclosure(command, req, this.inventory.database));
   }
 }
