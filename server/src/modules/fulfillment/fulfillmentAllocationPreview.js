@@ -3,6 +3,7 @@ import {fulfillmentInteger} from "./fulfillmentValidation.js";
 import {assertClaimQuantities,assertFulfillmentQuantities} from "./fulfillmentQuantityMath.js";
 import {reallocationAdvisoryQuery} from "./fulfillmentReallocationAdvisory.js";
 import {assertPickOwnerShape,assertPickOwnerVersions,assertPickOwnerMatches} from "./fulfillmentPickingScope.js";
+import {visibleStocktakeNumber} from "../inventory/inventoryStocktakeBinLock.js";
 const invalid=()=>{throw fulfillmentError("FULFILLMENT_INPUT_INVALID");};
 const exact=(value,keys)=>value&&Object.getPrototypeOf(value)===Object.prototype&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const id=value=>Number.isSafeInteger(value)&&value>0;
@@ -62,7 +63,13 @@ export function fulfillmentAllocationPreviewScope(snapshot,request,asOf){
 // Eligibility and sequence classification remain exclusively Inventory decisions.
 export function assertFulfillmentAllocationPreviewResult(result,snapshot,query,source,actor){
  const fail=()=>{throw fulfillmentError("FULFILLMENT_DEPENDENCY_UNAVAILABLE");},fields=(value,keys)=>{if(!exact(value,keys))fail();},array=(value,max)=>{if(!Array.isArray(value)||value.length>max)fail();},quantity=(value,positive=false)=>{try{return fulfillmentInteger(value,{positive});}catch{fail();}},uint=value=>{if(!version(value))fail();},date=value=>{if(value!==null&&(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/u.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value))fail();};
- fields(result,["projection","reservationFacts","allocationScope","balanceFacts"]);array(result.reservationFacts,5000);array(result.balanceFacts,Number.MAX_SAFE_INTEGER);
+ fields(result,["projection","reservationFacts","allocationScope","balanceFacts","stocktakeExclusion"]);array(result.reservationFacts,5000);array(result.balanceFacts,Number.MAX_SAFE_INTEGER);
+ const excluded=result.stocktakeExclusion;
+ fields(excluded,["excludedBaseQuantity","binCount","stocktakeNumber"]);
+ if(typeof excluded.excludedBaseQuantity!=="string"||!/^(0|[1-9][0-9]{0,64})$/u.test(excluded.excludedBaseQuantity)||
+    !Number.isSafeInteger(excluded.binCount)||excluded.binCount<0||
+    (excluded.binCount===0)!==(excluded.excludedBaseQuantity==="0")||
+    excluded.stocktakeNumber!==null&&(excluded.binCount===0||visibleStocktakeNumber(excluded.stocktakeNumber)===null))fail();
  const facts=new Map(),expected=new Map(query.lines.flatMap(line=>line.reservations.map(member=>[member.inventoryReservationId,{line,member}]))),sales=new Map(source.lines.flatMap(line=>line.reservations.map(member=>[member.claimId,{...member,salesOrderLineId:line.salesOrderLineId}])));
  if(source.orderId!==query.salesOrderId||result.reservationFacts.length!==expected.size||sales.size!==expected.size)fail();
  const claimsById=new Map();for(const row of snapshot.claims)if(!claimsById.has(String(row.id)))claimsById.set(String(row.id),row);
@@ -122,5 +129,6 @@ export function assertFulfillmentAllocationPreviewResult(result,snapshot,query,s
   const unknown=assessment.overrideType==="UNKNOWN",required=unknown?null:assessment.overrideType!=="NONE",text=query.lineReasons.find(row=>row.fulfillmentLineId===assessment.fulfillmentLineId)?.reason??"",reasonStatus=unknown?"UNKNOWN":required?([...text].length>=5?"VALID":"REQUIRED"):text?"UNUSED":"NOT_REQUIRED",permission=unknown?"UNKNOWN":assessment.overrideType==="FEFO"?(actor.permissions.includes("inventory.fefo.override")?"GRANTED":"DENIED"):"NOT_REQUIRED";
   if(assessment.reasonRequired!==required||assessment.reasonStatus!==reasonStatus||assessment.fefoPermission!==permission||assessment.canSubmit!==(!unknown&&assessment.selectionStatus==="READY"&&assessment.issues.length===0)||assessment.canSubmit&&(!lineReady.get(assessment.fulfillmentLineId)||reasonStatus==="REQUIRED"||reasonStatus==="UNUSED"||permission==="DENIED"))fail();
  }
- if(projection.canSubmit!==projection.assessments.every(row=>row.canSubmit))fail();return projection;
+ if(projection.canSubmit!==projection.assessments.every(row=>row.canSubmit))fail();
+ return {...projection,stocktakeExclusion:{...excluded,stocktakeNumber:actor.permissions.includes("inventory.view")?excluded.stocktakeNumber:null}};
 }

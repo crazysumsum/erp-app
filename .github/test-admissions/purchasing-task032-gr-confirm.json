@@ -471,7 +471,7 @@
     {
       "path": "server/src/modules/purchasing/GoodsReceiptService.js",
       "mode": "100644",
-      "blob": "e627a4e53bd64c875fb3599284c325009497b474",
+      "blob": "03dd354d0c3615e27cfe52fe3783a55fa7187eaa",
       "kind": "support",
       "cases": []
     },
@@ -588,14 +588,14 @@
     {
       "path": "server/src/modules/purchasing/GoodsReceiptPostingService.js",
       "mode": "100644",
-      "blob": "28f237aa8a603ac6b48a3f0994eb0497fc72e7b2",
+      "blob": "3ca1727d87c8812d95a92fe6ce33a315c73638f0",
       "kind": "support",
       "cases": []
     },
     {
       "path": "server/test/integration/purchasingGoodsReceiptConfirm.integration.test.js",
       "mode": "100644",
-      "blob": "fcd0736d46d951160cc519a7dbdb1b085227d65d",
+      "blob": "1b4690cdc1be8300c7ac174004f4d184c6fa89da",
       "kind": "functional",
       "cases": [
         "TASK-032 C1 確認兩行：一次 Inventory 過帳、GR CONFIRMED、PO progress 及狀態、history、Audit；收齊後 FULLY_RECEIVED（AC-036、AC-040）",
@@ -606,7 +606,9 @@
         "TASK-032 C6 Blocked Supplier：冇原因拒絕；有原因但唔係 QUARANTINED 拒絕；兩者都齊就確認（§3.6）",
         "TASK-032 C7 Draft 准留空嘅批號喺 Confirm 必填；冇 receiving.operation 403；舊 version 409；已確認 GR 唔可以再確認",
         "TASK-032 C9 PO 確認後 SKU 追蹤方式改變：冇原因拒絕、零效果；有原因就按 PO 快照確認並標記 SKU 例外（§3.6；兩邊各自判斷 drift）",
-        "TASK-032 C10 剩餘效期不足：冇放行權限拒絕、有權冇原因拒絕、權限及原因齊就確認並標記效期放行（§3.6；Inventory 再驗）"
+        "TASK-032 C10 剩餘效期不足：冇放行權限拒絕、有權冇原因拒絕、權限及原因齊就確認並標記效期放行（§3.6；Inventory 再驗）",
+        "UAT-082 GR Confirm shows the locked Bin and Stocktake number with inventory.view",
+        "UAT-082 GR Confirm shows only the locked Bin without inventory.view"
       ]
     }
   ]

@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "Sam 2026-11-30, relayed by PM fd377a70, approved release review of Fulfillment UI B and its pagination on main f70077ac. AGENTS.md functional-only process (#395) applies. Non-author exact review and trusted CI administrator registration are required. Source merge fb7f7a5797d00d7161f63e07ce322c8798eb250e.",
-  "purpose": "Retain existing functional protection of visible Fulfillment allocation, picking, detail and action controls while running the approved UI B business wording, stock location display and list pagination.",
-  "data": "Existing test fixtures and bounded case data are retained. Test label expectations follow the visible wording and the rejected-pick assertion still checks exactly one editable field. Queue/List pagination stays in its existing separately bound case.",
-  "concurrency": "Unchanged existing functional runner. No added job, worker, fixture scale or capacity workload.",
-  "repetitions": "Existing test registrations only. No additional routine executions.",
-  "thresholds": "Keep all permission, original-event recovery, exact CAS and date assertions. Maintain existing coverage policy and 20-second transaction limit.",
+  "decision": "Sam 2026-11-30, relayed by PM fd377a70, approved release review of Fulfillment UI B and its pagination on main f70077ac. AGENTS.md functional-only process (#395) applies. Non-author exact review and trusted CI administrator registration are required. Source merge fb7f7a5797d00d7161f63e07ce322c8798eb250e. UAT-082 / COUNT-004 Fulfillment scope assigned and functional checks approved by PM c78d3e46, with TL contract 41938aad and e29d7078. Exact non-author review and CI administrator registration required. PM c09373e9 approved the one added functional case under Sam's 2026-11-26 delegation; TL Required 4f971c99.",
+  "purpose": "Retain existing functional protection of visible Fulfillment allocation, picking, detail and action controls while running the approved UI B business wording, stock location display and list pagination. Validate the stocktake exclusion message and the rejected Shipment under current Inventory visibility and original-event replay. Check that a second same-actor confirmation joins the pending operation without receiving the stocktake number.",
+  "data": "Existing test fixtures and bounded case data are retained. Test label expectations follow the visible wording and the rejected-pick assertion still checks exactly one editable field. Queue/List pagination stays in its existing separately bound case. UAT-082 adds two mounted frontend cases with synthetic DTOs and one native HTTP case with two isolated roles; each owns one picked Shipment, one Bin and one Counting lock. One fake operation and actor, stubbed MySQL connection with no database, and two same-event requests.",
+  "concurrency": "Unchanged existing functional runner. No added job, worker, fixture scale or capacity workload. The new unit case overlaps exactly two same-event requests.",
+  "repetitions": "Existing test registrations only. No additional routine executions. Each added frontend case executes once, and each native role makes one initial confirmation, one original-event repeat and one status read. The new unit case runs once.",
+  "thresholds": "Keep all permission, original-event recovery, exact CAS and date assertions. Maintain existing coverage policy and 20-second transaction limit. Preserve no Issue, unchanged stock and Sales facts, existing 409 and 20-second transaction limit. Check no persisted or replayed stocktake number. Only the original has the stocktake number; the replay retains HTTP 409, code, cause and Bin code.",
   "trigger": "Existing admitted PR and applicable main or scheduled functional CI.",
-  "cost": "Same routine cases and workload. Local Fulfillment client group completed in under two seconds per timezone. No new CI job or browser journey.",
+  "cost": "Same routine cases and workload. Local Fulfillment client group completed in under two seconds per timezone. No new CI job or browser journey. UAT-082 adds seconds of functional work; exact GitHub CI duration is unmeasured. The one new local unit case takes milliseconds and uses the existing server shard.",
   "files": [
     {
       "path": "client/src/components/fulfillment/FulfillmentAllocationPanel.vue",
       "mode": "100644",
-      "blob": "23196475aa02a5fa26c1fb985db999741947f47a",
+      "blob": "b56cbdadce78024a98d25504451414f6e46aee0f",
       "kind": "support",
       "cases": []
     },
@@ -47,7 +47,7 @@
     {
       "path": "client/test/pages/fulfillment/fulfillmentAllocationPanel.test.js",
       "mode": "100644",
-      "blob": "633486fe788b52f3255f3349a1855200e49e79d9",
+      "blob": "d837813396caabf3a81ddc23578442e2f5d0a53b",
       "kind": "functional",
       "cases": [
         "requires current owner preview then journals the exact original command before posting",
@@ -59,7 +59,8 @@
         "hides operation controls for Viewer and fails closed for corrupt journals",
         "does not accept an assessment from the wrong selected Claim",
         "shows first receipt and retains original batch defaults separately from actual manual choices",
-        "identifies the exact saved Claim and Balance for owner-reported errors without exposing technical details"
+        "identifies the exact saved Claim and Balance for owner-reported errors without exposing technical details",
+        "explains stocktake exclusions for the selected claim without making locked stock selectable"
       ]
     },
     {
@@ -93,6 +94,93 @@
         "does not show technical errors and focuses the failed complete-scope read",
         "preserves rejected3/reason across parent unmount/reload without mapping to a new Allocation",
         "allows a500codepoint supplementary short reason through the actual textarea"
+      ]
+    },
+    {
+      "path": "client/src/components/fulfillment/ShipmentConfirmationPanel.vue",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "27d948acc0baea893318cdb57e1448dd6a73f0c4"
+    },
+    {
+      "path": "client/src/components/fulfillment/useShipmentOperationPolling.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "d500894f2afe9de24fdf6cf1045482690c22bd6d"
+    },
+    {
+      "path": "client/src/services/shipment.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "6141f17b59d11b10a2627b33d135b25295e376da"
+    },
+    {
+      "path": "server/src/handlers/fulfillment-operations/fulfillmentOperationSchemas.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "24504b3295ba6fb2088f45b1780ee322748b3732"
+    },
+    {
+      "path": "server/src/handlers/fulfillments/fulfillmentAllocationPreviewSchemas.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "dded6cc5c85be3f4c0d44061193a243d70d571ce"
+    },
+    {
+      "path": "server/src/modules/fulfillment/FulfillmentAllocationService.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "f7d8eb2c4946ad213433ffc295119907827129db"
+    },
+    {
+      "path": "server/src/modules/fulfillment/ShipmentConfirmationService.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "65f9c43176f439deddcf317e5fbdc0ef90d83691"
+    },
+    {
+      "path": "server/src/modules/fulfillment/ShipmentFailureReconciliation.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "cbf618d23751f591c9f7b4ad7d1128f5c34a7e0e"
+    },
+    {
+      "path": "server/src/modules/fulfillment/fulfillmentAllocationPreview.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "0243b9b19cb99f2d2ddb0ca30a86b7900adbd10b"
+    },
+    {
+      "path": "server/src/services/fulfillment/ShipmentConfirmationRuntimeService.js",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "d3cd26d87d725dc79b03f64b90646d3e016e417e"
+    },
+    {
+      "path": "client/test/pages/fulfillment/shipmentStocktakeLockPanel.test.js",
+      "mode": "100644",
+      "kind": "functional",
+      "blob": "879422a38fc1d2a23a0689c980a2e2f8ab592c3a",
+      "cases": [
+        "shows the visible stocktake and next action after Shipment confirmation is rejected"
+      ]
+    },
+    {
+      "path": "server/test/integration/shipmentStocktakeLock.integration.test.js",
+      "mode": "100644",
+      "kind": "functional",
+      "blob": "48a8f8488998066b67b22cdb67425c2a95496c77",
+      "cases": [
+        "Shipment stocktake rejection discloses only to current Inventory viewers and never replays a stocktake number"
+      ]
+    },
+    {
+      "path": "server/test/fulfillment/shipmentConfirmationRuntime.test.js",
+      "mode": "100644",
+      "kind": "functional",
+      "blob": "d0f9c41bb4e68997a7f1b6c9259a66580c7f3634",
+      "cases": [
+        "in-flight Shipment confirmation replay omits the stocktake number"
       ]
     }
   ]

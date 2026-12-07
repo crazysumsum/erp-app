@@ -75,16 +75,24 @@ const MESSAGES = Object.freeze({
 export function fulfillmentError(code, details = {}) {
   if (!Object.hasOwn(FULFILLMENT_ERROR_STATUS, code)) throw new TypeError("Unknown Fulfillment error code");
   if (!details || typeof details !== "object" || Array.isArray(details)) throw new TypeError("Invalid Fulfillment error details");
+  const stocktake = code === "FULFILLMENT_STATE_CONFLICT" && details.cause === "STOCKTAKE_LOCK" &&
+    Object.hasOwn(details, "binCode");
   const publicDetails = {};
   for (const [name, value] of Object.entries(details)) {
     const valid = name === "field" ? typeof value === "string" && /^[a-zA-Z][a-zA-Z0-9.[\]]{0,99}$/.test(value)
       : name === "currentVersion" ? Number.isSafeInteger(value) && value > 0
       : name === "correlationId" ? typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
       : name === "statusUrl" ? typeof value === "string" && /^\/api\/v1\/fulfillment-operations\/by-event\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+      : name === "cause" ? stocktake && value === "STOCKTAKE_LOCK"
+      : name === "binCode" ? stocktake && (value === null || isStocktakeBinCode(value))
       : false;
     if (!valid) throw new TypeError("Invalid Fulfillment error detail");
     publicDetails[name] = value;
   }
   return new ApplicationError(code, { code, statusCode: FULFILLMENT_ERROR_STATUS[code],
     publicMessage: MESSAGES[code], publicDetails: Object.keys(publicDetails).length ? Object.freeze(publicDetails) : undefined });
+}
+
+export function isStocktakeBinCode(value) {
+  return typeof value === "string" && value.length > 0 && [...value].length <= 50 && !/\p{Cc}/u.test(value);
 }
