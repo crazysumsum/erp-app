@@ -48,9 +48,14 @@ function search(q, update) {
   update(() => { options.value = needle ? all.value.filter((row) => `${row.number} ${row.supplierCode} ${row.supplierName}`.toLowerCase().includes(needle)) : all.value; });
 }
 async function save() {
-  const body = { purchaseOrderId: form.purchaseOrder?.id, businessReceiptDate: form.businessReceiptDate,
+  const order = form.purchaseOrder;
+  const body = { purchaseOrderId: order?.id, businessReceiptDate: form.businessReceiptDate,
     ...(form.supplierDeliveryNote ? { supplierDeliveryNote: form.supplierDeliveryNote } : {}), ...(form.notes ? { notes: form.notes } : {}) };
-  const created = await command.run(body, purchasing.createGoodsReceipt, "create", { action: "create" }).catch((error) => {
+  const created = await command.run(body, purchasing.createGoodsReceipt, "create", { action: "create" }).catch(async (error) => {
+    if (error.status === 400 && error.code === "PURCHASING_INPUT_INVALID" && error.details?.field === "businessReceiptDate") {
+      const orderDate = order?.orderDate ?? (await purchasing.getPurchaseOrder(body.purchaseOrderId).catch(() => null))?.orderDate;
+      if (orderDate) error.message = `收貨日期須介於採購單日期 ${orderDate} 與今日（香港）${today()} 之間。`;
+    }
     throw withFieldDetails(error);
   });
   notifySuccess(`${created.number} 已建立，請加入收貨明細。`);
@@ -67,9 +72,14 @@ async function save() {
       <FormPanel v-slot="{ submitting, fieldError }" :on-submit="save"
         :format-field-error="(field, message) => `${field === 'businessReceiptDate' ? '收貨日期' : field}：${message}`">
         <div class="row q-col-gutter-md">
-          <div class="col-12 col-md-6"><q-select v-model="form.purchaseOrder" label="採購單 *" :options="options" :option-label="row => `${row.number}${row.supplierName ? ` — ${row.supplierName}` : ''}`"
-            use-input hide-selected fill-input input-debounce="0" :rules="[required]" :error="!!(fieldError('purchaseOrderId') || lookupError)" :error-message="fieldError('purchaseOrderId') || lookupError"
-            :disable="command.isUncertain('create')" outlined dense @filter="search"><template #no-option><q-item><q-item-section>沒有可收貨的採購單。</q-item-section></q-item></template></q-select></div>
+          <div class="col-12 col-md-6">
+            <label for="goods-receipt-purchase-order" class="block q-mb-xs text-caption">採購單 *</label>
+            <q-select v-model="form.purchaseOrder" for="goods-receipt-purchase-order" :options="options" :option-label="row => `${row.number}${row.supplierName ? ` — ${row.supplierName}` : ''}`"
+              use-input hide-selected fill-input input-debounce="0" :rules="[required]" :error="!!(fieldError('purchaseOrderId') || lookupError)" :error-message="fieldError('purchaseOrderId') || lookupError"
+              :disable="command.isUncertain('create')" outlined dense @filter="search">
+              <template #no-option><q-item><q-item-section>沒有可收貨的採購單。</q-item-section></q-item></template>
+            </q-select>
+          </div>
           <div class="col-12 col-md-3"><q-input v-model="form.businessReceiptDate" label="收貨日期 *" type="date" :rules="[required]" :disable="command.isUncertain('create')" outlined dense
             :error="!!fieldError('businessReceiptDate')" :error-message="fieldError('businessReceiptDate')" /></div>
           <div class="col-12 col-md-3"><q-input v-model="form.supplierDeliveryNote" label="送貨單號（選填）" maxlength="190" :disable="command.isUncertain('create')" outlined dense /></div>
