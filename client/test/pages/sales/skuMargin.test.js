@@ -36,7 +36,7 @@ it("requires both permissions to show SKU margin and enables CSV for the applied
     skuMargin.read.mockResolvedValue({ rows: [], costStartDate: null });
     await router.push({ name: page.name, query });
     await flushPromises();
-    expect(wrapper.text()).toContain("沒有符合條件的發票明細或貸項");
+    expect(wrapper.text()).toContain("所選期間沒有符合條件的發票、貸項或成本異動");
     expect(csv().element.disabled).toBe(false);
     skuMargin.download.mockRejectedValue(new Error("測試匯出失敗"));
     await csv().trigger("click");

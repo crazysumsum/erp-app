@@ -63,6 +63,9 @@ export class ExportSkuMarginHandler extends MarginHandler {
     const { costStartDate, rows } = await this.report(req, true);
     const csv = stringify([
       ["成本記錄起日（首筆成本流水，香港日期）", costStartDate ?? "尚未有成本流水"],
+      ["期間", req.input.query.dateFrom, req.input.query.dateTo],
+      ["收入與數量", "收入按發票日期計入，貸項按貸項日期扣減。開票數量為期內已確認發票的數量，退貨不扣減開票數量。"],
+      ["成本與毛利率", "成本只計已開票的港幣出貨。出貨、退貨及沖銷按香港過帳日與開票日中較晚的一天計入，因此先出貨後開票時，成本與收入同期。淨收入為零或負數時，毛利率顯示「—」。"],
       ...(rows.some(row => row.kind === "unknown") ? [["成本未知", "啟用前已過帳的出貨沒有出庫成本。"]] : []),
       ["分類","SKU","幣別","開票數量","淨收入","成本","毛利","毛利率（%）"],
       ...rows.map(r => [labels[r.kind] ?? (r.currency === "HKD" ? "未分配貸項" : "未計毛利（未分配貸項）"),
