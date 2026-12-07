@@ -4,6 +4,7 @@ import { issueInventoryHighRiskContext } from "../../modules/inventory/inventory
 import { assertActorFresh } from "../../modules/authorization/directoryLookups.js";
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
 import { InventoryOpeningService } from "../../modules/inventory/opening/InventoryOpeningService.js";
+import { withInventoryStocktakeLockDisclosure } from "./inventoryStocktakeLockDisclosure.js";
 import { EMPTY, MGMT_POLICY } from "./inventorySchemas.js";
 
 const ROOT = "/api/v1/inventory/opening";
@@ -150,7 +151,8 @@ export class ConfirmInventoryOpeningHandler extends OpeningHighRiskHandler {
     const { command, proof } = this.issue(req, {
       purpose: "opening.post", documentType: "OPENING", documentId: jobId, scope: { jobId }
     });
-    return this.response(await this.opening.confirm(command, proof, { signal: req.requestTimeout?.signal }));
+    const result = this.opening.confirm(command, proof, { signal: req.requestTimeout?.signal });
+    return this.response(await withInventoryStocktakeLockDisclosure(result, req, this.opening.database));
   }
 }
 

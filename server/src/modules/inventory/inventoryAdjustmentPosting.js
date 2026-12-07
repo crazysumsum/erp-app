@@ -2,6 +2,7 @@ import { persistInventoryCostBatch } from "./inventoryCostLedger.js";
 import { normalizeInventoryUnitCost, prepareInventoryVarianceCosts } from "./inventoryVarianceCosts.js";
 import { INVENTORY_ADJUSTMENT_REASON_CATEGORIES } from "./inventoryConstants.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { consumeInventoryHighRiskContext } from "./inventoryHighRiskContext.js";
 import { calculateInventoryAvailability, inventoryPositiveInteger, isInventoryLotExpired, meetsMinimumRemainingLife,
   toBaseQuantity, validateInventoryCommandContext, validateInventoryLotInput, validateInventoryStockStatus } from "./inventoryValidation.js";
@@ -151,7 +152,7 @@ async function post(service, tx, command, guard, action) {
   if (!bin || Number(bin.warehouse_id) !== warehouseId) throw inventoryError("BIN_WAREHOUSE_MISMATCH");
   if (bin.status !== "ACTIVE") throw inventoryError("BIN_INVALID");
   if (!control) throw inventoryError("INVENTORY_DEPENDENCY_UNAVAILABLE");
-  if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+  if (locked.binLocks.length) throw await stocktakeBinLocked(tx, locked);
   const lotDate = service.time.fileDate();
   const createdLotIds = new Set();
   let lot = positive ? await service.resolveReceiptLotInTransaction(tx, locked.lots, {

@@ -1,9 +1,21 @@
 import { httpClient } from "@/framework/http/HttpClient.js";
+import { stocktakeBinLockMessage } from "@/components/inventory/stocktakeBinLockMessage.js";
 
 export const service = { name: "inventory" };
 
-const write = (path, { idempotencyKey, ...body } = {}, options = {}) =>
-  httpClient.post(path, { idempotent: true, idempotencyKey, body, ...options });
+async function write(path, { idempotencyKey, ...body } = {}, options = {}) {
+  try {
+    return await httpClient.post(path, { idempotent: true, idempotencyKey, body, ...options });
+  } catch (error) {
+    withStocktakeLockMessage(error);
+  }
+}
+
+function withStocktakeLockMessage(error) {
+  const message = stocktakeBinLockMessage(error, error);
+  if (message) error.message = message;
+  throw error;
+}
 
 function list(path, { page, rowsPerPage, filter, status, lockStatus, sortBy, descending, signal, ...filters } = {}) {
   const params = Object.fromEntries(Object.entries({
@@ -37,8 +49,12 @@ export default {
   },
   getOpening(id, { signal } = {}) { return httpClient.get(`/api/v1/inventory/opening/jobs/${id}`, { signal }); },
   getOpeningControl({ signal } = {}) { return httpClient.get("/api/v1/inventory/opening/control", { signal }); },
-  confirmOpening(id, body, { signal } = {}) {
-    return httpClient.post(`/api/v1/inventory/opening/jobs/${id}/confirm`, { body, signed: true, signal });
+  async confirmOpening(id, body, { signal } = {}) {
+    try {
+      return await httpClient.post(`/api/v1/inventory/opening/jobs/${id}/confirm`, { body, signed: true, signal });
+    } catch (error) {
+      withStocktakeLockMessage(error);
+    }
   },
   goLive(body, { signal } = {}) { return httpClient.post("/api/v1/inventory/go-live", { body, signed: true, signal }); },
   listStocktakes(options) { return stocktakeList("/api/v1/inventory/stocktakes", options); },

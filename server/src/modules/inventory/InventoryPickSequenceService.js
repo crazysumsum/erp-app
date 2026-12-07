@@ -1,4 +1,5 @@
 import { inventoryError } from "./inventoryErrors.js";
+import { visibleStocktakeNumber } from "./inventoryStocktakeBinLock.js";
 import { inventoryPositiveInteger } from "./inventoryValidation.js";
 import { getActiveTransactionIsolation } from "../../services/mysqldatabase/MySqlDatabaseService.js";
 
@@ -82,7 +83,7 @@ function rowCandidate(row, credits = null) {
 async function loadCandidates(transaction, {
   warehouseId, skuId, currentDate, minimumRemainingDays, trackingPolicy,
   limit, offset = 0, locking = false
-}, credits = null) {
+}, credits = null, stocktakeExcluded = false) {
   const warehouse = positiveId(warehouseId, "warehouseId");
   const sku = positiveId(skuId, "skuId");
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit <= 0 || limit > 101)) {
@@ -100,22 +101,26 @@ async function loadCandidates(transaction, {
   const cutoff = cutoffDate(currentDate, minimumRemainingDays),entries=credits===null?[]:[...credits];
   const creditJoin=entries.length?`\n       LEFT JOIN (${entries.map((_,index)=>index===0?"SELECT ? AS balance_id,? AS release_quantity":"SELECT ?,?").join(" UNION ALL ")}) own_release ON own_release.balance_id=b.id`:"";
   const creditExpression=entries.length?"COALESCE(own_release.release_quantity,0)":"0";
-  const query = async (checkLocks) => transaction.query(
-    `SELECT b.id, b.bin_id, b.lot_id, b.version, b.on_hand_quantity, b.allocated_quantity,
+  const projection = stocktakeExcluded
+    ? `b.bin_id, k.stocktake_id, CAST(SUM(b.on_hand_quantity - b.allocated_quantity + ${creditExpression}) AS CHAR) AS excluded_quantity`
+    : `b.id, b.bin_id, b.lot_id, b.version, b.on_hand_quantity, b.allocated_quantity,
             bn.bin_code, l.normalized_lot_number,
             DATE_FORMAT(l.expiry_date, '%Y-%m-%d') AS expiry_date,
             DATE_FORMAT(l.first_receipt_date, '%Y-%m-%d') AS first_receipt_date,
-            DATE_FORMAT(b.fifo_anchor_date, '%Y-%m-%d') AS fifo_anchor_date${credits===null?"":`, ${creditExpression} AS own_release_credit`}
+            DATE_FORMAT(b.fifo_anchor_date, '%Y-%m-%d') AS fifo_anchor_date${credits===null?"":`, ${creditExpression} AS own_release_credit`}`;
+  const query = async (checkLocks) => transaction.query(
+    `SELECT ${projection}
        FROM inventory_stock_balances b${creditJoin}
        JOIN inventory_bins bn ON bn.id = b.bin_id AND bn.warehouse_id = b.warehouse_id
        LEFT JOIN inventory_lots l ON l.id = b.lot_id AND l.sku_id = b.sku_id
+       ${stocktakeExcluded ? "JOIN inventory_bin_locks k ON k.bin_id = b.bin_id AND k.released_at IS NULL" : ""}
       WHERE b.warehouse_id = ? AND b.sku_id = ? AND b.stock_status = 'AVAILABLE'
         AND ${credits===null?"b.on_hand_quantity > b.allocated_quantity":`b.on_hand_quantity >= b.allocated_quantity AND (b.on_hand_quantity-b.allocated_quantity+${creditExpression})>0`} AND bn.status = 'ACTIVE'
         AND ${trackingCondition}
         AND (l.expiry_date IS NULL OR l.expiry_date >= ?)
-        ${checkLocks ? `AND NOT EXISTS (SELECT 1 FROM inventory_bin_locks k
+        ${checkLocks && !stocktakeExcluded ? `AND NOT EXISTS (SELECT 1 FROM inventory_bin_locks k
                            WHERE k.bin_id = b.bin_id AND k.released_at IS NULL)` : ""}
-      ORDER BY CASE WHEN l.expiry_date IS NOT NULL THEN 0 WHEN l.id IS NOT NULL THEN 1 ELSE 2 END,
+      ${stocktakeExcluded ? "GROUP BY b.bin_id, k.stocktake_id ORDER BY b.bin_id" : `ORDER BY CASE WHEN l.expiry_date IS NOT NULL THEN 0 WHEN l.id IS NOT NULL THEN 1 ELSE 2 END,
                l.expiry_date,
                CASE WHEN l.expiry_date IS NOT NULL THEN l.normalized_lot_number END,
                l.first_receipt_date, l.normalized_lot_number,
@@ -123,13 +128,13 @@ async function loadCandidates(transaction, {
                bn.bin_code COLLATE utf8mb4_bin, b.id
       ${limit === undefined ? "" : "LIMIT ?"}
       ${offset === 0 ? "" : "OFFSET ?"}
-      ${locking ? "FOR SHARE OF b" : ""}`,
+      ${locking ? "FOR SHARE OF b" : ""}`}`,
     [...entries.flatMap(([id,credit])=>[Number(id),credit]), warehouse, sku, cutoff, ...(limit === undefined ? [] : [limit]), ...(offset === 0 ? [] : [offset])]
   );
   let rows;
   try {
     const absent = getActiveTransactionIsolation(transaction) !== null && preStocktakeTransactions.has(transaction);
-    [rows] = await query(!absent);
+    [rows] = absent && stocktakeExcluded ? [[]] : await query(!absent);
   } catch (error) {
     if ((error?.cause?.code ?? error?.code) !== "ER_NO_SUCH_TABLE") throw error;
     const [tables] = await transaction.query(
@@ -137,9 +142,10 @@ async function loadCandidates(transaction, {
          AND table_name IN ('inventory_stocktakes', 'inventory_bin_locks')`
     );
     if (tables.length !== 0) throw error;
-    [rows] = await query(false);
+    [rows] = stocktakeExcluded ? [[]] : await query(false);
     if (getActiveTransactionIsolation(transaction) !== null) preStocktakeTransactions.add(transaction);
   }
+  if (stocktakeExcluded) return rows;
   return rankInventoryCandidates(rows.map(row=>rowCandidate(row,credits)).filter((row) =>
     (row.expiryDate === null || row.expiryDate >= cutoff) &&
     (trackingPolicy === "none" ? row.lotId === null : row.lotId !== null) &&
@@ -154,4 +160,16 @@ export function loadFulfillmentReallocationCandidates(transaction,query,credits)
  if(!(credits instanceof Map)||credits.size>5000)throw inventoryError("INVENTORY_INPUT_INVALID");
  for(const [id,quantity]of credits)if(typeof id!=="string"||!/^[1-9][0-9]{0,15}$/u.test(id)||BigInt(id)>BigInt(Number.MAX_SAFE_INTEGER)||!Number.isSafeInteger(quantity)||quantity<1)throw inventoryError("INVENTORY_INPUT_INVALID");
  return loadCandidates(transaction,query,credits);
+}
+
+export async function summarizeStocktakeExcludedCandidates(tx, query, credits, canViewStocktakes) {
+  const rows = await loadCandidates(tx, query, credits, true);
+  let excludedBaseQuantity = 0n;
+  for (const row of rows) excludedBaseQuantity += BigInt(row.excluded_quantity);
+  let stocktakeNumber = null;
+  if (rows.length && canViewStocktakes) {
+    const [[owner]] = await tx.query("SELECT stocktake_number FROM inventory_stocktakes WHERE id = ?", [rows[0].stocktake_id]);
+    stocktakeNumber = visibleStocktakeNumber(owner?.stocktake_number);
+  }
+  return { excludedBaseQuantity: String(excludedBaseQuantity), binCount: rows.length, stocktakeNumber };
 }

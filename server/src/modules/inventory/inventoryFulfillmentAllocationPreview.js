@@ -1,6 +1,6 @@
 import {fulfillmentInventoryFields as fields,fulfillmentInventoryId as identifier,fulfillmentInventoryVersion as version} from "./inventoryFulfillmentValidation.js";
 import {normalizeReallocationAdvisoryQuery,lockReallocationAdvisoryScope} from "./inventoryFulfillmentReallocationAdvisory.js";
-import {loadInventoryCandidates,loadFulfillmentReallocationCandidates} from "./InventoryPickSequenceService.js";
+import {loadInventoryCandidates,loadFulfillmentReallocationCandidates,summarizeStocktakeExcludedCandidates} from "./InventoryPickSequenceService.js";
 import {virtualPages} from "./inventoryFulfillmentAllocationPreparation.js";
 import {assessFulfillmentAllocationSelection} from "./inventoryFulfillmentAllocation.js";
 import {inventoryError} from "./inventoryErrors.js";
@@ -87,7 +87,7 @@ export async function assessFulfillmentAllocationPreview(tx,query,context){
  return freeze({fulfillmentId:query.fulfillmentId,version:query.version,purpose:query.purpose,warehouseId:query.warehouseId,asOf,selectedClaim,assessments,canSubmit:assessments.every(line=>line.canSubmit)});
 }
 
-export async function readFulfillmentAllocationPreview(tx,query,{inventory,time,actor,readReservations}){
+export async function readFulfillmentAllocationPreview(tx,query,{inventory,time,actor,readReservations,includeStocktakeExclusion=false}){
  const asOf=time.nowMs(),currentDate=time.fileDate(asOf),skuIds=[...new Set(query.lines.map(line=>line.skuId))];let context,allocationScope=null,nativeFacts;
  if(query.purpose==="REALLOCATE"){
   const source=Object.fromEntries(["fulfillmentId","salesOrderId","warehouseId","lines","page","asOf"].map(key=>[key,query[key]])),locked=await lockReallocationAdvisoryScope(tx,source,{inventory,time});allocationScope=locked.scope;nativeFacts=allocationScope.reservationFacts;
@@ -104,7 +104,15 @@ export async function readFulfillmentAllocationPreview(tx,query,{inventory,time,
  for(const line of query.lines)for(const member of line.reservations){const fact=facts.get(member.inventoryReservationId);if(!fact||fact.warehouseId!==query.warehouseId||fact.skuId!==line.skuId||fact.salesOrderId!==query.salesOrderId||fact.salesOrderLineId!==line.salesOrderLineId)fail("INVENTORY_SOURCE_CONFLICT");if(BigInt(fact.outstandingQuantity)<BigInt(member.baseQuantity))fail("RESERVATION_STATE_CONFLICT");}
  const balanceFacts=new Map(),assessed=await assessFulfillmentAllocationPreview(tx,query,{...context,inventory,time,actor,balanceFacts,asOf,currentDate}),options=await labelFulfillmentPreviewOptions(tx,assessed.selectedClaim,currentDate),projection={...assessed,selectedClaim:{...assessed.selectedClaim,options}};
  const reservationFacts=nativeFacts.map(fact=>({...Object.fromEntries(["inventoryReservationId","warehouseId","skuId","salesOrderId","salesOrderLineId","originalInventoryOperationId","originalSourceEventId","originalQuantity","consumedQuantity","releasedQuantity","outstandingQuantity","version"].map(key=>[key,fact[key]])),minimumRemainingDays:Number(context.reservations.get(fact.inventoryReservationId).minimum_remaining_days)}));
- return freeze({projection,reservationFacts,allocationScope,balanceFacts:[...balanceFacts.values()].map(({base:_base,...fact})=>fact)});
+ const result={projection,reservationFacts,allocationScope,balanceFacts:[...balanceFacts.values()].map(({base:_base,...fact})=>fact)};
+ if(includeStocktakeExclusion){
+  const {skuId,minimumRemainingDays}=assessed.selectedClaim,profile=context.byProfile.get(skuId);
+  const credits=query.purpose==="REALLOCATE"?(context.bySku.get(skuId)??new Map()):null;
+  result.stocktakeExclusion=await summarizeStocktakeExcludedCandidates(tx,
+   {warehouseId:query.warehouseId,skuId,currentDate,minimumRemainingDays,trackingPolicy:profile.trackingPolicy},
+   credits,actor.permissions.includes("inventory.view"));
+ }
+ return freeze(result);
 }
 
 export async function labelFulfillmentPreviewOptions(tx,selected,currentDate){

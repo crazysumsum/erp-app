@@ -1,4 +1,5 @@
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { inventoryPositiveInteger, validateInventoryCommandContext } from "./inventoryValidation.js";
 
 const AUTHORIZATION = Object.freeze({ purpose: "bin_move.post", requiredCallerPermission: "inventory.operation" });
@@ -120,7 +121,7 @@ export async function postBinMoveInTransaction(service, tx, command) {
       throw inventoryError("LOT_DATA_CONFLICT");
     }
   }
-  if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+  if (locked.binLocks.length) throw await stocktakeBinLocked(tx, locked);
   const profiles = new Map();
   for (const skuId of [...new Set(staged.map(row => Number(row.sku_id)))].sort((a, b) => a - b)) {
     const profile = await service.itemLookup.getInventoryProfileInTransaction(tx, skuId);

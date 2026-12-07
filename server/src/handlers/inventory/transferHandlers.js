@@ -1,6 +1,7 @@
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { InventoryTransferService } from "../../modules/inventory/InventoryTransferService.js";
 import { InventoryInquiryService } from "../../modules/inventory/InventoryInquiryService.js";
+import { withInventoryStocktakeLockDisclosure } from "./inventoryStocktakeLockDisclosure.js";
 import { EMPTY, OPERATION_POLICY, VIEW_POLICY, TRANSFER_ID_PARAMS, TRANSFER_LIST_QUERY,
   TRANSFER_LIST_RESPONSE, TRANSFER_DETAIL_RESPONSE, TRANSFER_COMMAND_RESPONSE,
   TRANSFER_CREATE, TRANSFER_UPDATE, TRANSFER_CANCEL, TRANSFER_DISPATCH, TRANSFER_RECEIVE } from "./inventorySchemas.js";
@@ -34,12 +35,13 @@ class TransferCommandHandler extends BaseRequestHandler {
   async change(req, action) {
     const { source, version, ...payload } = req.input.body;
     if (action !== "create") Object.assign(payload, { transferId: req.input.params.id, expectedVersion: version });
-    return this.response(await this.inventory[action]({
+    const command = this.inventory[action]({
       actor: { userId: Number(req.auth.claims.sub), serviceName: "",
         claimedRoles: req.auth.claims.roles, claimedPermissions: req.auth.claims.permissions },
       authorization: { purpose: `transfer.${action}`, requiredCallerPermission: "inventory.operation" },
       source, correlationId: req.requestId ?? "", payload
-    }));
+    });
+    return this.response(await withInventoryStocktakeLockDisclosure(command, req, this.inventory.database));
   }
 }
 function changeApi(action, body) {
