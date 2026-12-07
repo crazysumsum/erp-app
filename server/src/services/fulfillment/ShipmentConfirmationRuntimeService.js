@@ -52,7 +52,7 @@ export class ShipmentConfirmationRuntimeService extends BaseService {
    return this.#inquiry.confirmationResult(terminal);
   })).then(data=>({data}),error=>({error})).finally(()=>this.#finish(record));
  }
- async #wait(record,deadline,signal){
+ async #wait(record,deadline,signal,{original=true}={}){
   let timer,onAbort;
   try{
    const outcome=await Promise.race([record.promise,new Promise(resolve=>{
@@ -60,7 +60,13 @@ export class ShipmentConfirmationRuntimeService extends BaseService {
     if(signal?.aborted)resolve(null);else signal?.addEventListener("abort",onAbort,{once:true});
    })]);
    if(outcome?.data)return {statusCode:200,data:outcome.data};
-   if(record.operationType==="SHIP"&&outcome?.error?.statusCode<500&&outcome.error.code!=="CONCURRENT_OPERATION")throw outcome.error;
+   if(record.operationType==="SHIP"&&outcome?.error?.statusCode<500&&outcome.error.code!=="CONCURRENT_OPERATION"){
+    if(!original&&outcome.error.publicDetails?.stocktakeLock){
+     const {stocktakeLock:_lock,...details}=outcome.error.publicDetails;
+     throw fulfillmentError(outcome.error.code,details);
+    }
+    throw outcome.error;
+   }
    if(!["SHIPPING","REVERSING"].includes(record.started.outcome))throw fulfillmentError("FULFILLMENT_DEPENDENCY_UNAVAILABLE",{
     ...(record.started.correlationId?{correlationId:record.started.correlationId}:{}),statusUrl:"/api/v1/fulfillment-operations/by-event/"+record.eventId
    });
@@ -86,7 +92,7 @@ export class ShipmentConfirmationRuntimeService extends BaseService {
    record.actorId=String(actor.id);const existing=this.#events.get(intent.eventId);
    if(existing){
     if(existing.payloadHash!==payloadHash||existing.actorId!==record.actorId)throw fulfillmentError("IDEMPOTENCY_CONFLICT");
-    return await this.#wait(existing,deadline,phaseAController.signal);
+    return await this.#wait(existing,deadline,phaseAController.signal,{original:false});
    }
    const claims={sub:record.actorId,roles:[...actor.roles],permissions:[...actor.permissions]};
    let started;
