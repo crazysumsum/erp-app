@@ -33,13 +33,12 @@ const requestLimiterConfig = {
   queueTimeoutMs: 30000,
 
   // 同一 client IP 的 token bucket 容量，也就是可以一次爆發用掉的請求數。
-  maxRequestsPerIpPerWindow: 20,
+  maxRequestsPerIpPerWindow: 200,
 
   // 桶從空回滿所需的時間（毫秒），因此穩態速率是
-  // maxRequestsPerIpPerWindow / ipWindowMs。1000 代表每秒 20 個。
+  // maxRequestsPerIpPerWindow / ipWindowMs，預設每秒 200 個。
   //
-  // 回填是連續的而不是整窗釋放：用完 20 個之後每 50ms 補回一個，而不是等滿
-  // 一秒才一次放行 20 個。
+  // 回填是連續的：預設每 5ms 補回一個。
   ipWindowMs: 1000,
 
   // 被限流時，Retry-After header 建議客戶端等待的秒數。

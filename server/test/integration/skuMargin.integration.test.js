@@ -16,7 +16,7 @@ integration("SKU margin reconciles invoice, credit, issue, return and reversal v
   const columns = {
     ar_invoices: "id, currency_code, status, invoice_date",
     ar_invoice_lines: "id, invoice_id, shipment_line_id, sku_code_snapshot, quantity, line_amount",
-    ar_credit_notes: "id, invoice_id, status",
+    ar_credit_notes: "id, invoice_id, status, credit_date",
     ar_credit_note_lines: "credit_note_id, invoice_line_id, amount",
     shipment_issue_details: "id, shipment_line_id, inventory_movement_id",
     inventory_cost_entries: "movement_id, entry_kind, posted_at, value_delta_hkd",
@@ -37,7 +37,8 @@ integration("SKU margin reconciles invoice, credit, issue, return and reversal v
       (3,'HKD','VOID','2026-11-02'),(4,'HKD','CONFIRMED','2026-12-01');
     INSERT INTO ar_invoice_lines VALUES (10,1,20,'A',6,100.0123),(11,1,21,'A',2,15),(12,2,22,'A',3,30),
       (13,3,23,'VOID',1,10),(14,4,24,'LATER',1,10),(15,1,25,'B',1,8);
-    INSERT INTO ar_credit_notes VALUES (1,1,'CONFIRMED'),(2,1,'VOID'),(3,2,'CONFIRMED'),(4,1,'DRAFT');
+    INSERT INTO ar_credit_notes VALUES (1,1,'CONFIRMED','2026-11-02'),(2,1,'VOID','2026-11-02'),
+      (3,2,'CONFIRMED','2026-11-30'),(4,1,'DRAFT','2026-11-02');
     INSERT INTO ar_credit_note_lines VALUES (1,10,8),(1,10,2),(2,10,90),(1,NULL,4),(3,NULL,2),(3,12,5),(4,10,1),(1,15,8);
     INSERT INTO shipment_issue_details VALUES (30,20,40),(31,20,41),(32,21,42),(33,21,43),(35,25,45);
     INSERT INTO shipment_reversals VALUES (50,'REVERSED');
@@ -86,11 +87,48 @@ integration("SKU margin reconciles invoice, credit, issue, return and reversal v
   await connection.query(`
     INSERT INTO ar_invoice_lines VALUES (16,1,26,'=SKU',1,1000000000);
     INSERT INTO shipment_issue_details VALUES (36,26,46);
-    INSERT INTO inventory_cost_entries VALUES (46,'ISSUE',1,-987650000.0001)
-  `);
+    INSERT INTO inventory_cost_entries VALUES (46,'ISSUE',?,-987650000.0001)
+  `, [firstPosting]);
   const exporter = new ExportSkuMarginHandler({ require: () => db });
   const exported = await exporter.execute({ input: { query: { ...dates, skuCode: "=SKU" } } });
   assert.ok(exported.buffer.toString("utf8").includes("已計毛利,'=SKU,HKD,1,1000000000.0000,987650000.0001,12349999.9999,1.23"));
+  // r7: the credit and return belong to Dec 7 even though the invoice belongs to Dec 4.
+  // The return lands just before the next HK midnight; the later shipment reversal lands exactly at midnight.
+  await connection.query(`
+    INSERT INTO ar_invoices VALUES (5,'HKD','CONFIRMED','2026-12-04'),(6,'HKD','CONFIRMED','2026-12-02');
+    INSERT INTO ar_invoice_lines VALUES (17,5,27,'R7',4,60),(18,6,29,'PRE',2,20);
+    INSERT INTO ar_credit_notes VALUES (5,5,'CONFIRMED','2026-12-07');
+    INSERT INTO ar_credit_note_lines VALUES (5,17,15),(5,NULL,2);
+    INSERT INTO shipment_issue_details VALUES (37,27,47),(38,28,48),(39,29,49);
+    INSERT INTO customer_return_lines VALUES (70,37,82);
+    INSERT INTO shipment_reversal_details VALUES (50,37,61),(50,39,62);
+    INSERT INTO inventory_cost_entries VALUES (47,'ISSUE',?,-22.2857),(82,'CUSTOMER_RETURN',?,5.5714),
+      (61,'ISSUE_REVERSAL',?,16.7143),(48,'ISSUE',?,-100),
+      (49,'ISSUE',?,-12),(62,'ISSUE_REVERSAL',?,6)
+  `, [Date.parse("2026-12-02T16:00:00Z"), Date.parse("2026-12-07T15:59:59.999Z"),
+    Date.parse("2026-12-07T16:00:00Z"), Date.parse("2026-12-07T04:00:00Z"),
+    Date.parse("2026-11-30T03:00:00Z"), Date.parse("2026-12-01T06:00:00Z")]);
+  const daily = async (from, to = from, skuCode = "R7") => {
+    const { rows } = await readSkuMargin(db, { dateFrom: from, dateTo: to, skuCode });
+    return rows.map(({ kind, quantity, revenue, cost, profit, margin }) => [kind, quantity, revenue, cost, profit, margin]);
+  };
+  const expected = (...values) => ["sku", "skuTotal"].map(kind => [kind, ...values]);
+  const noActivity = [["skuTotal","0","0.0000","0.0000","0.0000",null]];
+  assert.deepEqual(await daily("2026-11-30","2026-12-01","PRE"), noActivity);
+  assert.deepEqual(await daily("2026-12-02","2026-12-02","PRE"), expected("2","20.0000","6.0000","14.0000","70.00"));
+  assert.deepEqual(await daily("2026-12-03"), noActivity);
+  assert.deepEqual(await daily("2026-12-04"), expected("4","60.0000","22.2857","37.7143","62.86"));
+  assert.deepEqual(await daily("2026-12-07"), expected("0","-15.0000","-5.5714","-9.4286",null));
+  assert.deepEqual(await daily("2026-12-08"), expected("0","0.0000","-16.7143","16.7143",null));
+  assert.deepEqual(await daily("2026-12-03","2026-12-07"), expected("4","45.0000","16.7143","28.2857","62.86"));
+  const adjustmentDate = { dateFrom: "2026-12-07", dateTo: "2026-12-07" };
+  const adjustment = (await readSkuMargin(db, adjustmentDate)).rows;
+  assert.deepEqual(adjustment.map(r => [r.kind,r.revenue,r.cost]), [
+    ["sku","-15.0000","-5.5714"],["unallocated","-2.0000",null],
+    ["skuTotal","-15.0000","-5.5714"],["companyTotal","-17.0000","-5.5714"]
+  ]);
+  const adjustmentCsv = await exporter.execute({ input: { query: adjustmentDate } });
+  assert.ok(adjustmentCsv.buffer.toString("utf8").includes("已計毛利,R7,HKD,0,-15.0000,-5.5714,-9.4286,—"));
   await assert.rejects(readSkuMargin(db, { ...dates, dateTo: "2027-11-02" }), { code: "REPORT_DATE_RANGE_INVALID" });
 });
 

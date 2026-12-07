@@ -29,7 +29,7 @@ const download = ({ signal }) => skuMargin.download(query.value, signal);
 
 function validate({ dateFrom, dateTo }) {
   const days = (Date.parse(dateTo) - Date.parse(dateFrom)) / 86400000;
-  return Number.isInteger(days) && days >= 0 && days < 366 ? "" : "發票期間須為 1 至 366 天。";
+  return Number.isInteger(days) && days >= 0 && days < 366 ? "" : "期間須為 1 至 366 天。";
 }
 
 function submit() {
@@ -64,14 +64,15 @@ watch([applied, version], async ([filters], _, cleanup) => {
 </script>
 
 <template>
-  <PageHeader subtitle="按發票日期查詢。淨收入已扣除確認貸項，出貨成本已扣除退貨及沖銷原值。" />
+  <PageHeader subtitle="收入按發票日期計入，貸項按貸項日期扣減。開票數量為期內已確認發票的數量，退貨不扣減開票數量。" />
   <div class="q-px-md q-pb-md">
+    <p>成本只計已開票的港幣出貨。出貨、退貨及沖銷按香港過帳日與開票日中較晚的一天計入，因此先出貨後開票時，成本與收入同期。淨收入為零或負數時，毛利率顯示「—」。</p>
     <form class="row q-col-gutter-md items-start q-mb-md" @submit.prevent="submit">
       <div class="col-12 col-sm-4">
-        <q-input v-model="form.dateFrom" name="dateFrom" label="發票開始日期" type="date" outlined stack-label required @update:model-value="dateError = ''" />
+        <q-input v-model="form.dateFrom" name="dateFrom" label="期間開始日期" type="date" outlined stack-label required @update:model-value="dateError = ''" />
       </div>
       <div class="col-12 col-sm-4">
-        <q-input v-model="form.dateTo" name="dateTo" label="發票結束日期" type="date" outlined stack-label required @update:model-value="dateError = ''" />
+        <q-input v-model="form.dateTo" name="dateTo" label="期間結束日期" type="date" outlined stack-label required @update:model-value="dateError = ''" />
       </div>
       <div class="col-12 col-sm-4">
         <q-input v-model="form.skuCode" name="skuCode" label="SKU 代碼（精確）" maxlength="190" outlined />
@@ -84,12 +85,12 @@ watch([applied, version], async ([filters], _, cleanup) => {
     <p v-if="dateError" role="alert" class="text-negative">{{ dateError }}</p>
     <p v-else-if="loading" role="status">正在載入毛利報表…</p>
     <p v-else-if="error" role="alert" class="text-negative">{{ error }} <q-btn flat label="重試" @click="version++" /></p>
-    <p v-else-if="!data" role="status">請選擇發票期間後查詢。</p>
+    <p v-else-if="!data" role="status">請選擇期間後查詢。</p>
     <template v-else>
       <p>成本記錄起日（首筆成本流水，香港日期） {{ data.costStartDate ?? "尚未有成本流水" }}</p>
-      <p v-if="!hasRows" role="status">沒有符合條件的發票明細或貸項。</p>
+      <p v-if="!hasRows" role="status">所選期間沒有符合條件的發票、貸項或成本異動。</p>
       <template v-else>
-        <p>SKU 合計只計入成本已知的港幣發票行。<span v-if="!applied.skuCode">公司合計再扣除未分配的港幣貸項。</span></p>
+        <p>SKU 合計只計入成本已知的港幣發票行及其期內異動。<span v-if="!applied.skuCode">公司合計再扣除未分配的港幣貸項。</span></p>
         <div class="scroll" role="region" aria-label="SKU 毛利報表" tabindex="0">
           <table class="margin-table">
             <thead><tr><th v-for="label in ['分類','SKU','幣別','開票數量','淨收入','成本','毛利','毛利率（%）']" :key="label" scope="col">{{ label }}</th></tr></thead>

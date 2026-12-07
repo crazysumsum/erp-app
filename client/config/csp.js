@@ -20,6 +20,7 @@
  *                           綁定、動態主題色）。CSS 注入的危害遠低於腳本執行，
  *                           這是這份政策裡唯一的妥協。
  *   img-src 加 data:        Quasar 的圖示與內嵌小圖用 data: URI。
+ *   img-src 加 blob:        受權限保護的附件與商品圖片用 object URL 顯示。
  *   font-src 加 data:       @quasar/extras 的字型會被 Vite 內嵌成 data: URI。
  *   connect-src             XHR/fetch 的目的地：同源，加上後端 API。API 不同源
  *                           時要把它加進來，否則所有請求會被 CSP 擋下。
@@ -43,7 +44,7 @@ function directivesFor(apiOrigin) {
     "default-src": ["'self'"],
     "script-src": ["'self'"],
     "style-src": ["'self'", "'unsafe-inline'"],
-    "img-src": ["'self'", "data:"],
+    "img-src": ["'self'", "data:", "blob:"],
     "font-src": ["'self'", "data:"],
     "connect-src": ["'self'", apiOrigin],
     "object-src": ["'none'"],
