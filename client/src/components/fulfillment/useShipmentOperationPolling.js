@@ -20,7 +20,7 @@ export function useShipmentOperationPolling({reference,shipmentId,actorId,succes
    if(value.status==="FAILED"&&value.publicErrorCode==="DATABASE_TRANSACTION_INDETERMINATE")unavailable();
    knownCorrelation=value.correlationId;knownOperation=shipmentDocumentId(value.operationId);resolvedReference.value=shipmentOriginalReference(scope.eventId,knownCorrelation);operation.value=value;
    if(value.status!=="IN_PROGRESS"){
-    stop();if(value.status==="FAILED"){const failure=shipmentFailure({status:409,code:value.publicErrorCode});error.value=failure.action==="recover"?{message:`這次${action}未完成，請重新載入出貨單後核對。`,action:"reload",preserveInput:true}:failure;}return;
+    stop();if(value.status==="FAILED"){const failure=shipmentFailure({status:409,code:value.publicErrorCode,details:value.publicErrorDetails});error.value=failure.action==="recover"?{message:`這次${action}未完成，請重新載入出貨單後核對。`,action:"reload",preserveInput:true}:failure;}return;
    }
    timer=setTimeout(()=>read(current),2000);
   }catch(cause){if(current!==generation||active.signal.aborted)return;stop();error.value=cause?.status===404?waiting():shipmentFailure(cause);}
