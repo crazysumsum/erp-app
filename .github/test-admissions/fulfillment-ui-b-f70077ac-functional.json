@@ -97,6 +97,12 @@
       ]
     },
     {
+      "path": "client/src/components/fulfillment/ShipmentConfirmationPanel.vue",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "27d948acc0baea893318cdb57e1448dd6a73f0c4"
+    },
+    {
       "path": "client/src/components/fulfillment/useShipmentOperationPolling.js",
       "mode": "100644",
       "kind": "support",
