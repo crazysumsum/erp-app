@@ -2,6 +2,7 @@ import { lockInventoryCorrectionCosts, persistInventoryCostBatch, readInventoryC
 import { inboundCost, originalCostShare, outboundCost } from "./inventoryCostMath.js";
 import { missingInventoryCost } from "./inventoryVarianceCosts.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { consumeInventoryHighRiskContext } from "./inventoryHighRiskContext.js";
 import { calculateInventoryAvailability, meetsMinimumRemainingLife, validateInventoryCommandContext,
   validateInventoryLotInput } from "./inventoryValidation.js";
@@ -139,8 +140,9 @@ async function post(service, tx, command, guard) {
   const groupId = anchor.movement_group_id;
   const [discovered] = await tx.query(GROUP_SELECT, [groupId]);
   assertOriginal(discovered, groupId, payload.movementId);
-  if (["RECEIPT", "ISSUE"].includes(discovered[0].movement_type) && await readInventoryCostInstallation(tx)) {
-    throw inventoryError("INVENTORY_COST_SOURCE_MISSING");
+  const movementType = discovered[0].movement_type;
+  if (["RECEIPT", "ISSUE"].includes(movementType) && await readInventoryCostInstallation(tx)) {
+    throw inventoryError("INVENTORY_COST_SOURCE_MISSING", { reason: "SOURCE_DOCUMENT_REVERSAL_REQUIRED", movementType });
   }
   const buckets = [...new Map(discovered.map(row => [key(row), dimension(row)])).values()]
     .sort((a, b) => a.warehouseId - b.warehouseId || a.skuId - b.skuId || a.binId - b.binId ||
@@ -152,7 +154,7 @@ async function post(service, tx, command, guard) {
   if (discoveredLots.length !== lotIds.length) throw denied();
   const locked = await service.locks.lockForCommand(tx, { warehouseIds: buckets.map(row => row.warehouseId), stockControls: controls,
     binIds: buckets.map(row => row.binId), lots: discoveredLots.map(row => ({ skuId: Number(row.sku_id), normalizedLotNumber: row.normalized_lot_number })), now: startedAt });
-  if (locked.binLocks.length) throw denied();
+  if (locked.binLocks.length) throw await stocktakeBinLocked(tx, locked);
   for (const bucket of buckets) {
     const warehouse = locked.warehouses.find(row => Number(row.id) === bucket.warehouseId);
     const bin = locked.bins.find(row => Number(row.id) === bucket.binId);

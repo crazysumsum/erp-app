@@ -12,6 +12,7 @@ import { consumeInventoryStocktakeCancelContext } from "./inventoryStocktakeCanc
 import { consumeInventoryHighRiskContext } from "./inventoryHighRiskContext.js";
 import { INVENTORY_STOCK_STATUSES } from "./inventoryConstants.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { stocktakeScopeConflict } from "./inventoryStocktakeConflict.js";
 import { inventoryStringHasInvalidCharacters } from "./inventorySafeJson.js";
 import { calculateInventoryAvailability, meetsMinimumRemainingLife, validateInventoryCommandContext } from "./inventoryValidation.js";
@@ -778,7 +779,8 @@ export class InventoryStocktakeService {
     if (JSON.stringify(owned.map(row => Number(row.bin_id)).sort((a, b) => a - b)) !== JSON.stringify(originalIds)) throw inventoryError("VERSION_CONFLICT");
     if (action !== "cancel") {
       this.#exclusive(roots, scopes, requested, payload.stocktakeId);
-      if (locked.binLocks.some(row => requested.includes(Number(row.bin_id)))) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+      const blockers = locked.binLocks.filter(row => requested.includes(Number(row.bin_id)));
+      if (blockers.length) throw await stocktakeBinLocked(tx, locked, blockers);
     } else if (locked.binLocks.some(row => Number(row.stocktake_id) === payload.stocktakeId)) throw inventoryError("STOCKTAKE_STATE_CONFLICT");
     context.actorLabel = await this.#actor(tx, context, true);
     return { context, payload, claim, header, owned, bins, balances,

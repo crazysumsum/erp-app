@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { inventoryError } from "../inventoryErrors.js";
+import { stocktakeBinLocked } from "../inventoryStocktakeBinLock.js";
 import { lockInventoryCostPools, persistInventoryCostBatch } from "../inventoryCostLedger.js";
 import { inboundCost, parseInventoryCost, receiptCost } from "../inventoryCostMath.js";
 import { openingPositionOccupied } from "./inventoryOpeningPrecheck.js";
@@ -15,7 +16,7 @@ export async function applyInventoryOpeningRows(tx, rows, { jobId, claim, actor,
       .map(({ skuId, normalizedLotNumber }) => ({ skuId, normalizedLotNumber })),
     now
   });
-  if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+  if (locked.binLocks.length) throw await stocktakeBinLocked(tx, locked);
   const warehouses = new Map(locked.warehouses.map(value => [Number(value.id), value]));
   const bins = new Map(locked.bins.map(value => [Number(value.id), value]));
   const lots = new Map(locked.lots.map(value => [key(Number(value.sku_id), value.normalized_lot_number), value]));

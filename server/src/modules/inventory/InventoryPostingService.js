@@ -8,6 +8,7 @@ import { InventoryOperationService, inventoryEventAdmissionOptions } from "./Inv
 import { InventoryFulfillmentService } from "./InventoryFulfillmentService.js";
 import { InventoryPurchaseService } from "./InventoryPurchaseService.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { postBinMoveInTransaction } from "./inventoryBinMovePosting.js";
 import { postAdjustmentInTransaction } from "./inventoryAdjustmentPosting.js";
 import { reverseMovementInTransaction } from "./inventoryReversalPosting.js";
@@ -430,7 +431,7 @@ export class InventoryPostingService {
     });
     const warehouse = locked.warehouses.find((row) => Number(row.id) === warehouseId);
     if (!warehouse || warehouse.status !== "ACTIVE") throw inventoryError("WAREHOUSE_INVALID");
-    if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+    if (locked.binLocks.length) throw await stocktakeBinLocked(transaction, locked);
     const control = locked.stockControls.find((row) => Number(row.warehouse_id) === warehouseId &&
       Number(row.sku_id) === skuId);
     const reservation = locked.reservations.find((row) => Number(row.id) === payload.reservationId);
@@ -660,7 +661,7 @@ export class InventoryPostingService {
     const bin = locked.bins.find((row) => Number(row.id) === payload.binId);
     if (!bin || Number(bin.warehouse_id) !== payload.warehouseId) throw inventoryError("BIN_WAREHOUSE_MISMATCH");
     if (bin.status !== "ACTIVE") throw inventoryError("BIN_INVALID");
-    if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+    if (locked.binLocks.length) throw await stocktakeBinLocked(transaction, locked);
 
     const lot = await this.resolveReceiptLotInTransaction(transaction, locked.lots, {
       payload, profile, lotInput, currentDate, postedAt, actorUserId: context.actor.userId

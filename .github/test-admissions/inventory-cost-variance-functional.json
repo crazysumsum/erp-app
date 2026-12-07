@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Inventory costing follow-up 3a3cb06e, 5bd8c816, 2af1f0f5 and 5986a29e. TL Required R3 586c53c5 and PM 3e4ff70f apply Sam’s recorded functional admission suspension through go-live. PM 25dadc03 approved one routine BT-M3 Adjustment boundary case. It uses the existing in-memory handler fixture and two synthetic lot strings (100 and 101 code points). No job, worker or timeout change.",
+  "decision": "Inventory costing follow-up 3a3cb06e, 5bd8c816, 2af1f0f5 and 5986a29e. TL Required R3 586c53c5 and PM 3e4ff70f apply Sam’s recorded functional admission suspension through go-live. PM 25dadc03 approved one routine BT-M3 Adjustment boundary case. It uses the existing in-memory handler fixture and two synthetic lot strings (100 and 101 code points). No job, worker or timeout change. UAT-082 reversal lock correction PM 83ba057c/b46c500d and TL e0eceece: only the counting subcase in the existing compatibility test expects BIN_LOCKED_BY_STOCKTAKE; other codes and rollback assertions remain unchanged.",
   "purpose": "Prevent quantity-changing adjustment, stocktake and adjustment reversal from leaving shipped inventory without cost or cost quantity out of sync.",
   "data": "Existing local adjustment and reversal evidence retains its original workload. Routine CI adds one native case with one synthetic actor/device, one SKU, one warehouse and two bins, one positive adjustment, one full reversal, and one two-line gain/loss stocktake. A handler unit case covers the two legacy endpoints with installed costing.",
   "concurrency": "Serial transactions and assertions, one owned schema. Existing shard concurrency, workers and deadlines are unchanged.",
@@ -12,10 +12,11 @@
     {
       "path": "server/test/inventoryPostingService.test.js",
       "mode": "100644",
-      "blob": "c9f5ab4a4f3ac1c42d10084c2e872bf327fc4368",
+      "blob": "8ddff5c35c1f26e9beac325c0ca7dd2f164e23dd",
       "kind": "functional",
       "cases": [
-        "ADJ031 and REV032 disabled-cost fixtures recognize the production installation probe"
+        "ADJ031 and REV032 disabled-cost fixtures recognize the production installation probe",
+        "REV032-COMPATIBILITY current unusable/serial/tracking/location/counting/overflow rules fail closed and forged proof cannot write"
       ]
     },
     {

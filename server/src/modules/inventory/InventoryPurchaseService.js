@@ -3,6 +3,7 @@ import { authorizePurchaseLookup, consumePurchaseReceiptContext } from "./Invent
 import { normalizePurchaseReceipt } from "./inventoryPurchaseValidation.js";
 import { claimPurchaseReceipt, completePurchaseReceipt, readPurchaseReceipt } from "./inventoryPurchaseReceipts.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import { readInventoryCostInstallation, lockInventoryCostPools, persistInventoryCostBatch } from "./inventoryCostLedger.js";
 import { inboundCost, parseInventoryCost, receiptCost } from "./inventoryCostMath.js";
 import { reversePurchaseReceiptBatchInTransaction } from "./inventoryPurchaseReversal.js";
@@ -100,7 +101,7 @@ export class InventoryPurchaseService {
         throw inventoryError("INVENTORY_DEPENDENCY_UNAVAILABLE");
       }
     }
-    if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+    if (locked.binLocks.length) throw await stocktakeBinLocked(tx, locked);
     const lookup = new ItemLookupService({ database: { query: (sql, params) => tx.query(`${sql} FOR SHARE`, params) },
       logger: this.logger, time: this.time });
     const skuIds = [...new Set(lines.map(line => line.skuId))].sort((a, b) => a - b), profiles = new Map();

@@ -225,10 +225,10 @@ export class InventoryLookupService {
     try{return await readReallocationAdvisory(tx,query,{inventory:this.fulfillment,time:this.time});}
     catch(error){if(["ER_NO_SUCH_TABLE","ER_BAD_FIELD_ERROR"].includes(error.cause?.code??error.code))throw inventoryError("INVENTORY_DEPENDENCY_UNAVAILABLE");throw error;}
   }
-  async previewFulfillmentAllocationInTransaction(tx,input) {
+  async previewFulfillmentAllocationInTransaction(tx,input,{includeStocktakeExclusion=false}={}) {
     const query=normalizeInventoryAllocationPreview(input),actor=await this.#authorize(tx);
     try{
-      const result=await readFulfillmentAllocationPreview(tx,query,{inventory:this.fulfillment,time:this.time,actor,readReservations:source=>this.lockFulfillmentReservationStatesInTransaction(tx,source)});
+      const result=await readFulfillmentAllocationPreview(tx,query,{inventory:this.fulfillment,time:this.time,actor,includeStocktakeExclusion,readReservations:source=>this.lockFulfillmentReservationStatesInTransaction(tx,source)});
       await this.#authorize(tx);return result;
     }catch(error){if(["ER_NO_SUCH_TABLE","ER_BAD_FIELD_ERROR"].includes(error.cause?.code??error.code))throw inventoryError("INVENTORY_DEPENDENCY_UNAVAILABLE");throw error;}
   }

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "decision": "Sam approved option A on 2026-12-07 via PM b55b3fd6; TL direction dfbb7dce. PM b55b3fd6/b68c0c02 approved one functional configuration case and confirmed existing downstream test scope.",
+  "purpose": "Guard the general API default of a 200-token per-IP bucket with a one-second refill window for users sharing the office network.",
+  "data": "One default configuration snapshot. Existing Inventory functional fixtures derive a shorter inter-request wait from this configuration, with their requests and worker counts unchanged.",
+  "concurrency": "One synchronous configuration validation, with no HTTP traffic or services.",
+  "repetitions": "One assertion case per existing functional run.",
+  "thresholds": "Require the configured limit of 200 tokens and the existing 1000 ms refill window. Existing CI coverage floors are unchanged.",
+  "trigger": "Existing server functional CI on PRs and main.",
+  "cost": "One in-process validation, measured around 15 ms excluding Node worker startup. No separate job.",
+  "files": [
+    {
+      "path": "server/test/requestLimiterConfig.test.js",
+      "mode": "100644",
+      "blob": "0b9060908d2488f8f93e404b16494682836d454e",
+      "kind": "functional",
+      "cases": [
+        "the default API IP bucket allows 200 requests per second"
+      ]
+    },
+    {
+      "path": "server/config/requestLimiter.js",
+      "mode": "100644",
+      "blob": "c5b9708a9f594895ade6b84d713070ad3d76c959",
+      "kind": "support"
+    }
+  ]
+}

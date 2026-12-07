@@ -12,6 +12,7 @@ import { createStocktakeExportAudit } from "../../modules/inventory/inventorySto
 import { readStocktakePostingAudit } from "../../modules/inventory/inventoryStocktakeAuditQuery.js";
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
 import { discloseStocktakeScopeConflict } from "../../modules/inventory/inventoryStocktakeConflict.js";
+import { discloseInventoryStocktakeLock } from "./inventoryStocktakeLockDisclosure.js";
 import { issueInventoryHighRiskContext, checkInventoryHighRiskContext, consumeInventoryHighRiskContext } from "../../modules/inventory/inventoryHighRiskContext.js";
 import { issueInventoryStocktakeCancelContext, checkInventoryStocktakeCancelContext, consumeInventoryStocktakeCancelContext } from "../../modules/inventory/inventoryStocktakeCancelContext.js";
 import { EMPTY, VIEW_POLICY, MGMT_POLICY, OPERATION_POLICY, ADJUST_POLICY } from "./inventorySchemas.js";
@@ -128,6 +129,7 @@ class StocktakeWriteHandler extends StocktakeHandler {
       return this.response(result);
     } catch (error) {
       await this.auditFailure(req, error);
+      if (error.code === "BIN_LOCKED_BY_STOCKTAKE") throw await discloseInventoryStocktakeLock(error, req, this.database);
       throw await discloseStocktakeScopeConflict(error, { database: this.database,
         authorize: tx => this.currentGuard(req)(tx, { locking: true }), signal: req.requestTimeout?.signal });
     }

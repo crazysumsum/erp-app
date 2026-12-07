@@ -8,6 +8,7 @@ import { InventoryOperationService, inventoryOperationHash, inventoryEventAdmiss
 import { InventoryFulfillmentService } from "./InventoryFulfillmentService.js";
 import { loadInventoryCandidates, recommendInventoryCandidates } from "./InventoryPickSequenceService.js";
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import {
   assertInventoryTransaction,
   calculateInventoryAvailability,
@@ -877,7 +878,7 @@ export class InventoryReservationService {
     if (!locked.warehouses.some((row) => Number(row.id) === warehouseId && row.status === "ACTIVE")) {
       throw inventoryError("WAREHOUSE_INVALID");
     }
-    if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+    if (locked.binLocks.length) throw await stocktakeBinLocked(transaction, locked);
     const reservation = locked.reservations.find((row) => Number(row.id) === reservationId);
     if (!reservation || Number(reservation.warehouse_id) !== warehouseId || Number(reservation.sku_id) !== skuId) {
       throw inventoryError("CONCURRENT_OPERATION");
@@ -1062,7 +1063,7 @@ export class InventoryReservationService {
         warehouseId, skuId, binId: candidate.binId, lotId: candidate.lotId, stockStatus: "AVAILABLE"
       })), reservationIds: [reservationId], now: timestamp
     });
-    if (locked.binLocks.length) throw inventoryError("BIN_LOCKED_BY_STOCKTAKE");
+    if (locked.binLocks.length) throw await stocktakeBinLocked(transaction, locked);
     if (selected.some(({ candidate }) =>
       !locked.bins.some((bin) => Number(bin.id) === candidate.binId && bin.status === "ACTIVE"))) {
       throw inventoryError("BIN_INVALID");

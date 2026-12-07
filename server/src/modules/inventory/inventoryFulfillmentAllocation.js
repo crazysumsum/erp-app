@@ -1,4 +1,5 @@
 import { inventoryError } from "./inventoryErrors.js";
+import { stocktakeBinLocked } from "./inventoryStocktakeBinLock.js";
 import {postingCandidatePages} from "./inventoryFulfillmentCandidatePages.js";
 import { loadInventoryCandidates } from "./InventoryPickSequenceService.js";
 import { cas,memberOrder,number,proveOwnedAllocations } from "./inventoryFulfillmentStock.js";
@@ -66,7 +67,7 @@ async function lockAllocationSet(service,tx,batch,context) {
     lots:references.filter(b=>b.lot_id!==null).map(b=>({skuId:number(b.sku_id),normalizedLotNumber:b.normalized_lot_number})),
     balances:references.map(b=>({warehouseId:number(b.warehouse_id),skuId:number(b.sku_id),binId:number(b.bin_id),lotId:b.lot_id===null?null:number(b.lot_id),stockStatus:b.stock_status})),
     reservationIds:reservationIds.map(Number)});
-  if(locked.binLocks.length)fail("BIN_LOCKED_BY_STOCKTAKE");
+  if(locked.binLocks.length)throw await stocktakeBinLocked(tx, locked);
   const oldIds=batch.members.flatMap(m=>m.legs.filter(l=>l.kind==="RELEASE").map(l=>l.input.inventoryAllocationId));
   const [old]=oldIds.length?await tx.query(`SELECT * FROM inventory_allocations WHERE id IN (${marks(oldIds)}) ORDER BY id FOR UPDATE`,oldIds):[[]];
   const owned=await proveOwnedAllocations(tx,batch,old),allocations=keyed(old),reservations=keyed(locked.reservations),balances=keyed(locked.balances),bins=keyed(locked.bins),warehouses=keyed(locked.warehouses);

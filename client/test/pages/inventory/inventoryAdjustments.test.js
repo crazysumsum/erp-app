@@ -24,13 +24,13 @@ const recordKey = "inventory-high-risk:v1:7";
 const recovery = { action: "IN", source: { module: "INVENTORY", documentType: "ADJUSTMENT", documentId: "11111111-1111-4111-8111-111111111111", lineId: "", eventId: "22222222-2222-4222-8222-222222222222" } };
 const draft = () => ({ action: "IN", body: { direction: "IN", warehouseId: 1, binId: 2, skuId: 3, stockStatus: "AVAILABLE", expectedBalanceVersion: 6,
   quantity: 3, uomId: 5, reasonCategory: "DATA_CORRECTION", reasonText: "庫存資料校正" }, preview: { legs: [{ bucket: BUCKET, direction: "IN", quantity: 3, projected: 13 }], summaries: [], reasonText: "庫存資料校正" } });
-async function openPage(permissions = ["inventory.view", "inventory.adjust"]) {
+async function openPage(permissions = ["inventory.view", "inventory.adjust"], query = {}) {
   const { default: Page, page } = await pageComponent("AdjustmentsPage");
   const pinia = createPinia(), session = useSessionStore(pinia); session.user = { id: 7, roles: [], permissions };
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: page.path, component: Page, meta: { title: page.title } }, { path: "/inventory/movements", component: { template: "<div />" } }
   ] });
-  await router.push(page.path); await router.isReady();
+  await router.push({ path: page.path, query }); await router.isReady();
   const wrapper = mount(Page, { global: { plugins: [Quasar, router, pinia] }, attachTo: document.body });
   wrappers.push(wrapper); await flushPromises();
   return { wrapper, body: new DOMWrapper(document.body), session, router, page };
@@ -191,6 +191,18 @@ describe("TASK033 high-risk form and confirmation", () => {
     await confirm(body);
     expect(wrapper.text()).toContain(`SKU ${SKU.skuCode}：請填寫有效的首次每基本單位成本（HKD）`);
     expect(inventory.postAdjustment).toHaveBeenCalledTimes(1);
+  });
+  it("UAT-082 directs a posted Receipt back to its source document for reversal", async () => {
+    inventory.reverseMovement.mockRejectedValueOnce(Object.assign(new Error("缺少可用成本，無法過帳"), {
+      status: 409, code: "INVENTORY_COST_SOURCE_MISSING",
+      details: { reason: "SOURCE_DOCUMENT_REVERSAL_REQUIRED", movementType: "RECEIPT" }
+    }));
+    const { wrapper, body } = await openPage(undefined, { action: "REVERSAL", movementId: "21" });
+    await review(wrapper, { ...draft(), action: "REVERSAL", movementId: 21,
+      body: { reasonText: "庫存資料校正", expectedBalances: [] } });
+    await confirm(body);
+    expect(wrapper.text()).toContain("收貨異動請在收貨單沖銷或退回供應商；出庫異動請在出貨單沖銷");
+    expect(inventory.reverseMovement).toHaveBeenCalledTimes(1);
   });
   it("UI033-CONFIRM-SECRETS clears native password immediately, never emits it, and clears cancel/hide/disable", async () => {
     const { default: Dialog } = await component("InventoryHighRiskDialog");
