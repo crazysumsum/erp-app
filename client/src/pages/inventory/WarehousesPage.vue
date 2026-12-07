@@ -9,7 +9,7 @@ export const page = {
 </script>
 
 <script setup>
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 import appConfig from "@config/app.js";
 import { can } from "@/framework/authorization/can.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -24,6 +24,7 @@ const session = useSessionStore();
 const canManage = computed(() => can(session, { permissions: ["inventory.mgmt"] }));
 const warehouseTable = ref(null);
 const binTable = ref(null);
+const binHeading = ref(null);
 const warehouseSearch = ref("");
 const warehouseStatus = ref(null);
 const binSearch = ref("");
@@ -68,14 +69,18 @@ function fetchBins(request) {
 watch(warehouseStatus, () => warehouseTable.value?.reload());
 watch([binStatus, lockStatus], () => binTable.value?.reload());
 
-async function selectWarehouse(row) {
+async function selectWarehouse(row, trigger) {
   const replacingSelection = selectedWarehouse.value !== null;
   selectedBin.value = null;
   detailLoading.value = true;
   detailError.value = "";
   try {
-    selectedWarehouse.value = await inventoryService.getWarehouse(row.id);
+    const warehouse = await inventoryService.getWarehouse(row.id);
+    const moveFocus = trigger && trigger.ownerDocument.activeElement === trigger &&
+      window.matchMedia("(max-width: 767px)").matches;
+    selectedWarehouse.value = warehouse;
     await nextTick();
+    if (moveFocus) binHeading.value?.focus();
     if (replacingSelection) await binTable.value?.reload();
   } catch (error) {
     detailError.value = error.message || "無法載入倉庫詳情";
@@ -113,6 +118,7 @@ function blockerText(detail, labels) {
 }
 
 const showForm = ref(false);
+const formHeadingId = useId();
 const formEntity = ref("warehouse");
 const formMode = ref("create");
 const editing = ref(null);
@@ -237,7 +243,7 @@ async function binLifecycle(row, action) {
         <DataTable ref="warehouseTable" :fetch="fetchWarehouses" :columns="warehouseColumns" :filter="warehouseSearch" :initial-pagination="initialPagination" row-key="id" sticky-actions>
           <template #body-cell-status="{ value }"><q-td><q-badge :color="value === 'ACTIVE' ? 'positive' : 'grey-7'" :label="value === 'ACTIVE' ? '啟用' : '已停用'" /></q-td></template>
           <template #body-cell-actions="{ row }"><q-td class="text-right q-gutter-xs">
-            <q-btn flat round dense icon="chevron_right" :aria-label="`查看倉庫 ${row.code} 的庫位`" @click="selectWarehouse(row)" />
+            <q-btn flat round dense icon="chevron_right" :aria-label="`查看倉庫 ${row.code} 的庫位`" @click="selectWarehouse(row, $event.currentTarget)" />
             <q-btn v-if="canManage" flat round dense icon="edit" :aria-label="`編輯倉庫 ${row.code}`" @click="openWarehouseForm(row)" />
             <q-btn v-if="canManage && row.status === 'ACTIVE'" flat round dense icon="block" :aria-label="`停用倉庫 ${row.code}`" @click="warehouseLifecycle(row, 'deactivate')" />
             <q-btn v-if="canManage && row.status === 'INACTIVE'" flat round dense icon="play_arrow" :aria-label="`重新啟用倉庫 ${row.code}`" @click="warehouseLifecycle(row, 'reactivate')" />
@@ -251,7 +257,7 @@ async function binLifecycle(row, action) {
           <div class="row items-center q-gutter-sm q-mb-md">
             <q-btn class="mobile-back" flat icon="arrow_back" label="返回倉庫" @click="backToWarehouses" />
             <div>
-              <h2 id="bin-heading" class="text-h6 q-ma-none">{{ selectedWarehouse.code }} — {{ selectedWarehouse.name }} 的庫位</h2>
+              <h2 id="bin-heading" ref="binHeading" tabindex="-1" class="text-h6 q-ma-none">{{ selectedWarehouse.code }} — {{ selectedWarehouse.name }} 的庫位</h2>
               <div class="text-caption text-grey-8">{{ blockerText(selectedWarehouse, warehouseBlockerLabels) }}</div>
             </div>
             <q-space />
@@ -283,7 +289,7 @@ async function binLifecycle(row, action) {
       </section>
     </div>
 
-    <q-dialog v-model="showForm" persistent><q-card class="form-dialog"><q-card-section><h2 class="text-h6 q-ma-none">{{ formTitle }}</h2></q-card-section><q-card-section class="q-pt-none">
+    <q-dialog v-model="showForm" persistent :aria-labelledby="formHeadingId"><q-card class="form-dialog"><q-card-section><h2 :id="formHeadingId" class="text-h6 q-ma-none">{{ formTitle }}</h2></q-card-section><q-card-section class="q-pt-none">
       <FormPanel v-slot="{ fieldError, submitting }" :on-submit="submitForm" @success="afterSubmit">
         <q-banner v-if="formError" role="alert" class="bg-warning text-dark q-mb-md">{{ formError }}</q-banner>
         <div v-if="formEntity === 'warehouse'" class="q-gutter-md">
@@ -304,7 +310,8 @@ async function binLifecycle(row, action) {
 </template>
 
 <style scoped>
-.inventory-master-detail { display: grid; grid-template-columns: minmax(360px, 2fr) minmax(520px, 3fr); gap: 16px; }
+.inventory-master-detail { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
+.warehouse-panel, .bin-panel { overflow-wrap: anywhere; }
 .filter-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .filter-row > * { min-width: 150px; flex: 1; }
 .form-dialog { width: min(640px, calc(100vw - 32px)); }
