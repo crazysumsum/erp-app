@@ -43,6 +43,7 @@ const selectedSkuId = ref(positive(initial.skuId));
 const selectedSku = ref(selectedSkuId.value ? { sku: { skuId: selectedSkuId.value, code: `SKU #${selectedSkuId.value}`, name: "" } } : null);
 const summaryError = ref("");
 const aggregateTable = ref(null);
+const aggregateHeading = ref(null);
 const bucketTable = ref(null);
 const aggregateRequest = ref({
   page: positive(initial.page) ?? 1,
@@ -157,19 +158,25 @@ async function loadSummary() {
     if (error.name !== "AbortError") summaryError.value = error.message || "無法載入 SKU 摘要";
   }
 }
-async function selectSku(row) {
+let skuTrigger = null;
+async function selectSku(row, trigger) {
+  skuTrigger = trigger;
   selectedSku.value = row;
   selectedSkuId.value = row.sku.skuId;
   bucketRequest.value.page = 1;
   syncUrl();
   await nextTick();
 }
-function closeSku() {
+async function closeSku() {
+  const trigger = skuTrigger;
+  skuTrigger = null;
   bucketController?.abort();
   summaryController?.abort();
   selectedSkuId.value = null;
   selectedSku.value = null;
   syncUrl();
+  await nextTick();
+  (trigger?.isConnected ? trigger : aggregateHeading.value)?.focus();
 }
 watch([warehouseId, binId, lot, status, availability, expiryState, withinDays], () => {
   aggregateTable.value?.reload({ resetPage: true });
@@ -202,11 +209,11 @@ onUnmounted(() => { aggregateController?.abort(); bucketController?.abort(); sum
       <q-input v-if="expiryState === 'WITHIN_DAYS'" class="col-12 col-sm-6 col-md-2" v-model="withinDays" dense outlined inputmode="numeric" label="到期日數" />
     </div>
     <section class="q-px-md q-pb-md" aria-labelledby="aggregate-heading">
-      <h2 id="aggregate-heading" class="text-h6 q-mt-none">SKU 庫存摘要</h2>
+      <h2 id="aggregate-heading" ref="aggregateHeading" tabindex="-1" class="text-h6 q-mt-none">SKU 庫存摘要</h2>
       <DataTable ref="aggregateTable" :fetch="fetchAggregates" :columns="aggregateColumns" :filter="search" :initial-pagination="aggregatePagination" row-key="sku.skuId" sticky-actions>
         <template #body-cell-skuName="{ value }"><EllipsisCell :text="value" max-width="220px" /></template>
         <template #body-cell-atp="{ row, value }"><q-td><q-icon v-if="row.uncoveredReserved" name="error" color="negative" class="q-mr-xs" /><span>{{ value }}</span><span v-if="row.uncoveredReserved" class="text-negative">（未覆蓋 {{ row.uncoveredReserved }}）</span></q-td></template>
-        <template #body-cell-actions="{ row }"><q-td class="text-right"><q-btn flat round dense icon="chevron_right" :aria-label="`查看 ${row.sku.code} 庫存明細`" @click="selectSku(row)" /></q-td></template>
+        <template #body-cell-actions="{ row }"><q-td class="text-right"><q-btn flat round dense icon="chevron_right" :aria-label="`查看 ${row.sku.code} 庫存明細`" @click="selectSku(row, $event.currentTarget)" /></q-td></template>
       </DataTable>
     </section>
     <section v-if="selectedSku" class="q-px-md q-pb-md" aria-labelledby="bucket-heading">

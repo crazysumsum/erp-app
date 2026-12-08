@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM ffec38a1 authorizes exact UI B pre-review under the existing go-live functional admission policy. Earlier UI B directions 06a3f137, 637489ca, 1aac6222 and 2e715765 govern the approved existing-case UI assertions. Final TL review and independent CI administrator registration are required.",
+  "decision": "PM ffec38a1 authorizes exact UI B pre-review under the existing go-live functional admission policy. Earlier UI B directions 06a3f137, 637489ca, 1aac6222 and 2e715765 govern the approved existing-case UI assertions. Final TL review and independent CI administrator registration are required. PM f68d3fdf authorizes the UAT-018/110 Inventory functional regression delta under Sam’s pre-go-live delegation. TL d7cc9799 requires the Warehouses page support source to be bound. Exact non-author review and trusted CI registration precede the PR. PM 238d9e64 approved the existing-fixture Transfer Receive focus regression together with the Inventory UAT-018/110 candidate. TL 4a79d721 independently reviewed ee552e2a.",
   "purpose": "Preserve Inventory inquiry, transfer, adjustment and reversal coverage after the operator-facing label and reference-selector changes.",
-  "data": "Existing synthetic fixture rows, lookup values, response stubs and real MySQL source data. Local private browser evidence remains outside CI discovery.",
+  "data": "Existing synthetic fixture rows, lookup values, response stubs and real MySQL source data. Local private browser evidence remains outside CI discovery. One later UAT-110 in-memory Stock inquiry case uses the existing SKU fixture. The Transfer Receive case reuses the existing in-memory transfer and destination lookup stubs.",
   "concurrency": "Existing browser and unit runner concurrency. No added workers, data or timing thresholds.",
-  "repetitions": "All listed cases are existing registrations with their existing execution frequency and filters.",
-  "thresholds": "Preserve business, permissions, transaction and recovery assertions. Update visible labels and selectors to match the approved UI. Existing coverage floors, deadlines and routing remain.",
+  "repetitions": "All listed cases are existing registrations with their existing execution frequency and filters. The later UAT-110 case runs once through existing client discovery. The Transfer Receive focus regression runs once through existing client discovery.",
+  "thresholds": "Preserve business, permissions, transaction and recovery assertions. Update visible labels and selectors to match the approved UI. Existing coverage floors, deadlines and routing remain. Closing Stock details restores focus to the button for the SKU that opened it. Transfer Receive has an accessible name, traps background focus and returns keyboard focus when dismissed.",
   "trigger": "Existing functional CI discovery and test selection. No workflow, schedule, capacity routing, or job change.",
-  "cost": "This patch adds no case or invocation. Local Inventory client tests took about two seconds for 120; local focused existing browser results are recorded separately. CI duration is unmeasured.",
+  "cost": "This patch adds no case or invocation. Local Inventory client tests took about two seconds for 120; local focused existing browser results are recorded separately. CI duration is unmeasured. The later UAT-110 case adds no job or worker. Incremental CI time is unmeasured. The additional Transfer Receive case uses the existing Vitest invocation. Its incremental CI duration is unmeasured.",
   "files": [
     {
       "path": "client/e2e/inventory-management/inventory-high-risk.spec.js",
@@ -44,14 +44,15 @@
     {
       "path": "client/test/pages/inventory/inventoryInquiries.test.js",
       "mode": "100644",
-      "blob": "07a49be335603e1ad5f03ca471ec3a6c30e249d8",
+      "blob": "da5603bf6eff1356732dc279075ee91871a386f2",
       "kind": "functional",
       "cases": [
         "registers all inquiry pages under inventory.view",
         "restores Stock URL filters and drills from a complete SKU aggregate into buckets",
         "aborts a stale Stock aggregate request when filters change",
         "shows Lot expiry state with icon text and keeps distinct quantities",
-        "opens Movement source, group legs and reversal links from restorable URL state"
+        "opens Movement source, group legs and reversal links from restorable URL state",
+        "UAT-110 restores keyboard focus to the SKU that opened Stock details"
       ]
     },
     {
@@ -72,7 +73,7 @@
     {
       "path": "client/test/pages/inventory/inventoryTransfers.test.js",
       "mode": "100644",
-      "blob": "e012e35b8fb31f54adc7582746dea001aa91e507",
+      "blob": "293be86884299b6880d6cb5c537a4781a531da2b",
       "kind": "functional",
       "cases": [
         "requires explicit selection, uses Inventory lookup and displays only its safe profile",
@@ -87,7 +88,8 @@
         "keeps input and original versions after 409 without automatic repost",
         "invalid quantity does not write and unsaved close requires confirmation",
         "receives every immutable quantity using destination-owned Bin IDs and quarantine reason",
-        "guards status-only Receive changes on close and refresh, and removes its unload listener"
+        "guards status-only Receive changes on close and refresh, and removes its unload listener",
+        "UAT-110 names the Transfer Receive dialog and restores focus without exposing background controls"
       ]
     },
     {
@@ -100,7 +102,7 @@
     {
       "path": "client/src/components/inventory/TransferReceive.vue",
       "mode": "100644",
-      "blob": "caae390bdc4f631a4a6549cdff916586e9caee8a",
+      "blob": "0f637d7ed60e7dcc4e9794bf6668b6583a86852e",
       "kind": "support",
       "cases": []
     },
@@ -121,7 +123,7 @@
     {
       "path": "client/src/pages/inventory/TransfersPage.vue",
       "mode": "100644",
-      "blob": "89f6b15c3bbb9ac778bcb0686a36bea988211ac8",
+      "blob": "da03b70b93f534918d97ff678c40c4b3eb1b18d3",
       "kind": "support",
       "cases": []
     }

@@ -44,6 +44,28 @@ describe("DataTable", () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it("UAT-012 鍵盤重試成功後將焦點移至表格結果", async () => {
+    const fetch = vi.fn()
+      .mockRejectedValueOnce(new Error("連線失敗"))
+      .mockResolvedValueOnce({ rows: [{ name: "已恢復的 SKU" }], rowsNumber: 1 });
+    const wrapper = mount(DataTable, { props: { fetch, columns }, global: { plugins: [Quasar] }, attachTo: document.body });
+    try {
+      await flushPromises();
+      const retry = wrapper.get('button[aria-label="重試"]');
+      retry.element.focus();
+      expect(document.activeElement).toBe(retry.element);
+      await retry.trigger("click");
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("已恢復的 SKU");
+      expect(wrapper.find('button[aria-label="重試"]').exists()).toBe(false);
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(wrapper.get('[aria-label="表格結果，共 1 筆"]').element);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("QTable 嘅 @request（例如揭第二頁、排序）會帶埋新參數再叫 fetch", async () => {
     const fetchFn = vi.fn().mockResolvedValue({ rows: [], rowsNumber: 50 });
     const wrapper = mountDataTable({ fetch: fetchFn, columns });

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "decision": "PM f68d3fdf authorizes the UAT-018/110 Inventory functional regression delta under Sam’s pre-go-live delegation. TL d7cc9799 requires the Warehouses page support source to be bound. Exact non-author review and trusted CI registration precede the PR.",
+  "purpose": "Verify the accessible name and next keyboard focus in the existing Inventory Warehouse interface.",
+  "data": "Two client unit cases reuse the existing in-memory Warehouse and Bin fixtures.",
+  "concurrency": "Existing client functional runner and workers.",
+  "repetitions": "Run each case once through existing discovery.",
+  "thresholds": "Mobile Warehouse selection moves focus to the Bin heading. The Add Bin dialog uses its existing heading as its accessible name.",
+  "trigger": "Existing routine client functional discovery. No workflow, browser job, or capacity changes.",
+  "cost": "No new runner or job. Incremental CI duration is unmeasured.",
+  "files": [
+    {
+      "path": "client/test/pages/inventory/inventoryWarehouses.test.js",
+      "mode": "100644",
+      "blob": "0417cedb476d51080b08f2bf3023ef2e7cf1aaf5",
+      "kind": "functional",
+      "cases": [
+        "UAT-018 moves keyboard focus to the Bin heading after a mobile Warehouse selection",
+        "UAT-018 names the Add Bin dialog using its existing heading"
+      ]
+    },
+    {
+      "path": "client/src/pages/inventory/WarehousesPage.vue",
+      "mode": "100644",
+      "blob": "55aed88d8854caf75c12c49d949af9af268b32f8",
+      "kind": "support"
+    }
+  ]
+}

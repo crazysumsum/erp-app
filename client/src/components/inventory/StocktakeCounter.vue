@@ -2,7 +2,7 @@
 import { ref } from "vue";
 import FormPanel from "@/framework/ui/FormPanel.vue";
 import { stocktakeError, stocktakeQuantity } from "./stocktakeIntent.js";
-const props = defineProps({ line: { type: Object, required: true }, submit: { type: Function, required: true }, disabled: Boolean });
+const props = defineProps({ line: { type: Object, required: true }, submit: { type: Function, required: true }, disabled: Boolean, headingId: String });
 const emit = defineEmits(["saved", "close", "dirty"]);
 const original = Object.freeze({ ...props.line });
 const quantity = ref(original.countedQuantity === null ? "" : String(original.countedQuantity));
@@ -29,7 +29,7 @@ defineExpose({ canDiscard });
 </script>
 <template>
   <FormPanel :on-submit="save" v-slot="{ submitting }" class="q-pa-md">
-    <h2 class="text-h6 q-mt-none">點算 {{ original.skuCodeCurrent }} · {{ original.binId }}</h2>
+    <h2 :id="headingId" data-autofocus tabindex="-1" class="text-h6 q-mt-none">點算 {{ original.skuCodeCurrent }} · {{ original.binId }}</h2>
     <p>{{ original.skuNameCurrent }} · {{ original.stockStatus }} · {{ original.lotNumberCurrent || '無批次' }}</p>
     <p>帳面 {{ original.snapshotQuantity }} {{ original.baseUom.uomCode }} · 原行版本 {{ original.version }}。輸入只更新點算，不改庫存。</p>
     <q-checkbox :model-value="notFound" label="未發現（實際為 0）" :disable="disabled || submitting"

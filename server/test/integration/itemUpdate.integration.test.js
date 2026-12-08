@@ -135,6 +135,8 @@ async function seedCatalog(db) {
     brandId,
     uomId: uomA.insertId,
     uomIdB: uomB.insertId,
+    uomCode: `ITA${suffix}`,
+    uomCodeB: `ITB${suffix}`,
     async cleanup() {
       await db.execute("DELETE FROM item_uoms WHERE id IN (?, ?)", [uomA.insertId, uomB.insertId]);
       await db.execute("DELETE FROM item_brands WHERE id = ?", [brandId]);
@@ -296,6 +298,78 @@ function baseSkuPayload(fixture, catalog, overrides = {}) {
     ...overrides
   };
 }
+
+async function readSkuUpdateAudit(t, buildPayload) {
+  const application = await startApplication();
+  const { db, token } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSku(db, catalog);
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const { url } = await application.start();
+  const { overrides, expectedDetail } = await buildPayload(db, fixture, catalog);
+  const { status, body } = await post(
+    `${url}/api/v1/skus/${fixture.skuId}/update`, token, baseSkuPayload(fixture, catalog, overrides)
+  );
+  assert.equal(status, 200, JSON.stringify(body));
+  const [audits] = await db.query(
+    "SELECT detail FROM item_audit_logs WHERE target_type='sku' AND target_id=? AND action='sku.update'",
+    [fixture.skuId]
+  );
+  assert.equal(audits.length, 1);
+  assert.deepEqual(audits[0].detail, expectedDetail);
+}
+
+test("D-ITEM-AUDIT 新增內碼會記錄條碼前後值", { skip }, async (t) => {
+  await readSkuUpdateAudit(t, (_db, fixture, catalog) => {
+    const added = `IT-NEW-${randomUUID().slice(0, 8)}`;
+    const original = `internal:${fixture.barcodeValue}@${catalog.uomCode}(主)`;
+    return {
+      overrides: {
+        barcodes: [
+          ...baseSkuPayload(fixture, catalog).barcodes,
+          { barcode: added, barcodeType: "internal", uomId: catalog.uomId, isPrimary: false }
+        ]
+      },
+      expectedDetail: { barcodes: { before: [original], after: [original, `internal:${added}@${catalog.uomCode}`] } }
+    };
+  });
+});
+
+test("D-ITEM-AUDIT 只改可採購旗標會記錄布林前後值", { skip }, async (t) => {
+  await readSkuUpdateAudit(t, () => ({
+    overrides: { purchasable: false },
+    expectedDetail: { purchasable: { before: true, after: false } }
+  }));
+});
+
+test("D-ITEM-AUDIT 改 UOM 換算會記錄前後值及保留關鍵變更標記", { skip }, async (t) => {
+  await readSkuUpdateAudit(t, async (db, fixture, catalog) => {
+    const now = Date.now();
+    const [mapping] = await db.execute(
+      "INSERT INTO item_sku_uoms (sku_id, uom_id, to_base_factor, is_default_purchase, created_at, updated_at) VALUES (?, ?, 6, 1, ?, ?)",
+      [fixture.skuId, catalog.uomIdB, now, now]
+    );
+    const base = `${catalog.uomCode}×1(Base/預設銷售)`;
+    return {
+      overrides: {
+        uoms: [
+          ...baseSkuPayload(fixture, catalog).uoms,
+          { id: mapping.insertId, uomId: catalog.uomIdB, toBaseFactor: 12, isBase: false, isDefaultPurchase: true }
+        ],
+        reason: "整合測試：修改採購包裝"
+      },
+      expectedDetail: {
+        uoms: { before: [base, `${catalog.uomCodeB}×6(預設採購)`], after: [base, `${catalog.uomCodeB}×12(預設採購)`] },
+        criticalUomOrTrackingChange: true
+      }
+    };
+  });
+});
 
 test("TC-007 更新 SKU：淨係改 RRP，唔使填 reason，audit 保存前後 amount／HKD／tax_not_applicable", { skip }, async (t) => {
   const application = await startApplication();

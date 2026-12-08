@@ -21,6 +21,19 @@ const relatedDirectories = [
   "client/e2e/returns/", "client/e2e/refunds/", "client/e2e/ar-credit-memo/", "client/e2e/accounts-payable/",
 ];
 
+const standardSuites = ["returns", "refunds", "ar", "ap"];
+const binMovePaths = new Set([
+  "client/src/pages/inventory/BinMovesPage.vue",
+  "client/src/services/inventory.js",
+  "server/src/handlers/inventory/postingHandlers.js",
+  "server/src/modules/inventory/InventoryPostingService.js",
+  "server/src/modules/inventory/inventoryBinMovePosting.js",
+  "server/src/modules/inventory/inventoryStocktakeBinLock.js",
+  "client/e2e/inventory-management/inventory-stocktakes.spec.js",
+  "client/e2e/inventory-management/playwright.stocktake-ui.config.js",
+  ".github/scripts/bin-move-browser-db.sh",
+]);
+
 const suites = {
   returns: {
     directory: "returns", spec: "return-posting.spec.js", report: "returns-browser.xml",
@@ -53,11 +66,28 @@ const suites = {
       "AP browser flow confirms a receipt-backed invoice, pays it and clears aging",
     ],
   },
+  "bin-move": {
+    directory: "inventory-management",
+    config: "playwright.stocktake-ui.config.js",
+    spec: "inventory-stocktakes.spec.js",
+    report: "inventory-task040-browser.xml",
+    databaseRunner: ".github/scripts/bin-move-browser-db.sh",
+    env: {
+      INVENTORY_STOCKTAKE_UI_BROWSER_TESTS: "1",
+      INVENTORY_STOCKTAKE_CLIENT_ORIGIN: "http://127.0.0.1:53109",
+      INVENTORY_STOCKTAKE_API_ORIGIN: "http://127.0.0.1:53110",
+      CLIENT_URL: "http://127.0.0.1:53109",
+      VITE_API_BASE_URL: "http://127.0.0.1:53110",
+    },
+    cases: ["Bin Move UAT-057/058 posts two rows with matching dimensions and explains a real Stocktake lock"],
+  },
 };
 
 export function selectSuites(files) {
   const related = files.some(file => sharedFiles.has(file) || relatedDirectories.some(prefix => file.startsWith(prefix)));
-  return related ? Object.keys(suites) : [];
+  const selected = related ? [...standardSuites] : [];
+  if (files.some(file => binMovePaths.has(file))) selected.push("bin-move");
+  return selected;
 }
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
@@ -71,7 +101,7 @@ export function selectForDispatch(eventName, event, { head, ref }) {
   if (!pr) {
     assert.equal(ref, "refs/heads/main", "A direct browser dispatch requires main");
     if (event.inputs?.capacity_base) return { source: "post-uat-capacity", selected: [] };
-    return { source: "main-functional", selected: Object.keys(suites) };
+    return { source: "main-functional", selected: [...standardSuites] };
   }
   assert.ok(!event.inputs?.capacity_base, "Admitted PRs cannot request capacity");
   assert.match(pr, /^[1-9][0-9]*$/u);
@@ -128,18 +158,21 @@ function run() {
     const output = path.join(work, id);
     mkdirSync(output, { recursive: true });
     const directory = `client/e2e/${suite.directory}`;
-    const config = `${directory}/playwright.config.js`;
+    const config = `${directory}/${suite.config ?? "playwright.config.js"}`;
     const names = suite.cases.map(name => name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
     const args = ["--no-install", "playwright", "test", "--config", config, "--workers=1", "--retries=0",
       "--repeat-each=1", "--max-failures=1", "--forbid-only", "--no-deps", "--grep", `(?:${names.join("|")})$`];
-    const env = { ...process.env, HARNESS_RUN_DIR: output };
+    const env = { ...process.env, ...suite.env, HARNESS_RUN_DIR: output };
     const listing = path.join(output, "selection.json");
     console.log(`::group::Related browser suite ${id}`);
     const started = performance.now();
     try {
       execFileSync("npx", [...args, "--list", "--reporter=json"], { env: { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: listing }, stdio: "inherit" });
       verifySelection(listing, directory, suite);
-      execFileSync("npx", args, { env, stdio: "inherit" });
+      const command = ["npx", ...args];
+      if (suite.databaseRunner) command.unshift("bash", suite.databaseRunner);
+      const [program, ...programArgs] = command;
+      execFileSync(program, programArgs, { env, stdio: "inherit" });
       execFileSync("python3", ["-c", verifyReport, path.join(output, suite.report), JSON.stringify(suite.cases)], { stdio: "inherit" });
     } finally {
       console.log(`Related browser ${id} elapsed seconds ${((performance.now() - started) / 1000).toFixed(1)}`);

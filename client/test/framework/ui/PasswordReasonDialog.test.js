@@ -42,6 +42,21 @@ describe("PasswordReasonDialog", () => {
     document.body.innerHTML = "";
   });
 
+  it("以傳入的標題命名原因與密碼對話框", async () => {
+    const title = "停用庫位";
+    const { wrapper, body } = await mountAndOpen({ title });
+    try {
+      const dialog = body.get('[role="dialog"]');
+      const heading = dialog.get("h2");
+      const labelId = dialog.attributes("aria-labelledby");
+      expect(labelId).toBeTruthy();
+      expect(document.getElementById(labelId)).toBe(heading.element);
+      expect(heading.text()).toBe(title);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("撳確認前兩欄都合格，emit ok 帶埋 { reason, password }", async () => {
     const { wrapper, body } = await mountAndOpen();
 
