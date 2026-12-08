@@ -3,10 +3,10 @@ import sales from "@/services/sales.js";
 
 // Session storage survives refresh; only an unresolved command identity is retained.
 export function useSalesCommandEvent({ userId,onTerminal,commandType="confirm" }) {
-  const pending=ref(false),busy=ref(false),error=ref(""),retryable=ref(false);
+  const pending=ref(false),busy=ref(false),submitting=ref(false),error=ref(""),retryable=ref(false);
   let intent,orderId,actorId,controller,timer;
   const key=()=>`sales.${commandType}:${actorId}:${orderId}`;
-  function stop(){clearTimeout(timer);controller?.abort();busy.value=false;}
+  function stop(){clearTimeout(timer);controller?.abort();busy.value=false;submitting.value=false;}
   onScopeDispose(stop);
   function active(signal){return !signal.aborted && actorId===userId();}
   function schedule(signal,seconds=2){if(active(signal))timer=setTimeout(()=>poll(signal),seconds*1000);}
@@ -44,7 +44,7 @@ export function useSalesCommandEvent({ userId,onTerminal,commandType="confirm" }
     }finally{if(active(signal))busy.value=false;}
   }
   async function send(signal){
-    busy.value=true;retryable.value=false;
+    busy.value=true;submitting.value=true;retryable.value=false;
     try{
       const {action,...payload}=intent;
       const result=await (commandType==="confirm"?sales.confirmOrder(orderId,intent,{signal}):sales[{withdraw:"withdrawOrder",cancel:"cancelOrder",closeRemaining:"closeRemainingOrder"}[action]](orderId,payload,{signal}));if(!active(signal))return;
@@ -55,10 +55,10 @@ export function useSalesCommandEvent({ userId,onTerminal,commandType="confirm" }
     }catch(e){
       if(!active(signal))return;
       if(commandType==="lifecycle"&&intent?.action==="withdraw"&&e.status===409&&e.code==="FULFILLMENT_HISTORY_BLOCKS_WITHDRAWAL")await finish({status:"REJECTED",errorCode:e.code,message:e.message||"此訂單已有履約歷史，不能撤回草稿；請處理未完成履約後取消並另建訂單。"},signal);
-      else if(e.code==="VERSION_CONFLICT")await finish({status:"REJECTED",errorCode:e.code},signal);
+      else if(e.code==="VERSION_CONFLICT"||(commandType==="confirm"&&e.status===409&&e.code==="CUSTOMER_NOT_SALEABLE"))await finish({status:"REJECTED",errorCode:e.code},signal);
       else if(e.status===401||e.status===403)error.value=e.message||"權限已失效，請重新登入並核對權限。";
       else{error.value=e.status&&e.status<500?e.message||"操作遭拒，正在核對原操作。":"操作結果未確定，正在查詢原操作。";schedule(signal);}
-    }finally{if(active(signal))busy.value=false;}
+    }finally{if(active(signal)){busy.value=false;submitting.value=false;}}
   }
   async function start(id,version,lifecycle){
     if(busy.value||pending.value)return;
@@ -71,5 +71,5 @@ export function useSalesCommandEvent({ userId,onTerminal,commandType="confirm" }
   }
   async function resume(id){if(read(id)&&intent)await poll(controller.signal);}
   async function retry(){if(busy.value||!intent||!retryable.value)return;stop();controller=new AbortController();error.value="";await poll(controller.signal,{resubmit:true});}
-  return {pending,busy,error,retryable,start,resume,retry,stop};
+  return {pending,busy,submitting,error,retryable,start,resume,retry,stop};
 }

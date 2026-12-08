@@ -8,6 +8,7 @@ import PageHeader from "@/framework/layout/PageHeader.vue";
 import { notifySuccess } from "@/framework/ui/notify.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import GoodsReceiptForm from "@/components/purchasing/GoodsReceiptForm.vue";
+import { stocktakeBinLockMessage } from "@/components/inventory/stocktakeBinLockMessage.js";
 import purchasing from "@/services/purchasing.js";
 
 /**
@@ -57,7 +58,17 @@ async function onSave(body) {
   return result;
 }
 async function onConfirm(body) {
-  const result = await confirm.run(body, (payload) => purchasing.confirmGoodsReceipt(id.value, payload), key("confirm"), { action: "confirm" });
+  let result;
+  try {
+    result = await confirm.run(body, (payload) => purchasing.confirmGoodsReceipt(id.value, payload), key("confirm"), { action: "confirm" });
+  } catch (error) {
+    if (error.code !== "BIN_LOCKED_BY_STOCKTAKE") throw error;
+    const notice = new Error(undefined, { cause: error });
+    const binCode = error.details?.stocktakeLock?.binCode;
+    const binLabel = binCode ? `庫位 ${binCode} ` : "庫位";
+    notice.message = stocktakeBinLockMessage(error, notice) ?? `${binLabel}正在盤點，暫時不能異動。請聯絡庫存人員。`;
+    throw notice;
+  }
   notifySuccess(`${result.number} 已確認收貨並入庫。`);
   await router.replace(`/purchasing/goods-receipts/${id.value}`);
   return result;

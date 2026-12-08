@@ -10,6 +10,7 @@ import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import { statusLabels,statusColors,sourceLabels,quantityLabels,historyActionLabels } from "@/components/sales/salesOrderPresentation.js";
+import { ERROR_CODE_MESSAGES } from "@/framework/http/errorMessages.js";
 import sales from "@/services/sales.js";
 import { useSessionStore } from "@/stores/session.js";
 import { useSalesCommandEvent } from "@/composables/sales/useSalesCommandEvent.js";
@@ -20,10 +21,11 @@ const dialog=ref(false),credit=ref(null),creditLoading=ref(false),creditError=re
 const warningLabels={PARTIAL_BACKORDER:"部分商品欠貨。",CREDIT_LIMIT_ADVISORY:"信用額度只供參考。",MASTER_DATA_CHANGED:"資料已有變更，訂單已儲存確認時的最新資料。"};
 const command=useSalesCommandEvent({userId:()=>session.user?.id,onTerminal:async operation=>{
  failed.value=["FAILED","REJECTED"].includes(operation.status);
- notice.value=failed.value?`確認未完成：${operation.errorCode}`:
+ const refusal=operation.errorCode==="CUSTOMER_NOT_SALEABLE"?ERROR_CODE_MESSAGES.CUSTOMER_NOT_SALEABLE:`確認未完成：${operation.errorCode}`;
+ notice.value=failed.value?refusal:
   `訂單已確認。 ${(operation.warnings??[]).map(code=>warningLabels[code]??code).join(" ")}`;
  await load();}});
-const {pending,busy,error:commandError,retryable}=command;
+const {pending,busy,submitting,error:commandError,retryable}=command;
 const lifecycleDialog=ref(false),lifecycleAction=ref(""),reason=ref("");
 const lifecycleLabels={withdraw:"撤回確認",cancel:"取消訂單",closeRemaining:"關閉剩餘數量"};
 const lifecycle=useSalesCommandEvent({userId:()=>session.user?.id,commandType:"lifecycle",onTerminal:async operation=>{
@@ -63,7 +65,7 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
 </script>
 <template><div><PageHeader :title="document?.number??'銷售訂單詳情'" /><main class="q-px-md q-pb-md">
  <q-banner v-if="notice" :role="failed?'alert':'status'" :class="failed?'bg-negative text-white q-mb-md':'bg-positive text-white q-mb-md'">{{ notice }}</q-banner>
- <q-banner v-if="pending" role="status" aria-live="polite" class="bg-info text-white q-mb-md">確認結果仍在處理或未確定；保留原操作並查詢結果。</q-banner>
+ <q-banner v-if="pending" role="status" aria-live="polite" class="bg-info text-white q-mb-md">{{ submitting ? "正在提交確認…" : "確認結果仍在處理或未確定；保留原操作並查詢結果。" }}</q-banner>
  <q-banner v-if="lifecyclePending" role="status" class="bg-info text-white q-mb-md">訂單操作結果仍未確定；保留原操作並核對結果。</q-banner>
  <q-banner v-if="lifecycleError" role="alert" class="bg-warning text-dark q-mb-md">{{ lifecycleError }}<template #action><q-btn v-if="lifecycleRetryable" flat label="重查並重試原訂單操作" :loading="lifecycleBusy" @click="lifecycle.retry" /></template></q-banner>
  <q-banner v-if="commandError" role="alert" class="bg-warning text-dark q-mb-md">{{ commandError }}<template #action><q-btn v-if="retryable" flat label="重查原操作並重試" :loading="busy" @click="command.retry" /></template></q-banner>

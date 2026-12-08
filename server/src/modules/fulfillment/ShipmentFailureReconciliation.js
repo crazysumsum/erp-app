@@ -4,7 +4,8 @@ import { readShipmentRecoveryActor } from "./shipmentRecoveryActor.js";
 import { assertFulfillmentTransaction } from "./FulfillmentTransactionService.js";
 import { requireFulfillmentActor } from "./fulfillmentAuthorization.js";
 import { fulfillmentOperationHash } from "./fulfillmentOperationHash.js";
-import { fulfillmentError } from "./fulfillmentErrors.js";
+import { fulfillmentError, isStocktakeBinCode } from "./fulfillmentErrors.js";
+import { visibleStocktakeNumber } from "../inventory/inventoryStocktakeBinLock.js";
 import { getTransactionOutcome } from "../../services/mysqldatabase/MySqlDatabaseService.js";
 import { assertShipmentConfirmationHistory } from "./shipmentConfirmationWitness.js";
 import { freezeShipmentIntent,shipmentConfirmationPayload,readShipmentConfirmationSnapshot,assertShipmentConfirmationSnapshot,shipmentConfirmationSnapshotIdentity,shipmentIssuePayload } from "./shipmentConfirmationScope.js";
@@ -99,9 +100,9 @@ export class ShipmentFailureReconciliation {
   const inspection=Object.freeze({state:"ABSENT",request,actor:fresh.actor,eligible:fresh.eligible,operationId:key(operation.id),attemptCount:Number(operation.attempt_count)});
   this.#inspections.set(inspection,{record,proven});return inspection;
  }
- async #writeFailed(tx,record,{source,snapshot},code){
+ async #writeFailed(tx,record,{source,snapshot},code,stocktakeDetails){
   const {request,actor}=record;
-    const at=this.time.nowMs(),details={correlationId:request.correlationId,statusUrl:"/api/v1/fulfillment-operations/by-event/"+request.eventId};
+    const at=this.time.nowMs(),details={correlationId:request.correlationId,statusUrl:"/api/v1/fulfillment-operations/by-event/"+request.eventId,...stocktakeDetails};
     const [changed]=await tx.execute("UPDATE shipments SET status='DRAFT',confirmation_event_id=NULL,version=version+1,updated_at=?,last_business_updated_at=?,updated_by=? WHERE id=? AND status='SHIPPING' AND version=? AND confirmation_event_id=?",[at,at,actor.id,request.target.id,snapshot.shipment.version,request.eventId]);if(changed.affectedRows!==1)conflict();
     const [[sequence]]=await tx.query("SELECT COALESCE(MAX(sequence_no),0)+1 AS next FROM shipment_status_history WHERE shipment_id=?",[request.target.id]);if(Number(sequence.next)>4294967295)conflict();
     await tx.execute("INSERT INTO shipment_status_history (shipment_id,sequence_no,from_status,to_status,action,event_id,version_after,actor_user_id,actor_label,reason,occurred_at) VALUES (?,?,'SHIPPING','DRAFT','CONFIRM_FAIL',?,?,?,?,?,?)",[request.target.id,sequence.next,request.eventId,Number(snapshot.shipment.version)+1,actor.id,actor.username,code,at]);
@@ -157,7 +158,14 @@ export class ShipmentFailureReconciliation {
    const record={token,attempt,request,actor,tx,signal},proven=await this.#proveAbsence(tx,record);if(!proven)return {state:"UNKNOWN"};
    const {source,snapshot}=proven;
     if(attempt.recoveryToken)await this.#readRecovery(tx,attempt.recoveryToken);await this.#operation(tx,record);const finalActor=await requireFulfillmentActor(this.database,tx,"fulfillment.operation");if(key(finalActor.id)!==source.actorId)conflict();
-    return this.#writeFailed(tx,record,{source,snapshot},code);
+    if(attempt.errorCode!=="BIN_LOCKED_BY_STOCKTAKE")return this.#writeFailed(tx,record,{source,snapshot},code);
+    const lock=attempt.error?.details?.stocktakeLock;
+    const binCode=isStocktakeBinCode(lock?.binCode)?lock.binCode:null;
+    const stocktakeNumber=finalActor.permissions.includes("inventory.view")?visibleStocktakeNumber(lock?.stocktakeNumber):null;
+    const result=await this.#writeFailed(tx,record,{source,snapshot},code,{cause:"STOCKTAKE_LOCK",binCode});
+    // Only the initiating response can carry the owner-observed number.
+    const count=Number.isSafeInteger(lock?.count)&&lock.count>0?lock.count:null;
+    return count===null||stocktakeNumber===null?result:{...result,stocktakeLock:{stocktakeNumber,binCode,count}};
   },{isolationLevel:"READ COMMITTED",signal:entry.signal});}finally{entry.close();}
  }
 }
