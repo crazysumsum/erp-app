@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "decision": "Sam extended ordinary functional testing through go-live on 2026-11-24 (#395). Sam approved A+ for UAT-001 on 2026-12-07, as recorded by PM b5dcd499, and PM 6aed3264 approved the I2 page-size regression. Independent review and CI administrator registration are required.",
+  "purpose": "Keep the approved Item and SKU list filters and page size across a shared URL. Keep SKU CSV export scoped to the same filter values, including false, and return to the first page on a filter change.",
+  "data": "Two existing Vitest-style mounts using synthetic list totals of 11 and 25, one category, one brand, and one small CSV blob. No database, fixture expansion, or credentials in the routine cases.",
+  "concurrency": "Existing Vitest workers and file settings. Each case makes sequential assertions in its own in-memory router.",
+  "repetitions": "Once per existing functional CI invocation.",
+  "thresholds": "Reopened query retains page size and supported filters. SKU export receives the identical filter set. Item requests omit SKU-only flags. A category selection resets the page to one and preserves page size. Existing assertions and coverage floors apply.",
+  "trigger": "Existing functional client CI discovery. No workflow, runner, schedule or capacity change.",
+  "cost": "Two component cases within the existing file. No new job or environment. CI duration impact has not been measured.",
+  "files": [
+    {
+      "path": "client/test/pages/items/items.test.js",
+      "mode": "100644",
+      "blob": "2bba483741b55489af1b9619982f80d36848d16d",
+      "kind": "functional",
+      "cases": [
+        "從分享網址還原 SKU 清單的每頁筆數與所有適用篩選，並按同樣條件匯出",
+        "商品視圖忽略 SKU 專用旗標，改分類會返回第一頁且保留每頁筆數"
+      ]
+    }
+  ]
+}

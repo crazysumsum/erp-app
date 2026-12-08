@@ -227,8 +227,8 @@ onUnmounted(() => { live = false; generation++; lookupGeneration++; });
             <p v-if="lotMode === 'EXISTING' && lotId" class="col-12">既有日期不可修改：效期 {{ lots.find(row => row.lotId === lotId)?.expiryDate || '無' }} · 製造日期 {{ lots.find(row => row.lotId === lotId)?.manufactureDate || '無' }} · 首次收貨 {{ lots.find(row => row.lotId === lotId)?.firstReceiptDate || '無' }}</p>
             <template v-if="lotMode === 'NEW'">
               <q-input class="col-12" v-model="lotNumber" outlined dense label="批次編號" :disable="disabled || loading" />
-              <q-input id="inventory-adjustment-expiry" class="col-12 col-sm-6" v-model="expiryDate" outlined dense type="date" label="效期" :disable="disabled || loading" :error="errorField === 'expiry' && !!error" :error-message="error" />
-              <q-input id="inventory-adjustment-manufacture" class="col-12 col-sm-6" v-model="manufactureDate" outlined dense type="date" label="製造日期" :disable="disabled || loading" :error="errorField === 'manufacture' && !!error" :error-message="error" />
+              <q-input for="inventory-adjustment-expiry" class="col-12 col-sm-6" v-model="expiryDate" outlined dense type="date" label="效期" :disable="disabled || loading" :error="errorField === 'expiry' && !!error" :error-message="error" />
+              <q-input for="inventory-adjustment-manufacture" class="col-12 col-sm-6" v-model="manufactureDate" outlined dense type="date" label="製造日期" :disable="disabled || loading" :error="errorField === 'manufacture' && !!error" :error-message="error" />
             </template>
           </template>
         </template>
@@ -238,15 +238,15 @@ onUnmounted(() => { live = false; generation++; lookupGeneration++; });
           <div v-if="!buckets.length" class="col-12" role="status">尚未載入或沒有來源庫存；不能確認。</div>
           <q-select v-if="action === 'STATUS_TRANSFER'" class="col-12" v-model="destinationStatus" :options="statuses" outlined dense label="目標狀態" :disable="disabled || loading" />
         </template>
-        <q-input id="inventory-adjustment-quantity" class="col-12" v-model="quantity" outlined dense inputmode="numeric" label="數量（Base UOM）" :disable="disabled || loading" :error="errorField === 'quantity' && !!error" :error-message="error" hint="只接受安全正整數；本期 UI 不做 Pack 換算。" />
+        <q-input for="inventory-adjustment-quantity" class="col-12" v-model="quantity" outlined dense inputmode="numeric" label="數量（Base UOM）" :disable="disabled || loading" :error="errorField === 'quantity' && !!error" :error-message="error" hint="只接受安全正整數；本期 UI 不做 Pack 換算。" />
       </div>
       <p v-else>整組沖銷 Movement {{ movementId }}：準備確認時重新讀取原組及所有目前 bucket；不使用歷史版本、不重建 bucket。</p>
-      <q-input v-if="action === 'IN'" id="inventory-adjustment-unit-cost" class="q-mt-md" name="unitCostHkd"
+      <q-input v-if="action === 'IN'" for="inventory-adjustment-unit-cost" class="q-mt-md" name="unitCostHkd"
         v-model="unitCostHkd" inputmode="decimal" maxlength="20" outlined dense label="每基本單位成本（HKD）"
         :disable="disabled || loading" :error="errorField === 'unit-cost' && !!error" :error-message="error"
         hint="只在此 SKU 從未有成本紀錄時使用並必填。最多四位小數。" />
       <q-select v-if="action === 'IN' || action === 'OUT'" class="q-mt-md" v-model="reasonCategory" :options="categories" outlined dense label="原因分類" :disable="disabled || loading" />
-      <q-input id="inventory-adjustment-reason" class="q-mt-md" v-model="reasonText" type="textarea" outlined label="原因說明" :disable="disabled || loading" :error="errorField === 'reason' && !!error" :error-message="error" hint="必填，最多 500 UTF-8 bytes；OTHER 至少 10 個非空白字元。" />
+      <q-input for="inventory-adjustment-reason" class="q-mt-md" v-model="reasonText" type="textarea" outlined label="原因說明" :disable="disabled || loading" :error="errorField === 'reason' && !!error" :error-message="error" hint="必填，最多 500 UTF-8 bytes；OTHER 至少 10 個非空白字元。" />
       <q-btn id="inventory-adjustment-review" class="q-mt-md" color="primary" type="submit" label="準備確認" :disable="disabled || loading || lookupLoading" :loading="loading" />
       <q-btn v-if="error && action !== 'REVERSAL'" class="q-mt-md" flat label="重載倉庫選擇器" :disable="disabled || loading" @click="loadWarehouses" />
     </fieldset>

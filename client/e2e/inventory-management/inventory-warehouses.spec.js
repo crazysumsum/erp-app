@@ -60,6 +60,11 @@ test("TC-021 @technical 桌面 master-detail 可查閱 blocker 並執行受保�
   await expect(page.getByText(/現有庫存：12/)).toBeVisible();
   await page.getByRole("button", { name: "查看庫位 A-01 詳情" }).click();
   await expect(page.getByText("盤點 ST-7 鎖定中")).toBeVisible();
+  await page.getByRole("button", { name: "停用庫位 A-01" }).click();
+  const binDialog = page.getByRole("dialog", { name: "停用庫位", exact: true });
+  await expect(binDialog).toBeVisible();
+  await binDialog.getByRole("button", { name: "取消" }).click();
+  await expect(binDialog).toBeHidden();
   await page.getByRole("button", { name: "停用倉庫 MAIN" }).click();
   await expect(page.getByText(/提交時系統會再次檢查/)).toBeVisible();
   await page.getByLabel("原因").fill("倉庫已停止使用");
