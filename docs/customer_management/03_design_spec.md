@@ -1018,7 +1018,7 @@ M14雖在table依賴末段建立，部署server前全部migrations先完成，�
 - Create、activation、approval decision、bank write、attachment upload、import upload／confirm接受 `Idempotency-Key` header並使用既有 Idempotency service；同key不同payload回409。
 - Framework idempotency之外，服務須以actor、route、canonical payload hash保存domain operation結果或resource reference。遇到timeout或commit結果不明時不得盲目重做；呼叫方使用`GET /api/v1/customer-operations/:operationId`或返回的resource GET查詢確定結果。
 - Update command帶resource `version`；stale回409 `VERSION_CONFLICT`及currentVersion，不回current敏感內容。
-- 金額以string，例如`"0.0000"`；日期交換ISO 8601＋offset，DB內epoch ms。
+- 金額以string，例如`"0.0000"`；API JSON 時間為整數 epoch ms；使用者讀的檔案（CSV、報表）的時間欄用 ISO 8601 加 APP_TIME_ZONE offset，例如 2026-12-08T10:00:00.000+08:00；純業務日期用 YYYY-MM-DD；DB 內為 epoch ms。
 - Child route同時帶customerId＋childId，SQL以二者查找。錯owner回404，不暴露另一Customer是否存在。
 - Sensitive response加`Cache-Control: no-store, private`、`Pragma: no-cache`；logger不記request body。
 
