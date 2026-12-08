@@ -252,6 +252,26 @@ describe("TASK033 high-risk form and confirmation", () => {
     expect(inventory.postAdjustment).toHaveBeenCalledTimes(1); expect(wrapper.text()).toContain("結果未知");
     expect(body.find('input[type="password"]').exists()).toBe(false);
   });
+  it("UAT-112 shows service unavailability while preserving the unknown adjustment", async () => {
+    const unavailable = Object.assign(new Error("服務暫時無法使用，請稍後再試"), { status: 503, code: "SERVICE_UNAVAILABLE" });
+    inventory.postAdjustment.mockRejectedValue(unavailable);
+    let failLookup;
+    inventory.findOperationBySource.mockImplementationOnce(() => new Promise((_, reject) => { failLookup = reject; }));
+    const { wrapper, body } = await openPage();
+    await review(wrapper);
+    await confirm(body);
+    expect(wrapper.text()).toContain("結果未可確定");
+    expect(wrapper.text()).toContain(unavailable.message);
+
+    failLookup(unavailable);
+    await flushPromises();
+    expect(wrapper.text()).toContain("原結果查詢未完成");
+    expect(wrapper.text()).toContain(unavailable.message);
+    expect(wrapper.text()).toContain("結果未知");
+    expect(inventory.postAdjustment).toHaveBeenCalledTimes(1);
+    const { source } = inventory.postAdjustment.mock.calls[0][0];
+    expect(JSON.parse(sessionStorage.getItem(recordKey))).toEqual({ action: "IN", source });
+  });
   it("UI033-UNKNOWN-QUERY keeps null unresolved and never automatically creates or resends another intent", async () => {
     const { wrapper, body } = await openPage(); await review(wrapper); await confirm(body);
     const first = JSON.parse(sessionStorage.getItem(recordKey));

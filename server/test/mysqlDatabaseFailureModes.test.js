@@ -72,6 +72,29 @@ const names = (connection) => connection.calls.map(([name]) => name);
 
 // --- 第一層：錯了會靜默且嚴重 ------------------------------------------------
 
+test("UAT-112 refused connection acquisition reports service unavailable before work starts", async () => {
+  const cause = Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
+  const { database } = createDatabase(fakeConnection());
+  database.pool.getConnection = async () => { throw cause; };
+
+  await assert.rejects(database.withTransaction(() => assert.fail("unexpected work")), {
+    name: "MySqlDatabaseOperationError", code: "DATABASE_UNAVAILABLE", statusCode: 503,
+    publicCode: "SERVICE_UNAVAILABLE", publicMessage: "Service unavailable", cause
+  });
+});
+
+test("UAT-112 lost COMMIT response still reports an indeterminate transaction", async () => {
+  const cause = Object.assign(new Error("connection lost"), { code: "PROTOCOL_CONNECTION_LOST" });
+  const connection = fakeConnection({ commit: async () => { throw cause; } });
+  const { database } = createDatabase(connection);
+
+  await assert.rejects(database.withTransaction(async () => {}), {
+    code: "DATABASE_TRANSACTION_INDETERMINATE", statusCode: 500,
+    publicCode: "INTERNAL_SERVER_ERROR", cause
+  });
+  assert.deepEqual(names(connection), ["query", "begin", "destroy"]);
+});
+
 test("an unsupported isolation level is rejected before any SQL is issued", async () => {
   const connection = fakeConnection();
   const { database } = createDatabase(connection);
