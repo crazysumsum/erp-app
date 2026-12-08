@@ -32,8 +32,12 @@ async function fixture(t) {
   const users = [];
   const roles = [];
   const customers = [];
+  const settingsEventIds = [];
   t.after(async () => {
     try {
+      for (const id of settingsEventIds) {
+        await db.execute("DELETE FROM customer_audit_logs WHERE id = ?", [id]);
+      }
       for (const id of customers) {
         await db.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [id]);
         await db.execute("DELETE FROM customers WHERE id = ?", [id]);
@@ -92,11 +96,13 @@ async function fixture(t) {
     return row.insertId;
   }
 
-  async function event({ customerId, action, actor, detail = null, targetId = null, targetType = "customer", reason = "Synthetic reason" }) {
-    await db.execute(`INSERT INTO customer_audit_logs
+  async function event({ customerId, action, actor, detail = null, targetId = null, targetType = "customer", reason = "Synthetic reason", occurredAt = now }) {
+    const [insert] = await db.execute(`INSERT INTO customer_audit_logs
       (occurred_at, actor_user_id, actor_username, action, target_type, target_id, customer_id, target_label, reason, detail, request_id, ip)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'Synthetic customer', ?, ?, ?, '127.0.0.1')`,
-      [now, actor.id, actor.name, action, targetType, targetId, customerId, reason, detail && JSON.stringify(detail), randomUUID()]);
+      [occurredAt, actor.id, actor.name, action, targetType, targetId, customerId, reason, detail && JSON.stringify(detail), randomUUID()]);
+    if (customerId === null) settingsEventIds.push(insert.insertId);
+    return Number(insert.insertId);
   }
 
   const { url } = await app.start();
@@ -205,4 +211,55 @@ integrationTest("UAT-005 Customer child routes preserve ownership and the public
     );
   }
   assert.deepEqual(await snapshot(), before);
+});
+
+integrationTest("Customer settings history requires current Settings permissions", async (t) => {
+  const { db, user, call } = await fixture(t);
+  const settings = await user("settings", ["customer.view", "customer.settings"]);
+  const viewer = await user("settings-viewer", ["customer.view"]);
+  const route = "/api/v1/customer-settings/history";
+  assert.equal((await call(settings, route)).status, 200);
+  assert.equal((await call(viewer, route)).status, 403);
+  await db.execute(`DELETE role_permissions FROM role_permissions JOIN permissions
+    ON permissions.id = role_permissions.permission_id
+    WHERE role_permissions.role_id = ? AND permissions.name = 'customer.settings'`, [settings.roleId]);
+  const stale = await call(settings, route);
+  assert.equal(stale.status, 403);
+  assert.equal(stale.body.error.code, "PERMISSION_STALE");
+});
+
+integrationTest("Customer settings history pages only singleton changes and preserves nullable snapshots", async (t) => {
+  const { db, now, user, customer, event, call } = await fixture(t);
+  const manager = await user("settings-history", ["customer.view", "customer.settings"]);
+  const customerId = await customer("history-excluded");
+  const occurredAt = now + 60_000;
+  const [[count]] = await db.query(`SELECT COUNT(*) AS total FROM customer_audit_logs WHERE
+    target_type='setting' AND target_id=1 AND action='setting.update' AND customer_id IS NULL`);
+  const ids = [];
+  for (let index = 0; index < 21; index += 1) {
+    ids.push(await event({
+      customerId: null, actor: manager, action: "setting.update", targetId: 1, targetType: "setting", occurredAt,
+      detail: index === 0 ? null : { before: { requireActivationApproval: false }, after: { requireActivationApproval: true } }
+    }));
+  }
+  await event({ customerId: null, actor: manager, action: "catalog.update", targetId: 1, targetType: "setting", occurredAt });
+  await event({ customerId, actor: manager, action: "setting.update", targetId: 1, targetType: "setting", occurredAt });
+  const route = "/api/v1/customer-settings/history";
+  const first = await call(manager, route);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.data.total, Number(count.total) + 21);
+  assert.equal(first.body.data.pageSize, 20);
+  assert.deepEqual(first.body.data.items.map(item => item.id), ids.slice(1).reverse());
+  assert.deepEqual(first.body.data.items[0], {
+    id: ids.at(-1), occurredAt, actorUsername: manager.name, reason: "Synthetic reason",
+    before: { requireActivationApproval: false }, after: { requireActivationApproval: true }
+  });
+  const next = await call(manager, `${route}?page=2`);
+  assert.equal(next.status, 200);
+  assert.equal(next.body.data.page, 2);
+  assert.deepEqual(next.body.data.items[0], {
+    id: ids[0], occurredAt, actorUsername: manager.name, reason: "Synthetic reason",
+    before: { requireActivationApproval: null }, after: { requireActivationApproval: null }
+  });
+  assert.equal((await call(manager, `${route}?pageSize=50`)).status, 400);
 });

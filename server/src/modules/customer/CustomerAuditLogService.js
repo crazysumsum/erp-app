@@ -184,6 +184,11 @@ function historyDetail(detail) {
   return before || after ? { ...(before && { before }), ...(after && { after }) } : null;
 }
 
+function settingHistorySnapshot(snapshot) {
+  const value = snapshot?.requireActivationApproval;
+  return { requireActivationApproval: typeof value === "boolean" ? value : null };
+}
+
 function boundedDetail(detail) {
   if (detail === null || detail === undefined) return null;
   const value = {};
@@ -251,6 +256,35 @@ export class CustomerAuditLogService {
       action: row.action, targetType: row.target_type, targetLabel: row.target_label, reason: row.reason,
       detail: historyDetail(row.detail), requestId: row.request_id
     })), total: Number(total), page, pageSize };
+  }
+
+  async listSettingsHistory({ page = 1, ...actorInput }) {
+    const actor = await assertActorFresh(this.database, actorInput);
+    if (!actor.permissions.includes("customer.view") || !actor.permissions.includes("customer.settings")) {
+      throw new ApplicationError("Customer settings history requires customer settings authority", {
+        code: "Forbidden", statusCode: 403, publicMessage: "沒有查看客戶設定變更歷程的權限"
+      });
+    }
+
+    const pageSize = 20;
+    const conditions = "target_type = 'setting' AND target_id = 1 AND action = 'setting.update' AND customer_id IS NULL";
+    const [[{ total }]] = await this.database.query(
+      `SELECT COUNT(*) AS total FROM customer_audit_logs WHERE ${conditions}`
+    );
+    const [rows] = await this.database.query(
+      `SELECT id, occurred_at, actor_username, reason, detail
+         FROM customer_audit_logs WHERE ${conditions}
+         ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?`,
+      [pageSize, (page - 1) * pageSize]
+    );
+    return {
+      items: rows.map((row) => ({
+        id: Number(row.id), occurredAt: Number(row.occurred_at), actorUsername: row.actor_username,
+        reason: row.reason, before: settingHistorySnapshot(row.detail?.before),
+        after: settingHistorySnapshot(row.detail?.after)
+      })),
+      total: Number(total), page, pageSize
+    };
   }
 
   async record(connection, input) {
