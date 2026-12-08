@@ -30,6 +30,10 @@ test("related application and fixture changes select all four browser suites", (
     "client/src/pages/customers/CustomerDetailPage.vue",
     "client/src/components/customers/CustomerCatalogPanel.vue",
     "client/src/services/customer.js",
+    "client/src/services/customerApproval.js",
+    "client/src/services/customerCatalog.js",
+    "client/src/services/customerImport.js",
+    "client/src/services/customerSettings.js",
   ]) {
     assert.deepEqual(selectSuites([file]), ["returns", "refunds", "ar", "ap", "customer"], file);
   }

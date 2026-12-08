@@ -24,6 +24,10 @@ const relatedDirectories = [
 const mainFunctionalSuites = ["returns", "refunds", "ar", "ap"];
 const customerPaths = new Set([
   "client/src/services/customer.js",
+  "client/src/services/customerApproval.js",
+  "client/src/services/customerCatalog.js",
+  "client/src/services/customerImport.js",
+  "client/src/services/customerSettings.js",
   "client/e2e/customer-management/customer-root.spec.js",
   "client/e2e/customer-management/playwright.config.js",
   "client/e2e/customer-management/vite.config.js",
