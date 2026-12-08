@@ -27,6 +27,24 @@ test("related application and fixture changes select all four browser suites", (
   ];
   for (const file of paths) assert.deepEqual(selectSuites(["docs/changes.md", file]), ["returns", "refunds", "ar", "ap"], file);
   for (const file of [
+    "client/src/pages/inventory/BinMovesPage.vue",
+    "client/src/services/inventory.js",
+    "server/src/handlers/inventory/postingHandlers.js",
+    "server/src/modules/inventory/InventoryPostingService.js",
+    "server/src/modules/inventory/inventoryBinMovePosting.js",
+    "server/src/modules/inventory/inventoryStocktakeBinLock.js",
+  ]) {
+    assert.deepEqual(selectSuites([file]), ["returns", "refunds", "ar", "ap", "bin-move"], file);
+  }
+  for (const file of [
+    "client/e2e/inventory-management/inventory-stocktakes.spec.js",
+    "client/e2e/inventory-management/playwright.stocktake-ui.config.js",
+    ".github/scripts/bin-move-browser-db.sh",
+  ]) {
+    assert.deepEqual(selectSuites([file]), ["bin-move"], file);
+  }
+  assert.deepEqual(selectSuites(["client/src/pages/inventory/BinMovesExtraPage.vue"]), ["returns", "refunds", "ar", "ap"]);
+  for (const file of [
     "client/src/pages/customers/CustomerDetailPage.vue",
     "client/src/components/customers/CustomerCatalogPanel.vue",
     "client/src/services/customer.js",
@@ -48,6 +66,10 @@ test("related application and fixture changes select all four browser suites", (
     "client/src/pages/customers-archive/Example.vue",
     "client/src/services/customer-extra.js",
   ]), ["returns", "refunds", "ar", "ap"]);
+  assert.deepEqual(selectSuites([
+    "client/e2e/customer-management/customer-root.spec.js",
+    "client/e2e/inventory-management/inventory-stocktakes.spec.js",
+  ]), ["bin-move", "customer"]);
 });
 
 test("documentation and unrelated browser paths select no related suites", () => {

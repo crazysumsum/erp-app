@@ -57,3 +57,67 @@ it("explains stocktake exclusions for the selected claim without making locked s
  expect(wrapper.text()).toContain("履約輸入資料不正確");
  expect(fulfillment.allocate).not.toHaveBeenCalled();
 });
+
+function partialStocktakePreview(excludedBaseQuantity) {
+ const batch=candidates();
+ batch.demands[0].candidates[0].recommendedQuantity="1";
+ fulfillment.getCandidates.mockResolvedValue(batch);
+ const result=projection();
+ result.canSubmit=false;
+ result.selectedClaim.baseUom={uomCode:"EA"};
+ Object.assign(result.selectedClaim.options[0],{physicalFreeQuantity:"1",availableQuantity:"1"});
+ Object.assign(result.assessments[0],{canSubmit:false,selectionStatus:"INCOMPLETE",overrideType:"UNKNOWN",issues:[{code:"FULFILLMENT_INPUT_INVALID",claimId:"21",inventoryBalanceId:null}]});
+ result.stocktakeExclusion={excludedBaseQuantity,binCount:1,stocktakeNumber:"ST-265"};
+ return result;
+}
+
+it("explains an allocation shortage when stocktake-excluded stock covers the missing quantity", async () => {
+ const result=partialStocktakePreview("4");
+ const enoughStock={...result.selectedClaim.options[0],physicalFreeQuantity:"5",availableQuantity:"5"};
+ const nextPageOption={...result.selectedClaim.options[0],inventoryBalanceId:"42",rank:101};
+ fulfillment.previewAllocation
+  .mockResolvedValueOnce(result)
+  .mockResolvedValueOnce({...result,selectedClaim:{...result.selectedClaim,options:[enoughStock]}})
+  .mockResolvedValueOnce({...result,selectedClaim:{...result.selectedClaim,hasMore:true}})
+  .mockResolvedValueOnce({...result,selectedClaim:{...result.selectedClaim,page:2,options:[nextPageOption]}});
+ await open();
+ await load();
+ const assessment=()=>wrapper.get('[aria-label="全部行分配檢查"]').text();
+ const expectGenericIssue=()=>{
+  expect(assessment()).toContain("履約輸入資料不正確");
+  expect(assessment()).not.toContain("盤點中的庫存暫不可分配");
+  expect(wrapper.text()).toContain("其中一張盤點單為 ST-265");
+  expect(button("提交分配庫存").attributes()).toHaveProperty("disabled");
+ };
+
+ await assess();
+ expect(assessment()).toContain("盤點中的庫存暫不可分配");
+ expect(assessment()).not.toContain("履約輸入資料不正確");
+ expect(wrapper.text()).toContain("其中一張盤點單為 ST-265");
+ expect(button("提交分配庫存").attributes()).toHaveProperty("disabled");
+
+ await assess();
+ expectGenericIssue();
+ await assess();
+ expectGenericIssue();
+ await button("後頁候選").trigger("click");
+ await flushPromises();
+ expect(wrapper.text()).toContain("第 2 頁");
+ expectGenericIssue();
+ expect(fulfillment.previewAllocation).toHaveBeenCalledTimes(4);
+ expect(fulfillment.previewAllocation.mock.calls[3][1]).toHaveProperty("page",2);
+ expect(fulfillment.allocate).not.toHaveBeenCalled();
+});
+
+it("keeps the generic allocation issue when excluded stock cannot cover the shortage", async () => {
+ fulfillment.previewAllocation.mockResolvedValueOnce(partialStocktakePreview("3"));
+ await open();
+ await load();
+ await assess();
+ const assessment=wrapper.get('[aria-label="全部行分配檢查"]').text();
+ expect(assessment).toContain("履約輸入資料不正確");
+ expect(assessment).not.toContain("盤點中的庫存暫不可分配");
+ expect(wrapper.text()).toContain("其中一張盤點單為 ST-265");
+ expect(button("提交分配庫存").attributes()).toHaveProperty("disabled");
+ expect(fulfillment.allocate).not.toHaveBeenCalled();
+});

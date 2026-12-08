@@ -1,6 +1,6 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { Quasar } from "quasar";
+import { QBtn, QSelect, Quasar } from "quasar";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,6 +18,12 @@ vi.mock("@/services/item.js", () => ({
   },
   service: { name: "item" }
 }));
+vi.mock("@/services/itemCatalog.js", () => ({
+  default: { categoryTree: vi.fn(), brandList: vi.fn() }
+}));
+vi.mock("@/services/itemImport.js", () => ({
+  default: { exportSkus: vi.fn() }
+}));
 vi.mock("@/framework/ui/confirm.js", () => ({
   promptPassword: vi.fn(),
   promptReason: vi.fn()
@@ -28,6 +34,8 @@ vi.mock("@/framework/ui/notify.js", () => ({
 }));
 
 import itemService from "@/services/item.js";
+import itemCatalogService from "@/services/itemCatalog.js";
+import itemImportService from "@/services/itemImport.js";
 import { promptPassword, promptReason } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import ItemsPage, { page } from "@/pages/items/ItemsPage.vue";
@@ -94,6 +102,8 @@ describe("pages/items/ItemsPage.vue", () => {
     setActivePinia(createPinia());
     document.body.innerHTML = "";
     vi.clearAllMocks();
+    itemCatalogService.categoryTree.mockResolvedValue([{ id: 4, name: "飲品" }]);
+    itemCatalogService.brandList.mockResolvedValue({ rows: [{ id: 7, name: "測試品牌" }], rowsNumber: 1 });
   });
 
   it("預設顯示 SKU 平鋪視圖，開機以分頁 fetch 載入", async () => {
@@ -194,6 +204,46 @@ describe("pages/items/ItemsPage.vue", () => {
 
     expect(router.currentRoute.value.query.page).toBe("2");
     expect(router.currentRoute.value.query.view).toBe("sku");
+  });
+
+  it("從分享網址還原 SKU 清單的每頁筆數與所有適用篩選，並按同樣條件匯出", async () => {
+    itemImportService.exportSkus.mockResolvedValue({ blob: new Blob(["SKU\nVITC-90"]) });
+    const { wrapper, router } = await mountItemsPage({
+      skuRowsNumber: 11,
+      initialRoute: "/items?view=sku&page=2&pageSize=10&q=VITC&status=active&categoryId=4&brandId=7&purchasable=true&sellable=false"
+    });
+    const filters = { status: "active", categoryId: 4, brandId: 7, purchasable: true, sellable: false };
+
+    expect(itemService.listSkus).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ...filters, filter: "VITC", page: 2, rowsPerPage: 10 })
+    );
+    expect(router.currentRoute.value.query).toMatchObject({
+      page: "2", pageSize: "10", categoryId: "4", brandId: "7", purchasable: "true", sellable: "false"
+    });
+    expect(wrapper.text()).toContain("測試品牌");
+    await wrapper.findAllComponents(QBtn).find((button) => button.props("label") === "匯出 CSV").trigger("click");
+    await flushPromises();
+    expect(itemImportService.exportSkus).toHaveBeenCalledWith({ ...filters, q: "VITC" });
+  });
+
+  it("商品視圖忽略 SKU 專用旗標，改分類會返回第一頁且保留每頁筆數", async () => {
+    const { wrapper, router } = await mountItemsPage({
+      itemRowsNumber: 25,
+      initialRoute: "/items?view=item&page=2&pageSize=10&brandId=7&sellable=false"
+    });
+    expect(itemService.listItems).toHaveBeenLastCalledWith(expect.objectContaining({ rowsPerPage: 10, brandId: 7, page: 2 }));
+    expect(itemService.listItems.mock.lastCall[0]).not.toHaveProperty("sellable");
+    expect(router.currentRoute.value.query).not.toHaveProperty("sellable");
+
+    const category = wrapper.findAllComponents(QSelect).find((field) => field.props("label") === "分類");
+    expect(category.props("options")).toContainEqual({ label: "飲品", value: 4 });
+    category.vm.$emit("update:modelValue", 4);
+    await flushPromises();
+
+    expect(itemService.listItems).toHaveBeenLastCalledWith(expect.objectContaining({
+      categoryId: 4, brandId: 7, page: 1, rowsPerPage: 10
+    }));
+    expect(router.currentRoute.value.query).toMatchObject({ categoryId: "4", page: "1", pageSize: "10" });
   });
 
   it("每個 Item row 有「查看詳情」連去 ItemDetailPage", async () => {

@@ -19,7 +19,7 @@ watch(() => [props.modelValue, props.disabled], () => { clear(); error.value = "
 onUnmounted(clear);
 </script>
 <template>
-  <q-dialog :model-value="modelValue" persistent @update:model-value="cancel" @hide="clear(); emit('hidden')" @show="nextTick(() => passwordInput?.focus())">
+  <q-dialog :model-value="modelValue" persistent aria-labelledby="inventory-confirm-title" @update:model-value="cancel" @hide="clear(); emit('hidden')" @show="nextTick(() => passwordInput?.focus())">
     <q-card class="high-risk-dialog">
       <q-card-section>
         <h2 id="inventory-confirm-title" class="text-h6 q-mt-none">{{ title }}</h2>

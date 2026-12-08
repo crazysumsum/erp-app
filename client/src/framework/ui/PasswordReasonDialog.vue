@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from "vue";
-import { useDialogPluginComponent } from "quasar";
+import { uid, useDialogPluginComponent } from "quasar";
+import { useDialogFocus } from "./useDialogFocus.js";
 
 /**
  * `promptPassword({ requireReason: true })` 背後嗰個對話框——高風險動作要
@@ -21,6 +22,9 @@ defineEmits([...useDialogPluginComponent.emits]);
 
 const { dialogRef, onDialogHide, onDialogOK, onDialogCancel } = useDialogPluginComponent();
 
+const { beforeShow, beforeHide, wrapTab } = useDialogFocus();
+// Each Dialog.create mounts a separate Vue app, whose useId sequence restarts.
+const titleId = `prompt-title-${uid()}`;
 const formRef = ref(null);
 const reason = ref("");
 const password = ref("");
@@ -39,10 +43,11 @@ async function submit() {
 </script>
 
 <template>
-  <q-dialog ref="dialogRef" persistent @hide="onDialogHide">
+  <q-dialog ref="dialogRef" :aria-labelledby="titleId" persistent
+    @before-show="beforeShow" @before-hide="beforeHide" @keydown.tab="wrapTab" @hide="onDialogHide">
     <q-card style="min-width: 360px">
       <q-card-section>
-        <h2 class="text-h6 q-ma-none">{{ title }}</h2>
+        <h2 :id="titleId" class="text-h6 q-ma-none">{{ title }}</h2>
       </q-card-section>
 
       <q-card-section v-if="message" class="q-pt-none">{{ message }}</q-card-section>

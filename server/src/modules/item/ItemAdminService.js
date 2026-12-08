@@ -17,6 +17,7 @@
  * 業務模組，不進 service container，依賴由呼叫端傳入——與 ItemCatalogService
  * 同一個理由。
  */
+import { isDeepStrictEqual } from "node:util";
 import {
   activationReasonRequired,
   attributeNotFound,
@@ -61,6 +62,15 @@ import { assertActorFresh } from "../authorization/directoryLookups.js";
 
 function isDuplicateEntry(error) {
   return (error?.cause?.code || error?.code) === "ER_DUP_ENTRY";
+}
+
+function auditBarcodeLabel(type, barcode, uomCode, isPrimary) {
+  return `${type}:${barcode}@${uomCode}${isPrimary ? "(主)" : ""}`;
+}
+
+function auditUomLabel(uomCode, factor, isBase, isDefaultPurchase, isDefaultSale) {
+  const uses = [isBase && "Base", isDefaultPurchase && "預設採購", isDefaultSale && "預設銷售"].filter(Boolean);
+  return `${uomCode}×${Number(factor)}${uses.length ? `(${uses.join("/")})` : ""}`;
 }
 
 /** `%`、`_`、`\` 是 LIKE 的萬用字元／跳脫字元，使用者輸入的字面值要先跳脫。
@@ -515,19 +525,21 @@ export class ItemAdminService {
       if (!discoveredSku) throw skuNotFound(id);
       const [discoveredUoms] = await connection.query("SELECT id, uom_id FROM item_sku_uoms WHERE sku_id = ? ORDER BY id", [id]);
       const uomIds = [...new Set([...discoveredUoms.map(row => Number(row.uom_id)), ...uoms.map(row => row.uomId)])].sort((a, b) => a - b);
+      const uomCodes = new Map();
       if (uomIds.length) {
         const [lockedUoms] = await connection.query(
-          `SELECT id FROM item_uoms WHERE id IN (${uomIds.map(() => "?").join(",")}) ORDER BY id FOR SHARE`, uomIds
+          `SELECT id, code FROM item_uoms WHERE id IN (${uomIds.map(() => "?").join(",")}) ORDER BY id FOR SHARE`, uomIds
         );
-        const found = new Set(lockedUoms.map(row => Number(row.id)));
-        for (const uomId of uomIds) if (!found.has(uomId)) throw uomNotFound(uomId);
+        for (const row of lockedUoms) uomCodes.set(Number(row.id), row.code);
+        for (const uomId of uomIds) if (!uomCodes.has(uomId)) throw uomNotFound(uomId);
       }
       await connection.query("SELECT id FROM items WHERE id = ? FOR SHARE", [discoveredSku.item_id]);
       const [[current]] = await connection.query("SELECT * FROM item_skus WHERE id = ? FOR UPDATE", [id]);
       if (!current) throw skuNotFound(id);
       if (Number(current.item_id) !== Number(discoveredSku.item_id)) throw versionConflict();
       const [currentUomRows] = await connection.query(
-        "SELECT id, uom_id, to_base_factor, is_base FROM item_sku_uoms WHERE sku_id = ? ORDER BY id FOR UPDATE", [id]
+        `SELECT id, uom_id, to_base_factor, is_base, is_default_purchase, is_default_sale
+           FROM item_sku_uoms WHERE sku_id = ? ORDER BY id FOR UPDATE`, [id]
       );
       const discoveredIds = new Map(discoveredUoms.map(row => [Number(row.id), Number(row.uom_id)]));
       if (currentUomRows.length !== discoveredIds.size || currentUomRows.some(row => discoveredIds.get(Number(row.id)) !== Number(row.uom_id))) {
@@ -541,9 +553,9 @@ export class ItemAdminService {
         }
       }
 
-      const [currentBarcodeRows] = await connection.query("SELECT id FROM item_sku_barcodes WHERE sku_id = ?", [
-        id
-      ]);
+      const [currentBarcodeRows] = await connection.query(
+        "SELECT id, sku_uom_id, barcode, barcode_type, is_primary FROM item_sku_barcodes WHERE sku_id = ?", [id]
+      );
       const currentBarcodeIds = new Set(currentBarcodeRows.map((row) => Number(row.id)));
       for (const row of barcodes) {
         if (row.id !== undefined && row.id !== null && !currentBarcodeIds.has(row.id)) {
@@ -699,6 +711,42 @@ export class ItemAdminService {
       if (trackingPolicy !== current.tracking_policy) {
         detail.trackingPolicy = { before: current.tracking_policy, after: trackingPolicy };
       }
+      const scalarChanges = {
+        purchasable: [Boolean(current.purchasable), Boolean(purchasable)],
+        sellable: [Boolean(current.sellable), Boolean(sellable)],
+        inventoryTracked: [Boolean(current.inventory_tracked), Boolean(inventoryTracked)],
+        shelfLifeDays: [current.shelf_life_days, shelfLifeDays ?? null],
+        minReceiptLifeDays: [current.min_receipt_life_days, minReceiptLifeDays ?? null],
+        minSaleLifeDays: [current.min_sale_life_days, minSaleLifeDays ?? null],
+        effectiveFrom: [current.effective_from === null ? null : Number(current.effective_from), effectiveFrom ?? null],
+        effectiveTo: [current.effective_to === null ? null : Number(current.effective_to), effectiveTo ?? null]
+      };
+      for (const [key, [before, after]] of Object.entries(scalarChanges)) {
+        if (before !== after) detail[key] = { before, after };
+      }
+
+      // Compare the visible values independently of row order or regenerated barcode IDs.
+      const mappingUomCodes = new Map(currentUomRows.map(row => [Number(row.id), uomCodes.get(Number(row.uom_id))]));
+      const beforeBarcodes = currentBarcodeRows.map(row => auditBarcodeLabel(
+        row.barcode_type, row.barcode, mappingUomCodes.get(Number(row.sku_uom_id)), row.is_primary
+      )).sort();
+      const afterBarcodes = barcodes.map(row => auditBarcodeLabel(
+        row.barcodeType, row.barcode, uomCodes.get(row.uomId), row.isPrimary
+      )).sort();
+      if (!isDeepStrictEqual(beforeBarcodes, afterBarcodes)) {
+        detail.barcodes = { before: beforeBarcodes, after: afterBarcodes };
+      }
+
+      const beforeUoms = currentUomRows.map(row => auditUomLabel(
+        uomCodes.get(Number(row.uom_id)), row.to_base_factor, row.is_base, row.is_default_purchase, row.is_default_sale
+      )).sort();
+      const afterUoms = uoms.map(row => auditUomLabel(
+        uomCodes.get(row.uomId), row.toBaseFactor, row.isBase, row.isDefaultPurchase, row.isDefaultSale
+      )).sort();
+      if (!isDeepStrictEqual(beforeUoms, afterUoms)) {
+        detail.uoms = { before: beforeUoms, after: afterUoms };
+      }
+
       if (String(current.suggested_price_amount ?? "") !== String(nextPrice ?? "")) {
         detail.suggestedRetailPrice = {
           before:

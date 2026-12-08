@@ -9,7 +9,8 @@ export const page = {
 </script>
 
 <script setup>
-import { computed, ref, watch } from "vue";
+import { exportFile } from "quasar";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -19,6 +20,8 @@ import { can } from "@/framework/authorization/can.js";
 import { promptPassword, promptReason } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import itemService from "@/services/item.js";
+import itemCatalogService from "@/services/itemCatalog.js";
+import itemImportService from "@/services/itemImport.js";
 import { useSessionStore } from "@/stores/session.js";
 
 const session = useSessionStore();
@@ -49,6 +52,11 @@ const STATUS_FILTER_OPTIONS = [
   { label: "已停產", value: "discontinued" },
   { label: "已封存", value: "archived" }
 ];
+const SKU_FLAG_OPTIONS = [
+  { label: "全部", value: null },
+  { label: "是", value: true },
+  { label: "否", value: false }
+];
 
 const VALID_VIEWS = new Set(["item", "sku"]);
 
@@ -60,63 +68,135 @@ const VALID_VIEWS = new Set(["item", "sku"]);
 const initialQuery = route.query;
 const view = ref(VALID_VIEWS.has(initialQuery.view) ? initialQuery.view : "sku");
 const searchText = ref(typeof initialQuery.q === "string" ? initialQuery.q : "");
-const statusFilter = ref(typeof initialQuery.status === "string" ? initialQuery.status : null);
+const statusFilter = ref(STATUS_FILTER_OPTIONS.some(({ value }) => value === initialQuery.status)
+  ? initialQuery.status : null);
+const categoryId = ref(parsePositiveId(initialQuery.categoryId));
+const brandId = ref(parsePositiveId(initialQuery.brandId));
+const purchasable = ref(view.value === "sku" ? parseFlag(initialQuery.purchasable) : null);
+const sellable = ref(view.value === "sku" ? parseFlag(initialQuery.sellable) : null);
+
+function parsePositiveId(value) {
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/u.test(value)) return null;
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : null;
+}
+
+function parseFlag(value) {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return null;
+}
 
 function parsedInitialPagination() {
-  const page = Number(initialQuery.page);
+  const requestedPageSize = parsePositiveId(initialQuery.pageSize);
   return {
-    page: Number.isInteger(page) && page > 0 ? page : 1,
-    rowsPerPage: appConfig.defaultPageSize,
+    page: parsePositiveId(initialQuery.page) ?? 1,
+    rowsPerPage: appConfig.pageSizeOptions.includes(requestedPageSize) ? requestedPageSize : appConfig.defaultPageSize,
     rowsNumber: 0,
     sortBy: typeof initialQuery.sortBy === "string" ? initialQuery.sortBy : null,
     descending: initialQuery.descending === "true"
   };
 }
-const initialPagination = parsedInitialPagination();
+const initialPagination = ref(parsedInitialPagination());
 
 const dataTableRef = ref(null);
+const tableKey = ref(0);
+let currentRequest = { ...initialPagination.value };
 
-// 淨係喺呢個 ref 反映「畫面而家實際顯示緊嘅參數」，等 URL 保持同步俾使用者
-// 重新整理／分享連結——真正嘅資料由 DataTable 嘅 fetch 負責攞，呢度唔重複
-// 一份 loading／rows 狀態。
-const currentRequest = ref({
-  page: initialPagination.page,
-  sortBy: initialPagination.sortBy,
-  descending: initialPagination.descending
-});
+const listFilters = computed(() => ({
+  status: statusFilter.value,
+  categoryId: categoryId.value,
+  brandId: brandId.value,
+  ...(view.value === "sku" ? { purchasable: purchasable.value, sellable: sellable.value } : {})
+}));
 
 function syncUrl() {
-  router.replace({
+  const filters = Object.fromEntries(
+    Object.entries(listFilters.value).filter(([, value]) => value !== null).map(([key, value]) => [key, String(value)])
+  );
+  void router.replace({
     query: {
       view: view.value,
-      page: currentRequest.value.page,
-      sortBy: currentRequest.value.sortBy || undefined,
-      descending: String(currentRequest.value.descending),
+      page: currentRequest.page,
+      pageSize: currentRequest.rowsPerPage,
+      sortBy: currentRequest.sortBy || undefined,
+      descending: String(currentRequest.descending),
       q: searchText.value || undefined,
-      status: statusFilter.value || undefined
+      ...filters
     }
   });
 }
 
-function fetchItems({ page, rowsPerPage, sortBy, descending, filter }) {
-  currentRequest.value = { page, sortBy, descending };
+function fetchList({ filter, ...pagination }) {
+  currentRequest = pagination;
   syncUrl();
-  return itemService.listItems({ page, rowsPerPage, sortBy, descending, filter, status: statusFilter.value });
+  const request = { ...pagination, filter, ...listFilters.value };
+  return view.value === "item" ? itemService.listItems(request) : itemService.listSkus(request);
 }
 
-function fetchSkus({ page, rowsPerPage, sortBy, descending, filter }) {
-  currentRequest.value = { page, sortBy, descending };
-  syncUrl();
-  return itemService.listSkus({ page, rowsPerPage, sortBy, descending, filter, status: statusFilter.value });
+function resetList(resetSort = false) {
+  initialPagination.value = {
+    ...currentRequest,
+    page: 1,
+    rowsNumber: 0,
+    ...(resetSort ? { sortBy: null, descending: false } : {})
+  };
+  selectedRows.value = [];
+  tableKey.value += 1;
 }
 
-// 撳 view toggle／改 statusFilter 都要令 DataTable 由第一頁重新攞——用
-// :key="view" 逼佢喺切換 view 嗰陣整個重新掛載（見下面 template），
-// statusFilter 就直接叫 reload()。搜尋本身由 q-input 嘅 debounce prop 處理，
-// 唔使呢度另外 debounce。
-watch(statusFilter, () => {
-  dataTableRef.value?.reload();
+const categoryOptions = ref([]);
+const brandOptions = ref([]);
+const loadingOptions = ref(false);
+const exportingSkus = ref(false);
+
+function categoryChoices(nodes, depth = 0) {
+  return nodes.flatMap((node) => [
+    { label: `${"　".repeat(depth)}${node.name}`, value: node.id },
+    ...categoryChoices(node.children ?? [], depth + 1)
+  ]);
+}
+
+async function loadBrandOptions() {
+  const rowsPerPage = 100;
+  const first = await itemCatalogService.brandList({ page: 1, rowsPerPage });
+  const brands = [...first.rows];
+  for (let page = 2; page <= Math.ceil(first.rowsNumber / rowsPerPage); page += 1) {
+    const next = await itemCatalogService.brandList({ page, rowsPerPage });
+    brands.push(...next.rows);
+  }
+  return brands.map(({ id, name }) => ({ label: name, value: id }));
+}
+
+onMounted(async () => {
+  loadingOptions.value = true;
+  try {
+    const [categories, brands] = await Promise.all([
+      itemCatalogService.categoryTree({ includeArchived: true }),
+      loadBrandOptions()
+    ]);
+    categoryOptions.value = categoryChoices(categories);
+    brandOptions.value = brands;
+  } catch (error) {
+    notifyError(error.message || "載入分類／品牌選項失敗");
+  } finally {
+    loadingOptions.value = false;
+  }
 });
+
+async function exportSkuList() {
+  exportingSkus.value = true;
+  try {
+    const { blob, fileName } = await itemImportService.exportSkus({ q: searchText.value, ...listFilters.value });
+    if (exportFile(fileName || "sku-export.csv", blob) !== true) {
+      notifyError("無法下載 CSV，請重試");
+    }
+  } catch (error) {
+    notifyError(error.message || "匯出失敗");
+  } finally {
+    exportingSkus.value = false;
+  }
+}
 
 // --- 批量狀態操作（Phase 3） -------------------------------------------------
 //
@@ -125,9 +205,7 @@ watch(statusFilter, () => {
 // 選取，避免帶住上一個 view 揀落嘅 row 送去後端。
 
 const selectedRows = ref([]);
-watch(view, () => {
-  selectedRows.value = [];
-});
+watch([view, searchText, listFilters], ([nextView], [previousView]) => resetList(nextView !== previousView));
 
 const BULK_ACTION_LABEL = { activate: "啟用", deactivate: "停用", discontinue: "停產", archive: "封存", restore: "恢復" };
 // 同伺服器端 `ItemAdminService.#applyBulkStatusTarget()` 用緊嗰組
@@ -335,11 +413,19 @@ function formatPrice(price) {
             { label: 'SKU', value: 'sku' }
           ]"
         />
+        <q-btn
+          v-if="canManage && view === 'sku'"
+          flat
+          label="匯出 CSV"
+          icon="download"
+          :loading="exportingSkus"
+          @click="exportSkuList"
+        />
         <q-btn v-if="canManage" color="primary" unelevated label="新增商品" icon="add" to="/items/new" />
       </template>
     </PageHeader>
 
-    <div class="q-px-md q-pb-md row q-gutter-sm items-center">
+    <div class="q-px-md q-pb-md row q-gutter-sm items-center" role="search" aria-label="商品與 SKU 篩選">
       <q-input
         v-model="searchText"
         dense
@@ -347,7 +433,6 @@ function formatPrice(price) {
         debounce="300"
         :placeholder="view === 'item' ? '搜尋商品名稱或其 SKU' : '搜尋 SKU 代碼、條碼或名稱'"
         style="width: 280px"
-        @update:model-value="dataTableRef?.reload()"
       >
         <template #prepend><q-icon name="search" /></template>
       </q-input>
@@ -361,6 +446,52 @@ function formatPrice(price) {
         style="width: 160px"
         label="狀態"
       />
+      <q-select
+        v-model="categoryId"
+        dense
+        outlined
+        clearable
+        emit-value
+        map-options
+        :options="categoryOptions"
+        :loading="loadingOptions"
+        style="width: 160px"
+        label="分類"
+      />
+      <q-select
+        v-model="brandId"
+        dense
+        outlined
+        clearable
+        emit-value
+        map-options
+        :options="brandOptions"
+        :loading="loadingOptions"
+        style="width: 160px"
+        label="品牌"
+      />
+      <q-select
+        v-if="view === 'sku'"
+        v-model="purchasable"
+        dense
+        outlined
+        emit-value
+        map-options
+        :options="SKU_FLAG_OPTIONS"
+        style="width: 136px"
+        label="可採購"
+      />
+      <q-select
+        v-if="view === 'sku'"
+        v-model="sellable"
+        dense
+        outlined
+        emit-value
+        map-options
+        :options="SKU_FLAG_OPTIONS"
+        style="width: 136px"
+        label="可銷售"
+      />
     </div>
 
     <div v-if="canManage && selectedRows.length > 0" class="q-px-md q-pb-md row items-center q-gutter-sm">
@@ -372,9 +503,9 @@ function formatPrice(price) {
     <div class="q-px-md q-pb-md">
       <DataTable
         v-if="view === 'item'"
-        :key="'item'"
+        :key="`item-${tableKey}`"
         ref="dataTableRef"
-        :fetch="fetchItems"
+        :fetch="fetchList"
         :columns="itemColumns"
         :filter="searchText"
         :initial-pagination="initialPagination"
@@ -406,9 +537,9 @@ function formatPrice(price) {
 
       <DataTable
         v-else
-        :key="'sku'"
+        :key="`sku-${tableKey}`"
         ref="dataTableRef"
-        :fetch="fetchSkus"
+        :fetch="fetchList"
         :columns="skuColumns"
         :filter="searchText"
         :initial-pagination="initialPagination"

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import FormPanel from "@/framework/ui/FormPanel.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
@@ -7,6 +7,7 @@ import InventoryHighRiskDialog from "./InventoryHighRiskDialog.vue";
 import StocktakeScopeForm from "./StocktakeScopeForm.vue";
 import StocktakeCounter from "./StocktakeCounter.vue";
 import StocktakeAddLine from "./StocktakeAddLine.vue";
+import { useInventoryDialogFocus } from "./useInventoryDialogFocus.js";
 import inventory from "@/services/inventory.js";
 import { createStocktakeTable, stocktakeError, validStocktakeText } from "./stocktakeIntent.js";
 const props = defineProps({ id: { type: Number, required: true }, readQuery: { type: Object, default: () => ({}) }, operate: Boolean, adjust: Boolean,
@@ -23,6 +24,8 @@ const filters = ref(initialFilters), queryText = ref(initialFilters.q ?? ""), qu
 const pendingProgress = ref(initialFilters.progress ?? "ALL"), pendingVariance = ref(initialFilters.variance ?? "ALL");
 let alive = true, generation = 0, lookupGeneration = 0, controller = new AbortController();
 let returnCountFocus = null;
+const countHeadingId = useId();
+const wrapCountTab = useInventoryDialogFocus(() => mode.value === "count");
 const current = () => alive && !!header.value;
 const lineTable = createStocktakeTable({ active: () => current() && !mode.value,
   initial: { page: props.readQuery.linePage ?? 1, rowsPerPage: 20 },
@@ -301,7 +304,8 @@ onMounted(reload); onUnmounted(() => { alive = false; clear(); });
           <template #body-cell-actions="cell"><q-td :props="cell"><q-btn v-if="operate && status === 'COUNTING'" :ref="button => focusCount(button, cell.row.id, lines?.key)" flat label="點算此行" :disable="!editable" :onClick="rowAction(cell.row, lines.key)" /></q-td></template>
         </DataTable>
       </div>
-      <q-dialog :model-value="['scope', 'count', 'add'].includes(mode)" persistent @update:model-value="closeEditor">
+      <q-dialog :model-value="['scope', 'count', 'add'].includes(mode)" persistent
+        :aria-labelledby="mode === 'count' ? countHeadingId : undefined" @keydown.tab="wrapCountTab" @update:model-value="closeEditor">
         <q-card class="stocktake-dialog">
           <section v-if="intentState.record" class="q-pa-md" aria-label="原操作復原">
             <p>原結果 {{ intentState.status }}；原輸入及版本保留，不自動重送。</p>
@@ -310,7 +314,7 @@ onMounted(reload); onUnmounted(() => { alive = false; clear(); });
             <q-btn v-if="intentState.status === 'REJECTED'" flat label="查詢並重新準備被拒意圖" :disable="intentState.busy" @click="reprepare" />
           </section>
           <StocktakeScopeForm v-if="mode === 'scope'" ref="editor" :detail="header" :submit="body => perform('update', body)" :disabled="blocked" @dirty="editorDirty = true" @close="closeEditor(true)" @saved="saved" />
-          <StocktakeCounter v-if="mode === 'count'" ref="editor" :line="row" :submit="body => perform('count', body)" :disabled="blocked" @dirty="editorDirty = true" @close="closeEditor(true)" @saved="saved" />
+          <StocktakeCounter v-if="mode === 'count'" ref="editor" :line="row" :heading-id="countHeadingId" :submit="body => perform('count', body)" :disabled="blocked" @dirty="editorDirty = true" @close="closeEditor(true)" @saved="saved" />
           <StocktakeAddLine v-if="mode === 'add'" ref="editor" :detail="header" :submit="add" :disabled="blocked" @dirty="editorDirty = true" @close="closeEditor(true)" @saved="saved" />
         </q-card>
       </q-dialog>
