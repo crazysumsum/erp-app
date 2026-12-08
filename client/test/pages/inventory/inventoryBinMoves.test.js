@@ -69,19 +69,24 @@ it("Bin Move form submits guarded rows, explains a Stocktake lock and reads back
   const movePath = "/api/v1/inventory/bin-moves";
   const lookupPath = "/api/v1/inventory/operations/by-source";
   const result = { status: "POSTED", operationId: 55, movementGroupId: groupId, lineCount: 2 };
+  let operationAvailable = true;
   httpClient.get.mockImplementation(async (path, { params } = {}) => {
     if (path === stockPath + "/7") return balance;
     if (path === stockPath && params.binId === 3) return { items: [], total: 0 };
     if (path === stockPath && params.binId === 4) return { items: [{ ...balance, balanceId: 8,
       bin: { binId: 4, code: "A-03" }, bucketFree: 0, onHand: 0, version: 4 }], total: 1 };
-    if (path === lookupPath) return { operationId: 55, resultId: groupId, resultType: "MOVEMENT_GROUP", resultSummary: result };
+    if (path === lookupPath) return operationAvailable
+      ? { operationId: 55, resultId: groupId, resultType: "MOVEMENT_GROUP", resultSummary: result } : null;
     throw new Error(`Unexpected API read ${path}`);
   });
   httpClient.post
     .mockRejectedValueOnce(new ApiError({ status: 409, code: "BIN_LOCKED_BY_STOCKTAKE",
       details: { stocktakeLock: { stocktakeNumber: "ST-342", binCode: "A-02", count: 1 } } }))
     .mockResolvedValueOnce(result)
-    .mockRejectedValueOnce(new ApiError({ code: "TIMEOUT" }));
+    .mockRejectedValueOnce(new ApiError({ code: "TIMEOUT" }))
+    .mockRejectedValueOnce(new ApiError({ code: "TIMEOUT" }))
+    .mockResolvedValueOnce(result)
+    .mockRejectedValueOnce(new ApiError({ status: 409, code: "CONCURRENT_OPERATION" }));
 
   const fill = async () => {
     await select(wrapper, "倉庫", { id: 1, code: "WH-A" });
@@ -119,7 +124,7 @@ it("Bin Move form submits guarded rows, explains a Stocktake lock and reads back
   await click("確認移動");
   const [, latest] = httpClient.post.mock.calls[2];
   const { documentId, eventId } = latest.body.source;
-  expect(JSON.parse(sessionStorage.getItem(storageKey))).toEqual({ documentId, eventId });
+  expect(JSON.parse(sessionStorage.getItem(storageKey))).toMatchObject({ documentId, eventId });
   wrapper.unmount();
   await openForm();
   expect(wrapper.find("form").exists()).toBe(false);
@@ -130,5 +135,33 @@ it("Bin Move form submits guarded rows, explains a Stocktake lock and reads back
   expect(httpClient.post).toHaveBeenCalledTimes(3);
   expect(wrapper.get('[role="status"]').text()).toContain("操作 #55");
   expect(wrapper.get('a[href^="/inventory/movements"]').attributes("href")).toContain(`sourceDocumentId=${documentId}`);
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+
+  operationAvailable = false;
+  await click("新增庫位移動");
+  await fill();
+  await review();
+  await click("確認移動");
+  const original = httpClient.post.mock.calls[3][1];
+  expect(button("以原識別重送")).toBeUndefined();
+  wrapper.unmount();
+  await openForm();
+  expect(button("以原識別重送")).toBeUndefined();
+  await click("查詢原操作結果");
+  expect(httpClient.post).toHaveBeenCalledTimes(4);
+  expect(button("以原識別重送")).toBeDefined();
+  await click("以原識別重送");
+  expect(httpClient.post).toHaveBeenCalledTimes(5);
+  expect(httpClient.post.mock.calls[4]).toEqual([movePath, { ...original, signal: expect.any(AbortSignal) }]);
+  expect(wrapper.get('[role="status"]').text()).toContain("操作 #55");
+  expect(sessionStorage.getItem(storageKey)).toBeNull();
+
+  await click("新增庫位移動");
+  await fill();
+  await review();
+  await click("確認移動");
+  expect(httpClient.post).toHaveBeenCalledTimes(6);
+  expect(wrapper.get('[role="alert"]').text()).toContain("其他操作");
+  expect(wrapper.find("form").exists()).toBe(true);
   expect(sessionStorage.getItem(storageKey)).toBeNull();
 });

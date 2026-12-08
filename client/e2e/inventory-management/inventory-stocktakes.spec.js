@@ -16,6 +16,7 @@ const enabled = process.env.INVENTORY_STOCKTAKE_UI_BROWSER_TESTS === "1";
 test.skip(!enabled, "Requires approved owned native MySQL/browser runtime");
 let app, db, origin, fixture, actor, interval, nextAt = 0, expectedFailures, failures, errors, expectedNetworkFailures, observedNetworkFailures;
 const ROOT = "/api/v1/inventory/stocktakes", observations = [];
+const BIN_MOVE_CASE = "Bin Move UAT-057/058 posts two rows with matching dimensions and explains a real Stocktake lock";
 const source = (parent) => ({ module: "INVENTORY", documentType: "STOCKTAKE", documentId: parent === undefined ? randomUUID() : String(parent), lineId: "", eventId: randomUUID() });
 async function pace() { const at = Math.max(nextAt, performance.now()); nextAt = at + interval; if (at > performance.now()) await setTimeout(at - performance.now()); }
 async function makeActor(permissions = ["inventory.view", "inventory.operation", "inventory.adjust"]) {
@@ -51,7 +52,12 @@ function observe(page) {
   page.on("response", response => { if (response.url().startsWith(origin) && response.status() >= 400) failures.push({ path: new URL(response.url()).pathname, status: response.status() }); });
   page.on("requestfailed", request => { if (request.url().startsWith(origin) && !request.failure()?.errorText.includes("ERR_ABORTED")) observedNetworkFailures.push({ path: new URL(request.url()).pathname, errorText: request.failure()?.errorText }); });
 }
-test.beforeEach(async ({ page }) => { await startOwnedApplication(); expectedFailures = []; failures = []; errors = []; expectedNetworkFailures = new Set(); observedNetworkFailures = []; actor = await makeActor(); fixture = await seed(); observe(page); await page.route(`${origin}/api/**`, async route => { await pace(); await route.continue(); }); });
+test.beforeEach(async ({ page }, testInfo) => {
+  await startOwnedApplication(); expectedFailures = []; failures = []; errors = []; expectedNetworkFailures = new Set(); observedNetworkFailures = [];
+  actor = await makeActor(testInfo.title === BIN_MOVE_CASE ? ["inventory.view", "inventory.operation"] : undefined);
+  fixture = await seed(); observe(page);
+  await page.route(`${origin}/api/**`, async route => { await pace(); await route.continue(); });
+});
 test.afterEach(async () => {
   try {
   expect(failures).toEqual(expectedFailures);
@@ -156,12 +162,11 @@ async function loginExisting(page, who) {
   await page.getByRole("button", { name: "登入", exact: true }).click(); await expect(page).toHaveURL(new URL("/", process.env.INVENTORY_STOCKTAKE_CLIENT_ORIGIN).href);
 }
 
-test("Bin Move UAT-057/058 posts two rows with matching dimensions and explains a real Stocktake lock", async ({ page }) => {
+test(BIN_MOVE_CASE, async ({ page }) => {
   const now = Date.now();
   const [bin] = await db.execute("INSERT INTO inventory_bins (warehouse_id,bin_code,normalized_code,created_at,updated_at) VALUES (?,'EXISTING','existing',?,?)", [fixture.warehouseId, now, now]);
   await db.execute("INSERT INTO inventory_stock_balances (warehouse_id,bin_id,sku_id,stock_status,on_hand_quantity,fifo_anchor_date,version,created_at,updated_at) VALUES (?,?,?,'AVAILABLE',0,NULL,4,?,?)", [fixture.warehouseId, bin.insertId, fixture.skuId, now, now]);
-  const operator = await makeActor(["inventory.view", "inventory.operation"]);
-  await login(page, operator);
+  await login(page);
   await page.goto("/inventory/bin-moves");
   await expect(page.getByRole("heading", { name: "庫位移動", exact: true })).toBeVisible();
   const choose = async (scope, name, search, option) => {
@@ -198,7 +203,7 @@ test("Bin Move UAT-057/058 posts two rows with matching dimensions and explains 
   const [unchanged] = await db.query("SELECT bin_id,on_hand_quantity FROM inventory_stock_balances WHERE warehouse_id=? ORDER BY bin_id", [fixture.warehouseId]);
   expect(unchanged.map(row => [row.bin_id, row.on_hand_quantity])).toEqual([[fixture.bins[0], 5], [bin.insertId, 0]]);
 
-  await success(page, "cancelStocktake", started.id, { ...terminal({ header: started }), password: operator.password });
+  await success(page, "cancelStocktake", started.id, terminal({ header: started }));
   await page.getByRole("button", { name: "核對明細" }).click();
   const response = page.waitForResponse(reply => new URL(reply.url()).pathname === apiPath && reply.status() === 200);
   await page.getByRole("button", { name: "確認移動" }).click();

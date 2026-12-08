@@ -24,11 +24,13 @@ const actor = computed(() => session.user?.id);
 const allowed = computed(() => Boolean(actor.value) && can(session, page.requires));
 const warehouse = ref(null), lines = ref([]), reason = ref("");
 const preview = ref(null), receipt = ref(null), pending = ref(null);
-const error = ref(""), storageError = ref(false), busy = ref(false);
+const error = ref(""), storageError = ref(false), busy = ref(false), retryAvailable = ref(false);
 const feedback = ref(null), confirmation = ref(null);
 let nextLine = 0, request;
 
 const positive = value => Number.isSafeInteger(value) && value > 0;
+const validVersion = value => positive(value) && value <= 4_294_967_295;
+const validReason = value => typeof value === "string" && !/\p{Cc}/u.test(value) && new TextEncoder().encode(value).length <= 500;
 const storageKey = id => `inventory-bin-move:v1:${id}`;
 const uuid = value => typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
@@ -52,14 +54,17 @@ watch([actor, allowed], () => {
   busy.value = false;
   reset();
   pending.value = null;
+  retryAvailable.value = false;
   storageError.value = false;
   if (!allowed.value) return;
   try {
     const saved = sessionStorage.getItem(storageKey(actor.value));
     if (!saved) return;
-    const { documentId, eventId } = JSON.parse(saved);
-    if (!uuid(documentId) || !uuid(eventId)) throw new Error("Invalid source reference");
-    pending.value = makeSource(documentId, eventId);
+    const { documentId, eventId, body } = JSON.parse(saved);
+    if (!uuid(documentId) || !uuid(eventId) || (body !== undefined && !validStoredBody(body))) {
+      throw new Error("Invalid source reference");
+    }
+    pending.value = { source: makeSource(documentId, eventId), body };
   } catch {
     storageError.value = true;
     error.value = "無法讀取原操作識別，請聯絡管理員核對。";
@@ -70,14 +75,23 @@ onBeforeUnmount(() => request?.abort());
 function makeSource(documentId, eventId) {
   return { module: "INVENTORY", documentType: "BIN_MOVE", documentId, lineId: "", eventId };
 }
-function saveReference(source) {
-  sessionStorage.setItem(storageKey(actor.value), JSON.stringify({ documentId: source.documentId, eventId: source.eventId }));
-  pending.value = source;
+function validStoredBody(body) {
+  return body && positive(body.warehouseId) && Array.isArray(body.lines) && body.lines.length >= 1 && body.lines.length <= 100 &&
+    Object.keys(body).every(key => ["warehouseId", "reason", "lines"].includes(key)) &&
+    (!Object.hasOwn(body, "reason") || validReason(body.reason)) &&
+    body.lines.every(line => line && Object.keys(line).length === 5 && positive(line.sourceBalanceId) &&
+      positive(line.destinationBinId) && positive(line.quantity) && validVersion(line.expectedSourceVersion) &&
+      (line.expectedDestinationVersion === null || validVersion(line.expectedDestinationVersion)));
+}
+function saveReference(source, body) {
+  sessionStorage.setItem(storageKey(actor.value), JSON.stringify({ documentId: source.documentId, eventId: source.eventId, body }));
+  pending.value = { source, body };
 }
 function clearReference() {
   try {
     sessionStorage.removeItem(storageKey(actor.value));
     pending.value = null;
+    retryAvailable.value = false;
   } catch {
     storageError.value = true;
     showError("結果已收到，但無法清除本頁的操作識別。請聯絡管理員核對。");
@@ -148,7 +162,7 @@ async function destinationVersion(from, binId, signal) {
 function validateDraft() {
   if (!warehouse.value) throw new Error("請選擇倉庫。");
   const cleanReason = reason.value.trim();
-  if (/\p{Cc}/u.test(cleanReason) || new TextEncoder().encode(cleanReason).length > 500) {
+  if (!validReason(cleanReason)) {
     throw new Error("原因最多 500 bytes，請移除換行或控制字元。");
   }
   const totals = new Map();
@@ -206,43 +220,61 @@ const rejectedCodes = new Set([
   "BIN_LOCKED_BY_STOCKTAKE", "VERSION_CONFLICT", "INSUFFICIENT_STOCK", "BIN_WAREHOUSE_MISMATCH",
   "WAREHOUSE_INVALID", "BIN_INVALID", "INVENTORY_RESOURCE_NOT_FOUND", "INVENTORY_INPUT_INVALID",
   "INVENTORY_QUANTITY_INVALID", "LOT_DATA_CONFLICT", "SKU_NOT_INVENTORY_TRACKED", "SERIAL_TRACKING_UNSUPPORTED",
-  "PERMISSION_STALE"
+  "PERMISSION_STALE", "CONCURRENT_OPERATION"
 ]);
 
+async function postPending(signal, current, rows) {
+  const { source, body } = pending.value;
+  retryAvailable.value = false;
+  const result = await inventory.postBinMove({ source, idempotencyKey: source.eventId, ...body }, { signal });
+  if (!current()) return;
+  if (!validReceipt(result) || result.lineCount !== body.lines.length) throw new Error("Unconfirmed receipt");
+  receipt.value = { result, source, rows };
+  preview.value = null;
+  clearReference();
+}
+function showPostError(cause) {
+  preview.value = null;
+  if (!pending.value) {
+    showError("無法保存操作識別，未送出庫位移動。");
+  } else if (cause?.name === "ApiError" && cause.status >= 400 && cause.status < 500 && rejectedCodes.has(cause.code)) {
+    const detail = stocktakeBinLockMessage(cause, cause) ?? knownError(cause) ?? "庫位移動已拒絕，請重新核對。";
+    showError(detail);
+    clearReference();
+  } else {
+    showError("庫位移動結果待確認。請查詢原操作結果。");
+  }
+}
 function confirmMove() {
   if (!preview.value || pending.value || storageError.value) return;
   return run(async (signal, current) => {
     const prepared = preview.value;
     const source = makeSource(crypto.randomUUID(), crypto.randomUUID());
-    saveReference(source);
-    const result = await inventory.postBinMove({ source, idempotencyKey: source.eventId, warehouseId: prepared.warehouseId,
-      ...(prepared.reason ? { reason: prepared.reason } : {}), lines: prepared.rows.map(row => row.input) }, { signal });
-    if (!current()) return;
-    if (!validReceipt(result) || result.lineCount !== prepared.rows.length) throw new Error("Unconfirmed receipt");
-    receipt.value = { result, source, rows: prepared.rows };
-    preview.value = null;
-    clearReference();
-  }, cause => {
-    preview.value = null;
-    if (!pending.value) {
-      showError("無法保存操作識別，未送出庫位移動。");
-    } else if (cause?.name === "ApiError" && cause.status >= 400 && cause.status < 500 && rejectedCodes.has(cause.code)) {
-      const detail = stocktakeBinLockMessage(cause, cause) ?? knownError(cause) ?? "庫位移動已拒絕，請重新核對。";
-      showError(detail);
-      clearReference();
-    } else {
-      showError("庫位移動結果待確認。請查詢原操作結果。");
-    }
-  });
+    saveReference(source, { warehouseId: prepared.warehouseId, ...(prepared.reason ? { reason: prepared.reason } : {}),
+      lines: prepared.rows.map(row => row.input) });
+    await postPending(signal, current, prepared.rows);
+  }, showPostError);
+}
+function retryOriginal() {
+  if (!retryAvailable.value || !pending.value?.body || storageError.value) return;
+  return run((signal, current) => postPending(signal, current, []), showPostError);
 }
 function queryOriginal() {
+  if (!pending.value) return;
   return run(async (signal, current) => {
-    const source = pending.value;
+    const { source, body } = pending.value;
+    retryAvailable.value = false;
     const operation = await inventory.findOperationBySource(source, { signal });
     if (!current()) return;
+    if (operation === null && body) {
+      retryAvailable.value = true;
+      showError("目前查不到原操作，可用原識別重送同一批明細。");
+      return;
+    }
     const result = operation?.resultSummary;
     if (operation?.resultType !== "MOVEMENT_GROUP" || !validReceipt(result) ||
-        result.operationId !== operation.operationId || result.movementGroupId !== operation.resultId) {
+        (body && result.lineCount !== body.lines.length) || result.operationId !== operation.operationId ||
+        result.movementGroupId !== operation.resultId) {
       showError("目前無法確認原操作結果。請稍後再查詢，或提供操作識別給管理員。");
       return;
     }
@@ -276,8 +308,11 @@ const movementLink = source => ({ name: "inventory-movements", query: {
         <div class="q-mt-md"><q-btn v-if="!storageError" outline color="primary" label="新增庫位移動" @click="reset" /></div>
       </section>
       <section v-else-if="pending">
-        <p>操作識別：{{ pending.documentId }} / {{ pending.eventId }}</p>
-        <q-btn outline color="primary" label="查詢原操作結果" :disable="busy || storageError" @click="queryOriginal" />
+        <p>操作識別：{{ pending.source.documentId }} / {{ pending.source.eventId }}</p>
+        <div class="q-gutter-sm">
+          <q-btn outline color="primary" label="查詢原操作結果" :disable="busy || storageError" @click="queryOriginal" />
+          <q-btn v-if="retryAvailable" color="primary" label="以原識別重送" :disable="busy || storageError" @click="retryOriginal" />
+        </div>
       </section>
       <section v-else-if="preview">
         <h2 ref="confirmation" tabindex="-1" class="text-subtitle1">確認整批庫位移動</h2>
