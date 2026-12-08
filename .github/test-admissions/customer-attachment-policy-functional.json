@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam extended the functional per-case admission suspension to go-live (AGENTS.md, cc7ca3dc and e42addf9). TL decisions 5f679b18 and 8d79bf59 define this F-13 scope and the affected functional cases; ordinary CI, administrator registration and non-author review apply.",
-  "purpose": "Verify complete attachment management permission groups and preserve database permission freshness checks.",
-  "data": "Two small registry unit cases, the existing TC-055/056 route metadata assertions, and two HTTP cases with synthetic actors and two Customer records in existing MySQL. The HTTP cases use seven requests and a small synthetic file, with isolated temporary roots.",
-  "concurrency": "One request at a time within each case, using existing functional runner settings.",
-  "repetitions": "Each case runs once per existing server functional suite execution.",
-  "thresholds": "Either complete group passes route authorization. Incomplete groups receive HTTP 403 before multipart handling and leave neither files nor operations. Withdrawn database permissions retain PERMISSION_STALE. Original step-up and upload controls, existing cases and coverage floors are preserved.",
+  "decision": "Sam extended the functional per-case admission suspension to go-live (AGENTS.md, cc7ca3dc and e42addf9). TL decisions 5f679b18 and 8d79bf59 define this F-13 scope and the affected functional cases; ordinary CI, administrator registration and non-author review apply. TL 066ad21f approved the attachment audit scope. PM 5ba00b13 approved its seven functional scenarios, and PM aea4d05a plus a6f6b1c4 approved the five approval scenarios under Sam's delegated functional test authority.",
+  "purpose": "Verify complete attachment management permission groups and preserve database permission freshness checks. Verify Customer attachment audit responses and Customer approval role boundaries.",
+  "data": "Two small registry unit cases, the existing TC-055/056 route metadata assertions, and two HTTP cases with synthetic actors and two Customer records in existing MySQL. The HTTP cases use seven requests and a small synthetic file, with isolated temporary roots. Attachment read cases use one synthetic customer, two attachment types, at most two actors and a payload smaller than one kilobyte. Approval cases use a small in-memory directory and one request or draft.",
+  "concurrency": "One request at a time within each case, using existing functional runner settings. Existing server worker configuration; cases execute sequentially.",
+  "repetitions": "Each case runs once per existing server functional suite execution. One execution per registration under the existing server functional runner.",
+  "thresholds": "Either complete group passes route authorization. Incomplete groups receive HTTP 403 before multipart handling and leave neither files nor operations. Withdrawn database permissions retain PERMISSION_STALE. Original step-up and upload controls, existing cases and coverage floors are preserved. Keep successful response audit correlation, preserve non-success responses and existing general attachment behavior, and enforce approval assignment and permissions without state changes on denial.",
   "trigger": "Existing server functional discovery on ordinary PR and main runs.",
-  "cost": "Expected a few seconds for two small app fixtures in an existing shard, with no new job or capacity workload.",
+  "cost": "Expected a few seconds for two small app fixtures in an existing shard, with no new job or capacity workload. The additional fixture-only scenarios are estimated to add 1–5 seconds in CI; no extra job.",
   "files": [
     {
       "path": "server/test/authorizationPolicyRegistry.test.js",
@@ -25,7 +25,7 @@
     {
       "path": "server/test/customerAttachmentHandlerContracts.test.js",
       "mode": "100644",
-      "blob": "d9409ef067e0022bc4bbdf38a75dbb20f013ddc1",
+      "blob": "6998e4a3eecf9ab2e233f3ebee601c95cab709e1",
       "kind": "functional",
       "cases": [
         "TC-055/056 Customer attachment routes declare strict auth, upload and download contracts",
@@ -40,6 +40,46 @@
       "cases": [
         "Customer attachment upload denies stale database permissions after route access",
         "Customer attachment upload rejects incomplete permission groups before processing the body"
+      ]
+    },
+    {
+      "path": "server/src/handlers/customers/customerAttachmentHandlers.js",
+      "mode": "100644",
+      "blob": "b9c22890b5259bcb283104bf12d0179e7956bd7d",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/customer/CustomerAttachmentService.js",
+      "mode": "100644",
+      "blob": "703779d50479ba9af610823eb74bd35d964d384f",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/customerAttachmentService.test.js",
+      "mode": "100644",
+      "blob": "4f32a4eda4d7d807b9352de1b54df8d40a698281",
+      "kind": "functional",
+      "cases": [
+        "Customer attachment read commits its audit before opening general content",
+        "Customer attachment download records the response and correlates its authorization",
+        "Customer attachment preview records the response and correlates its authorization",
+        "Customer attachment partial download keeps its headers and records one response",
+        "Customer attachment records the expired session as failed without a successful response",
+        "Customer attachment records a range rejection without a successful response",
+        "Customer attachment does not return a file when its response audit cannot be written"
+      ]
+    },
+    {
+      "path": "server/test/customerApprovalService.test.js",
+      "mode": "100644",
+      "blob": "962265d2f14fb724826a87bb438cdd66e92b1a7a",
+      "kind": "functional",
+      "cases": [
+        "Customer approval decision rejects the original requester even when assigned",
+        "Customer approval submission rejects a disabled directory user",
+        "Customer approval detail is readable by a non-assigned approval holder",
+        "Customer approval detail requires approval permission",
+        "Customer approval decisions by a non-assigned approver leave state unchanged"
       ]
     }
   ]

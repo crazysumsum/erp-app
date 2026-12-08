@@ -7,6 +7,10 @@ import {
   CustomerAttachmentService
 } from "../src/modules/customer/CustomerAttachmentService.js";
 
+import { CustomerAuditLogService } from "../src/modules/customer/CustomerAuditLogService.js";
+import { CustomerAttachmentAccessToken } from "../src/modules/customer/CustomerAttachmentAccessToken.js";
+import { DownloadCustomerAttachmentHandler, PreviewCustomerAttachmentHandler } from "../src/handlers/customers/customerAttachmentHandlers.js";
+
 const PDF = Buffer.from("%PDF-1.7\nattachment\n%%EOF\n");
 const metadata = {
   storedName: "a".repeat(64), mimeType: "application/pdf", extension: "pdf", sizeBytes: PDF.length,
@@ -346,24 +350,139 @@ test("Customer attachment read commits its audit before opening general content"
   assert.deepEqual(events, ["begin", "audit", "commit", "read"]);
 });
 
-test("Sensitive attachment sessions are audited once and bound before file reads", async () => {
-  const events = [];
-  const row = { id: 9, customer_id: 7, operation_id: randomUUID(), stored_name: "a".repeat(64), display_name: "Proof", document_type: "bank_proof", sensitivity: "bank_sensitive", original_filename: "proof.pdf", mime_type: "application/pdf", extension: "pdf", size_bytes: PDF.length, sha256: Buffer.alloc(32), storage_class: "bank_sensitive_private", scan_status: "clean", status: "active", sort_order: 0, notes: "", version: 1, updated_at: 1 };
-  const connection = { async query() { return [[row]]; } };
-  const accessTokens = {
-    issue(claims) { events.push("issue"); return { token: "signed", expiresAt: 2, claims }; },
-    verify(token, expected) { events.push("verify"); assert.equal(token, "signed"); assert.equal(expected.attachmentId, 9); }
+function attachmentReadHarness({ rejectServed = false } = {}) {
+  const audits = [];
+  const row = {
+    id: 9, customer_id: 7, operation_id: randomUUID(), stored_name: "a".repeat(64), display_name: "Proof",
+    document_type: "bank_proof", sensitivity: "bank_sensitive", original_filename: "proof.pdf",
+    mime_type: "application/pdf", extension: "pdf", size_bytes: PDF.length, sha256: Buffer.alloc(32),
+    storage_class: "bank_sensitive_private", scan_status: "clean", status: "active", sort_order: 0,
+    notes: "", version: 1, updated_at: 1
   };
-  const service = new CustomerAttachmentService({
-    database: { async withTransaction(work) { events.push("begin"); const value = await work(connection); events.push("commit"); return value; } },
-    time: { nowMs: () => 1 }, accessTokens,
-    authorize: async () => ({ username: "bank", permissions: ["customer.view", "customer.bank.view"] }),
-    audit: { async record() { events.push("audit"); } }, storage: { async read() { events.push("read"); return PDF; } }
+  let clock = 1;
+  const time = { nowMs: () => clock };
+  const accessTokens = new CustomerAttachmentAccessToken({
+    encryption: { activeKeyId: "test", keyRing: { test: Buffer.alloc(32, 1).toString("base64") } }, time
   });
+  const connection = {
+    async query(sql) {
+      if (String(sql).includes("FROM customers")) return [[{ id: 7 }]];
+      return [[row]];
+    },
+    async execute(sql, fields) {
+      assert.match(sql, /INSERT INTO customer_audit_logs/u);
+      const [, actorId, actorUsername, action, , , , , , serialized, requestId] = fields;
+      const detail = JSON.parse(serialized);
+      if (rejectServed && detail.after.status === "served") throw new Error("audit write rejected");
+      audits.push({ actorId, actorUsername, action, detail, requestId });
+    }
+  };
+  const attachments = new CustomerAttachmentService({
+    database: { withTransaction: (work) => work(connection) }, time, accessTokens,
+    authorize: async () => ({ username: "bank", permissions: ["customer.view", "customer.bank.view"] }),
+    storage: { async read() { return PDF; } },
+    audit: new CustomerAuditLogService()
+  });
+  async function authorize(mode) {
+    return attachments.issueDownloadSession({
+      ...input(), attachmentId: 9, mode, requestId: "authorize-read"
+    });
+  }
+  function read(mode, token, { range } = {}) {
+    const Handler = mode === "preview" ? PreviewCustomerAttachmentHandler : DownloadCustomerAttachmentHandler;
+    const handler = Object.create(Handler.prototype);
+    handler.attachments = attachments;
+    handler.handlerName = Handler.handlerName;
+    const headers = new Map();
+    const request = {
+      auth: { claims: { sub: "1", roles: [], permissions: ["customer.view", "customer.bank.view"] } },
+      input: { params: { id: "7", attachmentId: "9" } }, requestId: "read-attachment", ip: "127.0.0.1",
+      get(name) { return name === "range" ? range : name === "x-customer-attachment-session" ? token : undefined; }
+    };
+    const response = { setHeader(name, value) { headers.set(name.toLowerCase(), value); } };
+    return { handler, request, execute: () => handler.execute(request, response), headers };
+  }
+  return { authorize, read, audits, accessTokens, setClock: (value) => { clock = value; } };
+}
 
-  await service.issueDownloadSession({ ...input(), attachmentId: 9, mode: "preview" });
-  await service.read({ ...input(), attachmentId: 9, mode: "preview", sessionToken: "signed" });
-  assert.deepEqual(events, ["begin", "audit", "issue", "commit", "begin", "verify", "commit", "read"]);
+test("Customer attachment download records the response and correlates its authorization", async () => {
+  const { authorize, read, audits } = attachmentReadHarness();
+  const session = await authorize("download");
+  const result = await read("download", session.token).execute();
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(result.buffer, PDF);
+  assert.deepEqual(audits.map(({ requestId, action, detail }) => [requestId, action, detail.after.status]), [
+    ["authorize-read", "attachment.download", "authorized"],
+    ["read-attachment", "attachment.download", "served"]
+  ]);
+  assert.equal(audits[1].actorId, 1);
+  assert.equal(audits[1].actorUsername, "bank");
+  assert.deepEqual(audits[1].detail.after, {
+    sensitivity: "bank_sensitive", status: "served", mode: "download", authorizationRequestId: "authorize-read"
+  });
+});
+
+test("Customer attachment preview records the response and correlates its authorization", async () => {
+  const { authorize, read, audits } = attachmentReadHarness();
+  const session = await authorize("preview");
+  const result = await read("preview", session.token).execute();
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(result.buffer, PDF);
+  assert.equal(audits.length, 2);
+  assert.equal(audits[1].action, "attachment.view");
+  assert.equal(audits[1].requestId, "read-attachment");
+  assert.equal(audits[1].actorUsername, "bank");
+  assert.deepEqual(audits[1].detail.after, {
+    sensitivity: "bank_sensitive", status: "served", mode: "preview", authorizationRequestId: "authorize-read"
+  });
+});
+
+test("Customer attachment partial download keeps its headers and records one response", async () => {
+  const { read, audits, accessTokens } = attachmentReadHarness();
+  const session = accessTokens.issue({ purpose: "download", mode: "download", actorId: 1, customerId: 7, attachmentId: 9 });
+  const response = read("download", session.token, { range: "bytes=2-5" });
+  const result = await response.execute();
+  assert.equal(result.statusCode, 206);
+  assert.deepEqual(result.buffer, PDF.subarray(2, 6));
+  assert.equal(response.headers.get("content-range"), `bytes 2-5/${PDF.length}`);
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].detail.after.status, "served");
+  assert.equal(audits[0].detail.after.authorizationRequestId, null);
+});
+
+async function verifyFailure(response, status) {
+  let failure;
+  await assert.rejects(response.execute, (error) => {
+    failure = error;
+    return error.statusCode === status;
+  });
+  await response.handler.auditFailure(response.request, failure);
+}
+
+test("Customer attachment records the expired session as failed without a successful response", async () => {
+  const { authorize, read, audits, setClock } = attachmentReadHarness();
+  const session = await authorize("download");
+  setClock(session.expiresAt + 1);
+  const response = read("download", session.token);
+  await verifyFailure(response, 403);
+  assert.deepEqual(audits.filter(({ requestId }) => requestId === "read-attachment").map(({ detail }) => detail.after.status), ["failed"]);
+});
+
+test("Customer attachment records a range rejection without a successful response", async () => {
+  const { authorize, read, audits } = attachmentReadHarness();
+  const session = await authorize("download");
+  const response = read("download", session.token, { range: "bytes=0-999" });
+  await verifyFailure(response, 416);
+  assert.deepEqual(audits.filter(({ requestId }) => requestId === "read-attachment").map(({ detail }) => detail.after.status), ["failed"]);
+});
+
+test("Customer attachment does not return a file when its response audit cannot be written", async () => {
+  const { authorize, read, audits } = attachmentReadHarness({ rejectServed: true });
+  const session = await authorize("download");
+  const response = read("download", session.token);
+  await assert.rejects(response.execute, /audit write rejected/u);
+  assert.equal(audits.some(({ detail }) => detail.after.status === "served"), false);
+  assert.equal(response.headers.size, 0);
 });
 
 test("Customer attachment delete marks and audits before deleting bytes, then removes metadata", async () => {

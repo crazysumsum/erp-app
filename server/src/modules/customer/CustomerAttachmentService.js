@@ -361,20 +361,27 @@ export class CustomerAttachmentService {
         targetId: Number(row.id), customerId: Number(input.customerId), targetLabel: "", reason,
         detail: { after: { sensitivity: row.sensitivity, status: "authorized" } }, requestId: input.requestId, ip: input.ip
       });
-      return this.accessTokens.issue({ purpose: "download", mode, actorId: Number(input.actorId), customerId: Number(input.customerId), attachmentId: Number(row.id) });
+      return this.accessTokens.issue({
+        purpose: "download", mode, actorId: Number(input.actorId), customerId: Number(input.customerId),
+        attachmentId: Number(row.id), authorizationRequestId: input.requestId ?? null
+      });
     });
   }
 
   async read(input) {
     const mode = input.mode === "preview" ? "preview" : "download";
-    const row = await this.database.withTransaction(async (connection) => {
+    const { row, actorUsername, authorizationRequestId } = await this.database.withTransaction(async (connection) => {
       const actor = await this.authorize(connection, input);
       const found = await this.#row(connection, input);
+      let authorizationRequestId = null;
       if (!["active", "inactive"].includes(found.status)) throw customerAttachmentError("CUSTOMER_ATTACHMENT_NOT_FOUND", 404, "找不到指定的附件");
       this.#assertView(actor, found.sensitivity);
       if (found.sensitivity === "bank_sensitive") {
         if (!this.accessTokens) throw customerAttachmentError("CUSTOMER_ATTACHMENT_SESSION_INVALID", 503, "敏感附件功能目前無法使用");
-        this.accessTokens.verify(input.sessionToken, { purpose: "download", mode, actorId: Number(input.actorId), customerId: Number(input.customerId), attachmentId: Number(found.id) });
+        const session = this.accessTokens.verify(input.sessionToken, {
+          purpose: "download", mode, actorId: Number(input.actorId), customerId: Number(input.customerId), attachmentId: Number(found.id)
+        });
+        authorizationRequestId = session.authorizationRequestId ?? null;
       } else {
         await this.audit.record(connection, {
           occurredAt: this.time.nowMs(), actorUserId: input.actorId, actorUsername: actor.username,
@@ -383,15 +390,41 @@ export class CustomerAttachmentService {
           detail: { after: { sensitivity: found.sensitivity, status: "authorized" } }, requestId: input.requestId, ip: input.ip
         });
       }
-      return found;
+      return { row: found, actorUsername: actor.username, authorizationRequestId };
     });
     if (mode === "preview" && !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(row.mime_type)) {
       throw customerAttachmentError("CUSTOMER_ATTACHMENT_PREVIEW_UNSUPPORTED", 415, "此附件格式不支援預覽");
     }
-    return { attachment: projection(row), content: await this.storage.read({
+    const content = await this.storage.read({
       operationId: row.operation_id, customerId: row.customer_id, storedName: row.stored_name,
       sensitivity: row.sensitivity, sizeBytes: row.size_bytes, sha256: row.sha256
-    }) };
+    });
+
+    const result = { attachment: projection(row), content, statusCode: 200 };
+    const range = String(input.range || "");
+    if (range) {
+      const match = /^bytes=(\d+)-(\d*)$/u.exec(range);
+      const start = Number(match?.[1]); const end = match?.[2] ? Number(match[2]) : content.length - 1;
+      if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || end >= content.length) {
+        throw customerAttachmentError("CUSTOMER_ATTACHMENT_RANGE_INVALID", 416, "附件範圍無效");
+      }
+      result.contentRange = `bytes ${start}-${end}/${content.length}`;
+      result.content = content.subarray(start, end + 1);
+      result.statusCode = 206;
+    }
+
+    if (row.sensitivity === "bank_sensitive") {
+      // "served" records a prepared response, not receipt by the client.
+      await this.database.withTransaction((connection) => this.audit.record(connection, {
+        occurredAt: this.time.nowMs(), actorUserId: input.actorId, actorUsername,
+        action: mode === "preview" ? "attachment.view" : "attachment.download", targetType: "attachment",
+        targetId: Number(row.id), customerId: Number(input.customerId), targetLabel: "",
+        reason: `${mode} bank-sensitive attachment`,
+        detail: { after: { sensitivity: row.sensitivity, status: "served", mode, authorizationRequestId } },
+        requestId: input.requestId, ip: input.ip
+      }));
+    }
+    return result;
   }
 
   async delete(input) {
