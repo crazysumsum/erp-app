@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import FormPanel from "@/framework/ui/FormPanel.vue";
 import inventory from "@/services/inventory.js";
-const props = defineProps({ detail: { type: Object, required: true } });
+const props = defineProps({ detail: { type: Object, required: true }, headingId: String });
 const emit = defineEmits(["saved", "close"]);
 const lines = ref(props.detail.lines.map(line => ({ id: line.id, quantity: line.quantity, destinationBinId: null, stockStatus: line.dispatchStockStatus })));
 const reason = ref(""), bins = ref([]), page = ref(0), total = ref(0), loading = ref(false), saving = ref(false), error = ref("");
@@ -40,7 +40,7 @@ defineExpose({ canDiscard });
 
 <template>
   <FormPanel :on-submit="save" class="q-pa-md">
-    <h2 class="text-h6 q-mt-none">整張收貨 {{ detail.number }}</h2>
+    <h2 :id="headingId" data-autofocus tabindex="-1" class="text-h6 q-mt-none">整張收貨 {{ detail.number }}</h2>
     <p>目的倉庫 #{{ detail.destinationWarehouseId }}；所有行按原數量收貨，不支援部分。</p>
     <q-banner v-if="error" role="alert" class="bg-negative text-white q-mb-md">{{ error }}</q-banner>
     <q-card v-for="(line, index) in lines" :key="line.id" flat bordered class="q-mb-sm">

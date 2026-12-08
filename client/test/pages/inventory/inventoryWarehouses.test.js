@@ -72,6 +72,34 @@ describe("TASK-011 Warehouse / Bin 管理頁", () => {
     expect(wrapper.text()).not.toContain("新增庫位");
   });
 
+  it("UAT-018 moves keyboard focus to the Bin heading after a mobile Warehouse selection", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const { wrapper, body } = await mountPage();
+    try {
+      const trigger = body.get('button[aria-label="查看倉庫 MAIN 的庫位"]');
+      trigger.element.focus();
+      await trigger.trigger("click");
+      await flushPromises();
+      expect(document.activeElement).toBe(wrapper.get("#bin-heading").element);
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("UAT-018 names the Add Bin dialog using its existing heading", async () => {
+    const { wrapper, body } = await mountPage();
+    try {
+      await body.get('button[aria-label="查看倉庫 MAIN 的庫位"]').trigger("click");
+      await flushPromises();
+      await body.findAll("button").find(button => button.text().includes("新增庫位")).trigger("click");
+      const dialog = body.get('[role="dialog"]');
+      const label = dialog.attributes("aria-labelledby");
+      expect(label).toBeTruthy();
+      expect(document.getElementById(label)?.textContent).toBe("新增庫位");
+    } finally { wrapper.unmount(); }
+  });
+
   it("409 保留編輯內容並提示重新核對", async () => {
     inventoryService.updateWarehouse.mockRejectedValue(Object.assign(new Error("資料版本衝突"), { code: "VERSION_CONFLICT" }));
     const { body } = await mountPage();
