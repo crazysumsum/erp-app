@@ -189,6 +189,7 @@ export function createUploadMiddleware({ config, logger, fileTypes, gate = null 
     try {
       parser = busboy({
         headers: req.headers,
+        defParamCharset: "utf8",
         limits: {
           fileSize: config.maxFileSizeBytes + (disk ? 1 : 0),
           files: config.maxFiles,

@@ -334,7 +334,7 @@
     {
       "path": "server/src/modules/fulfillment/fulfillmentErrors.js",
       "mode": "100644",
-      "blob": "c3ba7981e7bb966c5bf769c8d2539decf87e4b8c",
+      "blob": "4f7b5db192cb08c5f81d7c0dc73ad2e52fb6aad3",
       "kind": "support",
       "cases": []
     },
@@ -758,7 +758,7 @@
     {
       "path": "client/src/pages/inventory/StocksPage.vue",
       "mode": "100644",
-      "blob": "b4e8cca5b92fc7949118535dc20e007571c81283",
+      "blob": "86e82de32e92dbf8e446f26a570c5aed93e2a666",
       "kind": "support",
       "cases": []
     },

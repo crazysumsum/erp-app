@@ -841,6 +841,52 @@ test("Upsert 更新一粒真嘅 SKU：confirm＋execution 之後 SKU 欄位同 v
   });
 });
 
+test("D-ITEM-AUDIT 匯入只改可銷售旗標會記錄布林前後值", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const sku = await seedSku(db, catalog);
+  const worker = application.services.require("job.itemImportWorker");
+  let jobId = null;
+  t.after(async () => {
+    if (jobId) await cleanupImportJob(db, jobId);
+    await sku.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const { url } = await application.start();
+  const csvText = csvFrom([{
+    skuId: sku.skuId,
+    expectedSkuVersion: sku.version,
+    skuCode: sku.skuCode,
+    skuName: "Integration test SKU",
+    sellable: "false"
+  }]);
+  const uploaded = await uploadCsv(`${url}/api/v1/item-imports/upload`, token, { csvText, mode: "upsert" });
+  assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+  jobId = uploaded.body.data.id;
+  await worker.runValidation();
+  const ready = await get(`${url}/api/v1/item-imports/${jobId}`, token);
+  assert.equal(ready.body.data.job.status, "ready", JSON.stringify(ready.body));
+  const confirmed = await post(`${url}/api/v1/item-imports/${jobId}/confirm`, token, {
+    reason: "整合測試：只改銷售旗標",
+    version: ready.body.data.job.version,
+    password: PASSWORD
+  });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  await worker.runExecution();
+
+  const [[current]] = await db.query("SELECT sellable FROM item_skus WHERE id = ?", [sku.skuId]);
+  assert.equal(Number(current.sellable), 0);
+  const [audits] = await db.query(
+    "SELECT detail FROM item_audit_logs WHERE target_type='sku' AND target_id=? AND action='sku.update'",
+    [sku.skuId]
+  );
+  assert.equal(audits.length, 1);
+  assert.deepEqual(audits[0].detail, { sellable: { before: true, after: false } });
+});
+
 test("TC-015 逐項 audit 寫入失敗：同一 execution transaction 內嘅 Item、SKU、UOM、audit 全部 rollback", { skip }, async (t) => {
   const application = await startApplication();
   const { db, token } = await withManager(t, application);

@@ -90,6 +90,32 @@ describe("TASK-029 Transfer page boundaries", () => {
     expect(button(wrapper, "準備整張收貨")).toBeDefined();
     for (const label of ["編輯草稿", "取消草稿", "準備整張出庫"]) expect(button(wrapper, label)).toBeUndefined(); wrapper.unmount();
   });
+  it("UAT-110 names the Transfer Receive dialog and restores focus without exposing background controls", async () => {
+    const app = document.createElement("div");
+    app.id = "app";
+    document.body.append(app);
+    const wrapper = await page(["inventory.view", "inventory.operation"]);
+    app.append(wrapper.element);
+    try {
+      const trigger = button(wrapper, "準備整張收貨");
+      trigger.element.focus();
+      await trigger.trigger("click");
+      await flushPromises();
+      const dialog = document.querySelector('[role="dialog"]');
+      const heading = dialog.querySelector("h2");
+      expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+      expect(heading.textContent).toBe("整張收貨 TR-7");
+      expect(app.hasAttribute("inert")).toBe(true);
+      await vi.waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      [...dialog.querySelectorAll("button")].find(item => item.textContent.trim() === "取消收貨").click();
+      await vi.waitFor(() => expect(document.activeElement).toBe(trigger.element));
+      expect(app.hasAttribute("inert")).toBe(false);
+      expect(inventory.receiveTransfer).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+      app.remove();
+    }
+  });
   it("starting a new Draft clears the old detail identity from URL state", async () => {
     const wrapper = await page(["inventory.view", "inventory.operation"], "DRAFT");
     try {
