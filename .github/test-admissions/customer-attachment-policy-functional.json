@@ -57,7 +57,7 @@
     {
       "path": "server/test/customerAttachmentService.test.js",
       "mode": "100644",
-      "blob": "4f32a4eda4d7d807b9352de1b54df8d40a698281",
+      "blob": "26f88b65efb83560dd302dfae36ab9b2746ff594",
       "kind": "functional",
       "cases": [
         "Customer attachment read commits its audit before opening general content",

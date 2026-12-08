@@ -352,6 +352,7 @@ test("Customer attachment read commits its audit before opening general content"
 
 function attachmentReadHarness({ rejectServed = false } = {}) {
   const audits = [];
+  const readEvents = [];
   const row = {
     id: 9, customer_id: 7, operation_id: randomUUID(), stored_name: "a".repeat(64), display_name: "Proof",
     document_type: "bank_proof", sensitivity: "bank_sensitive", original_filename: "proof.pdf",
@@ -378,9 +379,20 @@ function attachmentReadHarness({ rejectServed = false } = {}) {
     }
   };
   const attachments = new CustomerAttachmentService({
-    database: { withTransaction: (work) => work(connection) }, time, accessTokens,
+    database: { withTransaction: (work) => work(connection) }, time,
+    accessTokens: {
+      issue: (input) => accessTokens.issue(input),
+      verify(token, expected) {
+        const session = accessTokens.verify(token, expected);
+        readEvents.push("verified");
+        return session;
+      }
+    },
     authorize: async () => ({ username: "bank", permissions: ["customer.view", "customer.bank.view"] }),
-    storage: { async read() { return PDF; } },
+    storage: { async read() {
+      readEvents.push("read");
+      return PDF;
+    } },
     audit: new CustomerAuditLogService()
   });
   async function authorize(mode) {
@@ -402,15 +414,16 @@ function attachmentReadHarness({ rejectServed = false } = {}) {
     const response = { setHeader(name, value) { headers.set(name.toLowerCase(), value); } };
     return { handler, request, execute: () => handler.execute(request, response), headers };
   }
-  return { authorize, read, audits, accessTokens, setClock: (value) => { clock = value; } };
+  return { authorize, read, audits, readEvents, accessTokens, setClock: (value) => { clock = value; } };
 }
 
 test("Customer attachment download records the response and correlates its authorization", async () => {
-  const { authorize, read, audits } = attachmentReadHarness();
+  const { authorize, read, audits, readEvents } = attachmentReadHarness();
   const session = await authorize("download");
   const result = await read("download", session.token).execute();
   assert.equal(result.statusCode, 200);
   assert.deepEqual(result.buffer, PDF);
+  assert.deepEqual(readEvents, ["verified", "read"]);
   assert.deepEqual(audits.map(({ requestId, action, detail }) => [requestId, action, detail.after.status]), [
     ["authorize-read", "attachment.download", "authorized"],
     ["read-attachment", "attachment.download", "served"]
@@ -460,11 +473,12 @@ async function verifyFailure(response, status) {
 }
 
 test("Customer attachment records the expired session as failed without a successful response", async () => {
-  const { authorize, read, audits, setClock } = attachmentReadHarness();
+  const { authorize, read, audits, readEvents, setClock } = attachmentReadHarness();
   const session = await authorize("download");
   setClock(session.expiresAt + 1);
   const response = read("download", session.token);
   await verifyFailure(response, 403);
+  assert.deepEqual(readEvents, []);
   assert.deepEqual(audits.filter(({ requestId }) => requestId === "read-attachment").map(({ detail }) => detail.after.status), ["failed"]);
 });
 
