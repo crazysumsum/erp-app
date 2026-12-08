@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "decision": "PM 245894e4 approved two server unit and two client component registrations for UAT-039 under Sam’s delegated functional CI authority. The two approved MySQL registrations are bound in customer-uat-b-list-detail-functional.json. PM a5ae8a98 confirmed the queue and CI administrator receipt handoff.",
+  "purpose": "Verify the settings history policy and fixed-page contract, empty history, browser-facing load and retry states, and history refresh after a successful settings save.",
+  "data": "The two server unit cases and two client component cases use synthetic rows and controlled HTTP or service responses. No capacity workload.",
+  "concurrency": "Existing server and client functional workers. No new worker or job.",
+  "repetitions": "Each of two server unit and two client component registrations once within its existing functional invocation.",
+  "thresholds": "Require the Settings policy, a closed fixed-page contract and 20-row page size, retry after loading failure, and a history refresh after save that preserves the successful save result. Existing coverage floors apply.",
+  "trigger": "Existing admitted functional PR and eligible main functional CI.",
+  "cost": "The combined six-case UAT-039 functional increment is estimated below two seconds of case execution locally. Hosted timing is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/services/customerSettings.js",
+      "mode": "100644",
+      "blob": "2d978c591e26aadfefd95afaf0e816171d7e9dac",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/customer-settings/settingsHandlers.js",
+      "mode": "100644",
+      "blob": "463e61724c17e0ef866f93ca5d2c3d8eb2606b33",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/customer-settings/settingsSchemas.js",
+      "mode": "100644",
+      "blob": "0d3499fcd605933352d20833dce5e7981a4f0ec0",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/customerAuditLog.test.js",
+      "mode": "100644",
+      "blob": "8d0fd7e7d53ace881c669a0597a883002dc2d107",
+      "kind": "functional",
+      "cases": [
+        "Customer settings history returns an empty page without changing the page size"
+      ]
+    },
+    {
+      "path": "server/test/customerSettingsHandlers.test.js",
+      "mode": "100644",
+      "blob": "3a9fc50d53c1f7ba5c9664e0b2c3c08f1bc54fd1",
+      "kind": "functional",
+      "cases": [
+        "Customer settings history uses the settings policy and a closed fixed-page contract"
+      ]
+    },
+    {
+      "path": "client/test/pages/customers/settings.test.js",
+      "mode": "100644",
+      "blob": "47e44aa9f170f25e402c16d2d9cdbde9cc236a3d",
+      "kind": "functional",
+      "cases": [
+        "renders Customer settings history loading, empty and retry states",
+        "refreshes Customer settings history after a successful save without turning a history error into a save error"
+      ]
+    }
+  ]
+}

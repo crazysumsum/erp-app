@@ -122,6 +122,7 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
     if (request.method() === "GET" && path === "/api/v1/customer-approvers") return ok({ items: [{ id: 10, username: "other", displayName: "Other Approver" }] });
     if (request.method() === "POST" && path === "/api/v1/customer-approvals/11/reassign") return ok({ id: 11, assignedApproverId: body.approverUserId, version: 2, replayed: false });
     if (request.method() === "GET" && path === "/api/v1/customer-settings") return ok({ requireActivationApproval: false, version: 4, updatedAt: 1700000000000, updatedBy: 1 });
+    if (request.method() === "GET" && path === "/api/v1/customer-settings/history") return ok({ items: [], total: 0, page: 1, pageSize: 20 });
     if (request.method() === "POST" && path === "/api/v1/customer-settings/update") return ok({ requireActivationApproval: body.requireActivationApproval, version: 5, updatedAt: 1700000001000, updatedBy: 3 });
     if (request.method() === "GET" && path.startsWith("/api/v1/customer-catalog/")) {
       const items = businessFields ? catalogItems[path.split("/").at(-1)] ?? [] : [];
