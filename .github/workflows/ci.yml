@@ -287,13 +287,30 @@ jobs:
           JWT_SECRET: fulfillment-ci-only-synthetic-secret-32-characters
           NODE_ENV: test
           FULFILLMENT_LIFECYCLE_ENABLED: "true"
-          FULFILLMENT_TEST_API_PORT: "53001"
-          FULFILLMENT_TEST_CLIENT_PORT: "53002"
-          PURCHASING_TEST_API_PORT: "53003"
-          PURCHASING_TEST_CLIENT_PORT: "53004"
+          FULFILLMENT_TEST_API_PORT: "23001"
+          FULFILLMENT_TEST_CLIENT_PORT: "23002"
+          PURCHASING_TEST_API_PORT: "23003"
+          PURCHASING_TEST_CLIENT_PORT: "23004"
           HARNESS_RUN_DIR: ${{ runner.temp }}/fulfillment-p1-browser
         run: |
-          npx playwright test --config client/e2e/fulfillment-shipping-management/p1.playwright.config.js
+          browser_port_snapshot() {
+            local suite=$1 api_port=$2 client_port=$3
+            echo "Runner IPv4 ephemeral port range:"
+            cat /proc/sys/net/ipv4/ip_local_port_range || true
+            echo "${suite} TCP sockets for ports ${api_port} and ${client_port}:"
+            ss -H -tanp "( sport = :${api_port} or sport = :${client_port} or dport = :${api_port} or dport = :${client_port} )" || true
+          }
+          run_browser_suite() {
+            local suite=$1 config=$2 api_port=$3 client_port=$4 status
+            browser_port_snapshot "$suite" "$api_port" "$client_port"
+            npx playwright test --config "$config" || {
+              status=$?
+              browser_port_snapshot "$suite (failed)" "$api_port" "$client_port"
+              return "$status"
+            }
+          }
+          run_browser_suite "Fulfillment P1" client/e2e/fulfillment-shipping-management/p1.playwright.config.js \
+            "$FULFILLMENT_TEST_API_PORT" "$FULFILLMENT_TEST_CLIENT_PORT"
           python3 - <<'PY'
           import os, pathlib, xml.etree.ElementTree as ET
           report=pathlib.Path(os.environ['HARNESS_RUN_DIR'])/'fulfillment-p1-browser.xml'
@@ -301,7 +318,8 @@ jobs:
           assert len(list(root.iter('testcase')))==2, 'Both real P1 flows must execute'
           assert not any(list(root.iter(tag)) for tag in ['failure','error','skipped']), 'P1 failures/skips block CI'
           PY
-          npx playwright test --config client/e2e/fulfillment-shipping-management/p2.playwright.config.js
+          run_browser_suite "Fulfillment P2" client/e2e/fulfillment-shipping-management/p2.playwright.config.js \
+            "$FULFILLMENT_TEST_API_PORT" "$FULFILLMENT_TEST_CLIENT_PORT"
           python3 - <<'PY2'
           import os, pathlib, xml.etree.ElementTree as ET
           report=pathlib.Path(os.environ['HARNESS_RUN_DIR'])/'fulfillment-p2-browser.xml'
@@ -309,7 +327,8 @@ jobs:
           assert len(list(root.iter('testcase')))==2, 'Both real P2 flows must execute'
           assert not any(list(root.iter(tag)) for tag in ['failure','error','skipped']), 'P2 failures/skips block CI'
           PY2
-          npx playwright test --config client/e2e/purchasing-receiving-management/playwright.config.js
+          run_browser_suite "Purchasing approval" client/e2e/purchasing-receiving-management/playwright.config.js \
+            "$PURCHASING_TEST_API_PORT" "$PURCHASING_TEST_CLIENT_PORT"
           python3 - <<'PY3'
           import os, pathlib, xml.etree.ElementTree as ET
           report=pathlib.Path(os.environ['HARNESS_RUN_DIR'])/'purchasing-approval-browser.xml'
