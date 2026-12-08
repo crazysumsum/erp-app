@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "decision": "PM 2e5d118c approved three functional Vitest cases for Customer-056 following TL design review b9fc9da6, based on db5acc88. CI registration belongs to ci-01.",
+  "purpose": "Detect unnamed confirmation dialogs, broken prompt validation or return values, and keyboard focus escaping the modal.",
+  "data": "One real Vue and Quasar dialog per case, with a single synthetic input where applicable. jsdom supplies visible client rectangles for the rendered controls.",
+  "concurrency": "Existing client Vitest workers, one open dialog per case.",
+  "repetitions": "Each of the three cases once per existing functional invocation.",
+  "thresholds": "All three pass. Each title labels its own dialog, inputs have names, invalid values cannot submit, Tab wraps in both directions, and the background loses inert before the hide animation ends. Local title and before-hide mutants each fail all three cases.",
+  "trigger": "Existing client functional Vitest discovery. No added browser discovery, jobs, capacity cases or configuration changes.",
+  "cost": "About one second of test execution on a local Vitest worker; CI timing is unmeasured.",
+  "files": [
+    {
+      "path": "client/test/framework/ui/FrameworkPromptDialog.test.js",
+      "mode": "100644",
+      "blob": "f46bde7b0df588eeaca8d75ea7a36ef1bde120f5",
+      "kind": "functional",
+      "cases": [
+        "confirm 以標題命名、限制 Tab 並回傳確認",
+        "promptReason 以原因命名、限制 Tab 並只送出有效原因",
+        "promptPassword 以密碼命名、限制 Tab 並只送出有效密碼"
+      ]
+    }
+  ]
+}

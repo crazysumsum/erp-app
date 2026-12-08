@@ -12,6 +12,7 @@ vi.mock("quasar", () => ({
 
 import { Dialog } from "quasar";
 import { confirm, confirmDelete, promptPassword, promptReason } from "@/framework/ui/confirm.js";
+import FrameworkPromptDialog from "@/framework/ui/FrameworkPromptDialog.vue";
 import PasswordReasonDialog from "@/framework/ui/PasswordReasonDialog.vue";
 
 function mockDialogOutcome(outcome, value) {
@@ -36,7 +37,7 @@ describe("confirm", () => {
   });
 
   it("撳確認會 resolve true", async () => {
-    mockDialogOutcome("ok");
+    mockDialogOutcome("ok", true);
 
     await expect(confirm({ message: "刪除呢筆資料？" })).resolves.toBe(true);
   });
@@ -52,7 +53,10 @@ describe("confirm", () => {
 
     await confirm({ message: "test" });
 
-    expect(Dialog.create).toHaveBeenCalledWith(expect.objectContaining({ persistent: true }));
+    expect(Dialog.create).toHaveBeenCalledWith({
+      component: FrameworkPromptDialog,
+      componentProps: expect.objectContaining({ persistent: true })
+    });
   });
 });
 
@@ -66,13 +70,14 @@ describe("confirmDelete", () => {
 
     await confirmDelete("訂單 #1");
 
-    expect(Dialog.create).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(Dialog.create).toHaveBeenCalledWith({
+      component: FrameworkPromptDialog,
+      componentProps: expect.objectContaining({
         title: "刪除確認",
         message: "確定要刪除「訂單 #1」？此操作無法復原。",
-        ok: expect.objectContaining({ label: "刪除" })
+        okLabel: "刪除"
       })
-    );
+    });
   });
 });
 
@@ -98,12 +103,10 @@ describe("promptPassword", () => {
 
     await promptPassword({ message: "test" });
 
-    expect(Dialog.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        persistent: true,
-        prompt: expect.objectContaining({ type: "password" })
-      })
-    );
+    expect(Dialog.create).toHaveBeenCalledWith({
+      component: FrameworkPromptDialog,
+      componentProps: expect.objectContaining({ persistent: true, type: "password" })
+    });
   });
 
   it("空密碼過唔到 isValid", async () => {
@@ -111,7 +114,7 @@ describe("promptPassword", () => {
 
     await promptPassword({ message: "test" });
 
-    const { isValid } = Dialog.create.mock.calls[0][0].prompt;
+    const { isValid } = Dialog.create.mock.calls[0][0].componentProps;
     expect(isValid("")).toBe(false);
     expect(isValid("hunter2")).toBe(true);
   });
@@ -168,12 +171,10 @@ describe("promptReason", () => {
 
     await promptReason({ message: "test" });
 
-    expect(Dialog.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        persistent: true,
-        prompt: expect.objectContaining({ type: "textarea" })
-      })
-    );
+    expect(Dialog.create).toHaveBeenCalledWith({
+      component: FrameworkPromptDialog,
+      componentProps: expect.objectContaining({ persistent: true, type: "textarea" })
+    });
   });
 
   it("原因少於 5 字或者多過 190 字過唔到 isValid", async () => {
@@ -181,7 +182,7 @@ describe("promptReason", () => {
 
     await promptReason({ message: "test" });
 
-    const { isValid } = Dialog.create.mock.calls[0][0].prompt;
+    const { isValid } = Dialog.create.mock.calls[0][0].componentProps;
     expect(isValid("短")).toBe(false);
     expect(isValid("x".repeat(191))).toBe(false);
     expect(isValid("這是一個合理長度的原因說明")).toBe(true);
