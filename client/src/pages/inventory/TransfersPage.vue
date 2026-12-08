@@ -3,7 +3,7 @@ export const page = { name: "inventory-transfers", path: "/inventory/transfers",
   requires: { permissions: ["inventory.view"] }, menu: { group: "inventory", icon: "local_shipping", order: 50 } };
 </script>
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import appConfig from "@config/app.js";
 import { can } from "@/framework/authorization/can.js";
@@ -13,6 +13,7 @@ import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import { promptReason } from "@/framework/ui/confirm.js";
 import TransferEditor from "@/components/inventory/TransferEditor.vue";
 import TransferReceive from "@/components/inventory/TransferReceive.vue";
+import { useInventoryDialogFocus } from "@/components/inventory/useInventoryDialogFocus.js";
 import { stockStatusLabel } from "@/components/inventory/stockStatusLabel.js";
 import inventory from "@/services/inventory.js";
 import { useSessionStore } from "@/stores/session.js";
@@ -26,6 +27,9 @@ const number = ref(text(route.query.number)), status = ref(Object.hasOwn(statusL
 const sourceWarehouseId = ref(positive(route.query.sourceWarehouseId)), destinationWarehouseId = ref(positive(route.query.destinationWarehouseId));
 const selectedId = ref(positive(route.query.id)), selected = ref(null), detailLoading = ref(false), detailError = ref("");
 const table = ref(null), editor = ref(null), receiver = ref(null), mode = ref(""), busy = ref(false), operationError = ref("");
+const receiveHeadingId = useId();
+const receiveTrigger = ref(null), detailHeading = ref(null);
+const wrapReceiveTab = useInventoryDialogFocus(() => mode.value === "receive");
 const summaries = ref([]), summaryLoading = ref(false), commandId = ref("");
 const warehouses = ref([]), warehousePage = ref(0), warehouseTotal = ref(0), warehouseLoading = ref(false), warehouseError = ref("");
 const binCodes = ref(new Map());
@@ -108,7 +112,24 @@ function newDraft() {
 }
 function closeDialog() { if (canLeave()) { mode.value = ""; summaryGeneration++; } }
 onBeforeRouteLeave(canLeave);
-async function saved(result) { mode.value = ""; operationError.value = ""; await loadDetail(result.id); await table.value?.reload(); }
+function openReceive(event) {
+  receiveTrigger.value = event.currentTarget;
+  mode.value = "receive";
+}
+function restoreReceiveFocus() {
+  const trigger = receiveTrigger.value;
+  if (!trigger) return;
+  receiveTrigger.value = null;
+  (trigger.isConnected ? trigger : detailHeading.value)?.focus();
+}
+async function saved(result) {
+  const receiving = mode.value === "receive";
+  mode.value = ""; operationError.value = ""; await loadDetail(result.id); await table.value?.reload();
+  if (receiving && !receiveTrigger.value && document.activeElement === document.body) {
+    await nextTick();
+    detailHeading.value?.focus();
+  }
+}
 async function prepareDispatch() {
   mode.value = "dispatch"; commandId.value = crypto.randomUUID(); await loadSummaries();
 }
@@ -169,7 +190,7 @@ onUnmounted(() => { detailGeneration++; binLookupController?.abort(); });
       <q-banner v-if="detailError || operationError" role="alert" class="bg-negative text-white q-mb-sm">{{ detailError || operationError }}</q-banner>
       <q-btn v-if="!detailLoading" flat label="重載詳情" @click="operationError = ''; loadDetail()" />
       <template v-if="selected">
-        <h2 class="text-h6">{{ selected.number }} · {{ statusLabels[selected.status] }}</h2>
+        <h2 ref="detailHeading" tabindex="-1" class="text-h6">{{ selected.number }} · {{ statusLabels[selected.status] }}</h2>
         <p>{{ warehouseName(selected.sourceWarehouseId) }} → {{ warehouseName(selected.destinationWarehouseId) }} · 在途 {{ selected.inTransitQuantity }}</p>
         <q-banner v-if="selected.status === 'IN_TRANSIT'" role="status" class="bg-warning q-mb-md">來源已扣、目的未入；在途不可修改／取消。</q-banner>
         <div v-if="canOperate" class="row q-gutter-sm q-mb-md">
@@ -177,7 +198,7 @@ onUnmounted(() => { detailGeneration++; binLookupController?.abort(); });
             <q-btn outline label="編輯草稿" @click="mode = 'edit'" /><q-btn outline label="取消草稿" @click="cancelDraft" :disable="busy" />
             <q-btn color="primary" label="準備整張出庫" @click="prepareDispatch" :disable="busy" />
           </template>
-          <q-btn v-if="selected.status === 'IN_TRANSIT'" color="primary" label="準備整張收貨" @click="mode = 'receive'" />
+          <q-btn v-if="selected.status === 'IN_TRANSIT'" color="primary" label="準備整張收貨" @click="openReceive" />
         </div>
         <q-list bordered separator><q-item v-for="line in selected.lines" :key="line.id"><q-item-section>
           <q-item-label>{{ line.skuCode }} · {{ line.lotNumber || '無批號' }} · {{ line.expiryDate || '無效期' }}</q-item-label>
@@ -193,10 +214,12 @@ onUnmounted(() => { detailGeneration++; binLookupController?.abort(); });
         </q-item></q-list>
       </template>
     </section>
-    <q-dialog :model-value="!!mode" persistent @update:model-value="closeDialog">
+    <q-dialog :model-value="!!mode" persistent
+      :aria-labelledby="mode === 'receive' ? receiveHeadingId : undefined" :no-refocus="!!receiveTrigger"
+      @keydown.tab="wrapReceiveTab" @hide="restoreReceiveFocus" @update:model-value="closeDialog">
       <q-card class="transfer-dialog">
         <TransferEditor v-if="mode === 'edit'" ref="editor" :detail="selected" @saved="saved" @close="mode = ''" />
-        <TransferReceive v-if="mode === 'receive' && selected" ref="receiver" :detail="selected" @saved="saved" @close="mode = ''" />
+        <TransferReceive v-if="mode === 'receive' && selected" ref="receiver" :detail="selected" :heading-id="receiveHeadingId" @saved="saved" @close="mode = ''" />
         <q-card-section v-if="mode === 'dispatch'">
           <h2 class="text-h6">整張出庫 {{ selected.number }}</h2>
           <p>調撥出庫後，庫存仍須足以保障已預留數量。整張過帳，不支援部分；提交時後端重新檢查庫存及鎖定。</p>

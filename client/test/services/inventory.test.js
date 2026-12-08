@@ -11,6 +11,21 @@ import inventoryService, { service } from "@/services/inventory.js";
 describe("inventory service", () => {
   beforeEach(() => vi.resetAllMocks());
 
+  it("posts the complete Bin Move with its key, unsigned JWT and unchanged line versions", async () => {
+    const signal = new AbortController().signal;
+    const source = { module: "INVENTORY", documentType: "BIN_MOVE", documentId: "doc", lineId: "", eventId: "event" };
+    const lines = [
+      { sourceBalanceId: 7, destinationBinId: 2, quantity: 2, expectedSourceVersion: 3, expectedDestinationVersion: null },
+      { sourceBalanceId: 7, destinationBinId: 3, quantity: 1, expectedSourceVersion: 3, expectedDestinationVersion: 4 }
+    ];
+    const receipt = { status: "POSTED", operationId: 10, movementGroupId: "3039d782-64b6-4bae-89f8-cdc69f54c8ec", lineCount: 2 };
+    httpClient.post.mockResolvedValueOnce(receipt);
+    await expect(inventoryService.postBinMove({ source, warehouseId: 1, lines, idempotencyKey: "one-key" }, { signal })).resolves.toEqual(receipt);
+    expect(httpClient.post.mock.calls).toEqual([["/api/v1/inventory/bin-moves", {
+      idempotent: true, idempotencyKey: "one-key", signal, body: { source, warehouseId: 1, lines }
+    }]]);
+  });
+
   it("UI033-SIGNED-INTENT signs all three high-risk routes with explicit keys and strict business bodies", async () => {
     const source = { module: "INVENTORY", documentType: "ADJUSTMENT", documentId: "doc", lineId: "", eventId: "event" };
     const payload = { source, quantity: 3, reasonText: "盤點差異", password: "one-use", idempotencyKey: "fixed-key" };

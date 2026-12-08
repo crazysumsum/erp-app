@@ -99,6 +99,22 @@ describe("TASK-017 Stock / Lot / Movement UI", () => {
     expect(wrapper.text()).toContain("已過期 2026-09-27");
   });
 
+  it("UAT-110 restores keyboard focus to the SKU that opened Stock details", async () => {
+    const { wrapper, body } = await mountPage(StocksPage, stocksDefinition);
+    try {
+      const opener = body.get('button[aria-label="查看 SKU-3 庫存明細"]');
+      opener.element.focus();
+      await opener.trigger("click");
+      await flushPromises();
+      const close = body.findAll("button").find(button => button.text().includes("關閉明細"));
+      close.element.focus();
+      await close.trigger("click");
+      await flushPromises();
+      expect(wrapper.find("#bucket-heading").exists()).toBe(false);
+      expect(document.activeElement).toBe(opener.element);
+    } finally { wrapper.unmount(); }
+  });
+
   it("aborts a stale Stock aggregate request when filters change", async () => {
     let finishFirst;
     const signals = [];

@@ -14,7 +14,7 @@ import { promptPassword } from "@/framework/ui/confirm.js";
 import customerService from "@/services/customer.js";
 
 const GENERAL = { id: 4, customerId: 7, displayName: "Contract", documentType: "contract", sensitivity: "general", originalFilename: "contract.pdf", mimeType: "application/pdf", extension: "pdf", sizeBytes: 20, storageClass: "general_private", scanStatus: "clean", status: "active", sortOrder: 0, notes: "", version: 1, updatedAt: 1 };
-const SENSITIVE = { ...GENERAL, id: 5, displayName: "Bank proof", documentType: "bank_proof", sensitivity: "bank_sensitive", originalFilename: "proof.pdf", storageClass: "bank_sensitive_private" };
+const SENSITIVE = { ...GENERAL, id: 5, displayName: "Bank proof", documentType: "bank_proof", sensitivity: "bank_sensitive", originalFilename: "proof.png", mimeType: "image/png", extension: "png", storageClass: "bank_sensitive_private" };
 
 async function mounted(props = {}) {
   const wrapper = mount(CustomerAttachmentPanel, {
@@ -40,6 +40,18 @@ describe("CustomerAttachmentPanel", () => {
     expect(body.text()).not.toContain("proof.pdf");
   });
 
+  it("offers download only for PDFs and keeps both attachment actions for PNGs", async () => {
+    const image = { ...GENERAL, id: 6, displayName: "Evidence image", originalFilename: "evidence.png", mimeType: "image/png", extension: "png" };
+    customerService.attachments.mockResolvedValue({ items: [GENERAL, image], restrictedCount: 0 });
+    const { wrapper } = await mounted();
+
+    expect(wrapper.find('button[aria-label="預覽 Contract"]').exists()).toBe(false);
+    expect(wrapper.find('button[aria-label="下載 Contract"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="預覽 Evidence image"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="下載 Evidence image"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
   it("offers uploads with only the sensitivity the manager can maintain", async () => {
     for (const [canManageGeneral, canManageSensitive, sensitivity] of [
       [false, true, "bank_sensitive"],
@@ -62,7 +74,7 @@ describe("CustomerAttachmentPanel", () => {
     customerService.attachments.mockResolvedValue({ items: [SENSITIVE], restrictedCount: 0 });
     promptPassword.mockResolvedValue({ reason: "核對銀行證明附件", password: "pw" });
     customerService.authorizeAttachmentDownload.mockResolvedValue({ token: "short-secret-token", expiresAt: Date.now() + 60_000 });
-    customerService.attachmentContent.mockResolvedValue({ blob: new Blob(["pdf"], { type: "application/pdf" }), contentType: "application/pdf" });
+    customerService.attachmentContent.mockResolvedValue({ blob: new Blob(["png"], { type: "image/png" }), contentType: "image/png" });
     const { body } = await mounted({ canViewSensitive: true, canManageSensitive: true });
 
     await body.find('button[aria-label="預覽 Bank proof"]').trigger("click"); await flushPromises();
@@ -83,7 +95,7 @@ describe("CustomerAttachmentPanel", () => {
 
     await body.find('button[aria-label="預覽 Bank proof"]').trigger("click"); await flushPromises();
     await wrapper.setProps({ customerId: 8 }); await flushPromises();
-    releaseContent({ blob: new Blob(["old customer"], { type: "application/pdf" }), contentType: "application/pdf" });
+    releaseContent({ blob: new Blob(["old customer"], { type: "image/png" }), contentType: "image/png" });
     await flushPromises();
 
     expect(body.text()).not.toContain("預覽：Bank proof");

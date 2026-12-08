@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "Sam 2026-11-30, relayed by PM fd377a70, approved release review of Fulfillment UI B and its pagination on main f70077ac. AGENTS.md functional-only process (#395) applies. Non-author exact review and trusted CI administrator registration are required. Source merge fb7f7a5797d00d7161f63e07ce322c8798eb250e. UAT-082 / COUNT-004 Fulfillment scope assigned and functional checks approved by PM c78d3e46, with TL contract 41938aad and e29d7078. Exact non-author review and CI administrator registration required. PM c09373e9 approved the one added functional case under Sam's 2026-11-26 delegation; TL Required 4f971c99.",
-  "purpose": "Retain existing functional protection of visible Fulfillment allocation, picking, detail and action controls while running the approved UI B business wording, stock location display and list pagination. Validate the stocktake exclusion message and the rejected Shipment under current Inventory visibility and original-event replay. Check that a second same-actor confirmation joins the pending operation without receiving the stocktake number.",
-  "data": "Existing test fixtures and bounded case data are retained. Test label expectations follow the visible wording and the rejected-pick assertion still checks exactly one editable field. Queue/List pagination stays in its existing separately bound case. UAT-082 adds two mounted frontend cases with synthetic DTOs and one native HTTP case with two isolated roles; each owns one picked Shipment, one Bin and one Counting lock. One fake operation and actor, stubbed MySQL connection with no database, and two same-event requests.",
+  "decision": "Sam 2026-11-30, relayed by PM fd377a70, approved release review of Fulfillment UI B and its pagination on main f70077ac. AGENTS.md functional-only process (#395) applies. Non-author exact review and trusted CI administrator registration are required. Source merge fb7f7a5797d00d7161f63e07ce322c8798eb250e. UAT-082 / COUNT-004 Fulfillment scope assigned and functional checks approved by PM c78d3e46, with TL contract 41938aad and e29d7078. Exact non-author review and CI administrator registration required. PM c09373e9 approved the one added functional case under Sam's 2026-11-26 delegation; TL Required 4f971c99. UAT-082 partial-shortage wording: PM cd6a3c22 approved two additional routine Vitest cases under Sam's 2026-11-26 functional delegation; TL a885d86e scoped the complete single-page snapshot and pagination control. PM 54686e90 approved assertions for sufficient available stock and a final non-first page within the existing positive case; case count unchanged.",
+  "purpose": "Retain existing functional protection of visible Fulfillment allocation, picking, detail and action controls while running the approved UI B business wording, stock location display and list pagination. Validate the stocktake exclusion message and the rejected Shipment under current Inventory visibility and original-event replay. Check that a second same-actor confirmation joins the pending operation without receiving the stocktake number. Verify the corrective wording distinguishes a shortfall explained by stocktake from independently insufficient stock.",
+  "data": "Existing test fixtures and bounded case data are retained. Test label expectations follow the visible wording and the rejected-pick assertion still checks exactly one editable field. Queue/List pagination stays in its existing separately bound case. UAT-082 adds two mounted frontend cases with synthetic DTOs and one native HTTP case with two isolated roles; each owns one picked Shipment, one Bin and one Counting lock. One fake operation and actor, stubbed MySQL connection with no database, and two same-event requests. Two mounted Allocation panel cases with one synthetic Claim, unlocked Balance, and lock exclusion; one case also checks the paginated response flag.",
   "concurrency": "Unchanged existing functional runner. No added job, worker, fixture scale or capacity workload. The new unit case overlaps exactly two same-event requests.",
-  "repetitions": "Existing test registrations only. No additional routine executions. Each added frontend case executes once, and each native role makes one initial confirmation, one original-event repeat and one status read. The new unit case runs once.",
-  "thresholds": "Keep all permission, original-event recovery, exact CAS and date assertions. Maintain existing coverage policy and 20-second transaction limit. Preserve no Issue, unchanged stock and Sales facts, existing 409 and 20-second transaction limit. Check no persisted or replayed stocktake number. Only the original has the stocktake number; the replay retains HTTP 409, code, cause and Bin code.",
+  "repetitions": "Existing test registrations only. No additional routine executions. Each added frontend case executes once, and each native role makes one initial confirmation, one original-event repeat and one status read. The new unit case runs once. Each additional client case runs once. The same positive case now makes four sequential mocked preview requests; no additional case or worker.",
+  "thresholds": "Keep all permission, original-event recovery, exact CAS and date assertions. Maintain existing coverage policy and 20-second transaction limit. Preserve no Issue, unchanged stock and Sales facts, existing 409 and 20-second transaction limit. Check no persisted or replayed stocktake number. Only the original has the stocktake number; the replay retains HTTP 409, code, cause and Bin code. Dedicated stocktake wording only with a proven sufficient exclusion, generic issue on unresolved shortage or partial candidate results, and no allocation writes.",
   "trigger": "Existing admitted PR and applicable main or scheduled functional CI.",
-  "cost": "Same routine cases and workload. Local Fulfillment client group completed in under two seconds per timezone. No new CI job or browser journey. UAT-082 adds seconds of functional work; exact GitHub CI duration is unmeasured. The one new local unit case takes milliseconds and uses the existing server shard.",
+  "cost": "Same routine cases and workload. Local Fulfillment client group completed in under two seconds per timezone. No new CI job or browser journey. UAT-082 adds seconds of functional work; exact GitHub CI duration is unmeasured. The one new local unit case takes milliseconds and uses the existing server shard. Two small client cases run in the existing functional job; local focused 13-case wall time approximately one second, incremental GitHub CI time unmeasured.",
   "files": [
     {
       "path": "client/src/components/fulfillment/FulfillmentAllocationPanel.vue",
       "mode": "100644",
-      "blob": "b56cbdadce78024a98d25504451414f6e46aee0f",
+      "blob": "e52573d48d1068a8018ff9e92cdc746f05288c6b",
       "kind": "support",
       "cases": []
     },
@@ -47,7 +47,7 @@
     {
       "path": "client/test/pages/fulfillment/fulfillmentAllocationPanel.test.js",
       "mode": "100644",
-      "blob": "d837813396caabf3a81ddc23578442e2f5d0a53b",
+      "blob": "b59737f97a694219c55baf49dc9fd560546f1e10",
       "kind": "functional",
       "cases": [
         "requires current owner preview then journals the exact original command before posting",
@@ -60,7 +60,9 @@
         "does not accept an assessment from the wrong selected Claim",
         "shows first receipt and retains original batch defaults separately from actual manual choices",
         "identifies the exact saved Claim and Balance for owner-reported errors without exposing technical details",
-        "explains stocktake exclusions for the selected claim without making locked stock selectable"
+        "explains stocktake exclusions for the selected claim without making locked stock selectable",
+        "explains an allocation shortage when stocktake-excluded stock covers the missing quantity",
+        "keeps the generic allocation issue when excluded stock cannot cover the shortage"
       ]
     },
     {
