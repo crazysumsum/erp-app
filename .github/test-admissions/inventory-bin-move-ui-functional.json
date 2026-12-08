@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "decision": "PM 5c6da0a7 and 5aeb93a9 approved the two routine Bin Move Vitest cases on independently reviewed 4ab621e1. TL e20a5b3a reviewed the same change aligned to main in 6d103ca2.",
+  "purpose": "Verify Bin Move uses the original source, idempotency key and line versions, and that the form reports Stocktake refusal and can read back or resubmit the original operation without duplication.",
+  "data": "Existing one-page in-memory fixtures and mocked HTTP, one synthetic inventory operator, warehouse and SKU with two movement rows. No database or performance workload in these Vitest cases.",
+  "concurrency": "The existing Vitest worker allocation and concurrency remain unchanged.",
+  "repetitions": "Each case executes once in the existing client functional suite.",
+  "thresholds": "The adapter posts unsigned JWT with the original key and exact source and destination versions. The form displays the lock and returns the original deterministic result or retries the same body and key. Existing coverage floors remain.",
+  "trigger": "The existing client functional Vitest discovery on the existing CI dispatches.",
+  "cost": "The focused form case took about 87 ms locally in the author evidence. Hosted increment is unmeasured. No new job or worker.",
+  "files": [
+    {
+      "path": "client/test/services/inventory.test.js",
+      "mode": "100644",
+      "blob": "0def3d0254255363b08cf9c274224c71fdba89d5",
+      "kind": "functional",
+      "cases": [
+        "posts the complete Bin Move with its key, unsigned JWT and unchanged line versions"
+      ]
+    },
+    {
+      "path": "client/test/pages/inventory/inventoryBinMoves.test.js",
+      "mode": "100644",
+      "blob": "97c0d3b25b712db7659cb4fb59e968da10a4e473",
+      "kind": "functional",
+      "cases": [
+        "Bin Move form submits guarded rows, explains a Stocktake lock and reads back the original operation"
+      ]
+    },
+    {
+      "path": "client/src/pages/inventory/BinMovesPage.vue",
+      "mode": "100644",
+      "blob": "36329bd6899930c76196af63cd584bc72154ea57",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/services/inventory.js",
+      "mode": "100644",
+      "blob": "2def717caea34161944f26c740777ed86db3853a",
+      "kind": "support"
+    }
+  ]
+}

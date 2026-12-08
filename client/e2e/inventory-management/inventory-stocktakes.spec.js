@@ -40,7 +40,11 @@ async function seed() {
 }
 async function startOwnedApplication() {
   if (!enabled) return;
-  expect(process.env.DB_NAME).toMatch(/^erp_inventory_task040_[a-z0-9_]+$/u); expect(process.env.DB_SOCKET_PATH).toMatch(/^\/private\/tmp\/erp-inventory-task040-mysql-2670\.[A-Za-z0-9]+\/mysql\.sock$/u);
+  expect(process.env.DB_NAME).toMatch(/^erp_inventory_task040_[a-z0-9_]+$/u);
+  const socket = process.env.DB_SOCKET_PATH ?? "";
+  const nativeSocket = /^\/private\/tmp\/erp-inventory-task040-mysql-2670\.[A-Za-z0-9]+\/mysql\.sock$/u;
+  const ciSocket = /^\/tmp\/erp-inventory-task040-mysql-2670\.[A-Za-z0-9]+\/socket\/mysql\.sock$/u;
+  expect(nativeSocket.test(socket) || ciSocket.test(socket)).toBe(true);
   origin = process.env.INVENTORY_STOCKTAKE_API_ORIGIN; expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/u);
   const config = defaultConfigurationSource(); interval = Math.ceil(config.requestLimiter.ipWindowMs / config.requestLimiter.maxRequestsPerIpPerWindow) + 1;
   app = await createApplication({ configurationSource: { ...config, application: { ...config.application, host: "127.0.0.1", port: Number(new URL(origin).port) }, jwt: { ...config.jwt, secret: randomBytes(32).toString("hex") } } });
