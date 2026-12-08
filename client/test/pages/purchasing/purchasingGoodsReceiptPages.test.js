@@ -41,6 +41,29 @@ describe("收貨單編輯頁（TASK-031；TL 558fb167 R1）", () => {
   });
   afterEach(() => wrapper?.unmount());
 
+  it("UAT-082 在收貨表單顯示可見的盤點單號、庫位及下一步", async () => {
+    const lockFailure = (stocktakeLock) => Object.assign(new Error("庫位正在盤點，暫時不能異動"), {
+      status: 409, code: "BIN_LOCKED_BY_STOCKTAKE", details: { stocktakeLock }
+    });
+    purchasing.confirmGoodsReceipt.mockRejectedValueOnce(lockFailure({ binCode: "A1", stocktakeNumber: "ST-201", count: 1 }))
+      .mockRejectedValueOnce(lockFailure({ binCode: "A1" }));
+
+    await mountEdit();
+    for (const [prefix, guidance] of [
+      ["庫位 A1 正在盤點 ST-201", "待盤點過帳或取消後再試"],
+      ["庫位 A1 正在盤點，暫時不能異動", "請聯絡庫存人員"]
+    ]) {
+      await button("確認收貨並入庫").trigger("click");
+      await wrapper.find("form").trigger("submit");
+      await flushPromises();
+      const message = wrapper.get('form [role="alert"]').text();
+      expect(message).toContain(prefix);
+      expect(message).toContain(guidance);
+    }
+    expect(wrapper.get('form [role="alert"]').text()).not.toContain("ST-201");
+    expect(router.currentRoute.value.path).toBe("/purchasing/goods-receipts/8/edit");
+  });
+
   it("確認被拒時以畫面行號及欄名顯示錯誤摘要，保留欄位紅字及輸入", async () => {
     const line = draft.lines[0], poLine = purchaseOrder.lines[0];
     purchasing.getPurchaseOrder.mockResolvedValue({ ...purchaseOrder, lines: [poLine,

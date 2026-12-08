@@ -216,7 +216,7 @@ export class GoodsReceiptService {
     const confirm = await this.posting.evaluate(tx, { gr, rows, request, permissions, nowMs });
     const version = request.version + 1;
     const detailIds = await this.#write(tx, { id, po, rows, request, version, actor, nowMs, confirm });
-    await this.posting.post(tx, { req: command.req, gr, po, poLines, rows, detailIds, confirm, actor, request, version, nowMs,
+    await this.posting.post(tx, { req: command.req, gr, po, poLines, rows, detailIds, confirm, actor, permissions, request, version, nowMs,
       correlationId: trace.correlationId });
     const warnings = await this.#duplicateNote(tx, { id, supplierId: gr.supplier_id, note: request.supplierDeliveryNote, date: request.businessReceiptDate });
     return this.#finish(tx, { kind: "CONFIRM", id, number: gr.gr_number, status: "CONFIRMED", version, actor, trace, operationId, nowMs, context: command.context, warnings });

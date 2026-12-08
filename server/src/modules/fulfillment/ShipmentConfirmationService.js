@@ -209,7 +209,11 @@ export class ShipmentConfirmationService {
    if(!shipmentPermanentFailureCode(error))throw error;
    let result;try{result=await this.#failure.finalize(token);}catch{await this.logger?.error?.("shipment.failure.unproven","Original Shipment failure could not be safely finalized",{code:"FULFILLMENT_DEPENDENCY_UNAVAILABLE",correlationId:request.correlationId});}
    const details={correlationId:request.correlationId,statusUrl:"/api/v1/fulfillment-operations/by-event/"+request.eventId};
-   if(result?.state==="FAILED")throw fulfillmentError(result.code,result.details);
+   if(result?.state==="FAILED"){
+    const rejected=fulfillmentError(result.code,result.details);
+    if(result.stocktakeLock)rejected.publicDetails=Object.freeze({...rejected.publicDetails,stocktakeLock:Object.freeze(result.stocktakeLock)});
+    throw rejected;
+   }
    throw fulfillmentError("FULFILLMENT_DEPENDENCY_UNAVAILABLE",details);
   }finally{entry?.close();this.#attempts.delete(token);this.#running.delete(started);}
  }

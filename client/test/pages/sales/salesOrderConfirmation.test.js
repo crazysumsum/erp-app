@@ -39,3 +39,18 @@ it("TC-022 snapshot404 while Draft is visible preserves intent and offers no aba
 it("TC-022 definitive stale-version rejection reloads current Draft with safe failure and permits a new confirmation",async()=>{
  sales.confirmOrder.mockRejectedValue({status:409,code:"VERSION_CONFLICT"});await open();await click("確認訂單");await click("提交確認");expect(wrapper.text()).toContain("確認未完成：VERSION_CONFLICT");expect(wrapper.text()).toContain("確認訂單");expect(sessionStorage.length).toBe(0);
 });
+
+it("TC-024 Customer-031 shows a definitive customer rejection without polling the original operation",async()=>{
+ sales.confirmOrder.mockRejectedValue({status:409,code:"CUSTOMER_NOT_SALEABLE"});
+ await open();
+ await click("確認訂單");
+ vi.useFakeTimers({toFake:["setTimeout","clearTimeout"]});
+ try{
+  await click("提交確認");
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(sales.getOperation).not.toHaveBeenCalled();
+  expect(wrapper.get('[role="alert"]').text()).toBe("此客戶目前不可交易（已停用、暫停或封鎖），請聯絡客戶主管。");
+  expect(wrapper.text()).not.toContain("確認結果仍在處理或未確定");
+  expect(sessionStorage.getItem("sales.confirm:7:8")).toBeNull();
+ }finally{vi.useRealTimers();}
+});
