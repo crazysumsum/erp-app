@@ -89,7 +89,7 @@ integrationTest("TC-066 real MySQL export is filtered, formula-safe, replayable,
   };
   const actor = { id: actorIds[0], username: `customer-export-owner-${suffix}` };
   const authorize = async () => actor;
-  const time = { nowMs: () => Date.now() };
+  const time = { nowMs: () => Date.now(), timestamp: (value) => new Date(value).toISOString() };
   const customerService = new CustomerService({ database, time, actorVerifier: authorize });
   const storage = new CustomerImportStorage({ config: { root: storageRoot, maxFileBytes: 20 * 1024 * 1024 } });
   const service = new CustomerExportService({ database, time, storage, customerService, authorize, audit: new CustomerAuditLogService() });

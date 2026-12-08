@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "decision": "TL 13a85b3b approved the CSV-only timestamp formatting and one unit registration. PM a6c1d523 approved the two application time-zone variants under Sam's delegated functional admission.",
+  "purpose": "Verify ISO 8601 application-time-zone offsets in Customer CSV exports and preserve the existing CSV header and formula protection.",
+  "data": "One synthetic Customer row and one fixed timestamp per time zone. Existing MySQL export fixtures keep the same rows and operating bounds.",
+  "concurrency": "Use the existing server functional worker configuration and sequential execution within the case.",
+  "repetitions": "One functional registration, once per existing invocation, with one UTC and one Asia/Hong_Kong variant.",
+  "thresholds": "The updatedAt CSV column keeps its header and milliseconds, emits UTC Z or Hong Kong +08:00, and preserves formula safety and integer JSON metadata. Existing MySQL export thresholds stay unchanged.",
+  "trigger": "Existing server functional PR and main CI.",
+  "cost": "Estimated under one second in the existing server functional run; no new job or capacity workload.",
+  "files": [
+    {
+      "path": "server/src/modules/customer/CustomerExportService.js",
+      "mode": "100644",
+      "blob": "d4d0906ef78673a8194726f68b36974c5f1788fe",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/customerExportService.test.js",
+      "mode": "100644",
+      "blob": "e9b3e7f2bdc7e840decc7653b793a36b18c67ae7",
+      "kind": "functional",
+      "cases": [
+        "Customer export streams the allowlisted filtered projection and publishes one durable result",
+        "Customer export timestamps use the application time zone and retain CSV safety"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerExport.integration.test.js",
+      "mode": "100644",
+      "blob": "35eabf88a7b7c6cb3a408d680ca540f485856f2e",
+      "kind": "functional",
+      "cases": [
+        "TC-066 real MySQL export is filtered, formula-safe, replayable, owner-scoped and expiring",
+        "TC-066 concurrent export retry and recovery use operation-first locking without corrupting outcome"
+      ]
+    },
+    {
+      "path": "docs/customer_management/03_design_spec.md",
+      "mode": "100644",
+      "blob": "f370f42362d077476d9f462f0317fef8e801d77a",
+      "kind": "support"
+    }
+  ]
+}
