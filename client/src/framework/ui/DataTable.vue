@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import appConfig from "@config/app.js";
 
 /**
@@ -56,6 +56,7 @@ const displayLoading = computed(() => (isServerMode.value ? fetchLoading.value :
 const fetchedRows = ref([]);
 const fetchLoading = ref(false);
 const error = ref(null);
+const results = ref(null);
 let latestRequestId = 0;
 const pagination = ref(
   props.initialPagination ?? {
@@ -102,6 +103,20 @@ function reload() {
   return isServerMode.value ? onRequest({ pagination: pagination.value, filter: props.filter }) : undefined;
 }
 
+async function retry() {
+  const requestId = latestRequestId + 1;
+  const previousFocus = document.activeElement;
+  await reload();
+  await nextTick();
+
+  // The retry button disappears on recovery. Preserve intentional focus moves
+  // and ignore a retry that a newer list request has superseded.
+  if (requestId === latestRequestId && !error.value &&
+      (document.activeElement === document.body || document.activeElement === previousFocus)) {
+    results.value?.focus();
+  }
+}
+
 defineExpose({ reload });
 
 onMounted(() => {
@@ -116,11 +131,17 @@ onMounted(() => {
        講低螢幕閱讀器「呢個區域而家喺度更新緊」——加喺呢個包住成個表格嘅
        div，唔加喺 QTable 本身，係因為唔想賭 Quasar 會唔會將呢個 attr
        原樣傳落去佢自己嘅 root 元素。 -->
-  <div :aria-busy="displayLoading">
+  <div
+    ref="results"
+    :aria-busy="displayLoading"
+    :role="isServerMode ? 'group' : undefined"
+    :aria-label="isServerMode ? `表格結果，共 ${pagination.rowsNumber} 筆` : undefined"
+    :tabindex="isServerMode ? -1 : undefined"
+  >
     <q-banner v-if="error" class="bg-negative text-white q-mb-md">
       {{ error.message }}
       <template #action>
-        <q-btn flat label="重試" aria-label="重試" @click="reload" />
+        <q-btn flat label="重試" aria-label="重試" @click="retry" />
       </template>
     </q-banner>
 
