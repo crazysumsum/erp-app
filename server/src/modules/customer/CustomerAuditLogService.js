@@ -128,6 +128,7 @@ const ROOT_AUDIT_FIELDS = new Set([
   "status",
   "errorCode",
   "mode",
+  "authorizationRequestId",
   "templateVersion",
   "recovered",
   "totalCount",

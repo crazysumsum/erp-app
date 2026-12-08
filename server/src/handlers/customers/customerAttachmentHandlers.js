@@ -137,22 +137,15 @@ class ReadCustomerAttachmentHandler extends CustomerAttachmentHandler {
   async read(req, res, mode) {
     const result = await this.requireAttachments().read({
       ...actor(req), customerId: Number(req.input.params.id), attachmentId: Number(req.input.params.attachmentId),
-      mode, sessionToken: req.get("x-customer-attachment-session")
+      mode, sessionToken: req.get("x-customer-attachment-session"), range: req.get("range")
     });
     res.setHeader("Pragma", "no-cache"); res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'"); res.setHeader("Accept-Ranges", "bytes");
-    let content = result.content; let statusCode = 200;
-    const range = String(req.get("range") || "");
-    if (range) {
-      const match = /^bytes=(\d+)-(\d*)$/u.exec(range);
-      const start = Number(match?.[1]); const end = match?.[2] ? Number(match[2]) : content.length - 1;
-      if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || end >= content.length) {
-        throw customerAttachmentError("CUSTOMER_ATTACHMENT_RANGE_INVALID", 416, "附件範圍無效");
-      }
-      res.setHeader("Content-Range", `bytes ${start}-${end}/${content.length}`);
-      content = content.subarray(start, end + 1); statusCode = 206;
-    }
-    return this.file({ buffer: content, fileName: result.attachment.originalFilename, contentType: result.attachment.mimeType, statusCode });
+    if (result.contentRange) res.setHeader("Content-Range", result.contentRange);
+    return this.file({
+      buffer: result.content, fileName: result.attachment.originalFilename,
+      contentType: result.attachment.mimeType, statusCode: result.statusCode
+    });
   }
 }
 

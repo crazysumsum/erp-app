@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 
+import { SystemTimeService } from "../src/services/time/SystemTimeService.js";
 import { CustomerExportService } from "../src/modules/customer/CustomerExportService.js";
 
 function job(overrides = {}) {
@@ -13,7 +14,7 @@ function job(overrides = {}) {
   };
 }
 
-test("Customer export streams the allowlisted filtered projection and publishes one durable result", async () => {
+async function exportOneCustomer({ timeZone = "UTC", updatedAt = 90 } = {}) {
   const source = job(); const operationId = source.operation_id; let csv = ""; const events = [];
   const connection = {
     async query(sql) { return String(sql).includes("FROM users") ? [[{ id: 3, username: "sam" }]] : [[source]]; },
@@ -31,12 +32,14 @@ test("Customer export streams the allowlisted filtered projection and publishes 
     }
   };
   const service = new CustomerExportService({
-    database: { async withTransaction(work) { return work(connection); } }, time: { nowMs: () => 100 }, maxRows: 10,
+    database: { async withTransaction(work) { return work(connection); } },
+    time: new SystemTimeService({ config: { application: { timeZone } }, options: { clock: () => 100 } }),
+    maxRows: 10,
     authorize: async () => ({ id: 3, username: "sam" }), loadPermissions: async () => ["customer.view", "customer.mgmt"],
     customerService: {
       async list({ page }) {
         if (page > 1) return { items: [], total: 1 };
-        return { total: 1, items: [{ id: 9, code: "=C-9", legalName: "  +Acme", displayName: "Acme", generalPhone: "", generalEmail: "", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, creditStatus: "normal", status: "active", version: 2, updatedAt: 90 }] };
+        return { total: 1, items: [{ id: 9, code: "=C-9", legalName: "  +Acme", displayName: "Acme", generalPhone: "", generalEmail: "", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, creditStatus: "normal", status: "active", version: 2, updatedAt }] };
       }
     },
     storage: {
@@ -50,12 +53,34 @@ test("Customer export streams the allowlisted filtered projection and publishes 
     }
   });
   const result = await service.create({ actorId: 3, idempotencyKey: "export-7", filters: { q: "Acme" } });
+  return { result, csv, events };
+}
+
+test("Customer export streams the allowlisted filtered projection and publishes one durable result", async () => {
+  const { result, csv, events } = await exportOneCustomer();
   assert.equal(result.status, "completed");
   assert.equal(result.totalCount, 1);
   assert.match(csv, /^id,customerCode,legalName,/u);
   assert.match(csv, /9,'=C-9,' {2}\+Acme,/u);
   assert.doesNotMatch(csv, /creditNotes|bank|attachment/iu);
   assert.deepEqual(events, ["finalized", "export.create", "operation.succeeded"]);
+});
+
+test("Customer export timestamps use the application time zone and retain CSV safety", async () => {
+  const updatedAt = Date.parse("2026-12-08T01:33:32.975Z");
+  const cases = [
+    ["UTC", "2026-12-08T01:33:32.975Z"],
+    ["Asia/Hong_Kong", "2026-12-08T09:33:32.975+08:00"]
+  ];
+
+  for (const [timeZone, expected] of cases) {
+    const { csv, result } = await exportOneCustomer({ timeZone, updatedAt });
+    const [header, row] = csv.split("\r\n");
+    assert.equal(header.split(",").at(-1), "updatedAt");
+    assert.equal(row.split(",").at(-1), expected);
+    assert.match(row, /^9,'=C-9,' {2}\+Acme,/u);
+    assert.equal(typeof result.updatedAt, "number");
+  }
 });
 
 test("Customer export enforces the approved row bound before publishing", async () => {
