@@ -34,6 +34,18 @@ const binMovePaths = new Set([
   ".github/scripts/bin-move-browser-db.sh",
 ]);
 
+const customerPaths = new Set([
+  "client/src/services/customer.js",
+  "client/src/services/customerApproval.js",
+  "client/src/services/customerCatalog.js",
+  "client/src/services/customerImport.js",
+  "client/src/services/customerSettings.js",
+  "client/e2e/customer-management/customer-root.spec.js",
+  "client/e2e/customer-management/playwright.config.js",
+  "client/e2e/customer-management/vite.config.js",
+]);
+const customerDirectories = ["client/src/pages/customers/", "client/src/components/customers/"];
+
 const suites = {
   returns: {
     directory: "returns", spec: "return-posting.spec.js", report: "returns-browser.xml",
@@ -81,12 +93,44 @@ const suites = {
     },
     cases: ["Bin Move UAT-057/058 posts two rows with matching dimensions and explains a real Stocktake lock"],
   },
+  customer: {
+    directory: "customer-management", spec: "customer-root.spec.js", report: "customer-browser.xml",
+    env: { CUSTOMER_TEST_OWN_SERVER: "1" },
+    cases: [
+      "@technical list keeps the query in the URL and opens a customer detail",
+      "@technical core customer actions remain reachable at approved viewport widths",
+      "@technical a manager creates a Draft through the visible form",
+      "@technical a manager adds an address from the customer detail",
+      "@technical bank reveal stays masked by default and clears plaintext after its timeout",
+      "@technical bank controls remain usable at approved viewport widths",
+      "@technical sensitive attachment preview is reauthenticated and cleared from browser state",
+      "@technical unauthorized attachment list exposes only a restricted count",
+      "@technical lifecycle actions follow role boundaries and keep conflicts actionable",
+      "@technical stale approval shows the diff and cannot be approved",
+      "@technical activation collects an eligible approver when policy requires approval",
+      "@technical archive shows named reference blockers",
+      "@technical approvers can reassign and authorized requesters can withdraw",
+      "@technical settings explains prospective scope and saves with re-auth",
+      "@technical TC-065 Customer import resumes through precheck, confirm and result download",
+      "@technical TC-066 filtered export reauthenticates and downloads formula-safe allowlisted CSV",
+      "@technical DEF-034002 typed Customer searches display the newest results and clearing restores rows",
+      "@technical DEF-034002 latest empty search survives an older success completing last",
+      "@technical DEF-034002 latest empty search survives an older error completing last",
+      "@technical DEF-034002 latest search failure retries with current URL state and resets the page once",
+      "@technical customer edit cancellation restores keyboard focus",
+      "@technical customer approval comparison fits and uses credit labels",
+      "@technical customer catalog add control fits and can be cancelled by keyboard",
+    ],
+  },
 };
 
 export function selectSuites(files) {
   const related = files.some(file => sharedFiles.has(file) || relatedDirectories.some(prefix => file.startsWith(prefix)));
   const selected = related ? [...standardSuites] : [];
   if (files.some(file => binMovePaths.has(file))) selected.push("bin-move");
+  if (files.some(file => customerPaths.has(file) || customerDirectories.some(prefix => file.startsWith(prefix)))) {
+    selected.push("customer");
+  }
   return selected;
 }
 
