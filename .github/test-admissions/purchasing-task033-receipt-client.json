@@ -259,12 +259,13 @@
     {
       "path": "client/test/pages/purchasing/purchasingGoodsReceiptPages.test.js",
       "mode": "100644",
-      "blob": "24504783da3e0c837061689f861aa9faaa18cdf7",
+      "blob": "d6adccab68b9baf207c8810d6d745d445fd4e61e",
       "kind": "functional",
       "cases": [
         "確認結果不明：表單全部鎖定，只可以喺 banner 以原內容重試；重試送出嘅 body（連 eventId）同第一次一樣",
         "儲存結果不明亦一樣鎖定，重試送原內容；明確拒絕就唔鎖",
-        "確認被拒時以畫面行號及欄名顯示錯誤摘要，保留欄位紅字及輸入"
+        "確認被拒時以畫面行號及欄名顯示錯誤摘要，保留欄位紅字及輸入",
+        "UAT-082 在收貨表單顯示可見的盤點單號、庫位及下一步"
       ]
     },
     {
@@ -284,7 +285,7 @@
     {
       "path": "client/src/pages/purchasing/GoodsReceiptEditPage.vue",
       "mode": "100644",
-      "blob": "fd3a88e771c87f7ac7e47bca2484cd5a8aea748f",
+      "blob": "46c1366a9911525e40d238f2a83b32d2502ac185",
       "kind": "support",
       "cases": []
     },

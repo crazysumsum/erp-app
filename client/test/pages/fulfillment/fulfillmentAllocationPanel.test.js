@@ -26,3 +26,34 @@ it("hides operation controls for Viewer and fails closed for corrupt journals",a
 it("does not accept an assessment from the wrong selected Claim",async()=>{await open();await load();const wrong=projection();wrong.selectedClaim.claimId='22';fulfillment.previewAllocation.mockResolvedValueOnce(wrong);await assess();expect(button('提交分配庫存').attributes()).toHaveProperty('disabled');expect(fulfillment.allocate).not.toHaveBeenCalled();});
 it("shows first receipt and retains original batch defaults separately from actual manual choices",async()=>{await open();await load();const manual=projection();Object.assign(manual.selectedClaim.options[0],{inventoryBalanceId:'42',firstReceiptDate:'2026-10-01'});fulfillment.previewAllocation.mockResolvedValueOnce(manual);await assess();expect(wrapper.text()).toContain('首次入庫日');expect(wrapper.text()).toContain('2026-10-01');expect(wrapper.text()).toContain('原推薦（參考）：庫位未能取得：5');expect(wrapper.text()).toContain('未載入原推薦');await wrapper.get('input[aria-label="已選數量：庫位未能取得"]').setValue('4');expect(wrapper.text()).toContain('原推薦（參考）：庫位未能取得：5');});
 it("identifies the exact saved Claim and Balance for owner-reported errors without exposing technical details",async()=>{await open();await load();const invalid=projection();invalid.canSubmit=false;Object.assign(invalid.assessments[0],{canSubmit:false,selectionStatus:'INVALID',overrideType:'UNKNOWN',issues:[{code:'VERSION_CONFLICT',claimId:'21',inventoryBalanceId:'41'}]});fulfillment.previewAllocation.mockResolvedValueOnce(invalid);await assess();expect(wrapper.text()).toContain('SKU-A · 第 1 筆預留 · 5／BIN-A · 無批號／資料已被修改');expect(button('提交分配庫存').attributes()).toHaveProperty('disabled');});
+
+it("explains stocktake exclusions for the selected claim without making locked stock selectable", async () => {
+ const batch=candidates();
+ batch.demands[0].candidates=[];
+ fulfillment.getCandidates.mockResolvedValue(batch);
+ const result=projection();
+ result.canSubmit=false;
+ Object.assign(result.selectedClaim,{baseUom:{uomCode:"EA"},options:[]});
+ Object.assign(result.assessments[0],{canSubmit:false,selectionStatus:"INCOMPLETE",overrideType:"UNKNOWN",issues:[{code:"FULFILLMENT_INPUT_INVALID",claimId:"21",inventoryBalanceId:null}]});
+ result.stocktakeExclusion={excludedBaseQuantity:"5",binCount:2,stocktakeNumber:"ST-201"};
+ fulfillment.previewAllocation.mockResolvedValueOnce(result).mockResolvedValueOnce({
+  ...result,stocktakeExclusion:{...result.stocktakeExclusion,stocktakeNumber:null}
+ }).mockResolvedValueOnce({
+  ...result,stocktakeExclusion:{excludedBaseQuantity:"0",binCount:0,stocktakeNumber:null}
+ });
+ await open();
+ await load();
+ await assess();
+ expect(wrapper.text()).toContain("5 EA");
+ expect(wrapper.text()).toContain("其中一張盤點單為 ST-201");
+ expect(wrapper.text()).not.toContain("履約輸入資料不正確");
+ expect(button("提交分配庫存").attributes()).toHaveProperty("disabled");
+ expect(wrapper.find('input[aria-label^="分配數量："]').exists()).toBe(false);
+ await assess();
+ expect(wrapper.text()).toContain("請聯絡庫存人員");
+ expect(wrapper.text()).not.toContain("ST-201");
+ await assess();
+ expect(wrapper.text()).not.toContain("盤點中的庫存暫不可分配");
+ expect(wrapper.text()).toContain("履約輸入資料不正確");
+ expect(fulfillment.allocate).not.toHaveBeenCalled();
+});
