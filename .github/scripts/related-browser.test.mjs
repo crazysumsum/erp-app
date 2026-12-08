@@ -7,7 +7,6 @@ test("related application and fixture changes select all four browser suites", (
     "server/src/modules/aging/AgingQueryService.js",
     "server/src/handlers/aging/agingHandlers.js",
     "client/src/components/aging/Example.vue",
-    "client/src/services/customer.js",
     "server/src/modules/customer/CustomerLookupService.js",
     "server/src/services/customer/CustomerService.js",
     "client/src/services/shipment.js",
@@ -27,6 +26,24 @@ test("related application and fixture changes select all four browser suites", (
     ".github/workflows/ci.yml",
   ];
   for (const file of paths) assert.deepEqual(selectSuites(["docs/changes.md", file]), ["returns", "refunds", "ar", "ap"], file);
+  for (const file of [
+    "client/src/pages/customers/CustomerDetailPage.vue",
+    "client/src/components/customers/CustomerCatalogPanel.vue",
+    "client/src/services/customer.js",
+  ]) {
+    assert.deepEqual(selectSuites([file]), ["returns", "refunds", "ar", "ap", "customer"], file);
+  }
+  for (const file of [
+    "client/e2e/customer-management/customer-root.spec.js",
+    "client/e2e/customer-management/playwright.config.js",
+    "client/e2e/customer-management/vite.config.js",
+  ]) {
+    assert.deepEqual(selectSuites([file]), ["customer"], file);
+  }
+  assert.deepEqual(selectSuites([
+    "client/src/pages/customers-archive/Example.vue",
+    "client/src/services/customer-extra.js",
+  ]), ["returns", "refunds", "ar", "ap"]);
 });
 
 test("documentation and unrelated browser paths select no related suites", () => {

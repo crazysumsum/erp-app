@@ -21,6 +21,15 @@ const relatedDirectories = [
   "client/e2e/returns/", "client/e2e/refunds/", "client/e2e/ar-credit-memo/", "client/e2e/accounts-payable/",
 ];
 
+const mainFunctionalSuites = ["returns", "refunds", "ar", "ap"];
+const customerPaths = new Set([
+  "client/src/services/customer.js",
+  "client/e2e/customer-management/customer-root.spec.js",
+  "client/e2e/customer-management/playwright.config.js",
+  "client/e2e/customer-management/vite.config.js",
+]);
+const customerDirectories = ["client/src/pages/customers/", "client/src/components/customers/"];
+
 const suites = {
   returns: {
     directory: "returns", spec: "return-posting.spec.js", report: "returns-browser.xml",
@@ -53,11 +62,44 @@ const suites = {
       "AP browser flow confirms a receipt-backed invoice, pays it and clears aging",
     ],
   },
+  customer: {
+    directory: "customer-management", spec: "customer-root.spec.js", report: "customer-browser.xml",
+    env: { CUSTOMER_TEST_OWN_SERVER: "1" },
+    cases: [
+      "@technical list keeps the query in the URL and opens a customer detail",
+      "@technical core customer actions remain reachable at approved viewport widths",
+      "@technical a manager creates a Draft through the visible form",
+      "@technical a manager adds an address from the customer detail",
+      "@technical bank reveal stays masked by default and clears plaintext after its timeout",
+      "@technical bank controls remain usable at approved viewport widths",
+      "@technical sensitive attachment preview is reauthenticated and cleared from browser state",
+      "@technical unauthorized attachment list exposes only a restricted count",
+      "@technical lifecycle actions follow role boundaries and keep conflicts actionable",
+      "@technical stale approval shows the diff and cannot be approved",
+      "@technical activation collects an eligible approver when policy requires approval",
+      "@technical archive shows named reference blockers",
+      "@technical approvers can reassign and authorized requesters can withdraw",
+      "@technical settings explains prospective scope and saves with re-auth",
+      "@technical TC-065 Customer import resumes through precheck, confirm and result download",
+      "@technical TC-066 filtered export reauthenticates and downloads formula-safe allowlisted CSV",
+      "@technical DEF-034002 typed Customer searches display the newest results and clearing restores rows",
+      "@technical DEF-034002 latest empty search survives an older success completing last",
+      "@technical DEF-034002 latest empty search survives an older error completing last",
+      "@technical DEF-034002 latest search failure retries with current URL state and resets the page once",
+      "@technical customer edit cancellation restores keyboard focus",
+      "@technical customer approval comparison fits and uses credit labels",
+      "@technical customer catalog add control fits and can be cancelled by keyboard",
+    ],
+  },
 };
 
 export function selectSuites(files) {
   const related = files.some(file => sharedFiles.has(file) || relatedDirectories.some(prefix => file.startsWith(prefix)));
-  return related ? Object.keys(suites) : [];
+  const selected = related ? [...mainFunctionalSuites] : [];
+  if (files.some(file => customerPaths.has(file) || customerDirectories.some(prefix => file.startsWith(prefix)))) {
+    selected.push("customer");
+  }
+  return selected;
 }
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
@@ -71,7 +113,7 @@ export function selectForDispatch(eventName, event, { head, ref }) {
   if (!pr) {
     assert.equal(ref, "refs/heads/main", "A direct browser dispatch requires main");
     if (event.inputs?.capacity_base) return { source: "post-uat-capacity", selected: [] };
-    return { source: "main-functional", selected: Object.keys(suites) };
+    return { source: "main-functional", selected: [...mainFunctionalSuites] };
   }
   assert.ok(!event.inputs?.capacity_base, "Admitted PRs cannot request capacity");
   assert.match(pr, /^[1-9][0-9]*$/u);
@@ -132,7 +174,7 @@ function run() {
     const names = suite.cases.map(name => name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
     const args = ["--no-install", "playwright", "test", "--config", config, "--workers=1", "--retries=0",
       "--repeat-each=1", "--max-failures=1", "--forbid-only", "--no-deps", "--grep", `(?:${names.join("|")})$`];
-    const env = { ...process.env, HARNESS_RUN_DIR: output };
+    const env = { ...process.env, ...suite.env, HARNESS_RUN_DIR: output };
     const listing = path.join(output, "selection.json");
     console.log(`::group::Related browser suite ${id}`);
     const started = performance.now();

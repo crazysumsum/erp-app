@@ -6,7 +6,7 @@
   "concurrency": "Existing worker configuration and request concurrency. One worker in the existing Customer Chromium project.",
   "repetitions": "Each of the five new cases runs once per existing client functional test invocation. Three new Customer registrations each perform one journey at 375, 768, 1024 and 1440 CSS px: 12 journeys total per invocation. No retries or capacity load.",
   "thresholds": "Existing assertions, admission controls and coverage floors apply. Existing Customer cases remain, for 23 total. After cancelling edit, focus returns to its trigger with no update request. Approval fits the document width, the longest field label uses at most two lines, and both credit values use Chinese labels. The catalog add button fits the viewport and can open and cancel by keyboard without a write.",
-  "trigger": "Existing functional discovery, including manual browser files only under their existing triggers. Existing Customer technical Playwright entry point. Current standard GitHub Actions verifies admission metadata without invoking that Customer spec. No change to job selection, schedule or runner config.",
+  "trigger": "Existing functional discovery, including manual browser files only under their existing triggers. Existing Customer technical Playwright entry point. Targeted GitHub Actions execution of this Customer spec is defined by related-browser-ci-functional.json under PM bdfe3a90.",
   "cost": "Five synchronous formatter cases on an existing worker. Estimated added duration below one second; no extra job. Estimated incremental 10–20 seconds on the existing Customer Playwright invocation; no additional job.",
   "files": [
     {

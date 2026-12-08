@@ -1,28 +1,59 @@
 {
   "version": 1,
-  "decision": "Sam approved option A on 2026-11-25 (PM 28a46b49) and directed inclusion before go-live on 2026-12-02 (PM 8f814141). Non-author exact review and independent trusted administrator registration are required. PM beab054a chose a single conservative path selection for all four suites and requested local selector examples. PM 4ba7e90e includes the two static selector checks in the existing scope and aggregate-check step.",
+  "decision": "Sam approved option A on 2026-11-25 (PM 28a46b49) and directed inclusion before go-live on 2026-12-02 (PM 8f814141). Non-author exact review and independent trusted administrator registration are required. PM beab054a chose a single conservative path selection for all four suites and requested local selector examples. PM 4ba7e90e includes the two static selector checks in the existing scope and aggregate-check step. PM bdfe3a90 (2026-12-08) approved path-selected Customer browser execution of all 23 existing Customer technical registrations using the existing job and one worker.",
   "purpose": "Catch regressions in the real browser, HTTP server and database wiring for physical returns, refunds, AR credit and AP billing or credit while preserving all existing routine gates.",
-  "data": "At most eleven existing functional cases: two returns, three refunds, four AR and two AP. Each uses its reviewed small synthetic fixture in an owned disposable schema. No performance or capacity workload.",
+  "data": "At most eleven existing functional cases: two returns, three refunds, four AR and two AP. Each uses its reviewed small synthetic fixture in an owned disposable schema. No performance or capacity workload. Customer uses the reviewed mock API fixtures for 23 cases; three of them each cover 375, 768, 1024 and 1440 CSS pixels. Customer starts one owned Vite server on the existing Customer loopback port 5204 without starting an API or a database.",
   "concurrency": "One extra standard runner only when selected, in parallel with the existing eight server shards. Selected suites run serially with one Playwright worker.",
-  "repetitions": "Each selected suite once per existing functional dispatch with zero retries, up to eleven cases total.",
+  "repetitions": "Each selected suite runs once with one worker and zero retries. When selected together, the original four suites contribute at most 11 cases and Customer adds exactly 23. The two existing static selector checks still run once.",
   "thresholds": "The selected specs must list and pass every exact approved test name once. No skips, errors, missing or extra cases. Stop at the first failure. The aggregate requires a successful selected job or an explicit inapplicable skip. Existing coverage and browser thresholds are unchanged.",
-  "trigger": "Admitted PRs compare their exact merge tree with the first parent and run all four suites for related application/configuration, shared or suite/fixture input changes; documentation and unrelated E2E paths leave the job inapplicable. Ordinary main workflow_dispatch runs all four. Explicit post-UAT capacity dispatch leaves this job inapplicable. No new event, schedule or input. The two static selector checks run once in the existing scope verification step. They do not start MySQL or Chromium.",
-  "cost": "Estimated 2:30–4:45 additional runner time for a selected functional or ordinary main run, zero extra runner when unselected. Critical-path increase estimated near zero when the parallel runner starts promptly; hosted queue and cold start are unmeasured. The two static checks take under one second of test execution locally and use the existing scope job.",
+  "trigger": "Admitted PRs compare their exact merge tree with the first parent and run all four suites for related application/configuration, shared or suite/fixture input changes; documentation and unrelated E2E paths leave the job inapplicable. Ordinary main workflow_dispatch runs all four. Explicit post-UAT capacity dispatch leaves this job inapplicable. No new event, schedule or input. The two static selector checks run once in the existing scope verification step. They do not start MySQL or Chromium. Only an admitted PR changing a Customer page, Customer component, client/src/services/customer.js, the exact Customer spec or either of its dedicated configs selects Customer. The four-suite selection, ordinary main runs and post-UAT capacity behavior are unchanged.",
+  "cost": "Estimated 2:30–4:45 additional runner time for a selected functional or ordinary main run, zero extra runner when unselected. Critical-path increase estimated near zero when the parallel runner starts promptly; hosted queue and cold start are unmeasured. The two static checks take under one second of test execution locally and use the existing scope job. Customer measured 44.3 seconds for 23 cases locally. Hosted incremental estimate is 45–75 seconds when the existing job would run, or 1:35–2:30 runner time when only the Customer paths select it. Hosted queue and cold start remain unmeasured.",
   "files": [
     {
       "path": ".github/scripts/related-browser.mjs",
       "mode": "100644",
-      "blob": "7ec5757b908bdb565f8a0ae29d580ffdacc26b09",
+      "blob": "bfd98a0af070127581093fc6e5ee97f15c1fd4de",
       "kind": "support"
     },
     {
       "path": ".github/scripts/related-browser.test.mjs",
       "mode": "100644",
-      "blob": "b87f0a35ea69fce8138bb9a17038c49b967c3064",
+      "blob": "1636d341bd08b4228c22d7fb4713dfd3cb20277f",
       "kind": "functional",
       "cases": [
         "related application and fixture changes select all four browser suites",
         "documentation and unrelated browser paths select no related suites"
+      ]
+    },
+    {
+      "path": "client/e2e/customer-management/playwright.config.js",
+      "mode": "100644",
+      "blob": "57d91f4b90ab552116a4c32b405d3f1e6cdc7348",
+      "kind": "functional",
+      "cases": [
+        "@technical list keeps the query in the URL and opens a customer detail",
+        "@technical core customer actions remain reachable at approved viewport widths",
+        "@technical a manager creates a Draft through the visible form",
+        "@technical a manager adds an address from the customer detail",
+        "@technical bank reveal stays masked by default and clears plaintext after its timeout",
+        "@technical bank controls remain usable at approved viewport widths",
+        "@technical sensitive attachment preview is reauthenticated and cleared from browser state",
+        "@technical unauthorized attachment list exposes only a restricted count",
+        "@technical lifecycle actions follow role boundaries and keep conflicts actionable",
+        "@technical stale approval shows the diff and cannot be approved",
+        "@technical activation collects an eligible approver when policy requires approval",
+        "@technical archive shows named reference blockers",
+        "@technical approvers can reassign and authorized requesters can withdraw",
+        "@technical settings explains prospective scope and saves with re-auth",
+        "@technical TC-065 Customer import resumes through precheck, confirm and result download",
+        "@technical TC-066 filtered export reauthenticates and downloads formula-safe allowlisted CSV",
+        "@technical DEF-034002 typed Customer searches display the newest results and clearing restores rows",
+        "@technical DEF-034002 latest empty search survives an older success completing last",
+        "@technical DEF-034002 latest empty search survives an older error completing last",
+        "@technical DEF-034002 latest search failure retries with current URL state and resets the page once",
+        "@technical customer edit cancellation restores keyboard focus",
+        "@technical customer approval comparison fits and uses credit labels",
+        "@technical customer catalog add control fits and can be cancelled by keyboard"
       ]
     }
   ]
