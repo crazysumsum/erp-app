@@ -45,6 +45,7 @@ export const ERROR_CODE_MESSAGES = Object.freeze({
   SELF_APPROVAL_DENIED: "不能批准自己提交的採購單",
   APPROVAL_ASSIGNEE_MISMATCH: "只有指定的人員可以處理這個審批",
   PO_MASTER_CHANGED: "主檔的換算或小數位已改變，請重新保存草稿，確認新數字後再提交",
+  CUSTOMER_NOT_SALEABLE: "此客戶目前不可交易（已停用、暫停或封鎖），請聯絡客戶主管。",
   SUPPLIER_NOT_PURCHASABLE: "供應商目前不可用於新採購，請更換供應商",
   SKU_NOT_PURCHASABLE: "貨品目前不可用於新採購，請更換或移除該貨品",
   DOCUMENT_SEQUENCE_EXHAUSTED: "本月文件編號已用盡，請聯絡系統管理員",

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "decision": "PM 7146c7db (2026-12-07) authorized D-UPLOAD-UTF8 implementation and one routine functional case under Sam's pre-go-live policy, following TL 84d027dd / d9608f73.",
+  "purpose": "Preserve the original UTF-8 filename of browser-generated multipart uploads, including the filename used for Customer sensitive attachment binding.",
+  "data": "One synthetic multipart body with a small PDF in the existing upload middleware fixture and raw UTF-8 filename bytes.",
+  "concurrency": "One in-process stream and no new workers, external services or DB.",
+  "repetitions": "One added case per existing functional run.",
+  "thresholds": "Actual multipart middleware succeeds and exposes the exact original filename. Existing limits, assertions and coverage floors are unchanged.",
+  "trigger": "Existing server functional CI on PRs and main.",
+  "cost": "One small in-memory case; locally less than 1 ms excluding test runner startup. No extra job.",
+  "files": [
+    {
+      "path": "server/test/uploadLimits.test.js",
+      "mode": "100644",
+      "blob": "f22f37fbfd7e8ad1943e6c203587e2019d14b6ac",
+      "kind": "functional",
+      "cases": [
+        "multipart upload preserves a raw UTF-8 filename"
+      ]
+    },
+    {
+      "path": "server/src/framework/upload/uploadMiddleware.js",
+      "mode": "100644",
+      "blob": "e81a6c1a5f203339311783b34fd72f7f069228f6",
+      "kind": "support"
+    }
+  ]
+}
