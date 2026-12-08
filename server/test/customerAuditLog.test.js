@@ -100,3 +100,17 @@ test("TC-009 fails the business transaction when an audit detail exceeds its bou
     /Customer audit detail exceeds 8192 bytes/
   );
 });
+
+test("Customer settings history returns an empty page without changing the page size", async () => {
+  const database = { async query(sql) {
+    if (sql.includes("FROM users")) return [[{ username: "settings" }]];
+    if (sql.includes("FROM roles")) return [[{ name: "settings" }]];
+    if (sql.includes("permissions")) return [[{ name: "customer.view" }, { name: "customer.settings" }]];
+    if (sql.includes("COUNT(*)")) return [[{ total: 0 }]];
+    return [[]];
+  } };
+  const audit = new CustomerAuditLogService({ database });
+  assert.deepEqual(await audit.listSettingsHistory({
+    actorId: 1, claimedRoles: ["settings"], claimedPermissions: ["customer.view", "customer.settings"]
+  }), { items: [], total: 0, page: 1, pageSize: 20 });
+});

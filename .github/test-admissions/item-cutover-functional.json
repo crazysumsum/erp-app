@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "Sam 2026-11-24 continued ordinary functional PRs through go-live (#395). Item cutover fixes requested by PM ad1f726e; CUT-02 decision TL 254a5316; independent review by TL ad06d0be at 51572ea7d0f9417662914cb07fbd908e1317c1d1; the 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee integration preserves all five pinned blobs. PM e336ea11 assigned Item X-8 alignment to f70077ac. Renew only the Item display or selector pins below for that change under the 2026-11-24 functional test decision.",
-  "purpose": "Accept ordinary CSV price precision exactly, activate draft Items with their draft SKUs atomically, and prevent updates from removing the base unit of an active SKU.",
-  "data": "One parser case with seven valid/blank and six invalid prices. One existing one-row import lifecycle case now uses a two-decimal price. Three bulk activation cases use respectively one Item with two SKUs, two Items with three SKUs in total, and one inactive Item with one SKU. One existing-fixture HTTP update case uses one active SKU, one base UOM and one barcode.",
+  "decision": "Sam 2026-11-24 continued ordinary functional PRs through go-live (#395). Item cutover fixes requested by PM ad1f726e; CUT-02 decision TL 254a5316; independent review by TL ad06d0be at 51572ea7d0f9417662914cb07fbd908e1317c1d1; the 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee integration preserves all five pinned blobs. PM e336ea11 assigned Item X-8 alignment to f70077ac. Renew only the Item display or selector pins below for that change under the 2026-11-24 functional test decision. PM 0e45f1bf authorized four D-ITEM-AUDIT functional cases based on TL 5ce02a37 under the same through-go-live decision. Independent review and CI administrator registration still apply.",
+  "purpose": "Accept ordinary CSV price precision exactly, activate draft Items with their draft SKUs atomically, and prevent updates from removing the base unit of an active SKU. Record before and after values when an ordinary SKU update changes barcodes, a purchase flag, or UOM conversion, and when CSV updates the sales flag.",
+  "data": "One parser case with seven valid/blank and six invalid prices. One existing one-row import lifecycle case now uses a two-decimal price. Three bulk activation cases use respectively one Item with two SKUs, two Items with three SKUs in total, and one inactive Item with one SKU. One existing-fixture HTTP update case uses one active SKU, one base UOM and one barcode. D-ITEM-AUDIT uses one synthetic SKU per case, one added internal barcode, one second UOM mapping for conversion, and one single-row CSV upsert.",
   "concurrency": "Existing functional shard topology and execution. The new test actions issue one request at a time. No workers, concurrency, fixtures or scale across jobs changed.",
   "repetitions": "Once per case in existing functional CI discovery. The private negative-control mutation and Chrome journey are not registered in CI.",
-  "thresholds": "Exact normalized price and invalid-format checks. Require exact status and audit rows on success; 409 with specific reasons and no state/version/audit writes on rollback; 400 with unchanged base UOM, barcode, SKU version and audit on invalid update. Existing tests and coverage floors are preserved; the old exact-four-decimal expectation is superseded by the new CSV input contract and four decimals are still tested.",
+  "thresholds": "Exact normalized price and invalid-format checks. Require exact status and audit rows on success; 409 with specific reasons and no state/version/audit writes on rollback; 400 with unchanged base UOM, barcode, SKU version and audit on invalid update. Existing tests and coverage floors are preserved; the old exact-four-decimal expectation is superseded by the new CSV input contract and four decimals are still tested. D-ITEM-AUDIT requires exact before and after values, unchanged fields omitted, one audit entry per command, and the existing critical-change marker for conversion.",
   "trigger": "Existing routine functional CI discovery. No new CI jobs, changes to triggers or capacity work.",
-  "cost": "No new job. The four added HTTP cases totaled about 4.3 seconds in one isolated UTC functional run including fixture/application setup. Changed CSV unit case took under 1 ms in that run. CI critical-path increase is unmeasured.",
+  "cost": "No new job. The four added HTTP cases totaled about 4.3 seconds in one isolated UTC functional run including fixture/application setup. Changed CSV unit case took under 1 ms in that run. CI critical-path increase is unmeasured. Four D-ITEM-AUDIT cases using current MySQL fixtures. No extra job; CI critical-path impact is unmeasured.",
   "files": [
     {
       "path": "client/src/pages/items/ItemsPage.vue",
       "mode": "100644",
-      "blob": "add9b9ba8eb532acd0d97d3cb81d0036c4d02991",
+      "blob": "cd78878e92afa4a33f697ee1d73bb40294364dad",
       "kind": "support"
     },
     {
@@ -29,19 +29,23 @@
     {
       "path": "server/test/integration/itemImport.integration.test.js",
       "mode": "100644",
-      "blob": "77a12eb89f4f2c9b03ec28f855257ebdaec565ae",
+      "blob": "5cd17e10f2231de7dba54e17694b099efdbfa501",
       "kind": "functional",
       "cases": [
-        "TC-009 Confirm＋execution 全流程：create-only job 完成後真係建咗一個 Item＋SKU，結果 CSV 下載得到"
+        "TC-009 Confirm＋execution 全流程：create-only job 完成後真係建咗一個 Item＋SKU，結果 CSV 下載得到",
+        "D-ITEM-AUDIT 匯入只改可銷售旗標會記錄布林前後值"
       ]
     },
     {
       "path": "server/test/integration/itemUpdate.integration.test.js",
       "mode": "100644",
-      "blob": "23b1e70eae65e721971730d924c374b09c0fbc3c",
+      "blob": "ea0a651a099d0e102d4e179ac29d39658738f126",
       "kind": "functional",
       "cases": [
-        "CUT-04 啟用中的 SKU 更新不得移除基本單位，資料與稽核不變"
+        "CUT-04 啟用中的 SKU 更新不得移除基本單位，資料與稽核不變",
+        "D-ITEM-AUDIT 新增內碼會記錄條碼前後值",
+        "D-ITEM-AUDIT 只改可採購旗標會記錄布林前後值",
+        "D-ITEM-AUDIT 改 UOM 換算會記錄前後值及保留關鍵變更標記"
       ]
     },
     {

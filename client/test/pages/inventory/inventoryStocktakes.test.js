@@ -621,6 +621,32 @@ describe("TASK040 independent-review boundary regressions", () => {
     expect(document.activeElement).toBe(fallback);
     expect(httpClient.post).toHaveBeenCalledTimes(1); expect(sessionStorage.getItem(key)).toBeNull();
   });
+  it("UAT-110 names the Count dialog and returns focus to the original row after discard", async () => {
+    const app = document.createElement("div");
+    app.id = "app";
+    document.body.append(app);
+    const { wrapper } = await openPage();
+    app.append(wrapper.element);
+    try {
+      const trigger = button(wrapper, "點算此行");
+      trigger.element.focus();
+      await trigger.trigger("click");
+      await flushPromises();
+      const dialog = document.querySelector('[role="dialog"]');
+      const heading = dialog.querySelector("h2");
+      expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+      expect(heading.textContent).toMatch(/^點算 /u);
+      expect(app.hasAttribute("inert")).toBe(true);
+      await vi.waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      await button(new DOMWrapper(dialog), "明確捨棄點算").trigger("click");
+      await vi.waitFor(() => expect(document.activeElement).toBe(button(wrapper, "點算此行").element));
+      expect(app.hasAttribute("inert")).toBe(false);
+      expect(httpClient.post).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+      app.remove();
+    }
+  });
   it("ST040-C09 explicit discard has one confirmation owner and reloads the committed Count page", async () => {
     const { wrapper } = await openPage(); await button(wrapper, "點算此行").trigger("click"); await flushPromises();
     const { default: Counter } = await component("StocktakeCounter"), editor = wrapper.findComponent(Counter);

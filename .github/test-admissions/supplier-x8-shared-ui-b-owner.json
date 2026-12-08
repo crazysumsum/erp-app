@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX plan B on 2026-11-27. PM dcfcfd7e assigned these display changes and authorized updating existing text assertions. This proposal requires independent review and CI administrator registration. TL 5cf940d2 requested automated financial display checks. PM 080004c3 approved their inclusion and the dialog and 404 copy changes. Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved. PM 625abba7 assigned Item X-8 alignment to ff8aedd6. Only the Item search selector pin is renewed under the 2026-11-24 functional testing decision. The Supplier and other test pins, case names and workloads are unchanged. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Customer UAT-060 rebind only: PM 89e215bf approved extending the existing Customer Draft journey to edit and refresh the same Customer, with 20 total cases, one worker, at most 12 choices and two writes. Customer UAT-062/063 only: approved by PM 703d743a/3f8c0196/f430b703. Rebind the existing Customer Draft and lifecycle journeys for success navigation and protected code correction, keeping the 20-case count and one worker. PM 3c05af0d updates only the existing Customer Viewer attachment and lifecycle journeys to check the code correction access gate, password clearing after a single stale-version response, and blocking resubmission. Same 20 cases and one worker.",
-  "purpose": "Update expectations for Traditional Chinese labels, role and device wording and shared table pagination. Pin the affected test inputs.",
-  "data": "Existing UI fixtures remain the same. Five new Vitest cases use inline decimal strings only.",
-  "concurrency": "Existing worker configuration and request concurrency.",
-  "repetitions": "Each of the five new cases runs once per existing client functional test invocation.",
-  "thresholds": "Existing assertions, admission controls and coverage floors apply.",
-  "trigger": "Existing functional discovery, including manual browser files only under their existing triggers.",
-  "cost": "Five synchronous formatter cases on an existing worker. Estimated added duration below one second; no extra job.",
+  "decision": "Sam approved UI/UX plan B on 2026-11-27. PM dcfcfd7e assigned these display changes and authorized updating existing text assertions. This proposal requires independent review and CI administrator registration. TL 5cf940d2 requested automated financial display checks. PM 080004c3 approved their inclusion and the dialog and 404 copy changes. Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved. PM 625abba7 assigned Item X-8 alignment to ff8aedd6. Only the Item search selector pin is renewed under the 2026-11-24 functional testing decision. The Supplier and other test pins, case names and workloads are unchanged. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Customer UAT-060 rebind only: PM 89e215bf approved extending the existing Customer Draft journey to edit and refresh the same Customer, with 20 total cases, one worker, at most 12 choices and two writes. Customer UAT-062/063 only: approved by PM 703d743a/3f8c0196/f430b703. Rebind the existing Customer Draft and lifecycle journeys for success navigation and protected code correction, keeping the 20-case count and one worker. PM 3c05af0d updates only the existing Customer Viewer attachment and lifecycle journeys to check the code correction access gate, password clearing after a single stale-version response, and blocking resubmission. Same 20 cases and one worker. PM 4ea44d9a approved the shared dialog name for UAT-2 Inventory-018. The existing TC-021 desktop warehouse flow now looks up the bin deactivation dialog by role and visible title, then cancels. PM 5f238cb3 and correction 96925b01 authorize UAT-012 retry focus and one functional Vitest case under the 2026-11-24 go-live extension. Independent review and CI registration still apply. Customer UAT-056/057: PM 514a0b78 approved four Customer-only fixes; PM 68a19771 approved the three functional registrations from proposal 74fa9cc6. Sam directly answered 「批准」 to the same three-case, 12-journey proposal in the Customer Management chat on 2026-12-08. Independent review and trusted administrator registration apply to the exact candidate. Customer-056: PM 2e5d118c and TL b9fc9da6 approved the shared component implementation and functional coverage. Rebind PasswordReasonDialog focus handling and adapt existing confirm plugin assertions to the component props. Following TL condition 3, scope existing Customer and Warehouse locators to the named dialog. No browser case, step, data, trigger or repetition is added. PM 21b292b9 approved one fixture response for the existing UAT-039 settings history read in the 23-case Customer browser suite.",
+  "purpose": "Update expectations for Traditional Chinese labels, role and device wording and shared table pagination. Pin the affected test inputs. Verify keyboard focus returns to table results when a failed list request is successfully retried. Customer UAT-056/057 adds regression coverage for edit cancellation focus, narrow approval comparisons and readable credit labels, and keyboard access to adding a catalog item.",
+  "data": "Existing UI fixtures remain the same. Five new Vitest cases use inline decimal strings only. TC-021 reuses bin A-01 from the same warehouse fixture and reads its existing detail once more; cancelling sends no bin mutation. UAT-012 uses one in-memory DataTable, one simulated read failure and one recovered row. Customer cases use one mocked Customer Draft, one mocked approval with five comparison fields and a long name, and up to two mocked items per catalog. One of the two category fixtures has a long code, name and description for the narrow layout. The Customer browser fixture returns one synthetic empty settings history page with page size 20.",
+  "concurrency": "Existing worker configuration and request concurrency. One worker in the existing Customer Chromium project.",
+  "repetitions": "Each of the five new cases runs once per existing client functional test invocation. Three new Customer registrations each perform one journey at 375, 768, 1024 and 1440 CSS px: 12 journeys total per invocation. No retries or capacity load.",
+  "thresholds": "Existing assertions, admission controls and coverage floors apply. UAT-012 requires the retry button to disappear after recovery and focus to land on the named results group, preserving existing checks. Existing Customer cases remain, for 23 total. After cancelling edit, focus returns to its trigger with no update request. Approval fits the document width, the longest field label uses at most two lines, and both credit values use Chinese labels. The catalog add button fits the viewport and can open and cancel by keyboard without a write.",
+  "trigger": "Existing functional discovery, including manual browser files only under their existing triggers. Existing Customer technical Playwright entry point. Targeted GitHub Actions execution of this Customer spec is defined by related-browser-ci-functional.json under PM bdfe3a90.",
+  "cost": "Five synchronous formatter cases on an existing worker. Estimated added duration below one second; no extra job. One component case in existing client CI, with no new job or database. Estimated incremental 10–20 seconds on the existing Customer Playwright invocation; no additional job.",
   "files": [
     {
       "path": "client/e2e/business-master/business-master.spec.js",
@@ -21,14 +21,17 @@
     {
       "path": "client/e2e/customer-management/customer-root.spec.js",
       "mode": "100644",
-      "blob": "8ec5f3d6dfda1712148fb95b9d4a16afdb2fe772",
+      "blob": "21fb81f5007dcc725ea721d85a85a0267da7332d",
       "kind": "functional",
       "cases": [
         "@technical DEF-034002 typed Customer searches display the newest results and clearing restores rows",
         "@technical DEF-034002 latest empty search survives an older ${olderOutcome} completing last",
         "@technical a manager creates a Draft through the visible form",
         "@technical lifecycle actions follow role boundaries and keep conflicts actionable",
-        "@technical unauthorized attachment list exposes only a restricted count"
+        "@technical unauthorized attachment list exposes only a restricted count",
+        "@technical customer edit cancellation restores keyboard focus",
+        "@technical customer approval comparison fits and uses credit labels",
+        "@technical customer catalog add control fits and can be cancelled by keyboard"
       ]
     },
     {
@@ -43,10 +46,11 @@
     {
       "path": "client/e2e/inventory-management/inventory-warehouses.spec.js",
       "mode": "100644",
-      "blob": "56eeebe3c027cc8a46f3ae8840bb029a28e763b4",
+      "blob": "04bfcc5ff3d29730ae2807350155d60ef33ffa0a",
       "kind": "functional",
       "cases": [
-        "TC-021 @technical view-only 與錯誤/空狀態明確"
+        "TC-021 @technical view-only 與錯誤/空狀態明確",
+        "TC-021 @technical 桌面 master-detail 可查閱 blocker 並執行受保護停用"
       ]
     },
     {
@@ -139,13 +143,13 @@
     {
       "path": "client/src/framework/ui/DataTable.vue",
       "mode": "100644",
-      "blob": "c858c7282a3ac7fec50cead9a1f62c9fccd5ba51",
+      "blob": "6d13a9621c5811249f4f030c476387bf8ab12ff9",
       "kind": "support"
     },
     {
       "path": "client/src/framework/ui/PasswordReasonDialog.vue",
       "mode": "100644",
-      "blob": "c5e9fec3fdd50d655e533dd326785282d7ff18c2",
+      "blob": "17c4dd45ddf96c70058c6449ee00527894d1bbea",
       "kind": "support"
     },
     {
@@ -169,18 +173,19 @@
     {
       "path": "client/test/framework/ui/DataTable.test.js",
       "mode": "100644",
-      "blob": "156b50aad31d0fdc960d176b4a5ab4fb696ff811",
+      "blob": "bee57fe189e6a2638bb2d2520d93f2c68dd0d728",
       "kind": "functional",
       "cases": [
         "頁面冇傳 #no-data 就用返 DataTable 自己嘅預設空狀態文案",
         "客戶端模式跟 loading prop：載入緊唔出空狀態文案",
-        "頁面有傳 #no-data 就用返頁面自己嘅版本，唔會兩個一齊出"
+        "頁面有傳 #no-data 就用返頁面自己嘅版本，唔會兩個一齊出",
+        "UAT-012 鍵盤重試成功後將焦點移至表格結果"
       ]
     },
     {
       "path": "client/test/framework/ui/confirm.test.js",
       "mode": "100644",
-      "blob": "615949346a4e091005d0a54a59624cc0bab7ba33",
+      "blob": "46126623756a57cb461a9ffd7b90d9eddd718103",
       "kind": "functional",
       "cases": [
         "用統一嘅刪除確認文案，帶埋主體名"

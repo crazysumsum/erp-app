@@ -206,6 +206,12 @@ export class ItemImportAggregateService {
       detail.trackingPolicy = { before: current.tracking_policy, after: defaultTrackingPolicy };
       detail.criticalUomOrTrackingChange = true;
     }
+    if (Boolean(purchasable) !== Boolean(current.purchasable)) {
+      detail.purchasable = { before: Boolean(current.purchasable), after: Boolean(purchasable) };
+    }
+    if (Boolean(sellable) !== Boolean(current.sellable)) {
+      detail.sellable = { before: Boolean(current.sellable), after: Boolean(sellable) };
+    }
     if (String(current.suggested_price_amount ?? "") !== String(nextPrice ?? "")) {
       detail.suggestedRetailPrice = {
         before:

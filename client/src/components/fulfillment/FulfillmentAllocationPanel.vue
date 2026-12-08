@@ -24,9 +24,11 @@ const stocktakeNotice=computed(()=>{
 function allocationIssueMessage(issue){
  const claim=preview.value?.selectedClaim;
  if(issue.code==="FULFILLMENT_INPUT_INVALID"&&issue.claimId===claim?.claimId&&
-    claim.page===1&&claim.options.length===0&&stocktakeNotice.value&&
-    BigInt(preview.value.stocktakeExclusion.excludedBaseQuantity)>=BigInt(member.value.requestedQuantity)){
-  return "盤點中的庫存暫不可分配";
+    claim.page===1&&claim.hasMore===false&&stocktakeNotice.value){
+  const available=claim.options.reduce((sum,option)=>sum+BigInt(option.availableQuantity),0n);
+  const requested=BigInt(member.value.requestedQuantity);
+  const excluded=BigInt(preview.value.stocktakeExclusion.excludedBaseQuantity);
+  if(available<requested&&requested<=available+excluded)return "盤點中的庫存暫不可分配";
  }
  return fulfillmentFailure({status:409,code:issue.code}).message;
 }

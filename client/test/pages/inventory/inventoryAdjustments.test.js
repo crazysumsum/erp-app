@@ -204,6 +204,25 @@ describe("TASK033 high-risk form and confirmation", () => {
     expect(wrapper.text()).toContain("收貨異動請在收貨單沖銷或退回供應商；出庫異動請在出貨單沖銷");
     expect(inventory.reverseMovement).toHaveBeenCalledTimes(1);
   });
+  it("UAT-110 focuses the Reversal reason from its validation summary", async () => {
+    const wrapper = await form("REVERSAL", 21);
+    await prepare(wrapper);
+    const summary = wrapper.get('[role="alert"]');
+    expect(document.activeElement).toBe(summary.element);
+    await summary.get("a").trigger("click");
+    expect(document.activeElement).toBe(input(wrapper, "原因說明").get("textarea").element);
+    expect(inventory.getMovement).not.toHaveBeenCalled();
+  });
+  it("UAT-110 names the high-risk dialog using its existing heading", async () => {
+    const { default: Dialog } = await component("InventoryHighRiskDialog");
+    const wrapper = mount(Dialog, { props: { modelValue: true, execute: vi.fn() }, global: { plugins: [Quasar] }, attachTo: document.body });
+    wrappers.push(wrapper);
+    await flushPromises();
+    const dialog = new DOMWrapper(document.body).get('[role="dialog"]');
+    const label = dialog.attributes("aria-labelledby");
+    expect(label).toBeTruthy();
+    expect(document.getElementById(label)?.textContent).toBe("確認高風險庫存操作");
+  });
   it("UI033-CONFIRM-SECRETS clears native password immediately, never emits it, and clears cancel/hide/disable", async () => {
     const { default: Dialog } = await component("InventoryHighRiskDialog");
     const execute = vi.fn().mockResolvedValue(undefined);
@@ -232,6 +251,26 @@ describe("TASK033 high-risk form and confirmation", () => {
     for (const field of ["password", "idempotencyKey", "quantity", "reasonText", "expectedBalanceVersion"]) expect(stored).not.toHaveProperty(field);
     expect(inventory.postAdjustment).toHaveBeenCalledTimes(1); expect(wrapper.text()).toContain("結果未知");
     expect(body.find('input[type="password"]').exists()).toBe(false);
+  });
+  it("UAT-112 shows service unavailability while preserving the unknown adjustment", async () => {
+    const unavailable = Object.assign(new Error("服務暫時無法使用，請稍後再試"), { status: 503, code: "SERVICE_UNAVAILABLE" });
+    inventory.postAdjustment.mockRejectedValue(unavailable);
+    let failLookup;
+    inventory.findOperationBySource.mockImplementationOnce(() => new Promise((_, reject) => { failLookup = reject; }));
+    const { wrapper, body } = await openPage();
+    await review(wrapper);
+    await confirm(body);
+    expect(wrapper.text()).toContain("結果未可確定");
+    expect(wrapper.text()).toContain(unavailable.message);
+
+    failLookup(unavailable);
+    await flushPromises();
+    expect(wrapper.text()).toContain("原結果查詢未完成");
+    expect(wrapper.text()).toContain(unavailable.message);
+    expect(wrapper.text()).toContain("結果未知");
+    expect(inventory.postAdjustment).toHaveBeenCalledTimes(1);
+    const { source } = inventory.postAdjustment.mock.calls[0][0];
+    expect(JSON.parse(sessionStorage.getItem(recordKey))).toEqual({ action: "IN", source });
   });
   it("UI033-UNKNOWN-QUERY keeps null unresolved and never automatically creates or resends another intent", async () => {
     const { wrapper, body } = await openPage(); await review(wrapper); await confirm(body);

@@ -1,7 +1,10 @@
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
+import { CustomerAuditLogService } from "../../modules/customer/CustomerAuditLogService.js";
 import { CustomerSettingsService } from "../../modules/customer/CustomerSettingsService.js";
 import { CUSTOMER_ROUTE_POLICIES } from "../../modules/customer/customerPermissions.js";
 import {
+  CUSTOMER_SETTINGS_HISTORY_QUERY,
+  CUSTOMER_SETTINGS_HISTORY_SCHEMA,
   CUSTOMER_SETTINGS_SCHEMA,
   CUSTOMER_SETTINGS_UPDATE_SCHEMA,
   EMPTY_OBJECT_SCHEMA
@@ -63,6 +66,26 @@ export class UpdateCustomerSettingsHandler extends CustomerSettingsHandler {
   }
 }
 
-for (const Handler of [GetCustomerSettingsHandler, UpdateCustomerSettingsHandler]) {
+export class GetCustomerSettingsHistoryHandler extends BaseRequestHandler {
+  static handlerName = "getCustomerSettingsHistory";
+  static api = {
+    method: "GET",
+    path: "/api/v1/customer-settings/history",
+    authorizationPolicies: [CUSTOMER_ROUTE_POLICIES.settings],
+    requestSchema: { params: EMPTY_OBJECT_SCHEMA, query: CUSTOMER_SETTINGS_HISTORY_QUERY, body: EMPTY_OBJECT_SCHEMA },
+    responseSchema: { 200: CUSTOMER_SETTINGS_HISTORY_SCHEMA }
+  };
+
+  constructor(services = {}) {
+    super(services);
+    this.auditLog = new CustomerAuditLogService({ database: services.require("mysqldatabase") });
+  }
+
+  async execute(req) {
+    return this.response(await this.auditLog.listSettingsHistory({ ...actorContext(req), page: req.input.query.page }));
+  }
+}
+
+for (const Handler of [GetCustomerSettingsHandler, UpdateCustomerSettingsHandler, GetCustomerSettingsHistoryHandler]) {
   Handler.api.description = `${Handler.handlerName} endpoint.`;
 }

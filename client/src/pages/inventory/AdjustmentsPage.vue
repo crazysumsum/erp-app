@@ -143,6 +143,9 @@ async function retryOriginal() {
   catch { if (active(own)) error.value = "查詢失敗，這次不重送；請先完成原結果查詢。"; }
   finally { if (active(own)) busy.value = false; }
 }
+function publicServerMessage(cause) {
+  return cause?.status >= 500 && cause.message ? cause.message : "";
+}
 async function submit(password) {
   const owned = intent, own = generation;
   if (!owned || !canAdjust.value || owned.actorId !== actorId.value || busy.value || storageError.value) return;
@@ -173,10 +176,12 @@ async function submit(password) {
         : costMissing ? "缺少可用成本，無法過帳" : cause.message || "過帳遭拒";
       error.value = `${skuCode ? `SKU ${skuCode}：` : ""}${message}。未自動重送；請核對原結果再重新準備。`;
     }
-    else { if (sent) owned.unknown = true; status.value = owned.unknown ? "UNKNOWN" : "CONFIRM"; error.value = "結果未可確定；保留原意圖，請查詢原結果。未自動重送或建立新事件。"; }
+    else { if (sent) owned.unknown = true; status.value = owned.unknown ? "UNKNOWN" : "CONFIRM"; error.value = "結果未可確定；保留原意圖，請查詢原結果。未自動重送或建立新事件。" + publicServerMessage(cause); }
     if (owned.unknown && sent && !posted) {
       try { await lookupResult(owned.record, own, controller.signal); }
-      catch { if (active(own)) error.value = "原結果查詢未完成；保留原識別，不代表失敗或回滾。"; }
+      catch (lookupError) {
+        if (active(own)) error.value = "原結果查詢未完成；保留原識別，不代表失敗或回滾。" + (publicServerMessage(lookupError) || publicServerMessage(cause));
+      }
     }
     if (active(own) && error.value && status.value !== "RESOLVED") notifyError(error.value);
   } finally { password = null; if (active(own)) busy.value = false; }

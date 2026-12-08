@@ -1,22 +1,25 @@
 {
   "version": 1,
-  "decision": "PM ab1b1e14, following TL B1 bff71ba7, under Sam's temporary functional admission policy. UAT-082 reversal guidance under PM 83ba057c/b46c500d and TL e0eceece. Non-author review and trusted CI registration apply.",
+  "decision": "PM ab1b1e14, following TL B1 bff71ba7, under Sam's temporary functional admission policy. UAT-082 reversal guidance under PM 83ba057c/b46c500d and TL e0eceece. Non-author review and trusted CI registration apply. PM f68d3fdf authorizes the UAT-018/110 Inventory functional regression delta under Sam’s pre-go-live delegation. TL d7cc9799 requires the Warehouses page support source to be bound. Exact non-author review and trusted CI registration precede the PR. PM c13dec23 admitted two server unit cases and one client component case for UAT-112 under Sam’s delegated functional CI authority. PM 5ec7a021 confirmed the BEGIN assertion stays in the first approved server case.",
   "purpose": "Cover the existing first-cost rejection message with the affected SKU and reason. A costed Receipt rejected by generic reversal points to its source document.",
-  "data": "One synthetic Adjustment in the existing Vue component fixture, with a mocked 400 response and unitCostHkd field. The existing Vue fixture also renders one synthetic Receipt reversal and receives one mocked 409 with a source-document reason.",
+  "data": "One synthetic Adjustment in the existing Vue component fixture, with a mocked 400 response and unitCostHkd field. The existing Vue fixture also renders one synthetic Receipt reversal and receives one mocked 409 with a source-document reason. Two UAT-110 in-memory component regressions use the existing adjustment and confirmation fixtures. UAT-112 adds one component test using the existing synthetic adjustment fixture and mocked HTTP failure responses.",
   "concurrency": "Existing Vitest execution and in-memory fixture. No new worker.",
-  "repetitions": "One new documented case in the existing test file. One additional documented reversal case in the same existing test file.",
-  "thresholds": "The mounted page shows the SKU code and first-unit-cost instruction and submits only once. Existing checks stay unchanged. The mounted reversal flow shows the source-document guidance and sends a single request.",
+  "repetitions": "One new documented case in the existing test file. One additional documented reversal case in the same existing test file. The two UAT-110 cases each run once through existing client discovery. Each UAT-112 registration runs once in its existing functional test invocation.",
+  "thresholds": "The mounted page shows the SKU code and first-unit-cost instruction and submits only once. Existing checks stay unchanged. The mounted reversal flow shows the source-document guidance and sends a single request. The reversal summary moves focus to the native reason input and the high-risk dialog exposes its existing heading as its accessible name. The user sees the public service-unavailable notice while the original adjustment remains unknown and available for an explicit retry.",
   "trigger": "Existing ordinary client functional CI discovery. No workflow or capacity changes.",
-  "cost": "The entire 26-case file passed locally in 1.21 seconds. Incremental CI time is unmeasured. The 27-case file passed in its targeted combined local client run. The added case is in-memory; incremental CI time is unmeasured.",
+  "cost": "The entire 26-case file passed locally in 1.21 seconds. Incremental CI time is unmeasured. The 27-case file passed in its targeted combined local client run. The added case is in-memory; incremental CI time is unmeasured. The UAT-110 cases add no job or worker. Incremental CI time is unmeasured. The UAT-112 cases use existing jobs and are estimated to add under one second of case execution locally; GitHub runner timing is unmeasured.",
   "files": [
     {
       "path": "client/test/pages/inventory/inventoryAdjustments.test.js",
       "mode": "100644",
-      "blob": "28c017a0852ca4994103445e7465d9c42169d229",
+      "blob": "267094f83023268d96434184735609bbff3fe212",
       "kind": "functional",
       "cases": [
         "shows the affected SKU and first-cost instruction when Adjustment rejects missing unit cost",
-        "UAT-082 directs a posted Receipt back to its source document for reversal"
+        "UAT-082 directs a posted Receipt back to its source document for reversal",
+        "UAT-110 focuses the Reversal reason from its validation summary",
+        "UAT-110 names the high-risk dialog using its existing heading",
+        "UAT-112 shows service unavailability while preserving the unknown adjustment"
       ]
     }
   ]

@@ -29,7 +29,15 @@ test("TC-055/056 Customer attachment routes declare strict auth, upload and down
 test("TC-056 attachment downloads set safe headers and honor one bounded byte range", async () => {
   const handler = Object.create(handlers.DownloadCustomerAttachmentHandler.prototype);
   handler.handlerName = "downloadCustomerAttachment";
-  handler.attachments = { async read() { return { attachment: { originalFilename: "contract.pdf", mimeType: "application/pdf" }, content: Buffer.from("0123456789") }; } };
+  handler.attachments = {
+    async read({ range }) {
+      assert.equal(range, "bytes=2-5");
+      return {
+        attachment: { originalFilename: "contract.pdf", mimeType: "application/pdf" },
+        content: Buffer.from("2345"), statusCode: 206, contentRange: "bytes 2-5/10"
+      };
+    }
+  };
   const headers = new Map();
   const req = {
     auth: { claims: { sub: "1", roles: [], permissions: ["customer.view"] } }, requestId: "req", ip: "127.0.0.1",

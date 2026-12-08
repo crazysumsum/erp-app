@@ -3,7 +3,7 @@ export const page = { name: "customer-detail", path: "/customers/:id", title: "�
 </script>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import CustomerAddressPanel from "@/components/customers/CustomerAddressPanel.vue";
@@ -28,6 +28,7 @@ const canManageBank = computed(() => can(session, { permissions: ["customer.view
 const customer = ref(null); const loading = ref(true); const error = ref(null); const editing = ref(false); const submitting = ref(false); const editError = ref(""); const stale = ref(false);
 const completeness = ref({ issues: [], warnings: [] });
 const tab = ref("overview");
+const editButton = ref(null);
 const withdrawing = ref(false);
 const codeChange = ref(null);
 const canChangeCode = computed(() => can(session, { permissions: ["customer.view", "customer.mgmt"] }));
@@ -44,6 +45,11 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm("有未儲存的變更�
 function loadForm(value) { Object.assign(form, { legalName: value.legalName, tradingName: value.tradingName, defaultCurrencyCode: value.defaultCurrencyCode, defaultPaymentTermId: value.defaultPaymentTermId, accountManagerUserId: value.accountManagerUserId, categoryId: value.categoryId, industryId: value.industryId, territoryId: value.territoryId, generalPhone: value.generalPhone, generalEmail: value.generalEmail, website: value.website, notes: value.notes, reason: "" }); }
 async function load() { const id = Number(route.params.id); loading.value = true; error.value = null; try { const [nextCustomer, nextCompleteness] = await Promise.all([customerService.getById(id), customerService.completeness(id)]); if (id !== Number(route.params.id)) return; customer.value = nextCustomer; completeness.value = nextCompleteness; loadForm(nextCustomer); } catch (loadError) { if (id === Number(route.params.id)) error.value = loadError; } finally { if (id === Number(route.params.id)) loading.value = false; } }
 function startEdit() { loadForm(customer.value); editError.value = ""; stale.value = false; editing.value = true; }
+async function cancelEdit() {
+  editing.value = false;
+  await nextTick();
+  editButton.value?.$el.focus();
+}
 async function reloadLatest() { try { customer.value = await customerService.getById(Number(route.params.id)); loadForm(customer.value); stale.value = false; editError.value = ""; } catch (reloadError) { editError.value = reloadError.message || "載入最新資料失敗"; notifyError(editError.value); } }
 const overviewReferences = [
   ["defaultPaymentTermId", "defaultPaymentTermName", "付款條件"],
@@ -134,7 +140,7 @@ watch(() => route.params.id, () => { editing.value = false; submitting.value = f
       <q-skeleton v-if="loading" type="rect" height="180px" aria-label="載入客戶詳情" />
       <q-banner v-else-if="error" class="bg-negative text-white" role="alert">{{ error.message || '載入客戶失敗' }}<template #action><q-btn v-if="error.code === 'CUSTOMER_NOT_FOUND'" flat label="返回客戶列表" to="/customers" /><q-btn v-else flat label="重試" @click="load" /></template></q-banner>
       <template v-else-if="customer">
-        <div class="row items-center q-gutter-sm q-mb-md"><q-badge :color="customer.status === 'active' ? 'positive' : 'warning'" :label="STATUS[customer.status] ?? customer.status" /><span class="text-caption text-grey-7">版本 {{ customer.version }}</span><q-btn v-if="canManage && !editing && customer.status !== 'archived'" color="primary" label="編輯一般資料" aria-label="編輯一般資料" @click="startEdit" /><CustomerStatusActions v-if="!editing" :customer="customer" :can-manage="canManage" :can-approve="canApprove" :user-id="session.user?.id" :username="session.user?.username" @refresh="load" @deleted="router.push('/customers')" />
+        <div class="row items-center q-gutter-sm q-mb-md"><q-badge :color="customer.status === 'active' ? 'positive' : 'warning'" :label="STATUS[customer.status] ?? customer.status" /><span class="text-caption text-grey-7">版本 {{ customer.version }}</span><q-btn v-if="canManage && !editing && customer.status !== 'archived'" ref="editButton" color="primary" label="編輯一般資料" aria-label="編輯一般資料" @click="startEdit" /><CustomerStatusActions v-if="!editing" :customer="customer" :can-manage="canManage" :can-approve="canApprove" :user-id="session.user?.id" :username="session.user?.username" @refresh="load" @deleted="router.push('/customers')" />
           <q-btn v-if="canChangeCode && !editing" outline dense color="primary" label="特批更正客戶代碼" aria-label="特批更正客戶代碼" @click="openCodeChange" />
           <q-btn v-if="withdrawalRequest && !editing" outline dense color="primary" label="撤回啟用審批" aria-label="撤回啟用審批" :loading="withdrawing" @click="withdrawApproval" />
         </div>
@@ -165,7 +171,7 @@ watch(() => route.params.id, () => { editing.value = false; submitting.value = f
             </div>
           </q-card-section>
           <q-card-actions align="right">
-            <q-btn flat label="取消" @click="editing = false" />
+            <q-btn flat label="取消" @click="cancelEdit" />
             <q-btn color="primary" label="儲存一般資料" aria-label="儲存一般資料" :loading="submitting" :disable="stale || form.reason.trim().length < 5" @click="save" />
           </q-card-actions>
         </q-card>
