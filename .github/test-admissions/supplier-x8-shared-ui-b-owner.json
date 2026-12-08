@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX plan B on 2026-11-27. PM dcfcfd7e assigned these display changes and authorized updating existing text assertions. This proposal requires independent review and CI administrator registration. TL 5cf940d2 requested automated financial display checks. PM 080004c3 approved their inclusion and the dialog and 404 copy changes. Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved. PM 625abba7 assigned Item X-8 alignment to ff8aedd6. Only the Item search selector pin is renewed under the 2026-11-24 functional testing decision. The Supplier and other test pins, case names and workloads are unchanged. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Customer UAT-060 rebind only: PM 89e215bf approved extending the existing Customer Draft journey to edit and refresh the same Customer, with 20 total cases, one worker, at most 12 choices and two writes. Customer UAT-062/063 only: approved by PM 703d743a/3f8c0196/f430b703. Rebind the existing Customer Draft and lifecycle journeys for success navigation and protected code correction, keeping the 20-case count and one worker. PM 3c05af0d updates only the existing Customer Viewer attachment and lifecycle journeys to check the code correction access gate, password clearing after a single stale-version response, and blocking resubmission. Same 20 cases and one worker.",
+  "decision": "Sam approved UI/UX plan B on 2026-11-27. PM dcfcfd7e assigned these display changes and authorized updating existing text assertions. This proposal requires independent review and CI administrator registration. TL 5cf940d2 requested automated financial display checks. PM 080004c3 approved their inclusion and the dialog and 404 copy changes. Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved. PM 625abba7 assigned Item X-8 alignment to ff8aedd6. Only the Item search selector pin is renewed under the 2026-11-24 functional testing decision. The Supplier and other test pins, case names and workloads are unchanged. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Customer UAT-060 rebind only: PM 89e215bf approved extending the existing Customer Draft journey to edit and refresh the same Customer, with 20 total cases, one worker, at most 12 choices and two writes. Customer UAT-062/063 only: approved by PM 703d743a/3f8c0196/f430b703. Rebind the existing Customer Draft and lifecycle journeys for success navigation and protected code correction, keeping the 20-case count and one worker. PM 3c05af0d updates only the existing Customer Viewer attachment and lifecycle journeys to check the code correction access gate, password clearing after a single stale-version response, and blocking resubmission. Same 20 cases and one worker. PM 4ea44d9a approved the shared dialog name for UAT-2 Inventory-018. The existing TC-021 desktop warehouse flow now looks up the bin deactivation dialog by role and visible title, then cancels.",
   "purpose": "Update expectations for Traditional Chinese labels, role and device wording and shared table pagination. Pin the affected test inputs.",
-  "data": "Existing UI fixtures remain the same. Five new Vitest cases use inline decimal strings only.",
+  "data": "Existing UI fixtures remain the same. Five new Vitest cases use inline decimal strings only. TC-021 reuses bin A-01 from the same warehouse fixture and reads its existing detail once more; cancelling sends no bin mutation.",
   "concurrency": "Existing worker configuration and request concurrency.",
   "repetitions": "Each of the five new cases runs once per existing client functional test invocation.",
   "thresholds": "Existing assertions, admission controls and coverage floors apply.",
@@ -43,10 +43,11 @@
     {
       "path": "client/e2e/inventory-management/inventory-warehouses.spec.js",
       "mode": "100644",
-      "blob": "56eeebe3c027cc8a46f3ae8840bb029a28e763b4",
+      "blob": "c1d7b291116c06713810c3837a51987ceb628580",
       "kind": "functional",
       "cases": [
-        "TC-021 @technical view-only 與錯誤/空狀態明確"
+        "TC-021 @technical view-only 與錯誤/空狀態明確",
+        "TC-021 @technical 桌面 master-detail 可查閱 blocker 並執行受保護停用"
       ]
     },
     {
@@ -145,7 +146,7 @@
     {
       "path": "client/src/framework/ui/PasswordReasonDialog.vue",
       "mode": "100644",
-      "blob": "c5e9fec3fdd50d655e533dd326785282d7ff18c2",
+      "blob": "36e0b2345103c8a8d6112b2f7b36af4da4ad4ff0",
       "kind": "support"
     },
     {
