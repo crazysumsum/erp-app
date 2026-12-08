@@ -19,6 +19,12 @@
         "promptReason 以原因命名、限制 Tab 並只送出有效原因",
         "promptPassword 以密碼命名、限制 Tab 並只送出有效密碼"
       ]
+    },
+    {
+      "path": "client/src/framework/ui/FrameworkPromptDialog.vue",
+      "mode": "100644",
+      "blob": "c59c4c2e6deaa15864d260d3c80ff7f0d3246ad1",
+      "kind": "support"
     }
   ]
 }
