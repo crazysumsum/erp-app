@@ -36,9 +36,8 @@ export function getActiveTransactionIsolation(executor) {
   return active && !active.signal.aborted ? active.isolationLevel : null;
 }
 
-// 這兩個不是伺服器故障，是負載：連線池滿了、等連線等太久。客戶端該收到的是
-// 可重試的 503，而不是一個看起來像 bug 的 500——監控上的意義也完全不同。
-const OVERLOADED_CODES = new Set([
+const SERVICE_UNAVAILABLE_CODES = new Set([
+  "DATABASE_UNAVAILABLE",
   "DATABASE_POOL_QUEUE_FULL",
   "DATABASE_CONNECTION_TIMEOUT",
   "DATABASE_EVENT_ADMISSION_UNAVAILABLE"
@@ -46,13 +45,13 @@ const OVERLOADED_CODES = new Set([
 
 export class MySqlDatabaseOperationError extends ApplicationError {
   constructor(message, { code = "DATABASE_OPERATION_FAILED", cause } = {}) {
-    const overloaded = OVERLOADED_CODES.has(code);
+    const unavailable = SERVICE_UNAVAILABLE_CODES.has(code);
 
     super(message, {
       code,
-      statusCode: overloaded ? 503 : 500,
-      publicCode: overloaded ? "SERVICE_UNAVAILABLE" : "INTERNAL_SERVER_ERROR",
-      publicMessage: overloaded ? "Service unavailable" : "Internal server error",
+      statusCode: unavailable ? 503 : 500,
+      publicCode: unavailable ? "SERVICE_UNAVAILABLE" : "INTERNAL_SERVER_ERROR",
+      publicMessage: unavailable ? "Service unavailable" : "Internal server error",
       cause
     });
   }
@@ -117,6 +116,16 @@ const CONNECTION_LOST_CODES = new Set([
   "ECONNREFUSED"
 ]);
 
+// Classify transport errors only before business statements can be sent.
+function isConnectionUnavailable(error) {
+  return CONNECTION_LOST_CODES.has(error?.code) || error?.code === "ENOTFOUND" ||
+    error?.code === "EHOSTUNREACH" || (error?.code === "ENOENT" && error.syscall === "connect");
+}
+
+function databaseUnavailable(cause) {
+  return new MySqlDatabaseOperationError("MySQL connection unavailable", { code: "DATABASE_UNAVAILABLE", cause });
+}
+
 /**
  * 這個 COMMIT 的失敗，是不是連我們自己都不知道結果。
  *
@@ -147,6 +156,8 @@ function poolRejection(error) {
   if (error instanceof MySqlDatabaseOperationError) {
     return error;
   }
+
+  if (isConnectionUnavailable(error)) return databaseUnavailable(error);
 
   if (/queue limit reached/i.test(error?.message ?? "")) {
     return new MySqlDatabaseOperationError(
@@ -555,7 +566,14 @@ export class MySqlDatabaseService extends MySqlDatabaseExecutor {
         connection.query(`SET TRANSACTION ISOLATION LEVEL ${normalizedIsolation}`),
         controller.signal
       );
-      await raceWithSignal(connection.beginTransaction(), controller.signal);
+      try {
+        await raceWithSignal(connection.beginTransaction(), controller.signal);
+      } catch (error) {
+        if (!isConnectionUnavailable(error)) throw error;
+        connectionQuarantined = true;
+        onTransactionAbort();
+        throw databaseUnavailable(error);
+      }
       transactionStarted = true;
       ACTIVE_TRANSACTIONS.set(transaction, { database: this, isolationLevel: normalizedIsolation, signal: controller.signal, eventAdmissionKey: admissionKey });
       this.updateContext({ databaseTransaction: transaction });
