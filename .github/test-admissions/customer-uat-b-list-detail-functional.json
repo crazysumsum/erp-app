@@ -42,13 +42,13 @@
     {
       "path": "client/src/pages/customers/CustomerDetailPage.vue",
       "mode": "100644",
-      "blob": "49650ff7ef52b2d6bf455cfb668e4ad857939706",
+      "blob": "2b2df28b3ceeeaa81fb3c837a07290a0516c8a1a",
       "kind": "support"
     },
     {
       "path": "client/src/pages/customers/CustomersPage.vue",
       "mode": "100644",
-      "blob": "1f3c3b995493562c096a59c5847fcca4738c94e6",
+      "blob": "71951569b5ebc3eeffa45ab833901a2947ed358b",
       "kind": "support"
     },
     {
@@ -246,6 +246,30 @@
       "cases": [
         "Customer UAT withdrawal stays requester-scoped and currency options exclude inactive values"
       ]
+    },
+    {
+      "path": "client/src/components/customers/CustomerCatalogPanel.vue",
+      "mode": "100644",
+      "blob": "01db4b1f03c32960c3ca0541b391033c2f3b6fa9",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/customers/customerPresentation.js",
+      "mode": "100644",
+      "blob": "b260c683e31b56335ef25fcc3013e411a6e32c11",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/customers/CustomerApprovalsPage.vue",
+      "mode": "100644",
+      "blob": "a165770003615edefbbd4ed0f606d95e764a06d9",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/customers/CustomerSettingsPage.vue",
+      "mode": "100644",
+      "blob": "ae88e70fb85b8092a77549dee1d75781a22fd406",
+      "kind": "support"
     }
   ]
 }

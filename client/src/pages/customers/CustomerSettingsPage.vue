@@ -27,4 +27,13 @@ async function toggle(next) {
   finally { saving.value = false; }
 }
 </script>
-<template><div><PageHeader subtitle="管理客戶啟用審批與分類目錄。" /><main class="column q-gutter-md q-pa-md" style="max-width:1000px"><q-spinner-dots v-if="loading" size="2em" aria-label="載入客戶設定" /><q-banner v-else-if="error || !settings" class="bg-negative text-white" role="alert">{{ error || '載入客戶設定失敗' }}<template #action><q-btn flat label="重新載入" @click="load" /></template></q-banner><q-card v-else flat bordered><q-card-section><h2 class="text-subtitle1 q-ma-none">啟用審批</h2></q-card-section><q-card-section class="q-pt-none"><q-toggle :model-value="settings.requireActivationApproval" :disable="saving" label="啟用客戶前需要另一名使用者審批" @update:model-value="toggle" /><p>目前為 <strong>{{ settings.requireActivationApproval ? '開啟' : '關閉' }}</strong>。</p><p class="text-caption text-grey-8">只影響之後提交的啟用操作；現有待審批申請維持原狀。</p></q-card-section></q-card><CustomerCatalogPanel catalog="categories" title="客戶分類" /><CustomerCatalogPanel catalog="industries" title="行業" /><CustomerCatalogPanel catalog="territories" title="地區" /></main></div></template>
+<template><div><PageHeader subtitle="管理客戶啟用審批與分類目錄。" /><main class="q-pa-md customer-settings"><q-spinner-dots v-if="loading" size="2em" aria-label="載入客戶設定" /><q-banner v-else-if="error || !settings" class="bg-negative text-white" role="alert">{{ error || '載入客戶設定失敗' }}<template #action><q-btn flat label="重新載入" @click="load" /></template></q-banner><q-card v-else flat bordered><q-card-section><h2 class="text-subtitle1 q-ma-none">啟用審批</h2></q-card-section><q-card-section class="q-pt-none"><q-toggle :model-value="settings.requireActivationApproval" :disable="saving" label="啟用客戶前需要另一名使用者審批" @update:model-value="toggle" /><p>目前為 <strong>{{ settings.requireActivationApproval ? '開啟' : '關閉' }}</strong>。</p><p class="text-caption text-grey-8">只影響之後提交的啟用操作；現有待審批申請維持原狀。</p></q-card-section></q-card><CustomerCatalogPanel catalog="categories" title="客戶分類" /><CustomerCatalogPanel catalog="industries" title="行業" /><CustomerCatalogPanel catalog="territories" title="地區" /></main></div></template>
+
+<style scoped>
+.customer-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1000px;
+  gap: 16px;
+}
+</style>

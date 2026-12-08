@@ -13,7 +13,7 @@ const catalogs = {
   territories: [{ id: 15, name: "香港地區" }, { id: 25, name: "澳門地區" }]
 };
 
-async function installApi(page, { sessionUser = user, customerStatus = "draft", listRows, businessFields = false } = {}) {
+async function installApi(page, { sessionUser = user, customerStatus = "draft", listRows, businessFields = false, approvalComparison, catalogItems = catalogs } = {}) {
   const calls = [];
   let createdCustomer = null;
   let correctedCustomer = null;
@@ -118,13 +118,13 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
     if (request.method() === "POST" && path === "/api/v1/customers/7/archive") return route.fulfill({ status: 409, headers, body: JSON.stringify({ success: false, error: { code: "CUSTOMER_REFERENCED", message: "客戶已有下游引用", details: { providers: [{ id: "sales", status: "REFERENCE", referenceCount: 3 }] } } }) });
     if (request.method() === "POST" && path === "/api/v1/customers/7/approval/withdraw") return ok({ id: 11, customerId: 7, customerStatus: "draft", status: "withdrawn", version: 2 });
     if (request.method() === "GET" && path === "/api/v1/customer-approvals") return ok({ items: [{ id: 11, customerId: 7, customerCode: "CUS-007", legalName: "Evergreen Customer", customerStatus: "pending_approval", status: "pending", requester: { id: 1, username: "maker", displayName: "Maker" }, assignedApprover: { id: 9, username: "checker", displayName: "Checker" }, requestNote: "請覆核", requestedAt: 1700000000000, decidedAt: null, version: 1 }], total: 1, page: 1, pageSize: 20 });
-    if (request.method() === "GET" && path === "/api/v1/customer-approvals/11") return ok({ id: 11, customerId: 7, customerCode: "CUS-007", legalName: "Evergreen Customer", customerStatus: "pending_approval", status: "pending", requester: { id: 1, username: "maker", displayName: "Maker" }, assignedApprover: { id: 9, username: "checker", displayName: "Checker" }, requestNote: "請覆核", requestedAt: 1700000000000, decidedAt: null, version: 1, decidedBy: null, decisionReason: "", customerVersion: 2, currentCustomerVersion: 3, stale: true, submitted: { customerCode: "CUS-007", legalName: "Evergreen Customer", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, identifiers: [], creditStatus: "normal" }, current: { customerCode: "CUS-007", legalName: "Evergreen Trading", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, identifiers: [], creditStatus: "normal" }, changedFields: ["legalName"] });
+    if (request.method() === "GET" && path === "/api/v1/customer-approvals/11") return ok({ id: 11, customerId: 7, customerCode: "CUS-007", legalName: "Evergreen Customer", customerStatus: "pending_approval", status: "pending", requester: { id: 1, username: "maker", displayName: "Maker" }, assignedApprover: { id: 9, username: "checker", displayName: "Checker" }, requestNote: "請覆核", requestedAt: 1700000000000, decidedAt: null, version: 1, decidedBy: null, decisionReason: "", customerVersion: 2, currentCustomerVersion: 3, stale: true, submitted: { customerCode: "CUS-007", legalName: "Evergreen Customer", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, identifiers: [], creditStatus: "normal" }, current: { customerCode: "CUS-007", legalName: "Evergreen Trading", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, identifiers: [], creditStatus: "normal" }, changedFields: ["legalName"], ...approvalComparison });
     if (request.method() === "GET" && path === "/api/v1/customer-approvers") return ok({ items: [{ id: 10, username: "other", displayName: "Other Approver" }] });
     if (request.method() === "POST" && path === "/api/v1/customer-approvals/11/reassign") return ok({ id: 11, assignedApproverId: body.approverUserId, version: 2, replayed: false });
     if (request.method() === "GET" && path === "/api/v1/customer-settings") return ok({ requireActivationApproval: false, version: 4, updatedAt: 1700000000000, updatedBy: 1 });
     if (request.method() === "POST" && path === "/api/v1/customer-settings/update") return ok({ requireActivationApproval: body.requireActivationApproval, version: 5, updatedAt: 1700000001000, updatedBy: 3 });
     if (request.method() === "GET" && path.startsWith("/api/v1/customer-catalog/")) {
-      const items = businessFields ? catalogs[path.split("/").at(-1)] ?? [] : [];
+      const items = businessFields ? catalogItems[path.split("/").at(-1)] ?? [] : [];
       return ok({ items: items.map(item => ({ ...item, status: "active" })) });
     }
     if (request.method() === "POST" && path === "/api/v1/customer-catalog/categories/create") return ok({ id: 21, code: body.code, name: body.name, description: body.description, status: "active", sortOrder: body.sortOrder, version: 1, createdAt: 1, updatedAt: 1 });
@@ -653,5 +653,85 @@ test("@technical DEF-034002 latest search failure retries with current URL state
   await expect(page.getByRole("link", { name: "查看 CUS-007 詳情" })).toBeVisible();
   await expect(page.getByPlaceholder("搜尋代碼、名稱、電話、電郵或識別資料")).toHaveValue("Evergreen");
   expect(requests.at(-1)).toEqual(requests[1]);
+  expect(problems).toEqual([]);
+});
+
+
+test("@technical customer edit cancellation restores keyboard focus", async ({ page }) => {
+  const problems = collectConsole(page);
+  const calls = await installApi(page);
+  for (const width of [375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/customers/7");
+    const edit = page.getByRole("button", { name: "編輯一般資料" });
+    await edit.press("Enter");
+    await page.getByLabel("修改原因 *").fill("只測試取消編輯");
+    await page.getByRole("button", { name: "取消", exact: true }).press("Enter");
+    await expect.soft(edit, `focus after cancel at ${width}px`).toBeFocused({ timeout: 1000 });
+  }
+  expect(calls.filter(call => call.path === "/api/v1/customers/7/update")).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test("@technical customer approval comparison fits and uses credit labels", async ({ page }) => {
+  const problems = collectConsole(page);
+  const checker = { id: 9, username: "checker", displayName: "Checker", roles: [], permissions: ["customer.view", "customer.approval"] };
+  const snapshot = { customerCode: "CUS-007", legalName: "EvergreenInternationalTradingCompanyLimited", defaultCurrencyCode: "HKD", identifierCount: 2 };
+  await installApi(page, { sessionUser: checker, approvalComparison: {
+    submitted: { ...snapshot, creditStatus: "not_configured" },
+    current: { ...snapshot, creditStatus: "on_hold" },
+    changedFields: ["creditStatus"]
+  } });
+  for (const width of [375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/customer-approvals");
+    await page.getByRole("button", { name: "查看 CUS-007 的審批詳情" }).press("Enter");
+    const comparison = page.getByRole("table", { name: "提交時快照與目前資料比較" });
+    const longestLabel = comparison.getByText("有效識別資料數量", { exact: true });
+    await expect(longestLabel).toBeVisible();
+    const labelLines = await longestLabel.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return new Set([...text.getClientRects()].map(rect => rect.top)).size;
+    });
+    expect.soft(labelLines, `label lines at ${width}px`).toBeLessThanOrEqual(2);
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `document width at ${width}px`).toBeLessThanOrEqual(width);
+    const credit = comparison.getByRole("row").filter({ hasText: "信用狀態" });
+    await expect.soft(credit.getByRole("cell").nth(-2)).toHaveText("未設定", { timeout: 1000 });
+    await expect.soft(credit.getByRole("cell").last()).toHaveText("暫停授信", { timeout: 1000 });
+  }
+  expect(problems).toEqual([]);
+});
+
+test("@technical customer catalog add control fits and can be cancelled by keyboard", async ({ page }) => {
+  const problems = collectConsole(page);
+  const settingsAdmin = { id: 3, username: "settings-admin", displayName: "Settings Admin", roles: [], permissions: ["customer.view", "customer.settings"] };
+  const longCategory = {
+    id: 13,
+    code: "UAT476-CUSTOMER-CATEGORY-ENTERPRISE",
+    name: "企業客戶分類企業客戶分類企業客戶分類",
+    description: "供企業客戶分類的合成測試說明，僅用於確認窄螢幕時長資料不會擠出操作按鈕。"
+  };
+  const catalogItems = { ...catalogs, categories: [
+    longCategory,
+    { id: 23, code: "UAT477-C", name: "零售客戶" }
+  ] };
+  const calls = await installApi(page, { sessionUser: settingsAdmin, businessFields: true, catalogItems });
+  for (const width of [375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/customer-settings");
+    await expect(page.getByText(longCategory.code, { exact: true })).toBeVisible();
+    const add = page.getByRole("button", { name: "新增客戶分類", exact: true });
+    const { x, width: buttonWidth } = await add.boundingBox();
+    expect.soft(x, `control left edge at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect.soft(x + buttonWidth, `control right edge at ${width}px`).toBeLessThanOrEqual(width);
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `document width at ${width}px`).toBeLessThanOrEqual(width);
+    await add.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "新增客戶分類" })).toBeVisible();
+    await dialog.getByRole("button", { name: "取消" }).press("Enter");
+    await expect(dialog).toBeHidden();
+  }
+  expect(calls.filter(call => call.method !== "GET" && call.path.startsWith("/api/v1/customer-catalog/"))).toEqual([]);
   expect(problems).toEqual([]);
 });
