@@ -1,5 +1,14 @@
 import { Dialog } from "quasar";
+import FrameworkPromptDialog from "./FrameworkPromptDialog.vue";
 import PasswordReasonDialog from "./PasswordReasonDialog.vue";
+
+function openPrompt(componentProps, cancelValue) {
+  return new Promise((resolve) => {
+    Dialog.create({ component: FrameworkPromptDialog, componentProps })
+      .onOk(resolve)
+      .onCancel(() => resolve(cancelValue));
+  });
+}
 
 /**
  * 統一確認對話框嘅文案風格。底層用 Quasar 嘅 Dialog plugin（main.js 已經
@@ -7,17 +16,7 @@ import PasswordReasonDialog from "./PasswordReasonDialog.vue";
  * 背景唔算數——刪除呢類操作唔應該俾人手滑就關咗個對話框當做冇事發生。
  */
 export function confirm({ title = "確認", message, okLabel = "確認", cancelLabel = "取消" }) {
-  return new Promise((resolve) => {
-    Dialog.create({
-      title,
-      message,
-      persistent: true,
-      cancel: { label: cancelLabel, flat: true },
-      ok: { label: okLabel, color: "negative", unelevated: true }
-    })
-      .onOk(() => resolve(true))
-      .onCancel(() => resolve(false));
-  });
+  return openPrompt({ title, message, okLabel, cancelLabel, persistent: true }, false);
 }
 
 /**
@@ -41,9 +40,8 @@ export function confirmDelete(subject) {
  * 一次，我哋亦少一個「用戶喺兩個對話框之間改咗主意」嘅狀態要處理。
  *
  * `requireReason: true`：用戶管理嗰批高風險端點仲要多收一個必填嘅「原因」
- * （寫入 `user_audit_logs.reason`，見 docs/user_management/design_spec.md §3.1）。Quasar
- * 內建嘅 `Dialog.create({ prompt })` 淨係支援一欄，所以呢種情況改用
- * component-based dialog（PasswordReasonDialog.vue），回傳值亦都變成
+ * （寫入 `user_audit_logs.reason`，見 docs/user_management/design_spec.md §3.1）。
+ * 呢種情況用雙欄 PasswordReasonDialog.vue，回傳值亦都變成
  * `{ reason, password }`，唔再係一個 string——呼叫方睇返有冇傳
  * `requireReason` 就知道要點解構。
  */
@@ -64,22 +62,10 @@ export function promptPassword({
     });
   }
 
-  return new Promise((resolve) => {
-    Dialog.create({
-      title,
-      message,
-      prompt: {
-        model: "",
-        type: "password",
-        isValid: (value) => value.length > 0
-      },
-      persistent: true,
-      cancel: { label: "取消", flat: true },
-      ok: { label: okLabel, color: "negative", unelevated: true }
-    })
-      .onOk((password) => resolve(password))
-      .onCancel(() => resolve(null));
-  });
+  return openPrompt({
+    title, message, okLabel, persistent: true, type: "password",
+    isValid: (value) => value.length > 0
+  }, null);
 }
 
 /**
@@ -93,20 +79,8 @@ export function promptPassword({
  * `promptPassword({ requireReason: true })`，唔好用呢個。
  */
 export function promptReason({ title = "請確認", message, okLabel = "確認" }) {
-  return new Promise((resolve) => {
-    Dialog.create({
-      title,
-      message,
-      prompt: {
-        model: "",
-        type: "textarea",
-        isValid: (value) => value.length >= 5 && value.length <= 190
-      },
-      persistent: true,
-      cancel: { label: "取消", flat: true },
-      ok: { label: okLabel, color: "primary", unelevated: true }
-    })
-      .onOk((reason) => resolve(reason))
-      .onCancel(() => resolve(null));
-  });
+  return openPrompt({
+    title, message, okLabel, persistent: true, type: "textarea",
+    isValid: (value) => value.length >= 5 && value.length <= 190
+  }, null);
 }

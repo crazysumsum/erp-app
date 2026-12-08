@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 
+import { createAuthorizationPolicyRegistry } from "../src/framework/authorization/authorizationPolicyRegistry.js";
+import { GetCustomerApprovalHandler } from "../src/handlers/customer-approvals/approvalHandlers.js";
 import { CustomerApprovalService } from "../src/modules/customer/CustomerApprovalService.js";
 
-function harness({ approvalEnabled = true, approverId = 9, assignedApproverId = approverId, approverPermissions = ["customer.approval"], actorId = 2, actorPermissions = ["customer.view", "customer.mgmt"], customerStatus = "draft", duplicateSubmit = false } = {}) {
+function harness({ approvalEnabled = true, approverId = 9, assignedApproverId = approverId, approverPermissions = ["customer.approval"], approverStatus = "active", actorId = 2, actorPermissions = ["customer.view", "customer.mgmt"], customerStatus = "draft", duplicateSubmit = false } = {}) {
   const events = [];
   const customer = {
     id: 4, customer_code: "CUS-004", customer_code_key: "cus004", legal_name: "Demo Customer",
@@ -19,7 +21,10 @@ function harness({ approvalEnabled = true, approverId = 9, assignedApproverId = 
       if (text.includes("FROM customers")) return [[customer]];
       if (text.includes("FROM customer_identifiers")) return [[{ identifier_type: "tax", issuer_country_code: "HK", identifier_value_key: "HK123" }]];
       if (text.includes("FROM customer_credit_profiles")) return [[{ credit_status: "on_hold" }]];
-      if (text.includes("FROM users")) return [[{ id: params?.[0] ?? approverId, username: "approver" }]];
+      if (text.includes("FROM users")) {
+        if (approverStatus !== "active" && text.includes("status = 'active'")) return [[]];
+        return [[{ id: params?.[0] ?? approverId, username: "approver" }]];
+      }
       if (text.includes("FROM customer_activation_requests")) return [[request]];
       return [[]];
     },
@@ -33,7 +38,7 @@ function harness({ approvalEnabled = true, approverId = 9, assignedApproverId = 
     }
   };
   const service = new CustomerApprovalService({
-    database: { withTransaction: (work) => work(connection) }, time: { nowMs: () => 100 },
+    database: { withTransaction: (work) => work(connection), query: connection.query }, time: { nowMs: () => 100 },
     authorize: async () => ({ id: actorId, username: "requester", permissions: actorPermissions }),
     loadPermissions: async () => approverPermissions,
     audit: { async record(_connection, input) { events.push(["audit", input]); } }
@@ -155,4 +160,68 @@ test("TC-036 approval replay returns its original terminal outcome after a later
   });
   const result = await service.approve({ ...input, actorId: 9, id: 8, version: 1 });
   assert.deepEqual(result, { id: 8, customerId: 4, customerStatus: "active", status: "approved", version: 2, replayed: true });
+});
+
+test("Customer approval decision rejects the original requester even when assigned", async () => {
+  const { service, events, customer, request } = harness({
+    assignedApproverId: 2, actorPermissions: ["customer.view", "customer.approval"], customerStatus: "pending_approval"
+  });
+  service.operations = { async begin() { return { operationId: "synthetic" }; } };
+  await assert.rejects(
+    () => service.approve({ ...input, id: 8, version: 1 }),
+    (error) => error.statusCode === 409 && error.publicCode === "APPROVER_MUST_DIFFER"
+  );
+  assert.equal(request.status, "pending");
+  assert.equal(customer.status, "pending_approval");
+  assert.ok(events.every(([kind]) => kind !== "execute" && kind !== "audit"));
+});
+
+test("Customer approval submission rejects a disabled directory user", async () => {
+  const { service, events, customer } = harness({ approverStatus: "disabled" });
+  await assert.rejects(() => service.submit(input), (error) => error.publicCode === "APPROVER_NOT_ELIGIBLE");
+  assert.equal(customer.status, "draft");
+  assert.ok(events.every(([kind]) => kind !== "execute" && kind !== "audit"));
+});
+
+test("Customer approval detail is readable by a non-assigned approval holder", async () => {
+  const permissions = ["customer.view", "customer.approval"];
+  const { service, request, events } = harness({ actorId: 10, actorPermissions: permissions });
+  const handler = Object.create(GetCustomerApprovalHandler.prototype);
+  handler.approvals = service;
+  const req = { auth: { claims: { sub: "10", roles: [], permissions } }, input: { params: { id: "8" } } };
+  const route = GetCustomerApprovalHandler.api;
+  await createAuthorizationPolicyRegistry().authorize(route.authorizationPolicies, req, route);
+  const result = await handler.execute(req);
+  assert.equal(result.statusCode, 200);
+  assert.equal(result.data.id, 8);
+  assert.equal(result.data.assignedApprover.id, request.assigned_approver_id);
+  assert.notEqual(result.data.assignedApprover.id, 10);
+  assert.ok(events.every(([kind]) => kind !== "execute" && kind !== "audit"));
+});
+
+test("Customer approval detail requires approval permission", async () => {
+  const route = GetCustomerApprovalHandler.api;
+  const req = { auth: { claims: { sub: "10", roles: [], permissions: ["customer.view"] } } };
+  await assert.rejects(
+    createAuthorizationPolicyRegistry().authorize(route.authorizationPolicies, req, route),
+    (error) => error.statusCode === 403
+  );
+});
+
+test("Customer approval decisions by a non-assigned approver leave state unchanged", async () => {
+  const { service, events, customer, request } = harness({
+    actorId: 10, actorPermissions: ["customer.view", "customer.approval"], customerStatus: "pending_approval"
+  });
+  service.operations = { async begin() { return { operationId: "synthetic" }; } };
+  for (const action of ["approve", "reject"]) {
+    await assert.rejects(
+      () => service[action]({ ...input, actorId: 10, id: 8, version: 1, reason: "Not the assigned approver" }),
+      (error) => error.statusCode === 409 && error.publicCode === "APPROVAL_NOT_ASSIGNED"
+    );
+  }
+  assert.equal(request.status, "pending");
+  assert.equal(request.version, 1);
+  assert.equal(customer.status, "pending_approval");
+  assert.equal(customer.version, 3);
+  assert.ok(events.every(([kind]) => kind !== "execute" && kind !== "audit"));
 });

@@ -67,9 +67,10 @@ test("TC-021 @technical 桌面 master-detail 可查閱 blocker 並執行受保�
   await expect(binDialog).toBeHidden();
   await page.getByRole("button", { name: "停用倉庫 MAIN" }).click();
   await expect(page.getByText(/提交時系統會再次檢查/)).toBeVisible();
-  await page.getByLabel("原因").fill("倉庫已停止使用");
-  await page.getByLabel("你的密碼").fill("secret");
-  await page.getByRole("button", { name: "停用", exact: true }).click();
+  const warehouseDialog = page.getByRole("dialog", { name: "停用倉庫", exact: true });
+  await warehouseDialog.getByLabel("原因").fill("倉庫已停止使用");
+  await warehouseDialog.getByLabel("你的密碼").fill("secret");
+  await warehouseDialog.getByRole("button", { name: "停用", exact: true }).click();
   const command = state.calls.find((call) => call.path.endsWith("/deactivate"));
   expect(command.body).toEqual({ password: "secret", reason: "倉庫已停止使用", version: 2 });
   expect(command.headers["idempotency-key"]).toBeTruthy();
