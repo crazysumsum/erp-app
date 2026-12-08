@@ -4,6 +4,7 @@ export const page = { name: "customer-approvals", path: "/customer-approvals", t
 <script setup>
 import { computed, ref } from "vue";
 import PageHeader from "@/framework/layout/PageHeader.vue";
+import { CREDIT_LABEL } from "@/components/customers/customerPresentation.js";
 import DataTable from "@/framework/ui/DataTable.vue";
 import { can } from "@/framework/authorization/can.js";
 import { promptPassword } from "@/framework/ui/confirm.js";
@@ -19,9 +20,19 @@ const session = useSessionStore(); const scope = ref("mine"); const table = ref(
 const canDecide = computed(() => detail.value?.status === "pending" && detail.value.assignedApprover?.id === session.user?.id);
 const canApprove = computed(() => canDecide.value && !detail.value?.stale);
 const isRequester = computed(() => detail.value?.status === "pending" && detail.value.requester?.id === session.user?.id && can(session, { permissions: ["customer.mgmt"] }));
-const diffRows = computed(() => Object.entries(LABELS).map(([field, label]) => ({ field, label, submitted: format(detail.value?.submitted?.[field]), current: format(detail.value?.current?.[field]), changed: detail.value?.changedFields?.includes(field) })));
+const diffRows = computed(() => Object.entries(LABELS).map(([field, label]) => ({
+  field,
+  label,
+  submitted: format(field, detail.value?.submitted?.[field]),
+  current: format(field, detail.value?.current?.[field]),
+  changed: detail.value?.changedFields?.includes(field)
+})));
 const fetchQueue = (request) => customerApprovalService.queue({ ...request, scope: scope.value, status: "pending" });
-function format(value) { if (Array.isArray(value)) return value.map((item) => item.identifierValueMasked ?? item.identifierValue ?? JSON.stringify(item)).join("、") || "（無）"; return value === null || value === undefined || value === "" ? "（無）" : String(value); }
+function format(field, value) {
+  if (field === "creditStatus" && Object.hasOwn(CREDIT_LABEL, value)) return CREDIT_LABEL[value];
+  if (Array.isArray(value)) return value.map((item) => item.identifierValueMasked ?? item.identifierValue ?? JSON.stringify(item)).join("、") || "（無）";
+  return value === null || value === undefined || value === "" ? "（無）" : String(value);
+}
 function formatDate(value) { return new Date(value).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" }); }
 function changeScope(value) { scope.value = value; detail.value = null; table.value?.reload(); }
 async function loadApprovers() {
@@ -37,4 +48,34 @@ async function reassign() { if (!reassignTarget.value) return notifyError("請�
 async function withdraw() { await run(() => customerService.withdrawApproval(detail.value.customerId, { approvalRequestId: detail.value.id, version: detail.value.version }), "已撤回申請"); }
 </script>
 
-<template><div><PageHeader subtitle="檢視提交快照與目前資料後處理客戶啟用審批。" /><main class="q-pa-md"><q-btn-toggle :model-value="scope" :options="SCOPES" no-caps unelevated toggle-color="primary" aria-label="審批清單範圍" class="q-mb-md" @update:model-value="changeScope" /><DataTable ref="table" :fetch="fetchQueue" :columns="columns" row-key="id" sticky-actions><template #body-cell-actions="{ row }"><q-td class="text-right"><q-btn flat dense icon="visibility" :aria-label="`查看 ${row.customerCode} 的審批詳情`" @click="openDetail(row.id)" /></q-td></template></DataTable><q-spinner-dots v-if="loading" size="2em" aria-label="載入審批詳情" /><q-card v-else-if="detail" flat bordered class="q-mt-md"><q-card-section><h2 class="text-h6 q-ma-none">{{ detail.customerCode }} — {{ detail.legalName }}</h2></q-card-section><q-card-section v-if="detail.stale" class="q-pt-none"><q-banner class="bg-warning text-dark">客戶資料在提交後已變更；這份申請不能批准，必須重新提交。</q-banner></q-card-section><q-card-section class="q-pt-none"><table class="q-table q-table--dense" aria-label="提交時快照與目前資料比較"><thead><tr><th>欄位</th><th>提交時</th><th>目前</th></tr></thead><tbody><tr v-for="row in diffRows" :key="row.field" :data-field="row.field" :class="row.changed ? 'bg-orange-1' : ''"><td>{{ row.label }}<span v-if="row.changed">・已變更</span></td><td>{{ row.submitted }}</td><td>{{ row.current }}</td></tr></tbody></table></q-card-section><q-card-section class="q-pt-none">提交人：{{ detail.requester?.displayName || detail.requester?.username || '—' }} ・審批人：{{ detail.assignedApprover?.displayName || detail.assignedApprover?.username || '未指派' }} ・提交時間：{{ formatDate(detail.requestedAt) }}<div v-if="detail.requestNote">備註：{{ detail.requestNote }}</div></q-card-section><q-card-actions align="left"><q-btn color="positive" label="批准" :disable="!canApprove || busy" @click="approve" /><q-btn color="negative" label="拒絕" :disable="!canDecide || busy" @click="reject" /><q-btn v-if="isRequester" flat label="撤回" :disable="busy" @click="withdraw" /></q-card-actions><q-card-section v-if="detail.status === 'pending'" class="row items-center q-gutter-sm"><q-select v-model="reassignTarget" :options="approvers" emit-value map-options clearable label="改派給" style="min-width:240px" /><q-btn flat color="primary" label="重新指派" :disable="busy" @click="reassign" /></q-card-section></q-card></main></div></template>
+<template><div><PageHeader subtitle="檢視提交快照與目前資料後處理客戶啟用審批。" /><main class="q-pa-md"><q-btn-toggle :model-value="scope" :options="SCOPES" no-caps unelevated toggle-color="primary" aria-label="審批清單範圍" class="q-mb-md" @update:model-value="changeScope" /><DataTable ref="table" :fetch="fetchQueue" :columns="columns" row-key="id" sticky-actions><template #body-cell-actions="{ row }"><q-td class="text-right"><q-btn flat dense icon="visibility" :aria-label="`查看 ${row.customerCode} 的審批詳情`" @click="openDetail(row.id)" /></q-td></template></DataTable><q-spinner-dots v-if="loading" size="2em" aria-label="載入審批詳情" /><q-card v-else-if="detail" flat bordered class="q-mt-md"><q-card-section><h2 class="text-h6 q-ma-none">{{ detail.customerCode }} — {{ detail.legalName }}</h2></q-card-section><q-card-section v-if="detail.stale" class="q-pt-none"><q-banner class="bg-warning text-dark">客戶資料在提交後已變更；這份申請不能批准，必須重新提交。</q-banner></q-card-section><q-card-section class="q-pt-none"><table class="q-table q-table--dense approval-comparison" aria-label="提交時快照與目前資料比較">
+  <thead><tr><th scope="col">欄位</th><th scope="col">提交時</th><th scope="col">目前</th></tr></thead>
+  <tbody>
+    <tr v-for="row in diffRows" :key="row.field" :data-field="row.field" :class="row.changed ? 'bg-orange-1' : ''">
+      <th scope="row" class="text-left">{{ row.label }}<span v-if="row.changed">・已變更</span></th>
+      <td>{{ row.submitted }}</td>
+      <td>{{ row.current }}</td>
+    </tr>
+  </tbody>
+</table></q-card-section><q-card-section class="q-pt-none">提交人：{{ detail.requester?.displayName || detail.requester?.username || '—' }} ・審批人：{{ detail.assignedApprover?.displayName || detail.assignedApprover?.username || '未指派' }} ・提交時間：{{ formatDate(detail.requestedAt) }}<div v-if="detail.requestNote">備註：{{ detail.requestNote }}</div></q-card-section><q-card-actions align="left"><q-btn color="positive" label="批准" :disable="!canApprove || busy" @click="approve" /><q-btn color="negative" label="拒絕" :disable="!canDecide || busy" @click="reject" /><q-btn v-if="isRequester" flat label="撤回" :disable="busy" @click="withdraw" /></q-card-actions><q-card-section v-if="detail.status === 'pending'" class="row items-center q-gutter-sm"><q-select v-model="reassignTarget" :options="approvers" emit-value map-options clearable label="改派給" style="min-width:240px" /><q-btn flat color="primary" label="重新指派" :disable="busy" @click="reassign" /></q-card-section></q-card></main></div></template>
+
+<style scoped>
+@media (max-width: 599.98px) {
+  .approval-comparison {
+    table-layout: fixed;
+  }
+
+  .approval-comparison thead th:first-child {
+    width: 38%;
+  }
+}
+
+.approval-comparison th,
+.approval-comparison td {
+  white-space: normal;
+}
+
+.approval-comparison td {
+  overflow-wrap: anywhere;
+}
+</style>

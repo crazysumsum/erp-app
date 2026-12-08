@@ -40,7 +40,7 @@ onMounted(load);
 
 <template>
   <q-card flat bordered>
-    <q-card-section class="row items-center justify-between"><h2 class="text-subtitle1 q-ma-none">{{ title }}</h2><q-btn color="primary" dense :label="`新增${title}`" @click="openCreate" /></q-card-section>
+    <q-card-section class="row wrap items-center justify-between" style="gap: 8px"><h2 class="text-subtitle1 q-ma-none">{{ title }}</h2><q-btn color="primary" dense :label="`新增${title}`" @click="openCreate" /></q-card-section>
     <q-card-section class="q-pt-none">
       <q-spinner-dots v-if="loading" size="2em" :aria-label="`載入${title}`" />
       <q-banner v-else-if="error" class="bg-negative text-white" role="alert">{{ error }}<template #action><q-btn flat label="重試" @click="load" /></template></q-banner>
