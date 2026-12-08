@@ -179,7 +179,14 @@ export class CustomerExportService {
   *#csv(rows) {
     yield `${HEADER.join(",")}\r\n`;
     for (const customer of rows) {
-      yield `${HEADER.map((field) => csvCell(customer[field === "customerCode" ? "code" : field])).join(",")}\r\n`;
+      const cells = HEADER.map((field) => {
+        const value = customer[field === "customerCode" ? "code" : field];
+        if (field === "updatedAt" && value != null) {
+          return csvCell(this.time.timestamp(value).replace(/\+00:00$/u, "Z"));
+        }
+        return csvCell(value);
+      });
+      yield `${cells.join(",")}\r\n`;
     }
   }
 
