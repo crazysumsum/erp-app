@@ -31,6 +31,7 @@ async function installApi(page, { user = MANAGER, tooLarge = false } = {}) {
       body: JSON.stringify({ success: false, error: { code, message }, meta: { requestId: "pw" } }) });
 
     if (url.pathname === "/api/v1/user/me") return ok(user);
+    if (request.method() === "GET" && ["/api/v1/supplier-lookups/currencies", "/api/v1/supplier-lookups/payment-terms"].includes(url.pathname)) return ok({ items: [] });
     if (request.method() === "GET" && url.pathname === "/api/v1/suppliers") return ok({ items: [SUPPLIER], total: 1, page: 1, pageSize: 20 });
     if (request.method() === "POST" && url.pathname === "/api/v1/supplier-exports") {
       const body = request.postDataJSON();

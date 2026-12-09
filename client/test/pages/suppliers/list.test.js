@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import process from "node:process";
 
 vi.mock("@/services/supplier.js", () => ({
-  default: { list: vi.fn(), exportCsv: vi.fn() }, service: { name: "supplier" }
+  default: { list: vi.fn(), exportCsv: vi.fn(), currencyOptions: vi.fn(), paymentTermOptions: vi.fn() }, service: { name: "supplier" }
 }));
 vi.mock("@/services/businessMaster.js", () => ({ default: { currencyList: vi.fn(), paymentTermList: vi.fn() } }));
 vi.mock("@/framework/ui/confirm.js", () => ({ confirm: vi.fn(), promptPassword: vi.fn() }));
@@ -47,14 +47,27 @@ async function mountPage({ permissions = ["supplier.view", "supplier.mgmt"], ini
 }
 
 describe("pages/suppliers/SuppliersPage.vue", () => {
-  beforeEach(() => { setActivePinia(createPinia()); document.body.innerHTML = ""; vi.clearAllMocks(); });
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    document.body.innerHTML = "";
+    vi.clearAllMocks();
+    supplierService.currencyOptions.mockResolvedValue([{ code: "USD", name: "US Dollar" }]);
+    supplierService.paymentTermOptions.mockResolvedValue([{ id: 3, code: "N30", name: "Net 30" }]);
+  });
 
   it("TC-121 (UI-001): is the permission-filtered Supplier menu entry and renders explicit status text", async () => {
     expect(page.menu.group).toBe("suppliers");
     expect(page.requires.permissions).toEqual(["supplier.view"]);
-    const { body } = await mountPage();
-    expect(body.text()).toContain("SUP-007");
-    expect(body.text()).toContain("Amy Chan");
+    const { body } = await mountPage({ rows: [
+      { ...ROW, primaryContactMethods: { phone: "+852 0000 7319", mobile: "+852 0000 7351", email: "amy@example.test" } },
+      { ...ROW, id: 8, supplierCode: "SUP-008", primaryContactName: "", primaryContactMethods: null }
+    ] });
+    const rowText = (code) => body.findAll("tbody tr").find((row) => row.text().includes(code)).text();
+    expect(rowText("SUP-007")).toContain("Amy Chan");
+    expect(rowText("SUP-007")).toContain("+852 0000 7319");
+    expect(rowText("SUP-007")).toContain("+852 0000 7351");
+    expect(rowText("SUP-007")).toContain("amy@example.test");
+    expect(rowText("SUP-008")).toContain("未設定");
     expect(body.text()).toContain("啟用");
     expect(body.find('a[href="/suppliers/7"]').exists()).toBe(true);
   });
@@ -204,12 +217,15 @@ describe("pages/suppliers/SuppliersPage.vue", () => {
     expect(body.text()).toContain("結束日期不可早於開始日期");
   });
 
-  it("offers currency and payment-term filters only with business_master.view, including inactive masters", async () => {
+  it("loads Supplier filter options with supplier.view and retains Business Master options for authorized users", async () => {
     businessMasterService.currencyList.mockResolvedValue({ rows: [{ code: "USD", name: "US Dollar" }], rowsNumber: 1 });
     businessMasterService.paymentTermList.mockResolvedValue({ rows: [{ id: 3, code: "N30", name: "Net 30" }], rowsNumber: 1 });
     let result = await mountPage();
     expect(businessMasterService.currencyList).not.toHaveBeenCalled();
-    expect(result.body.findAll(".q-field").some((field) => field.text().includes("貨幣"))).toBe(false);
+    expect(supplierService.currencyOptions).toHaveBeenCalledOnce();
+    expect(supplierService.paymentTermOptions).toHaveBeenCalledOnce();
+    expect(result.body.findAll(".q-field").some((field) => field.text().includes("貨幣"))).toBe(true);
+    expect(result.body.findAll(".q-field").some((field) => field.text().includes("付款條件"))).toBe(true);
     result.wrapper.unmount();
     document.body.innerHTML = "";
 
@@ -231,11 +247,31 @@ describe("pages/suppliers/SuppliersPage.vue", () => {
     expect(router.currentRoute.value.query.page).toBe("1");
   });
 
-  it("ignores currency and payment term from the URL without business_master.view (REV-095 M-2)", async () => {
-    const { router } = await mountPage({ permissions: ["supplier.view"], initialRoute: "/suppliers?currencyCode=USD&paymentTermId=3" });
-    expect(supplierService.list).toHaveBeenLastCalledWith(expect.objectContaining({ currencyCode: null, paymentTermId: null }));
-    expect(router.currentRoute.value.query.currencyCode).toBeUndefined();
-    expect(router.currentRoute.value.query.paymentTermId).toBeUndefined();
+  it("uses only visible Supplier options in the URL, and drops both after a failed lookup (REV-095 M-2)", async () => {
+    let result = await mountPage({ permissions: ["supplier.view"], initialRoute: "/suppliers?page=2&currencyCode=USD&paymentTermId=99" });
+    expect(supplierService.list).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ page: 2, currencyCode: "USD", paymentTermId: null }));
+    expect(result.router.currentRoute.value.query.currencyCode).toBe("USD");
+    expect(result.router.currentRoute.value.query.paymentTermId).toBeUndefined();
+    result.wrapper.unmount();
+    document.body.innerHTML = "";
+    supplierService.list.mockClear();
+
+    supplierService.paymentTermOptions.mockRejectedValueOnce(new Error("BUSINESS_MASTER_NOT_READY"));
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    promptPassword.mockResolvedValue("pw");
+    supplierService.exportCsv.mockResolvedValue({ blob: new Blob(["x"]), fileName: "s.csv" });
+    result = await mountPage({ initialRoute: "/suppliers?currencyCode=USD&paymentTermId=3" });
+    expect(supplierService.list).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ currencyCode: null, paymentTermId: null }));
+    expect(result.router.currentRoute.value.query.currencyCode).toBeUndefined();
+    expect(result.router.currentRoute.value.query.paymentTermId).toBeUndefined();
+    expect(result.body.findAll(".q-field").some((field) => field.text().includes("貨幣") || field.text().includes("付款條件"))).toBe(false);
+    expect(notifyError).toHaveBeenCalledWith("BUSINESS_MASTER_NOT_READY");
+    await result.body.findAll("button").find((button) => button.text().includes("匯出 CSV")).trigger("click");
+    await flushPromises();
+    expect(supplierService.exportCsv).toHaveBeenLastCalledWith(expect.objectContaining({ currencyCode: null, paymentTermId: null }));
+    click.mockRestore();
   });
 
   it.each([

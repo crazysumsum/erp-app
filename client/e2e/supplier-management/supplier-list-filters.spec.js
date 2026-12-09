@@ -14,7 +14,8 @@ const VIEWER = { ...MANAGER, username: "filter-viewer", permissions: ["supplier.
 const PASSWORD = "browser-test-password";
 const ROW = {
   id: 7, supplierCode: "SUP-007", supplierName: "Evergreen Trading", displayName: "Evergreen", defaultCurrencyCode: "USD",
-  defaultPaymentTermId: 3, primaryContactName: null, status: "active", version: 2, updatedAt: 1_757_808_000_000
+  defaultPaymentTermId: 3, primaryContactName: "Amy Chan",
+  primaryContactMethods: { phone: "+852 0000 7319", mobile: "+852 0000 7351", email: "amy@example.test" }, status: "active", version: 2, updatedAt: 1_757_808_000_000
 };
 
 function contact(id) {
@@ -46,10 +47,10 @@ async function installApi(page, { user = MANAGER } = {}) {
     const get = request.method() === "GET";
 
     if (url.pathname === "/api/v1/user/me") return ok(user);
-    if (get && url.pathname === "/api/v1/business-master/currencies") {
+    if (get && ["/api/v1/business-master/currencies", "/api/v1/supplier-lookups/currencies"].includes(url.pathname)) {
       return ok({ items: [{ code: "HKD", name: "Hong Kong Dollar", version: 1 }, { code: "USD", name: "US Dollar", version: 1 }], total: 2, page: 1, pageSize: 100 });
     }
-    if (get && url.pathname === "/api/v1/business-master/payment-terms") {
+    if (get && ["/api/v1/business-master/payment-terms", "/api/v1/supplier-lookups/payment-terms"].includes(url.pathname)) {
       return ok({ items: [{ id: 3, code: "N30", name: "Net 30", version: 1 }], total: 1, page: 1, pageSize: 100 });
     }
     if (get && url.pathname === "/api/v1/suppliers") {
@@ -148,16 +149,27 @@ test("@technical a reversed date range is flagged, and unticking a filter remove
   expect(problems).toEqual([]);
 });
 
-test("@technical without business_master.view there are no currency or payment-term filters and no master lookups", async ({ page }) => {
+test("@technical a Supplier viewer can filter with Active options and drops unknown options from a shared URL", async ({ page }) => {
   const problems = collectProblems(page);
-  await installApi(page, { user: VIEWER });
+  const state = await installApi(page, { user: VIEWER });
   const masterCalls = [];
   page.on("request", (request) => { if (request.url().includes("/api/v1/business-master/")) masterCalls.push(request.url()); });
-  await page.goto("/suppliers");
+  await page.goto("/suppliers?currencyCode=USD&paymentTermId=99");
   await expect(page.getByText("SUP-007")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "缺主要訂單聯絡人" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "貨幣" })).toHaveCount(0);
-  await expect(page.getByRole("combobox", { name: "付款條件" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "貨幣" })).toHaveValue("USD — US Dollar");
+  const supplier = page.getByRole("row", { name: /SUP-007/u });
+  await expect(supplier.getByText("Amy Chan")).toBeVisible();
+  await expect(supplier.getByText("+852 0000 7319 · +852 0000 7351 · amy@example.test", { exact: true })).toBeVisible();
+  await expect(page).not.toHaveURL(/paymentTermId/u);
+  expect(state.lists[0]).toMatchObject({ currencyCode: "USD" });
+  expect(state.lists[0]).not.toHaveProperty("paymentTermId");
+
+  await pick(page, "貨幣", "HKD — Hong Kong Dollar");
+  await pick(page, "付款條件", "N30 — Net 30");
+  await expect.poll(() => state.lists.at(-1)).toMatchObject({ currencyCode: "HKD", paymentTermId: "3" });
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "付款條件" })).toHaveValue("N30 — Net 30");
   expect(masterCalls).toEqual([]);
   expect(problems).toEqual([]);
 });

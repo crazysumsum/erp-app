@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved.",
+  "decision": "Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved. Supplier FR-LIST-004/006: PM 9c6e63f1 approved updating existing list cases; PM a054c0e6 approved lookup fixture updates and current pins; PM 91e1cd80 approved the existing server query assertion from TL finding ac41a3db. Reviewed scope per TL 933523e8. Product/test source c1f37fbfaa65ed18d7d3ad88dd27f6b060f00089 on base 46031117. Sam's 2026-11-24 decision (AGENTS.md in #395, cc7ca3dc) extends the functional-only per-case suspension to production go-live. PM's exact fixture approval under Sam's 2026-12-07 delegation is recorded in PM 9c6e63f1, a054c0e6 and 91e1cd80. CI administrator registration and independent review are separate.",
   "purpose": "Keep existing Supplier tests aligned with the reviewed Traditional Chinese labels, route behavior and shared UI components.",
   "data": "Existing client fixtures and browser/UAT fixtures. No new cases, records or workers.",
   "concurrency": "Existing functional and opt-in browser runner settings.",
@@ -61,7 +61,7 @@
       "path": "client/test/pages/suppliers/coreFlow.test.js",
       "kind": "functional",
       "mode": "100644",
-      "blob": "dc31688e49f351e3a7041802aaa234ddb2592342",
+      "blob": "3f7420745e68926fe35418abe02ed3b24cdaa15d",
       "cases": [
         "TC-013 (LIST-006): lets a view-only user move from the bounded list projection to detail without exposing write actions"
       ]
@@ -170,7 +170,7 @@
       "path": "client/src/pages/suppliers/SuppliersPage.vue",
       "kind": "support",
       "mode": "100644",
-      "blob": "15c8fbeaf7b6718530e8a30ed2709972a12b3891"
+      "blob": "889d634d68066c2c223c20f92ff8207f1f544b0b"
     }
   ]
 }

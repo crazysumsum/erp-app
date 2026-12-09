@@ -43,14 +43,18 @@ const canApprove = computed(() => can(session, { permissions: ["supplier.view", 
 const initialQuery = route.query;
 const searchText = ref(typeof initialQuery.q === "string" ? initialQuery.q : "");
 const statusFilter = ref(typeof initialQuery.status === "string" ? initialQuery.status : null);
-// 貨幣／付款條件嘅選項要 business_master.view；冇呢個權限就唔顯示呢兩個篩選，
-// URL 帶落嚟嘅值亦唔用：睇唔到又清唔走嘅篩選唔可以靜靜雞收窄列表同匯出（REV-095 M-2）。
 const canPickMasters = computed(() => can(session, { permissions: ["business_master.view"] }));
-const initialPaymentTermId = Number(initialQuery.paymentTermId);
+const initialCurrencyCode = typeof initialQuery.currencyCode === "string" && /^[A-Z]{3}$/u.test(initialQuery.currencyCode)
+  ? initialQuery.currencyCode : null;
+const termId = typeof initialQuery.paymentTermId === "string" ? Number(initialQuery.paymentTermId) : 0;
+const initialPaymentTermId = Number.isSafeInteger(termId) && termId > 0 ? termId : null;
+// REV-095 M-2：只套用睇得到同清得到嘅 URL 篩選。Supplier 選項載入前先唔查表或匯出。
+const checkingInitialFilters = ref(!canPickMasters.value && (initialCurrencyCode !== null || initialPaymentTermId !== null));
+const supplierOptionsReady = ref(false);
 // 設計 7.3 嘅其餘篩選（HD-107 G4）；日期用 YYYY-MM-DD 存，送 API 先轉香港時間 epoch ms。
 const filters = reactive({
-  currencyCode: canPickMasters.value && /^[A-Z]{3}$/u.test(initialQuery.currencyCode) ? initialQuery.currencyCode : null,
-  paymentTermId: canPickMasters.value && Number.isInteger(initialPaymentTermId) && initialPaymentTermId > 0 ? initialPaymentTermId : null,
+  currencyCode: canPickMasters.value ? initialCurrencyCode : null,
+  paymentTermId: canPickMasters.value ? initialPaymentTermId : null,
   missingPrimaryContact: initialQuery.missingPrimaryContact === "true",
   missingAddress: initialQuery.missingAddress === "true",
   missingBank: initialQuery.missingBank === "true",
@@ -86,7 +90,7 @@ const columns = [
   { name: "displayName", label: "顯示名稱", field: "displayName", align: "left" },
   { name: "defaultCurrencyCode", label: "貨幣", field: "defaultCurrencyCode", align: "left" },
   { name: "defaultPaymentTermId", label: "付款條件", field: "defaultPaymentTermId", align: "left" },
-  { name: "primaryContactName", label: "主要聯絡人", field: "primaryContactName", align: "left" },
+  { name: "primaryContactName", label: "主要聯絡方式", field: "primaryContactName", align: "left" },
   { name: "status", label: "狀態", field: "status", align: "left", sortable: true },
   { name: "updatedAt", label: "更新時間", field: "updatedAt", align: "left", sortable: true },
   { name: "actions", label: "", field: "id", align: "right" }
@@ -145,25 +149,40 @@ function fetchSuppliers(request) {
 }
 
 watch([statusFilter, filters], () => {
+  if (!table.value) return;
   tablePagination.value = { ...initialPagination, ...currentRequest.value, page: 1 };
   tableKey.value += 1;
 });
 
 async function loadMasterOptions() {
-  if (!canPickMasters.value) return;
   try {
-    const [currencies, paymentTerms] = await Promise.all([
-      businessMasterService.currencyList({ page: 1, rowsPerPage: 100, sortBy: "code" }),
-      businessMasterService.paymentTermList({ page: 1, rowsPerPage: 100, sortBy: "code" })
-    ]);
-    currencyOptions.value = currencies.rows.map((item) => ({ label: `${item.code} — ${item.name}`, value: item.code }));
-    paymentTermOptions.value = paymentTerms.rows.map((item) => ({ label: `${item.code} — ${item.name}`, value: item.id }));
+    if (canPickMasters.value) {
+      const [currencies, paymentTerms] = await Promise.all([
+        businessMasterService.currencyList({ page: 1, rowsPerPage: 100, sortBy: "code" }),
+        businessMasterService.paymentTermList({ page: 1, rowsPerPage: 100, sortBy: "code" })
+      ]);
+      currencyOptions.value = currencies.rows.map(({ code, name }) => ({ label: `${code} — ${name}`, value: code }));
+      paymentTermOptions.value = paymentTerms.rows.map(({ id, code, name }) => ({ label: `${code} — ${name}`, value: id }));
+    } else {
+      const [currencies, paymentTerms] = await Promise.all([supplierService.currencyOptions(), supplierService.paymentTermOptions()]);
+      currencyOptions.value = currencies.map(({ code, name }) => ({ label: `${code} — ${name}`, value: code }));
+      paymentTermOptions.value = paymentTerms.map(({ id, code, name }) => ({ label: `${code} — ${name}`, value: id }));
+      filters.currencyCode = currencies.some(({ code }) => code === initialCurrencyCode) ? initialCurrencyCode : null;
+      filters.paymentTermId = paymentTerms.some(({ id }) => id === initialPaymentTermId) ? initialPaymentTermId : null;
+      supplierOptionsReady.value = true;
+    }
   } catch (error) {
     notifyError(error.message || "載入貨幣／付款條件失敗");
+  } finally {
+    checkingInitialFilters.value = false;
   }
 }
 
 onMounted(loadMasterOptions);
+
+function contactMethodsText(methods) {
+  return [methods?.phone, methods?.mobile, methods?.email].filter(Boolean).join(" · ") || "未設定";
+}
 
 function formatDate(value) {
   return new Date(value).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" });
@@ -205,7 +224,7 @@ async function exportSuppliers() {
   <div>
     <PageHeader>
       <template #actions>
-        <q-btn v-if="canManage" flat icon="download" label="匯出 CSV" :loading="exporting" @click="exportSuppliers" />
+        <q-btn v-if="canManage" flat icon="download" label="匯出 CSV" :loading="exporting" :disable="checkingInitialFilters" @click="exportSuppliers" />
         <q-btn v-if="canManage" color="primary" unelevated icon="add" label="新增供應商" to="/suppliers/new" />
       </template>
     </PageHeader>
@@ -218,7 +237,7 @@ async function exportSuppliers() {
         @update:model-value="table?.reload()"
       ><template #prepend><q-icon name="search" /></template></q-input>
       <q-select v-model="statusFilter" dense outlined emit-value map-options :options="statusOptions" label="狀態" style="width: 160px" />
-      <template v-if="canPickMasters">
+      <template v-if="canPickMasters || supplierOptionsReady">
         <q-select
           v-model="filters.currencyCode" dense outlined emit-value map-options clearable
           :options="currencyOptions" label="貨幣" style="width: 200px"
@@ -246,14 +265,22 @@ async function exportSuppliers() {
     </div>
 
     <div class="q-px-md q-pb-md">
+      <p v-if="checkingInitialFilters" role="status" class="q-pa-md">載入中…</p>
       <DataTable
-        ref="table" :key="tableKey" :fetch="fetchSuppliers" :columns="columns" :filter="searchText"
+        v-if="!checkingInitialFilters" ref="table" :key="tableKey" :fetch="fetchSuppliers" :columns="columns" :filter="searchText"
         :initial-pagination="tablePagination" sticky-actions
       >
         <template #body-cell-supplierName="{ value }"><EllipsisCell :text="value" max-width="240px" /></template>
         <template #body-cell-displayName="{ value }"><EllipsisCell :text="value || '—'" max-width="180px" /></template>
         <template #body-cell-defaultPaymentTermId="{ row }"><EllipsisCell :text="paymentTermLabel(row.defaultPaymentTerm, row.defaultPaymentTermId)" max-width="200px" /></template>
-        <template #body-cell-primaryContactName="{ value }"><EllipsisCell :text="value || '未設定'" max-width="160px" /></template>
+        <template #body-cell-primaryContactName="{ row }">
+          <q-td class="text-left">
+            <div class="primary-contact">
+              <div v-if="row.primaryContactName">{{ row.primaryContactName }}</div>
+              <div>{{ contactMethodsText(row.primaryContactMethods) }}</div>
+            </div>
+          </q-td>
+        </template>
         <template #body-cell-status="{ value }">
           <q-td class="text-left"><q-badge :color="STATUS_COLOR[value]" :label="STATUS_LABEL[value] ?? value" /></q-td>
         </template>
@@ -272,3 +299,12 @@ async function exportSuppliers() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.primary-contact {
+  min-width: 160px;
+  max-width: 240px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+</style>

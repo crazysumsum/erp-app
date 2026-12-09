@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/services/supplier.js", () => ({
   default: {
     list: vi.fn(), getById: vi.fn(), completeness: vi.fn(),
+    currencyOptions: vi.fn().mockResolvedValue([]), paymentTermOptions: vi.fn().mockResolvedValue([]),
     activate: vi.fn(), suspend: vi.fn(), reactivate: vi.fn(), block: vi.fn(), unblock: vi.fn(),
     archive: vi.fn(), restore: vi.fn(), deleteSupplier: vi.fn()
   },
