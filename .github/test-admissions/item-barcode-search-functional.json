@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam 2026-11-24 extended ordinary functional testing through go-live (#395). PM bbad1e00 authorized the focused Item barcode regression for the UAT-001/007 P2 fix based on TL 4c3f6abe. Independent review and CI administrator registration are required.",
+  "decision": "Sam 2026-11-24 extended ordinary functional testing through go-live (#395). PM bbad1e00 authorized the focused Item barcode regression for the UAT-001/007 P2 fix based on TL 4c3f6abe. Independent review and CI administrator registration are required. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507.",
   "purpose": "Prevent exact Item and SKU search and SKU export from missing a non-primary internal barcode containing separators. Preserve the existing formatted GTIN lookup.",
   "data": "One synthetic Item, one SKU, one UOM mapping, one non-primary internal barcode and one EAN-13 barcode. One existing functional MySQL fixture and one synthetic actor. No real UAT rows or credentials.",
   "concurrency": "One authenticated request at a time, using the existing test runner and shard settings.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/itemRead.integration.test.js",
       "mode": "100644",
-      "blob": "953d7eccbccdd2b16573fc1cbd995474ff7a3084",
+      "blob": "54fdd6702f6a0138f00fb8bc665283a60430d8c0",
       "kind": "functional",
       "cases": [
         "商品及 SKU 列表與 SKU 匯出可按非主要內部條碼或含空格 GTIN 查找"

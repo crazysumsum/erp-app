@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "decision": "PM c13538f8 and 9c110529 approved the Item scope. PM 95f00eba and CI administrator c961e00c require a separate pin only for an otherwise unowned support input. Independent review and CI administrator registration remain required.",
+  "purpose": "Bind the Item design document describing the changed SKU list variant and barcode search behavior.",
+  "data": "One Item design document with exact mode and blob. Functional test inputs remain in their existing receipts.",
+  "concurrency": "No change.",
+  "repetitions": "No change.",
+  "thresholds": "The documented read contract is fixed to the reviewed version. Existing cases, assertions and floors apply.",
+  "trigger": "Existing functional CI admission. No test, trigger or schedule change.",
+  "cost": "One static support input. No job or workload added.",
+  "files": [
+    {
+      "path": "docs/items_management/03_design_spec.md",
+      "mode": "100644",
+      "blob": "4fb77d1ad8abbcd82c35654648f53b0ccc733524",
+      "kind": "support"
+    }
+  ]
+}

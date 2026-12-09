@@ -147,7 +147,13 @@ export const SUPPLIER_SUMMARY_SCHEMA = Object.freeze({
   properties: {
     id: { type: "integer", minimum: 1 }, supplierCode: { type: "string" }, supplierName: { type: "string" },
     displayName: { type: "string" }, defaultCurrencyCode: { type: "string" }, defaultPaymentTermId: { type: ["integer", "null"] },
-    primaryContactName: { type: "string" }, defaultPaymentTerm: PAYMENT_TERM_REF_SCHEMA,
+    primaryContactName: { type: "string" },
+    primaryContactMethods: {
+      description: "詳情頁中唯一標為主要訂單聯絡人的啟用聯絡方式；沒有符合的聯絡人時為 null。",
+      type: ["object", "null"], additionalProperties: false, required: ["phone", "mobile", "email"],
+      properties: { phone: { type: "string" }, mobile: { type: "string" }, email: { type: "string" } }
+    },
+    defaultPaymentTerm: PAYMENT_TERM_REF_SCHEMA,
     status: { type: "string", enum: [...SUPPLIER_STATUSES] }, version: { type: "integer", minimum: 1 }, updatedAt: { type: "integer", minimum: 0 }
   }
 });

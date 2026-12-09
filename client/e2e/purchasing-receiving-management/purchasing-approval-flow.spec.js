@@ -321,6 +321,7 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await page.goto(orderPath);
   const orderReceipts = page.getByTestId("po-receipts");
   await expect(orderReceipts.getByText(/^批准：/u)).toBeVisible();
+  await expect(page.getByRole("region", { name: "審批歷程" }).getByText("已批准", { exact: true })).toBeVisible();
   await orderReceipts.getByRole("link", { name: "建立收貨單" }).click();
   await expect(page.getByLabel("採購單 *", { exact: true })).toHaveValue(`${po.A.number} — PW Supplier ${run}`);
   pending = response(page, "POST", "/api/v1/goods-receipts/create");

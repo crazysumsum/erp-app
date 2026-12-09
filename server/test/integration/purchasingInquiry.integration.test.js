@@ -292,10 +292,11 @@ integrationTest("詳情回交易快照同逐行進度，目前主資料另外放
 
     const clean = await inquiry.get({ claims: f.manager.claims, id: po.id });
     assert.deepEqual(clean.currentMasterDifferences, { supplier: null, lines: [] }, "冇變就冇差異");
-    assert.deepEqual(Object.keys(clean).sort(), ["allowedActions", "approval", "approvalHistory", "buyerId", "buyerLabel", "cancelledAt", "closedAt", "confirmedAt", "createdAt", "createdByLabel", "currencyCode",
+    assert.deepEqual(Object.keys(clean).sort(), ["allowedActions", "approval", "approvalHistory", "auditSummary", "buyerId", "buyerLabel", "cancelledAt", "closedAt", "confirmedAt", "createdAt", "createdByLabel", "currencyCode",
       "currencyDecimalPlaces", "currencyName", "currentMasterDifferences", "defaultReceivingWarehouseId", "defaultWarehouseCode", "expectedDeliveryDate", "hasConfirmedReceipt",
       "hasOutstanding", "id", "lines", "notes", "number", "orderDate", "orderingAddress", "orderingAddressId", "paymentTerm", "paymentTermId", "status", "statusHistory", "subtotalAmount", "supplierCode",
       "supplierId", "supplierName", "supplierReference", "totalAmount", "updatedAt", "updatedByLabel", "version"], "冇銀行、冇 DB 欄位名，亦冇未有表嘅 GR（HD-017 3A）");
+    assert.deepEqual(clean.auditSummary, []);
     assert.deepEqual(clean.orderingAddress, address);
     assert.deepEqual(clean.paymentTerm, term);
     assert.deepEqual({ a: clean.confirmedAt, b: clean.cancelledAt, c: clean.hasConfirmedReceipt, d: clean.hasOutstanding, e: clean.allowedActions, f: clean.createdByLabel },
@@ -346,6 +347,29 @@ integrationTest("詳情回交易快照同逐行進度，目前主資料另外放
     const draft = await inquiry.get({ claims: f.manager.claims, id: (await f.order({ supplierId: f.supplierB, lines: [{ sku: f.skuA }] })).id });
     assert.deepEqual(draft.allowedActions, ["edit", "submit", "copy", "cancel"]);
     assert.deepEqual([draft.hasOutstanding, draft.lines[0].outstandingBaseQuantity], [false, "0"], "Draft 未有嘢要收");
+  });
+});
+
+integrationTest("FR-LIST-005 只回本採購單最近 20 筆安全稽核摘要", async (t) => {
+  await inRollback(database(t), async (tx) => {
+    const f = await masters(tx), inquiry = service(tx);
+    const order = await f.order(), other = await f.order();
+    const add = (target, occurredAt, reason, outcome = "SUCCEEDED") => tx.query(`INSERT INTO purchasing_audit_logs
+      (occurred_at, actor_user_id, actor_label, action, outcome, target_type, target_id, purchase_order_id, reason, detail, ip, request_id, correlation_id)
+      VALUES (?, ?, '稽核測試員', 'purchase_order.updated', ?, 'PO', ?, ?, ?, ?, '192.0.2.10', 'internal-request', 'internal-correlation')`,
+    [occurredAt, f.manager.id, outcome, target.id, target.id, reason, JSON.stringify({ code: "INTERNAL_TEST_CODE" })]);
+    const reasons = Array.from({ length: 19 }, (_, index) => `採購單變更原因 ${index + 1}`);
+    for (const reason of reasons) await add(order, NOW, reason);
+    await add(order, NOW, "", "REJECTED");
+    await add(order, NOW - 1, "較早的同單紀錄");
+    await add(other, NOW + 1, "其他採購單紀錄");
+
+    const detail = await inquiry.get({ claims: f.viewer.claims, id: order.id });
+    assert.deepEqual(detail.auditSummary, ["", ...reasons.reverse()].map((reason, index) => ({
+      action: "purchase_order.updated", actorLabel: "稽核測試員", occurredAt: NOW,
+      outcome: index === 0 ? "REJECTED" : "SUCCEEDED", reason
+    })));
+    assert.deepEqual(detail.allowedActions, []);
   });
 });
 

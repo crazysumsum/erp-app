@@ -860,13 +860,14 @@ export class SupplierAdminService {
     const [rows] = await this.database.query(
       `SELECT s.id, s.supplier_code, s.supplier_name, s.display_name,
               s.default_currency_code, s.default_payment_term_id, s.status, s.version, s.updated_at,
-              (SELECT c.name
-                 FROM supplier_contact_purposes cp
-                 JOIN supplier_contacts c ON c.id = cp.contact_id AND c.supplier_id = cp.supplier_id
-                WHERE cp.supplier_id = s.id AND cp.purpose_code = 'orders' AND cp.primary_slot = 1
-                  AND c.status = 'active'
-                LIMIT 1) AS primary_contact_name
-         FROM suppliers s ${where}
+              c.name AS primary_contact_name, c.phone AS primary_contact_phone,
+              c.mobile AS primary_contact_mobile, c.email AS primary_contact_email
+         FROM suppliers s
+         LEFT JOIN supplier_contact_purposes cp
+           ON cp.supplier_id = s.id AND cp.purpose_code = 'orders' AND cp.primary_slot = 1
+         LEFT JOIN supplier_contacts c
+           ON c.id = cp.contact_id AND c.supplier_id = cp.supplier_id AND c.status = 'active'
+         ${where}
         ORDER BY ${orderBy}
         LIMIT ? OFFSET ?`,
       listParams
@@ -874,6 +875,11 @@ export class SupplierAdminService {
     // 列表顯示付款條件 code 同名稱，唔顯示內部 ID（DEF-040、HD-133 A）。
     const terms = await paymentTermsById(this.businessMaster, rows.map((row) => row.default_payment_term_id));
     const items = rows.map((row) => ({ ...toSupplierSummaryResponse(row),
+      primaryContactMethods: row.primary_contact_name == null ? null : {
+        phone: row.primary_contact_phone,
+        mobile: row.primary_contact_mobile,
+        email: row.primary_contact_email
+      },
       defaultPaymentTerm: row.default_payment_term_id === null ? null : terms.get(Number(row.default_payment_term_id)) ?? null }));
     return { items, total: Number(countRows[0].total), page, pageSize };
   }

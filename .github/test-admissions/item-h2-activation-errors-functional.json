@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam's 2026-11-24 extension of ordinary functional admission until production go-live (AGENTS.md, PR #395). PM assigned H2 in 75a82d15. Codex TL non-author review 4075de3e passed adffe8da63992daeb1c52805a223132e06ab13c4 with zero required findings. External digest registration belongs to the CI administrator. PM e336ea11 assigned Item X-8 alignment to f70077ac. Renew only the Item display or selector pins below for that change under the 2026-11-24 functional test decision.",
+  "decision": "Sam's 2026-11-24 extension of ordinary functional admission until production go-live (AGENTS.md, PR #395). PM assigned H2 in 75a82d15. Codex TL non-author review 4075de3e passed adffe8da63992daeb1c52805a223132e06ab13c4 with zero required findings. External digest registration belongs to the CI administrator. PM e336ea11 assigned Item X-8 alignment to f70077ac. Renew only the Item display or selector pins below for that change under the 2026-11-24 functional test decision. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507.",
   "purpose": "Prevent Item and SKU activation failures from hiding actionable validation messages in ITEM_NOT_ACTIVATABLE responses.",
   "data": "Existing local Vue test mounts with one synthetic Item and SKU per case. In-memory mocked 422 and fallback error responses. No database, new fixtures, or network service.",
   "concurrency": "Three ordinary client test cases using existing Vitest worker and job settings.",
@@ -23,7 +23,7 @@
     {
       "path": "client/test/pages/items/skuDetail.test.js",
       "mode": "100644",
-      "blob": "d9df5abc93f079e51f6e27ab4479614afb2a4d23",
+      "blob": "7f5d34ccba2f194e7bfde0a8e01dbab423ec971b",
       "kind": "functional",
       "cases": [
         "SKU 啟用被拒：顯示逐條原因並可關閉對話框",
@@ -40,7 +40,7 @@
     {
       "path": "client/src/pages/items/SkuDetailPage.vue",
       "mode": "100644",
-      "blob": "75ba8209cce1b05fc33a37da357f2307f26768f8",
+      "blob": "6e5a1bdc7f8a3b55a64fc32383a3c0c44fc7f97d",
       "kind": "support"
     }
   ]

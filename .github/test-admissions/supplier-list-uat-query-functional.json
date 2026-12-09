@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "decision": "Supplier FR-LIST-004/006: PM 9c6e63f1 approved updating existing list cases; PM a054c0e6 approved lookup fixture updates and current pins; PM 91e1cd80 approved the existing server query assertion from TL finding ac41a3db. Reviewed scope per TL 933523e8. Product/test source c1f37fbfaa65ed18d7d3ad88dd27f6b060f00089 on base 46031117. Sam's 2026-11-24 decision (AGENTS.md in #395, cc7ca3dc) extends the functional-only per-case suspension to production go-live. PM's exact fixture approval under Sam's 2026-12-07 delegation is recorded in PM 9c6e63f1, a054c0e6 and 91e1cd80. CI administrator registration and independent review are separate.",
+  "purpose": "Verify the Supplier list projects only the active primary orders contact while retaining existing list bounds and sort assertions.",
+  "data": "Existing in-memory Supplier query fixture with three contact method fields on the same row. No database, added row or test registration.",
+  "concurrency": "Existing server functional runner settings.",
+  "repetitions": "Existing invocations and repetitions.",
+  "thresholds": "Existing assertions remain. The projection and the active primary orders JOIN conditions must match.",
+  "trigger": "Ordinary server functional test discovery.",
+  "cost": "No added case, job or worker. Hosted marginal duration is unmeasured.",
+  "files": [
+    {
+      "path": "server/test/supplierQueryHandlers.test.js",
+      "mode": "100644",
+      "blob": "94b22de67b187783906abf1600b5c5adc6ec43f6",
+      "kind": "functional",
+      "cases": [
+        "list applies bounded paging, escaped search, allowlisted stable sort and excludes archived by default",
+        "detail and completeness return projected fields without internal keys or bank plaintext",
+        "DEF-003 (HD-116 A): completeness reads the default currency through the Business Master provider, never its table",
+        "duplicate check reports a hard Code conflict separately from warning-only name candidates",
+        "query handlers expose distinct view/mgmt policies and bounded schemas"
+      ]
+    }
+  ]
+}
