@@ -14,7 +14,8 @@ const VIEWER = { ...MANAGER, username: "filter-viewer", permissions: ["supplier.
 const PASSWORD = "browser-test-password";
 const ROW = {
   id: 7, supplierCode: "SUP-007", supplierName: "Evergreen Trading", displayName: "Evergreen", defaultCurrencyCode: "USD",
-  defaultPaymentTermId: 3, primaryContactName: null, status: "active", version: 2, updatedAt: 1_757_808_000_000
+  defaultPaymentTermId: 3, primaryContactName: "Amy Chan",
+  primaryContactMethods: { phone: "+852 0000 7319", mobile: "+852 0000 7351", email: "amy@example.test" }, status: "active", version: 2, updatedAt: 1_757_808_000_000
 };
 
 function contact(id) {
@@ -157,6 +158,9 @@ test("@technical a Supplier viewer can filter with Active options and drops unkn
   await expect(page.getByText("SUP-007")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "缺主要訂單聯絡人" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "貨幣" })).toHaveValue("USD — US Dollar");
+  const supplier = page.getByRole("row", { name: /SUP-007/u });
+  await expect(supplier.getByText("Amy Chan")).toBeVisible();
+  await expect(supplier.getByText("+852 0000 7319 · +852 0000 7351 · amy@example.test", { exact: true })).toBeVisible();
   await expect(page).not.toHaveURL(/paymentTermId/u);
   expect(state.lists[0]).toMatchObject({ currencyCode: "USD" });
   expect(state.lists[0]).not.toHaveProperty("paymentTermId");

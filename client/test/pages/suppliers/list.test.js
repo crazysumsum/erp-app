@@ -58,9 +58,16 @@ describe("pages/suppliers/SuppliersPage.vue", () => {
   it("TC-121 (UI-001): is the permission-filtered Supplier menu entry and renders explicit status text", async () => {
     expect(page.menu.group).toBe("suppliers");
     expect(page.requires.permissions).toEqual(["supplier.view"]);
-    const { body } = await mountPage();
-    expect(body.text()).toContain("SUP-007");
-    expect(body.text()).toContain("Amy Chan");
+    const { body } = await mountPage({ rows: [
+      { ...ROW, primaryContactMethods: { phone: "+852 0000 7319", mobile: "+852 0000 7351", email: "amy@example.test" } },
+      { ...ROW, id: 8, supplierCode: "SUP-008", primaryContactName: "", primaryContactMethods: null }
+    ] });
+    const rowText = (code) => body.findAll("tbody tr").find((row) => row.text().includes(code)).text();
+    expect(rowText("SUP-007")).toContain("Amy Chan");
+    expect(rowText("SUP-007")).toContain("+852 0000 7319");
+    expect(rowText("SUP-007")).toContain("+852 0000 7351");
+    expect(rowText("SUP-007")).toContain("amy@example.test");
+    expect(rowText("SUP-008")).toContain("未設定");
     expect(body.text()).toContain("啟用");
     expect(body.find('a[href="/suppliers/7"]').exists()).toBe(true);
   });
