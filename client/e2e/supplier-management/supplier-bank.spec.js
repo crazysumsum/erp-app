@@ -54,6 +54,7 @@ async function installApi(page, { user = BANK_USER } = {}) {
     });
 
     if (path === "/api/v1/user/me") return ok(user);
+    if (method === "GET" && ["/api/v1/supplier-lookups/currencies", "/api/v1/supplier-lookups/payment-terms"].includes(path)) return ok({ items: [] });
     if (method === "GET" && path === "/api/v1/suppliers") return ok({ items: [SUPPLIER], total: 1 });
     if (method === "GET" && path === "/api/v1/suppliers/7") return ok(SUPPLIER);
     if (method === "GET" && path === "/api/v1/suppliers/7/completeness") return ok({ supplierId: 7, issues: [], warnings: [] });

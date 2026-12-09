@@ -46,10 +46,10 @@ async function installApi(page, { user = MANAGER } = {}) {
     const get = request.method() === "GET";
 
     if (url.pathname === "/api/v1/user/me") return ok(user);
-    if (get && url.pathname === "/api/v1/business-master/currencies") {
+    if (get && ["/api/v1/business-master/currencies", "/api/v1/supplier-lookups/currencies"].includes(url.pathname)) {
       return ok({ items: [{ code: "HKD", name: "Hong Kong Dollar", version: 1 }, { code: "USD", name: "US Dollar", version: 1 }], total: 2, page: 1, pageSize: 100 });
     }
-    if (get && url.pathname === "/api/v1/business-master/payment-terms") {
+    if (get && ["/api/v1/business-master/payment-terms", "/api/v1/supplier-lookups/payment-terms"].includes(url.pathname)) {
       return ok({ items: [{ id: 3, code: "N30", name: "Net 30", version: 1 }], total: 1, page: 1, pageSize: 100 });
     }
     if (get && url.pathname === "/api/v1/suppliers") {
@@ -148,16 +148,24 @@ test("@technical a reversed date range is flagged, and unticking a filter remove
   expect(problems).toEqual([]);
 });
 
-test("@technical without business_master.view there are no currency or payment-term filters and no master lookups", async ({ page }) => {
+test("@technical a Supplier viewer can filter with Active options and drops unknown options from a shared URL", async ({ page }) => {
   const problems = collectProblems(page);
-  await installApi(page, { user: VIEWER });
+  const state = await installApi(page, { user: VIEWER });
   const masterCalls = [];
   page.on("request", (request) => { if (request.url().includes("/api/v1/business-master/")) masterCalls.push(request.url()); });
-  await page.goto("/suppliers");
+  await page.goto("/suppliers?currencyCode=USD&paymentTermId=99");
   await expect(page.getByText("SUP-007")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "缺主要訂單聯絡人" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "貨幣" })).toHaveCount(0);
-  await expect(page.getByRole("combobox", { name: "付款條件" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "貨幣" })).toHaveValue("USD — US Dollar");
+  await expect(page).not.toHaveURL(/paymentTermId/u);
+  expect(state.lists[0]).toMatchObject({ currencyCode: "USD" });
+  expect(state.lists[0]).not.toHaveProperty("paymentTermId");
+
+  await pick(page, "貨幣", "HKD — Hong Kong Dollar");
+  await pick(page, "付款條件", "N30 — Net 30");
+  await expect.poll(() => state.lists.at(-1)).toMatchObject({ currencyCode: "HKD", paymentTermId: "3" });
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "付款條件" })).toHaveValue("N30 — Net 30");
   expect(masterCalls).toEqual([]);
   expect(problems).toEqual([]);
 });
