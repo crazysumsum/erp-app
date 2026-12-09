@@ -1,22 +1,24 @@
 {
   "version": 1,
   "decision": "PM c13538f8 approved the functional case updates under Sam's 2026-12-07 delegation. Independent TL review and trusted CI administrator registration are required.",
-  "purpose": "Verify true MySQL SKU list variant summaries keep detail order and preserve empty Standard SKU summaries (FR-LIST-006).",
-  "data": "The existing synthetic attribute projection and SKU filter fixtures. One extra SKU list request with page size 1 and one assertion on the existing Standard response. Two existing cases extended, zero added, no extra fixture rows.",
+  "purpose": "Verify true MySQL SKU list variant summaries keep detail order and preserve empty Standard SKU summaries (FR-LIST-006). Verify full, prefix and middle barcode matching for Item and SKU lists and SKU export, retain exact-first ranking, and escape SQL LIKE wildcards (FR-LIST-002).",
+  "data": "Existing synthetic attribute, SKU filter and barcode fixtures. The variant case adds one list request with page size 1. Barcode cases add one synthetic barcode / UOM mapping to an existing ranking case, three terms across the three management entry points, and one unmatched wildcard search. Four existing cases extended across the two commits; zero cases added.",
   "concurrency": "Existing functional server worker settings and sequential requests within a test case.",
   "repetitions": "Once per existing functional CI invocation.",
-  "thresholds": "The Variant SKU shows its two option labels in category order and the Standard SKU's variantSummary is null. Existing response, permission and detail assertions and floors apply.",
+  "thresholds": "The Variant SKU shows its two option labels in category order and the Standard SKU's variantSummary is null. Existing response, permission and detail assertions and floors apply. Partial matches return just the expected SKU and Item, CSV contains just the expected SKU, the exact barcode precedes a middle match, and a literal percent does not broaden the result. Existing formatted GTIN and full internal matches remain covered.",
   "trigger": "Existing server functional CI path. No new job, trigger or capacity run.",
-  "cost": "One additional read-only list request within an existing case; incremental CI duration has not been measured.",
+  "cost": "One additional list read for variant order, ten additional read-only requests for broader barcode coverage, and two fixture inserts within existing cases. Incremental CI duration has not been measured.",
   "files": [
     {
       "path": "server/test/integration/itemRead.integration.test.js",
       "mode": "100644",
-      "blob": "7798c709c431a84cedadfa250eb08eec0b96dc93",
+      "blob": "54fdd6702f6a0138f00fb8bc665283a60430d8c0",
       "kind": "functional",
       "cases": [
         "TC-013 GET /items/:id 與 /skus/:id：投影已保存的 Attribute／Variant 值",
-        "GET /skus：itemId／status／purchasable／sellable 篩選"
+        "GET /skus：itemId／status／purchasable／sellable 篩選",
+        "GET /skus：exact barcode 命中都排第一",
+        "商品及 SKU 列表與 SKU 匯出可按非主要內部條碼或含空格 GTIN 查找"
       ]
     }
   ]

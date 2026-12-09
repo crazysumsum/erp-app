@@ -955,7 +955,7 @@ Create／detail 頁沒有 menu metadata，但有 page metadata 供 router guard 
 ### 7.3 `ItemsPage.vue`
 
 - 預設 SKU 平鋪視圖，因 SKU 是實際查找單位；使用者可切 Item 彙總。
-- 搜尋框 debounce 300ms；Code／barcode exact match 排最前。
+- 搜尋框 debounce 300ms。Item／SKU 清單與 SKU CSV 查詢支持主／次條碼的完整、前綴及中段查找。SKU 清單的 Code／barcode 精確配對優先。
 - Filters：status、category、brand、tracking、purchasable、sellable、含 Archived。
 - Page、sort、view、q 及 filters 同步到 URL query；重新整理及分享 URL 可還原查詢狀態。本期不另建跨裝置 saved-filter table。
 - 列表顯示 SKU Code、主要條碼、Item／SKU name、variant summary、Base UOM、RRP、分類、品牌及狀態。

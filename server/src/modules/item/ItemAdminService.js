@@ -80,6 +80,21 @@ function escapeLikeTerm(value) {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
+// shortcut: Mid-string matching scans each candidate SKU's barcodes; revisit for larger catalogues or >20 users.
+function skuBarcodeSearch(skuIdColumn, term) {
+  const normalized = normalizeBarcodeForLookup(term);
+  const exactTerms = [normalized, term];
+  return {
+    condition: `EXISTS (
+      SELECT 1 FROM item_sku_barcodes eb
+       WHERE eb.sku_id = ${skuIdColumn}
+         AND (eb.normalized_barcode IN (?, ?) OR eb.normalized_barcode LIKE ? OR eb.barcode LIKE ?)
+    )`,
+    params: [...exactTerms, `%${escapeLikeTerm(normalized)}%`, `%${escapeLikeTerm(term)}%`],
+    exactTerms
+  };
+}
+
 const ITEM_SORT_COLUMNS = Object.freeze({
   name: "i.name",
   category: "c.name",
@@ -2326,18 +2341,15 @@ export class ItemAdminService {
     const term = String(q ?? "").trim();
     if (term) {
       const escaped = escapeLikeTerm(term);
-      const normalizedBarcode = normalizeBarcodeForLookup(term);
+      const barcodeSearch = skuBarcodeSearch("es.id", term);
       conditions.push(
         `(i.name LIKE ? OR EXISTS (
            SELECT 1 FROM item_skus es
             WHERE es.item_id = i.id
-              AND (es.sku_code LIKE ? OR es.sku_name LIKE ? OR EXISTS (
-                SELECT 1 FROM item_sku_barcodes eb
-                 WHERE eb.sku_id = es.id AND eb.normalized_barcode = ?
-              ))
+              AND (es.sku_code LIKE ? OR es.sku_name LIKE ? OR ${barcodeSearch.condition})
          ))`
       );
-      params.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`, normalizedBarcode);
+      params.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`, ...barcodeSearch.params);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -2781,22 +2793,20 @@ export class ItemAdminService {
 
     if (term) {
       const escaped = escapeLikeTerm(term);
-      const normalizedBarcode = normalizeBarcodeForLookup(term);
+      const barcodeSearch = skuBarcodeSearch("s.id", term);
 
       conditions.push(
-        `(s.sku_code = ? OR EXISTS (
-           SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode = ?
-         ) OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
+        `(s.sku_code = ? OR ${barcodeSearch.condition} OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
       );
-      params.push(term, normalizedBarcode, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
+      params.push(term, ...barcodeSearch.params, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
 
       rankExpression = `CASE
         WHEN s.sku_code = ? THEN 0
-        WHEN EXISTS (SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode = ?) THEN 0
+        WHEN EXISTS (SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode IN (?, ?)) THEN 0
         WHEN s.sku_code LIKE ? THEN 1
         ELSE 2
       END`;
-      rankParams.push(term, normalizedBarcode, `${escaped}%`);
+      rankParams.push(term, ...barcodeSearch.exactTerms, `${escaped}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -2906,13 +2916,11 @@ export class ItemAdminService {
     const term = String(q ?? "").trim();
     if (term) {
       const escaped = escapeLikeTerm(term);
-      const normalizedBarcode = normalizeBarcodeForLookup(term);
+      const barcodeSearch = skuBarcodeSearch("s.id", term);
       conditions.push(
-        `(s.sku_code = ? OR EXISTS (
-           SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode = ?
-         ) OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
+        `(s.sku_code = ? OR ${barcodeSearch.condition} OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
       );
-      params.push(term, normalizedBarcode, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
+      params.push(term, ...barcodeSearch.params, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
