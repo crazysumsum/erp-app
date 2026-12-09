@@ -282,7 +282,12 @@ export class PurchasingInquiryService {
       const [[stored]] = pending ? await tx.query("SELECT approval_snapshot FROM purchase_order_approvals WHERE id = ?", [pending.id]) : [[null]];
       const [history] = await tx.query(`SELECT sequence_no, from_status, to_status, action, reason, purchase_order_version_after, actor_label, occurred_at
         FROM purchase_order_status_history WHERE purchase_order_id = ? ORDER BY sequence_no`, [id]);
-      return toPurchaseOrderDetail(row, lines, permissions, { approvals, pending, snapshot: stored?.approval_snapshot, history, actorId });
+      const [auditRows] = await tx.query(`SELECT action, actor_label, occurred_at, outcome, reason FROM purchasing_audit_logs
+        WHERE purchase_order_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 20`, [id]);
+      const auditSummary = auditRows.map((entry) => ({
+        action: entry.action, actorLabel: entry.actor_label, occurredAt: Number(entry.occurred_at), outcome: entry.outcome, reason: entry.reason
+      }));
+      return { ...toPurchaseOrderDetail(row, lines, permissions, { approvals, pending, snapshot: stored?.approval_snapshot, history, actorId }), auditSummary };
     });
     return { ...detail, currentMasterDifferences: await this.#differences(detail) };
   }
