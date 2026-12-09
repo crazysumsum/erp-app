@@ -71,7 +71,7 @@ const SKU = {
   media: [],
   version: 1,
   createdAt: 1700000000000,
-  updatedAt: 1700000000000
+  updatedAt: 1700003600000
 };
 
 const RouterViewHost = { render: () => h(RouterView) };
@@ -112,6 +112,11 @@ describe("pages/items/SkuDetailPage.vue", () => {
     const { body } = await mountPage({ permissions: ["item.view"] });
 
     expect(body.text()).toContain("VITC-90");
+    const [createdAt, updatedAt] = body.findAll("time");
+    expect(createdAt.attributes("datetime")).toBe("2023-11-14T22:13:20.000Z");
+    expect(createdAt.text()).toMatch(/15\/11\/2023.*06:13/);
+    expect(updatedAt.attributes("datetime")).toBe("2023-11-14T23:13:20.000Z");
+    expect(updatedAt.text()).toMatch(/15\/11\/2023.*07:13/);
     const priceInput = body.findAll(".q-field").find((f) => f.text().includes("建議零售價")).find("input");
     expect(priceInput.element.value).toBe("128.0000");
     expect(body.findAll(".q-btn").some((btn) => btn.text() === "編輯")).toBe(false);

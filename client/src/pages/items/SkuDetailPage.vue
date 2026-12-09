@@ -21,6 +21,7 @@ import ItemMediaPanel from "@/components/items/ItemMediaPanel.vue";
 import SkuActivationIssuesDialog from "@/components/items/SkuActivationIssuesDialog.vue";
 import itemService from "@/services/item.js";
 import { useSessionStore } from "@/stores/session.js";
+import { formatItemDateTime } from "./formatItemDateTime.js";
 
 const STATUS_LABEL = {
   draft: "草稿",
@@ -429,6 +430,21 @@ async function releaseBarcodeFlow({ id, barcode, version }) {
           :allow-release="canManage && !editing"
           @release="releaseBarcodeFlow"
         />
+
+        <dl class="row q-col-gutter-lg q-mt-none q-mb-md">
+          <div>
+            <dt class="text-caption text-grey-7">建立時間</dt>
+            <dd class="q-ml-none">
+              <time :datetime="new Date(sku.createdAt).toISOString()">{{ formatItemDateTime(sku.createdAt) }}</time>
+            </dd>
+          </div>
+          <div>
+            <dt class="text-caption text-grey-7">更新時間</dt>
+            <dd class="q-ml-none">
+              <time :datetime="new Date(sku.updatedAt).toISOString()">{{ formatItemDateTime(sku.updatedAt) }}</time>
+            </dd>
+          </div>
+        </dl>
 
         <AttributeValueList title="變體規格" :values="sku.variantValues" />
 

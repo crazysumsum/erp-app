@@ -506,6 +506,12 @@ test("TC-013 GET /items/:id 與 /skus/:id：投影已保存的 Attribute／Varia
   const { url } = await application.start();
   const itemDetail = await get(`${url}/api/v1/items/${itemId}`, token);
   const skuDetail = await get(`${url}/api/v1/skus/${skuId}`, token);
+  const skuList = await get(`${url}/api/v1/skus?itemId=${itemId}&pageSize=1`, token);
+
+  assert.equal(skuList.status, 200, JSON.stringify(skuList.body));
+  assert.equal(skuList.body.data.total, 1);
+  assert.equal(skuList.body.data.items[0].id, skuId);
+  assert.equal(skuList.body.data.items[0].variantSummary, "尺寸：大／顏色：藍");
 
   assert.equal(itemDetail.status, 200, JSON.stringify(itemDetail.body));
   assert.deepEqual(itemDetail.body.data.attributeValues, [
@@ -683,6 +689,7 @@ test("GET /skus：itemId／status／purchasable／sellable 篩選", { skip }, as
   assert.equal(status, 200, JSON.stringify(body));
   assert.equal(body.data.total, 1);
   assert.equal(body.data.items[0].id, purchasableSkuId);
+  assert.equal(body.data.items[0].variantSummary, null);
 });
 
 test("GET /skus/:id：完整詳情，含 Item 摘要、UOM、條碼與價格口徑", { skip }, async (t) => {

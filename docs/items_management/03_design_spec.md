@@ -728,7 +728,7 @@ Item 編輯 SKU 必須原地更新保留的 UOM association，保留 mapping `id
 
 | Method／Path | Handler | Auth／Permission | 輸入與行為 |
 | --- | --- | --- | --- |
-| `GET /api/v1/skus` | `listSkusHandler.js` | jwt／item.view | SKU 平鋪分頁；q 搜 Code、barcode、Item／SKU name；完整篩選及排序。 |
+| `GET /api/v1/skus` | `listSkusHandler.js` | jwt／item.view | SKU 平鋪分頁；q 搜 Code、barcode、Item／SKU name；完整篩選及排序。`variantSummary` 依 SKU 詳情順序列出屬性與選項標籤，無規格時為 `null`。 |
 | `GET /api/v1/skus/:id` | `getSkuHandler.js` | jwt／item.view | 回完整 SKU、Item 摘要、UOM、barcodes、variant values、media、價格口徑、version。 |
 | `POST /api/v1/skus/create` | `createSkuHandler.js` | jwt／item.mgmt | body 帶 itemId 及完整 SKU；預設 Draft；idempotency enabled。 |
 | `POST /api/v1/skus/:id/update` | `updateSkuHandler.js` | jwt／item.mgmt | 原子更新 mutable fields、UOM／barcode／attributes 全集合；帶 version；Base UOM／tracking policy 關鍵變更時 reason 必填。 |

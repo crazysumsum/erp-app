@@ -23,6 +23,7 @@ import itemService from "@/services/item.js";
 import itemCatalogService from "@/services/itemCatalog.js";
 import itemImportService from "@/services/itemImport.js";
 import { useSessionStore } from "@/stores/session.js";
+import { formatItemDateTime } from "./formatItemDateTime.js";
 
 const session = useSessionStore();
 const canManage = computed(() => can(session, { permissions: ["item.mgmt"] }));
@@ -306,12 +307,15 @@ const itemColumns = [
 
 const skuColumns = [
   { name: "skuCode", label: "SKU 代碼", field: "skuCode", align: "left", sortable: true },
-  { name: "skuName", label: "SKU 名稱", field: "skuName", align: "left" },
+  { name: "name", label: "SKU 名稱", field: "skuName", align: "left", sortable: true },
   { name: "itemName", label: "商品", field: "itemName", align: "left" },
   { name: "primaryBarcode", label: "主要條碼", field: "primaryBarcode", align: "left" },
+  { name: "variantSummary", label: "規格", field: "variantSummary", align: "left", format: (value) => value ?? "—" },
   { name: "baseUomCode", label: "基本單位", field: "baseUomCode", align: "left" },
+  { name: "category", label: "分類", field: "categoryName", align: "left", sortable: true, format: (value) => value ?? "—" },
+  { name: "brand", label: "品牌", field: "brandName", align: "left", sortable: true, format: (value) => value ?? "—" },
   { name: "suggestedRetailPrice", label: "建議零售價", field: "suggestedRetailPrice", align: "right" },
-  { name: "status", label: "狀態", field: "status", align: "left" },
+  { name: "status", label: "狀態", field: "status", align: "left", sortable: true },
   { name: "updatedAt", label: "更新時間", field: "updatedAt", align: "left", sortable: true },
   { name: "actions", label: "", field: "id", align: "right" }
 ];
@@ -383,15 +387,9 @@ async function restoreSkuRow(row) {
 
 const PRODUCT_TYPE_LABEL = { standard: "一般", variant: "多規格" };
 
-function formatUpdatedAt(epochMs) {
-  return new Date(epochMs).toLocaleString("zh-HK", {
-    timeZone: "Asia/Hong_Kong",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
+function skuSortDirection(column) {
+  if (route.query.sortBy !== column) return undefined;
+  return route.query.descending === "true" ? "descending" : "ascending";
 }
 
 const moneyFormatter = new Intl.NumberFormat("en-HK", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
@@ -526,7 +524,7 @@ function formatPrice(price) {
           </q-td>
         </template>
         <template #body-cell-updatedAt="{ value }">
-          <q-td class="text-left">{{ formatUpdatedAt(value) }}</q-td>
+          <q-td class="text-left">{{ formatItemDateTime(value) }}</q-td>
         </template>
         <template #body-cell-actions="{ row }">
           <q-td class="text-right">
@@ -548,6 +546,22 @@ function formatPrice(price) {
         :selected="selectedRows"
         @update:selected="(value) => (selectedRows = value)"
       >
+        <template #header-cell="{ col, sort }">
+          <th v-if="col.sortable" scope="col" class="text-left q-px-sm" :aria-sort="skuSortDirection(col.name)">
+            <button type="button" class="sku-sort-button" aria-description="可排序" @click="sort(col)">
+              {{ col.label }}
+              <q-icon
+                v-if="skuSortDirection(col.name)"
+                :name="skuSortDirection(col.name) === 'ascending' ? 'arrow_upward' : 'arrow_downward'"
+                class="q-ml-xs"
+                aria-hidden="true"
+              />
+            </button>
+          </th>
+          <th v-else scope="col" :class="col.align === 'right' ? 'text-right' : 'text-left'">
+            {{ col.label }}
+          </th>
+        </template>
         <template #body-cell-itemName="{ value }">
           <EllipsisCell :text="value" max-width="160px" />
         </template>
@@ -563,7 +577,7 @@ function formatPrice(price) {
           </q-td>
         </template>
         <template #body-cell-updatedAt="{ value }">
-          <q-td class="text-left">{{ formatUpdatedAt(value) }}</q-td>
+          <q-td class="text-left">{{ formatItemDateTime(value) }}</q-td>
         </template>
         <template #body-cell-actions="{ row }">
           <q-td class="text-right">
@@ -652,3 +666,15 @@ function formatPrice(price) {
     </q-dialog>
   </div>
 </template>
+
+<style scoped>
+.sku-sort-button {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+</style>

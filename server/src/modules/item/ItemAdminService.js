@@ -2833,8 +2833,13 @@ export class ItemAdminService {
       [...params, ...rankParams, pageSize, offset]
     );
 
+    const variantParts = new Map(rows.map(({ id }) => [id, []]));
+    for (const variant of await this.#readSkuVariantRows([...variantParts.keys()])) {
+      variantParts.get(variant.sku_id).push(`${variant.attribute_name}：${variant.option_label}`);
+    }
+
     return {
-      items: rows.map((row) => this.#toSkuSummary(row)),
+      items: rows.map((row) => this.#toSkuSummary(row, variantParts.get(row.id).join("／") || null)),
       total: Number(totalRows[0].total),
       page,
       pageSize
@@ -3005,18 +3010,7 @@ export class ItemAdminService {
       [id]
     );
 
-    const [variantRows] = await this.database.query(
-      `SELECT av.attribute_id, ad.code AS attribute_code, ad.name AS attribute_name, ad.data_type,
-              av.option_id, ao.value AS option_value, ao.label AS option_label,
-              av.value_text, av.value_decimal, av.value_boolean, av.value_date
-         FROM item_sku_attribute_values av
-         JOIN item_attribute_definitions ad ON ad.id = av.attribute_id
-         JOIN item_attribute_options ao ON ao.id = av.option_id AND ao.attribute_id = av.attribute_id
-         LEFT JOIN item_category_attributes ca ON ca.category_id = ? AND ca.attribute_id = av.attribute_id
-        WHERE av.sku_id = ?
-        ORDER BY COALESCE(ca.sort_order, 2147483647), av.attribute_id`,
-      [row.item_category_id, id]
-    );
+    const variantRows = await this.#readSkuVariantRows([id]);
 
     // SKU 專屬 media；Item 層級共用 media（sku_id NULL）喺 getItem() 出現，
     // 唔喺呢度重複。
@@ -3083,7 +3077,27 @@ export class ItemAdminService {
     };
   }
 
-  #toSkuSummary(row) {
+  async #readSkuVariantRows(skuIds) {
+    if (skuIds.length === 0) return [];
+
+    const [rows] = await this.database.query(
+      `SELECT av.sku_id, av.attribute_id, ad.code AS attribute_code, ad.name AS attribute_name, ad.data_type,
+              av.option_id, ao.value AS option_value, ao.label AS option_label,
+              av.value_text, av.value_decimal, av.value_boolean, av.value_date
+         FROM item_sku_attribute_values av
+         JOIN item_skus s ON s.id = av.sku_id
+         JOIN items i ON i.id = s.item_id
+         JOIN item_attribute_definitions ad ON ad.id = av.attribute_id
+         JOIN item_attribute_options ao ON ao.id = av.option_id AND ao.attribute_id = av.attribute_id
+         LEFT JOIN item_category_attributes ca ON ca.category_id = i.category_id AND ca.attribute_id = av.attribute_id
+        WHERE av.sku_id IN (${skuIds.map(() => "?").join(", ")})
+        ORDER BY av.sku_id, COALESCE(ca.sort_order, 2147483647), av.attribute_id`,
+      skuIds
+    );
+    return rows;
+  }
+
+  #toSkuSummary(row, variantSummary) {
     return {
       id: Number(row.id),
       skuCode: row.sku_code,
@@ -3096,6 +3110,7 @@ export class ItemAdminService {
       brandName: row.brand_name ?? null,
       status: row.status,
       primaryBarcode: row.primary_barcode ?? null,
+      variantSummary,
       baseUomCode: row.base_uom_code ?? null,
       suggestedRetailPrice: priceResponse(row.suggested_price_amount),
       purchasable: Boolean(row.purchasable),

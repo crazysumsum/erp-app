@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "decision": "PM c13538f8 approved the functional case updates under Sam's 2026-12-07 delegation. Independent TL review and trusted CI administrator registration are required.",
+  "purpose": "Verify true MySQL SKU list variant summaries keep detail order and preserve empty Standard SKU summaries (FR-LIST-006).",
+  "data": "The existing synthetic attribute projection and SKU filter fixtures. One extra SKU list request with page size 1 and one assertion on the existing Standard response. Two existing cases extended, zero added, no extra fixture rows.",
+  "concurrency": "Existing functional server worker settings and sequential requests within a test case.",
+  "repetitions": "Once per existing functional CI invocation.",
+  "thresholds": "The Variant SKU shows its two option labels in category order and the Standard SKU's variantSummary is null. Existing response, permission and detail assertions and floors apply.",
+  "trigger": "Existing server functional CI path. No new job, trigger or capacity run.",
+  "cost": "One additional read-only list request within an existing case; incremental CI duration has not been measured.",
+  "files": [
+    {
+      "path": "server/test/integration/itemRead.integration.test.js",
+      "mode": "100644",
+      "blob": "7798c709c431a84cedadfa250eb08eec0b96dc93",
+      "kind": "functional",
+      "cases": [
+        "TC-013 GET /items/:id 與 /skus/:id：投影已保存的 Attribute／Variant 值",
+        "GET /skus：itemId／status／purchasable／sellable 篩選"
+      ]
+    }
+  ]
+}

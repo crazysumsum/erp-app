@@ -207,6 +207,22 @@ test.describe.serial("Item Management executable UAT", () => {
   test("UAT-001 search state survives refresh and empty results remain usable", async () => {
     await page.goto("/items");
     const search = page.getByPlaceholder("搜尋 SKU 代碼、條碼或名稱");
+    await search.fill(`${marker}-variant-item`);
+    await expect(page).toHaveURL((url) => url.searchParams.get("q") === `${marker}-variant-item`);
+    const variantRow = page.getByRole("row").filter({ hasText: `${marker}-variant-item` });
+    await expect(variantRow.getByRole("cell", { name: `${variantAttributeName}：${existingOptionLabel}` })).toBeVisible();
+    await expect(variantRow.getByRole("cell", { name: `${marker}-category` })).toBeVisible();
+    const nameSort = page.getByRole("button", { name: "SKU 名稱", exact: true });
+    const nameHeader = page.getByRole("columnheader", { name: "SKU 名稱" });
+    await nameSort.click();
+    await expect(page).toHaveURL(/[?&]sortBy=name(?:&|$)/);
+    await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
+    await expect(nameSort).toBeFocused();
+    await nameSort.press("Space");
+    await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
+    await page.reload();
+    await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
+    await expect(variantRow).toBeVisible();
     await search.fill(`${marker}-missing`);
     await expect(page).toHaveURL(new RegExp(`q=${marker}-missing`));
     await expect(page.getByText("沒有資料")).toBeVisible();
@@ -256,9 +272,18 @@ test.describe.serial("Item Management executable UAT", () => {
     const createdResponse = page.waitForResponse(
       (candidate) => candidate.url().endsWith("/api/v1/skus/create") && candidate.request().method() === "POST"
     );
+    const skuDetailResponse = page.waitForResponse(
+      (candidate) => /\/api\/v1\/skus\/\d+$/.test(candidate.url()) && candidate.request().method() === "GET"
+    );
     await page.getByRole("button", { name: "新增 SKU" }).last().click();
     expect((await createdResponse).status()).toBe(201);
     await expect(page).toHaveURL(new RegExp(`/items/${variantItemId}/skus/\\d+$`));
+    const { data: { createdAt, updatedAt } } = await (await skuDetailResponse).json();
+    const hkFormatter = new Intl.DateTimeFormat("zh-HK", {
+      timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"
+    });
+    await expect(page.locator("time").nth(0)).toHaveText(hkFormatter.format(createdAt));
+    await expect(page.locator("time").nth(1)).toHaveText(hkFormatter.format(updatedAt));
     await expect(page.getByText(generatedSkuCode, { exact: true }).first()).toBeVisible();
 
     await page.goto(`/items/${variantItemId}/skus/new`);
