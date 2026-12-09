@@ -224,7 +224,7 @@ const APPROVAL_SNAPSHOT = object({
   lines: { type: "array", minItems: 1, maxItems: 100, items: object({ lineNumber: ID, skuId: ID, skuCode: TEXT, skuName: TEXT, purchaseUomCode: TEXT, orderedQuantity: TEXT, baseUomCode: TEXT,
     orderedBaseQuantity: BASE_QUANTITY, unitPrice: TEXT, lineAmount: TEXT, zeroPriceReason: TEXT, expectedDeliveryDate: NULLABLE_DATE, lineNote: TEXT }) }
 });
-export const PURCHASE_ORDER_DETAIL_RESPONSE = Object.freeze(object({
+const PURCHASE_ORDER_DETAIL_FIELDS = {
   ...HEADER, approval: { anyOf: [{ type: "null" }, object({ ...APPROVAL_SUMMARY, snapshot: APPROVAL_SNAPSHOT })] }, approvalHistory: { type: "array", items: object(APPROVAL_SUMMARY) },
   statusHistory: { type: "array", items: object({ sequenceNo: ID, fromStatus: TEXT, toStatus: TEXT, action: TEXT, reason: TEXT, version: ID, actorLabel: TEXT, occurredAt: TIME }) },
   orderingAddressId: OPTIONAL_ID, orderingAddress: { anyOf: [{ type: "null" }, ADDRESS] }, currencyName: TEXT,
@@ -236,7 +236,14 @@ export const PURCHASE_ORDER_DETAIL_RESPONSE = Object.freeze(object({
     supplier: { anyOf: [{ type: "null" }, object({ supplierCode: TEXT, supplierName: TEXT, status: TEXT })] },
     lines: { type: "array", maxItems: 100, items: object({ lineId: ID, skuId: ID, skuCode: TEXT, skuName: TEXT, skuStatus: TEXT, itemStatus: TEXT }) }
   })
-}));
+};
+export const PURCHASE_ORDER_DETAIL_RESPONSE = Object.freeze({
+  ...object(PURCHASE_ORDER_DETAIL_FIELDS),
+  properties: {
+    ...PURCHASE_ORDER_DETAIL_FIELDS,
+    auditSummary: { type: "array", maxItems: 20, items: object({ action: TEXT, actorLabel: TEXT, occurredAt: TIME, outcome: TEXT, reason: TEXT }) }
+  }
+});
 
 const SEARCH = { type: "string", maxLength: 190, pattern: "^[^\\u0000-\\u001f\\u007f-\\u009f]*$" };
 const LOOKUP_QUERY = {

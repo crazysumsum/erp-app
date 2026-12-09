@@ -101,7 +101,11 @@ describe("TASK-026 採購單例外操作", () => {
       { id: 5, status: "APPROVED", requestedByLabel: "採購員甲", approverLabel: "審批人丙",
         requestNote: "", decisionReason: "", requestedAt: 1793000120000, decidedAt: 1793000180000 }
     ];
-    purchasing.getPurchaseOrder.mockResolvedValue({ ...detail, allowedActions: available, approvalHistory });
+    const auditSummary = [
+      { action: "purchase_order.updated", outcome: "REJECTED", actorLabel: "稽核測試員", occurredAt: 1793000180000, reason: "" },
+      { action: "purchase_order.approved", outcome: "SUCCEEDED", actorLabel: "審批人丙", occurredAt: 1793000120000, reason: "已核對採購條件" }
+    ];
+    purchasing.getPurchaseOrder.mockResolvedValue({ ...detail, allowedActions: available, approvalHistory, auditSummary });
     await open("/purchasing/purchase-orders/8", VIEW);
     for (const label of labels) expect(button(label)).toBeUndefined();
     const history = wrapper.get('section[aria-labelledby="po-approval-history"]');
@@ -115,6 +119,13 @@ describe("TASK-026 採購單例外操作", () => {
     expect(entries[0].findAll("time")).toHaveLength(2);
     expect(entries[1].text()).toContain("已批准");
     expect(entries[1].text()).toContain("審批人丙");
+    const audit = wrapper.get('section[aria-labelledby="po-audit-summary"]');
+    const auditEntries = audit.findAll("li");
+    expect(auditEntries).toHaveLength(2);
+    expect(auditEntries[0].text()).toContain("更新採購單");
+    expect(auditEntries[0].text()).toContain("未成功");
+    expect(auditEntries[0].text()).toContain("稽核測試員");
+    expect(auditEntries[1].text()).toContain("已核對採購條件");
   });
 
   it("空白原因或放棄確認都不送出；切換採購單會關閉確認", async () => {

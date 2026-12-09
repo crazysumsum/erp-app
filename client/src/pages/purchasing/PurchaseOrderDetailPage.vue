@@ -48,6 +48,14 @@ onBeforeUnmount(() => { generation += 1; });
 
 // 審批決定要 purchasing.approval，其餘寫入要 purchasing.mgmt（§6.1 六個權限互不繼承）；server 仍然會再驗。
 const APPROVAL_STATUSES = { PENDING: "待審批", APPROVED: "已批准", REJECTED: "已拒絕", WITHDRAWN: "已撤回", INVALIDATED: "已失效" };
+const AUDIT_ACTIONS = {
+  "purchase_order.created": "建立採購單", "purchase_order.updated": "更新採購單", "purchase_order.copied": "複製採購單",
+  "purchase_order.submitted": "提交審批", "purchase_order.confirmed": "確認採購單", "purchase_order.approved": "批准採購單",
+  "purchase_order.rejected": "拒絕採購單", "purchase_order.approval_withdrawn": "撤回審批",
+  "purchase_order.confirmation_withdrawn": "撤回確認", "purchase_order.cancelled": "取消採購單",
+  "purchase_order.remaining_closed": "結清餘量", "purchasing.operation_conflict": "操作衝突"
+};
+const AUDIT_OUTCOMES = { SUCCEEDED: "成功", REJECTED: "未成功", FAILED: "失敗" };
 const DECISIONS = ["approve", "reject"];
 const LIFECYCLE = {
   withdrawConfirmation: { label: "撤回確認", impact: "採購單將回到草稿，重新提交後才可收貨。",
@@ -289,6 +297,22 @@ async function askCopy() {
           </q-card-section>
         </q-card>
         <PurchaseOrderReceipts v-if="document.status !== 'DRAFT'" :purchase-order="document" />
+        <q-card v-if="document.auditSummary" tag="section" flat bordered class="q-mt-md" aria-labelledby="po-audit-summary">
+          <q-card-section>
+            <h2 id="po-audit-summary" class="text-h6 q-ma-none q-mb-sm">稽核摘要</h2>
+            <p v-if="!document.auditSummary.length" class="q-mb-none">尚無稽核紀錄。</p>
+            <template v-else>
+              <p class="text-caption q-mb-sm">顯示最近 20 筆紀錄。</p>
+              <ol class="q-pl-md q-mb-none break-word">
+                <li v-for="(entry, index) in document.auditSummary" :key="index" class="q-mb-sm">
+                  <strong>{{ AUDIT_ACTIONS[entry.action] ?? "採購操作" }}・{{ AUDIT_OUTCOMES[entry.outcome] ?? "未知結果" }}</strong>
+                  <div>{{ entry.actorLabel }}・<time :datetime="new Date(entry.occurredAt).toISOString()">{{ timestamp(entry.occurredAt) }}</time></div>
+                  <div v-if="entry.reason">原因：{{ entry.reason }}</div>
+                </li>
+              </ol>
+            </template>
+          </q-card-section>
+        </q-card>
         <q-card v-if="master.supplier || master.lines.length" flat bordered class="q-mt-md" data-testid="po-current-master">
           <q-card-section>
             <h2 class="text-h6 q-ma-none q-mb-md">目前主資料</h2>
