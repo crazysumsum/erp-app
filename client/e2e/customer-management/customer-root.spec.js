@@ -52,8 +52,10 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
       const offset = (pageNumber - 1) * pageSize;
       const query = url.searchParams.get("q")?.toLowerCase();
       const currency = url.searchParams.get("currencyCode");
+      const catalogFilters = ["categoryId", "industryId", "territoryId"].filter(key => url.searchParams.has(key));
       const matching = listRows.filter(row => (!query || row.legalName.toLowerCase().includes(query)) &&
-        (!currency || row.defaultCurrencyCode === currency));
+        (!currency || row.defaultCurrencyCode === currency) &&
+        catalogFilters.every(key => row[key] === Number(url.searchParams.get(key))));
       return ok({ items: matching.slice(offset, offset + pageSize).map(row => ({ ...row, status: customerStatus })), total: matching.length });
     }
     if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)$/u.test(path)) { const id = Number(path.split("/").at(-1)); return ok({ ...customer, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : customer.legalName, status: customerStatus, tradingName: "Evergreen", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", version: 2, ...state, ...(id === 7 ? correctedCustomer : null) }); }
@@ -151,10 +153,17 @@ function collectConsole(page, { ignore = [] } = {}) {
 }
 
 test("@technical list keeps the query in the URL and opens a customer detail", async ({ page }) => {
+  const filterCatalogs = {
+    categories: [{ id: 13, name: "企業客戶", status: "active" }],
+    industries: [{ id: 14, name: "批發行業", status: "active" }],
+    territories: [{ id: 15, name: "香港地區", status: "active" }]
+  };
   const listRows = Array.from({ length: 20 }, (_, index) => index === 10 ? customer : {
-    ...customer, defaultCurrencyCode: index < 10 ? "USD" : "HKD", id: 100 + index, code: `${index < 10 ? "A" : "Z"}-PAGE-${String(index + 1).padStart(2, "0")}`, legalName: `Fixture ${index + 1}`
+    ...customer, defaultCurrencyCode: index < 10 ? "USD" : "HKD", id: 100 + index, code: `${index < 10 ? "A" : "Z"}-PAGE-${String(index + 1).padStart(2, "0")}`, legalName: `Fixture ${index + 1}`,
+    categoryId: index === 9 ? 23 : 13, industryId: index === 8 ? 24 : 14, territoryId: index === 7 ? 25 : 15
   });
-  const problems = collectConsole(page); const calls = await installApi(page, { listRows });
+  const problems = collectConsole(page);
+  const calls = await installApi(page, { listRows, businessFields: true, catalogItems: filterCatalogs });
   await page.goto("/customers?q=Evergreen");
   await expect(page.getByRole("heading", { name: "客戶" })).toBeVisible();
   await expect(page.getByText("Evergreen Customer")).toBeVisible();
@@ -198,6 +207,29 @@ test("@technical list keeps the query in the URL and opens a customer detail", a
   expect(await rowLinks.evaluateAll(links => links.map(link => link.getAttribute("aria-label"))))
     .toEqual(listRows.slice(0, 10).map(row => `查看 ${row.code} 詳情`));
   expect(calls.filter(call => call.path === "/api/v1/customers").at(-1).query).toEqual(filteredRequest);
+  for (const [label, name] of [["客戶分類", "企業客戶"], ["行業", "批發行業"], ["地區", "香港地區"]]) {
+    await page.getByRole("combobox", { name: label, exact: true }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  }
+  await page.getByRole("button", { name: "套用篩選" }).click();
+  const catalogFilters = { categoryId: "13", industryId: "14", territoryId: "15" };
+  for (const [key, value] of Object.entries(catalogFilters)) await expect(page).toHaveURL(new RegExp(key + "=" + value));
+  await expect(rowLinks).toHaveCount(7);
+  expect(calls.filter(call => call.path === "/api/v1/customers").at(-1).query).toMatchObject({ ...filteredRequest, ...catalogFilters });
+  await page.reload();
+  await expect(rowLinks).toHaveCount(7);
+  for (const name of ["企業客戶", "批發行業", "香港地區"]) await expect(page.getByText(name, { exact: true })).toBeVisible();
+  expect(calls.filter(call => call.path === "/api/v1/customers").at(-1).query).toMatchObject({ ...filteredRequest, ...catalogFilters });
+  expect(calls.filter(call => call.path.startsWith("/api/v1/customer-catalog/")).slice(-3)).toEqual(
+    expect.arrayContaining(Object.keys(filterCatalogs).map(catalog => expect.objectContaining({
+      path: "/api/v1/customer-catalog/" + catalog, query: { includeInactive: "false" }
+    })))
+  );
+  await page.getByRole("button", { name: "清除進階篩選" }).click();
+  await expect(rowLinks.nth(7)).toHaveAccessibleName("查看 " + listRows[7].code + " 詳情");
+  await expect(page).not.toHaveURL(/categoryId|industryId|territoryId/);
+  const clearedRequest = calls.filter(call => call.path === "/api/v1/customers").at(-1).query;
+  for (const key of Object.keys(catalogFilters)) expect(clearedRequest).not.toHaveProperty(key);
   expect(problems).toEqual([]);
 });
 

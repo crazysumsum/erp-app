@@ -21,12 +21,18 @@ import { promptPassword } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import { useSessionStore } from "@/stores/session.js";
 import customerService from "@/services/customer.js";
+import customerCatalogService from "@/services/customerCatalog.js";
 import customerImportService from "@/services/customerImport.js";
 
 const STATUS_LABEL = Object.freeze({ draft: "草稿", pending_approval: "待審批", active: "啟用", suspended: "已暫停", blocked: "已封鎖", archived: "已封存" });
 const STATUS_COLOR = Object.freeze({ draft: "grey", pending_approval: "warning", active: "positive", suspended: "grey-7", blocked: "negative", archived: "warning" });
 const statusOptions = [{ value: null, label: "全部" }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))];
 const creditOptions = [{ value: "normal", label: CREDIT_LABEL.normal }, { value: "on_hold", label: CREDIT_LABEL.on_hold }];
+const CATALOG_FILTERS = [
+  ["categoryId", "categories", "客戶分類"],
+  ["industryId", "industries", "行業"],
+  ["territoryId", "territories", "地區"]
+];
 const DATE_RANGES = [["created", "建立日期"], ["updated", "更新日期"]];
 const route = useRoute();
 const router = useRouter();
@@ -50,6 +56,7 @@ const appliedFilters = ref(normalizeFilters(initialQuery));
 const draftFilters = ref({ ...appliedFilters.value });
 const showMore = ref(Object.keys(appliedFilters.value).length > 0);
 const options = ref({ currencies: [], paymentTerms: [], accountManagers: [] });
+const catalogOptions = ref({});
 const optionsLoading = ref(false);
 const optionsError = ref("");
 let optionsLoaded = false;
@@ -83,6 +90,9 @@ function normalizeFilters(query) {
     currencyCode: typeof query.currencyCode === "string" && /^[A-Z]{3}$/u.test(query.currencyCode) ? query.currencyCode : undefined,
     paymentTermId: referenceId(query.paymentTermId),
     accountManagerUserId: referenceId(query.accountManagerUserId),
+    categoryId: referenceId(query.categoryId),
+    industryId: referenceId(query.industryId),
+    territoryId: referenceId(query.territoryId),
     creditStatus: creditOptions.some(option => option.value === query.creditStatus) ? query.creditStatus : undefined
   };
   for (const [prefix] of DATE_RANGES) {
@@ -128,12 +138,23 @@ function clearFilters() {
 async function loadOptions() {
   optionsLoading.value = true;
   optionsError.value = "";
-  try {
-    options.value = await customerService.filterOptions();
-    optionsLoaded = true;
+  const [lookup, ...catalogs] = await Promise.allSettled([
+    customerService.filterOptions(),
+    ...CATALOG_FILTERS.map(([, catalog]) => customerCatalogService.list(catalog))
+  ]);
+  const unavailable = [];
+  if (lookup.status === "fulfilled") options.value = lookup.value;
+  else unavailable.push("貨幣、付款條件及負責人");
+
+  for (const [index, [field, , label]] of CATALOG_FILTERS.entries()) {
+    const result = catalogs[index];
+    if (result.status === "fulfilled") catalogOptions.value[field] = result.value.items;
+    else unavailable.push(label);
   }
-  catch { optionsError.value = "無法載入貨幣、付款條件及負責人選項"; }
-  finally { optionsLoading.value = false; }
+
+  optionsLoaded = unavailable.length === 0;
+  optionsError.value = optionsLoaded ? "" : "無法載入選項：" + unavailable.join("、");
+  optionsLoading.value = false;
 }
 function catalogLabel(option) {
   if (!option || typeof option !== "object") return String(option ?? "");
@@ -206,6 +227,9 @@ watch(showMore, (open) => {
               label="客戶負責人" :options="options.accountManagers" option-value="id" option-label="name" :loading="optionsLoading" />
             <q-select v-model="draftFilters.creditStatus" class="col-12 col-sm-3" dense outlined emit-value map-options clearable
               label="信用狀態" :options="creditOptions" />
+            <q-select v-for="[field, , label] in CATALOG_FILTERS" :key="field" v-model="draftFilters[field]"
+              class="col-12 col-sm-3" dense outlined emit-value map-options clearable :name="field"
+              :label="label" :options="catalogOptions[field] ?? []" option-value="id" option-label="name" :loading="optionsLoading" />
             <template v-for="[prefix, label] in DATE_RANGES" :key="prefix">
               <q-input v-model="draftFilters[`${prefix}From`]" class="col-12 col-sm-3" type="date" dense outlined stack-label :label="`${label}由`" />
               <q-input v-model="draftFilters[`${prefix}To`]" class="col-12 col-sm-3" type="date" dense outlined stack-label :label="`${label}至`"
