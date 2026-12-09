@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "decision": "Supplier FR-LIST-004/006: PM 9c6e63f1 approved updating existing list cases; PM a054c0e6 approved lookup fixture updates and current pins; PM 91e1cd80 approved the existing server query assertion from TL finding ac41a3db. Reviewed scope per TL 933523e8. Product/test source c1f37fbfaa65ed18d7d3ad88dd27f6b060f00089 on base 46031117. Sam's 2026-11-24 decision (AGENTS.md in #395, cc7ca3dc) extends the functional-only per-case suspension to production go-live. PM's exact fixture approval under Sam's 2026-12-07 delegation is recorded in PM 9c6e63f1, a054c0e6 and 91e1cd80. CI administrator registration and independent review are separate.",
+  "purpose": "Keep existing Supplier Bank and export browser regressions functional when the list requests its two scoped lookup options.",
+  "data": "Existing browser fixtures. Both option requests return an empty mocked list. Existing Supplier and bank records are unchanged.",
+  "concurrency": "Existing one-worker Supplier technical Playwright runner.",
+  "repetitions": "Existing invocations and repetitions.",
+  "thresholds": "All existing Bank masking and reveal lifecycle, export scopes, permissions and error assertions remain.",
+  "trigger": "Existing Supplier technical Playwright discovery and related-browser invocation.",
+  "cost": "No added case, job or worker. Hosted marginal duration is unmeasured.",
+  "files": [
+    {
+      "path": "client/e2e/supplier-management/supplier-bank.spec.js",
+      "mode": "100644",
+      "blob": "997553a9230d1bd0fef18fe78e0862273da7fa77",
+      "kind": "functional",
+      "cases": [
+        "@technical TC-075 (BANK-014): the masked list never fetches plaintext by itself",
+        "@technical TC-075 (BANK-014): a revealed account lives only in the DOM, and only for thirty seconds",
+        "@technical TC-075 (BANK-014): leaving the page clears the account immediately"
+      ]
+    },
+    {
+      "path": "client/e2e/supplier-management/supplier-export.spec.js",
+      "mode": "100644",
+      "blob": "d9d0bdb8598395d36a027b2bd9e7ce68fc2c9d15",
+      "kind": "functional",
+      "cases": [
+        "@technical export the current search, status and sort after the password, under the server's file name",
+        "@technical too many rows explains how to narrow the export; cancelling sends nothing",
+        "@technical a supplier.view user has no export button"
+      ]
+    }
+  ]
+}
