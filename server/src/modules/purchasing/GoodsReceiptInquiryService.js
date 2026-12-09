@@ -63,7 +63,11 @@ export class GoodsReceiptInquiryService {
     positiveId(id, "id");
     return this.database.withTransaction(async (tx) => {
       const { permissions } = await this.#actor(tx, claims);
-      const [[row]] = await tx.query(`SELECT ${HEADER}, gr.total_reversed_base_quantity ${FROM} WHERE gr.id = ?`, [id]);
+      const [[row]] = await tx.query(`SELECT ${HEADER}, gr.total_reversed_base_quantity,
+        (SELECT a.actor_label FROM purchasing_audit_logs a
+          WHERE a.goods_receipt_id = gr.id AND a.occurred_at = gr.confirmed_at AND a.action = 'goods_receipt.confirmed' AND a.outcome = 'SUCCEEDED'
+          ORDER BY a.id LIMIT 1) AS confirmed_by_label
+        ${FROM} WHERE gr.id = ?`, [id]);
       if (!row) throw purchasingError("GOODS_RECEIPT_NOT_FOUND");
       const [lines] = await tx.query(`SELECT id, purchase_order_line_id, line_number, sku_id, sku_code_snapshot, sku_name_snapshot, received_base_quantity,
         over_received_base_quantity, over_receipt_reason, sku_exception_reason, sku_warning_codes FROM goods_receipt_lines WHERE goods_receipt_id = ? ORDER BY line_number`, [id]);
@@ -71,16 +75,17 @@ export class GoodsReceiptInquiryService {
         received_base_quantity, warehouse_id, bin_id, warehouse_code_snapshot, bin_code_snapshot, lot_number, ${date("expiry_date")}, ${date("manufacture_date")},
         stock_status, expiry_override_reason, inventory_movement_id, reversed_base_quantity
         FROM goods_receipt_details WHERE goods_receipt_id = ? ORDER BY detail_number`, [id]);
-      const [reversals] = await tx.query(`SELECT id, reversal_reference, reason, confirmed_at, total_reversed_base_quantity
+      const [reversals] = await tx.query(`SELECT id, reversal_reference, reason, confirmed_at, confirmed_by_label, total_reversed_base_quantity
         FROM goods_receipt_reversals WHERE goods_receipt_id = ? ORDER BY reversal_sequence DESC`, [id]);
       const writable = row.status === "DRAFT" && ["purchasing.view", "receiving.operation"].every((name) => permissions.includes(name));
       const reversible = ["CONFIRMED", "PARTIALLY_REVERSED"].includes(row.status) && permissions.includes("inventory.adjust");
       return { ...header(row), notes: row.notes, supplierStatusAtConfirm: row.supplier_status_at_confirm, supplierExceptionReason: row.supplier_exception_reason,
         createdByLabel: row.created_by_label, updatedByLabel: row.updated_by_label, createdAt: Number(row.created_at), cancelledAt: stamp(row.cancelled_at),
-        cancelReason: row.cancel_reason, totalReversedBaseQuantity: String(row.total_reversed_base_quantity),
+        confirmedByLabel: row.confirmed_by_label, cancelReason: row.cancel_reason, totalReversedBaseQuantity: String(row.total_reversed_base_quantity),
         allowedActions: writable ? ["update", "cancel", "confirm"] : reversible ? ["reverse"] : [],
         reversals: reversals.map(reversal => ({ id: Number(reversal.id), number: reversal.reversal_reference, reason: reversal.reason,
-          confirmedAt: Number(reversal.confirmed_at), totalReversedBaseQuantity: String(reversal.total_reversed_base_quantity) })),
+          confirmedAt: Number(reversal.confirmed_at), confirmedByLabel: reversal.confirmed_by_label,
+          totalReversedBaseQuantity: String(reversal.total_reversed_base_quantity) })),
         lines: lines.map((line) => ({ id: Number(line.id), purchaseOrderLineId: Number(line.purchase_order_line_id), lineNumber: Number(line.line_number),
           skuId: Number(line.sku_id), skuCode: line.sku_code_snapshot, skuName: line.sku_name_snapshot, receivedBaseQuantity: String(line.received_base_quantity),
           overReceivedBaseQuantity: String(line.over_received_base_quantity), overReceiptReason: line.over_receipt_reason, skuExceptionReason: line.sku_exception_reason,
