@@ -18,6 +18,9 @@ function row(overrides = {}) {
     default_currency_code: "HKD",
     default_payment_term_id: null,
     primary_contact_name: "Amy Chan",
+    primary_contact_phone: "+852 0000 7319",
+    primary_contact_mobile: "+852 0000 7351",
+    primary_contact_email: "amy@example.test",
     website: "",
     general_phone: "2123 4567",
     general_email: "orders@example.test",
@@ -80,6 +83,7 @@ test("list applies bounded paging, escaped search, allowlisted stable sort and e
       defaultCurrencyCode: "HKD",
       defaultPaymentTermId: null,
       primaryContactName: "Amy Chan",
+      primaryContactMethods: { phone: "+852 0000 7319", mobile: "+852 0000 7351", email: "amy@example.test" },
       status: "active",
       version: 2,
       updatedAt: 200,
@@ -92,6 +96,8 @@ test("list applies bounded paging, escaped search, allowlisted stable sort and e
   assert.match(queries[0][0], /status != 'archived'/u);
   assert.ok(queries[0][1].some((value) => typeof value === "string" && value.includes("\\%\\_")));
   assert.match(queries[1][0], /ORDER BY CASE WHEN s\.supplier_code_key = \? THEN 0 ELSE 1 END, s\.supplier_name ASC, s\.id ASC/u);
+  assert.match(queries[1][0], /LEFT JOIN supplier_contact_purposes cp\s+ON cp\.supplier_id = s\.id AND cp\.purpose_code = 'orders' AND cp\.primary_slot = 1/u);
+  assert.match(queries[1][0], /LEFT JOIN supplier_contacts c\s+ON c\.id = cp\.contact_id AND c\.supplier_id = cp\.supplier_id AND c\.status = 'active'/u);
   assert.deepEqual(queries[1][1].slice(-2), [20, 20]);
 });
 
