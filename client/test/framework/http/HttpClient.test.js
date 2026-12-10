@@ -155,6 +155,22 @@ describe("HttpClient", () => {
     expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 
+  it.each(["get", "getBlob"])("%s 收到舊 token 嘅 401 時保留目前登入狀態", async (method) => {
+    let token = "old-token";
+    const onUnauthorized = vi.fn();
+    const client = new HttpClient({ fetchImpl, getToken: () => token, onUnauthorized });
+    const response = Promise.withResolvers();
+    fetchImpl.mockReturnValue(response.promise);
+
+    const pending = client[method]("/api/v1/resource");
+    expect(fetchImpl.mock.calls[0][1].headers.Authorization).toBe("Bearer old-token");
+    token = "new-token";
+    response.resolve(jsonResponse({ success: false, error: { code: "UNAUTHENTICATED" } }, { status: 401 }));
+
+    await expect(pending).rejects.toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
   it("429 會讀 Retry-After header", async () => {
     fetchImpl.mockResolvedValue(
       jsonResponse(

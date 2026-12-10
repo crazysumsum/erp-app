@@ -157,7 +157,7 @@ export class HttpClient {
         retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after"))
       });
 
-      if (response.status === 401) {
+      if (response.status === 401 && (token ?? null) === (this.getToken() ?? null)) {
         this.onUnauthorized();
       }
 
@@ -235,7 +235,7 @@ export class HttpClient {
         requestId: envelope?.meta?.requestId || response.headers.get("x-request-id")
       });
 
-      if (response.status === 401) {
+      if (response.status === 401 && (token ?? null) === (this.getToken() ?? null)) {
         this.onUnauthorized();
       }
 

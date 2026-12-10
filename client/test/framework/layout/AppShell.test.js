@@ -1,8 +1,10 @@
+import { nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { QDrawer, Quasar, Screen } from "quasar";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { useSessionStore } from "@/stores/session.js";
 import AppShell from "@/framework/layout/AppShell.vue";
 
 function fixturePages() {
@@ -47,9 +49,17 @@ describe("AppShell", () => {
   });
 
   it("渲染子路由嘅元件", async () => {
+    vi.stubGlobal("localStorage", { removeItem: vi.fn() });
+    onTestFinished(() => vi.unstubAllGlobals());
+    const session = useSessionStore();
+    session.user = { id: 1, name: "測試用戶" };
     const { wrapper } = await mountAppShell();
 
     expect(wrapper.find(".child").exists()).toBe(true);
+
+    session.clear();
+    await nextTick();
+    expect(wrapper.find(".child").exists()).toBe(false);
   });
 
   it("Sidebar 顯示由 pages prop 算出嚟嘅菜單項目", async () => {

@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam’s 2026-11-24 decision extends ordinary functional PRs through go-live (#395). PM 6329264f lists DT-M1 in the release queue. PM 859dfdcd placed DT-M1 at the head of the queue after #453. Non-author TL review 46921107 passed on 48b9507a. The merge onto main a97572576c785a7a30cdafe585c084954783313d preserves the reviewed six-file patch. CI precheck 3d05bf86 verified the three test pins.",
-  "purpose": "Preserve normal device-signed login and prevent an already authenticated session from seeing the login form or leaking an old session token into a new login request.",
-  "data": "One mocked authenticated route and a public control route; two existing tests use inline mock request, device and store data only.",
+  "decision": "Sam’s 2026-11-24 decision extends ordinary functional PRs through go-live (#395). PM 6329264f lists DT-M1 in the release queue. PM 859dfdcd placed DT-M1 at the head of the queue after #453. Non-author TL review 46921107 passed on 48b9507a. The merge onto main a97572576c785a7a30cdafe585c084954783313d preserves the reviewed six-file patch. CI precheck 3d05bf86 verified the three test pins. PM 1e8a36ea (2026-12-10), under Sam's CI delegation, approved two HttpClient variants, get and getBlob, to cover a late 401 from an old token. Preserve every existing case and bind the corresponding HttpClient source.",
+  "purpose": "Preserve normal device-signed login and prevent an already authenticated session from seeing the login form or leaking an old session token into a new login request. A response to a request sent by the previous session must not clear the new session.",
+  "data": "One mocked authenticated route and a public control route; two existing tests use inline mock request, device and store data only. Per variant, one in-memory deferred fetch response with status 401 and two synthetic token strings. No live endpoint.",
   "concurrency": "No added requests to a real service. Existing Vitest workers.",
-  "repetitions": "One added guard assertion case per existing client invocation and one existing case updated in each of the two other files.",
-  "thresholds": "Require home redirect for authenticated login revisit, continued access to the public device state, no session bearer or token in the login request or its signature input, and unchanged device signature and key options. Existing coverage floors apply.",
-  "trigger": "Existing client functional CI. No new browser discovery, workflow, worker or trigger.",
-  "cost": "One synchronous router unit case on an existing worker, expected below one second. Hosted increment unmeasured.",
+  "repetitions": "One added guard assertion case per existing client invocation and one existing case updated in each of the two other files. The two new variants each execute once in the existing invocation.",
+  "thresholds": "Require home redirect for authenticated login revisit, continued access to the public device state, no session bearer or token in the login request or its signature input, and unchanged device signature and key options. Existing coverage floors apply. Preserve the API error for the original caller and require that a late old-token response does not invoke session clearing.",
+  "trigger": "Existing client functional CI. No new browser discovery, workflow, worker or trigger. The December 10 logout checks use the existing queue-head and daily main client functional CI.",
+  "cost": "One synchronous router unit case on an existing worker, expected below one second. Hosted increment unmeasured. Added hosted duration is unmeasured. No new runner or capacity workload.",
   "files": [
     {
       "path": "client/test/framework/auth/routeGuard.test.js",
@@ -21,10 +21,12 @@
     {
       "path": "client/test/framework/http/HttpClient.test.js",
       "mode": "100644",
-      "blob": "defd3bbc98b2009d604c8edbb59f48780edb5e6c",
+      "blob": "d2282a413ad41450d1161428b9c6a0dc8afb704f",
       "kind": "functional",
       "cases": [
-        "signed 嘅請求會簽 pathname 同真正送出嗰個 body 字串"
+        "signed 嘅請求會簽 pathname 同真正送出嗰個 body 字串",
+        "get 收到舊 token 嘅 401 時保留目前登入狀態",
+        "getBlob 收到舊 token 嘅 401 時保留目前登入狀態"
       ]
     },
     {
@@ -35,6 +37,12 @@
       "cases": [
         "login 成功會存 token、記低 user，仲會回傳 user"
       ]
+    },
+    {
+      "path": "client/src/framework/http/HttpClient.js",
+      "kind": "support",
+      "mode": "100644",
+      "blob": "49d7153f8e43cb5011a4530691cd76688f714393"
     }
   ]
 }
