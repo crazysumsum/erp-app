@@ -2,7 +2,8 @@ import { ApplicationError } from "../../framework/errors/ApplicationError.js";
 import { permissionStaleError } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { ItemLookupService } from "../item/ItemLookupService.js";
-import { documentTotal, lineAmount } from "./moneyMath.js";
+import { documentTotal, lineAmount, storedAmount } from "./moneyMath.js";
+import { recordPurchasingFailure } from "./PurchasingAuditService.js";
 import { GoodsReceiptFacts } from "./GoodsReceiptFacts.js";
 import { PurchaseApprovalService } from "./PurchaseApprovalService.js";
 import { LIFECYCLE_KINDS, PurchaseOrderLifecycleService } from "./PurchaseOrderLifecycleService.js";
@@ -23,6 +24,10 @@ const LINE_COLUMNS = ["id", "purchase_order_id", "line_number", "sku_id", "sku_c
   "purchase_sku_uom_id", "purchase_uom_code_snapshot", "uom_to_base_factor_snapshot", "ordered_quantity", "ordered_base_quantity",
   "unit_price", "line_amount", "zero_price_reason", "expected_delivery_date", "line_note", "version", "created_at", "updated_at"];
 
+const LINE_AUDIT_FIELDS = ["line_number", "sku_id", "purchase_sku_uom_id", "ordered_quantity", "ordered_base_quantity", "unit_price",
+  "line_amount", "zero_price_reason", "expected_delivery_date", "line_note"];
+const LINE_AUDIT_SELECT = LINE_AUDIT_FIELDS.map(field => field === "expected_delivery_date"
+  ? "DATE_FORMAT(expected_delivery_date, '%Y-%m-%d') AS expected_delivery_date" : field).join(", ");
 const AUDIT_ACTION = Object.freeze({ CREATE: "purchase_order.created", UPDATE: "purchase_order.updated", COPY: "purchase_order.copied", SUBMIT: "purchase_order.confirmed",
   APPROVE: "purchase_order.approved", REJECT: "purchase_order.rejected", WITHDRAW_APPROVAL: "purchase_order.approval_withdrawn",
   WITHDRAW_CONFIRMATION: "purchase_order.confirmation_withdrawn", CANCEL: "purchase_order.cancelled", CLOSE_REMAINING: "purchase_order.remaining_closed" });
@@ -39,6 +44,24 @@ const storedInput = (row) => ({ supplierId: Number(row.supplier_id), orderingAdd
   defaultReceivingWarehouseId: idOrNull(row.default_receiving_warehouse_id), buyerId: idOrNull(row.buyer_id), supplierReference: row.supplier_reference, notes: row.notes });
 const storedLineInput = (row) => ({ skuId: Number(row.sku_id), purchaseSkuUomId: Number(row.purchase_sku_uom_id), orderedQuantity: row.ordered_quantity,
   unitPrice: row.unit_price, zeroPriceReason: row.zero_price_reason, expectedDeliveryDate: row.expected_delivery_date, lineNote: row.line_note });
+
+function lockedOrderSummary(current) {
+  return { status: current.status, version: Number(current.version), lineCount: current.lines.size, currencyCode: current.currency_code,
+    totalAmount: storedAmount(current.total_amount, Number(current.currency_decimal_places_snapshot)) };
+}
+
+function lineChanges(previous, current) {
+  const changes = [], remaining = new Map(previous);
+  const append = (change, row) => changes.push({ change, purchaseOrderLineId: Number(row.id), lineNumber: Number(row.line_number), skuId: Number(row.sku_id) });
+  for (const line of current) {
+    const id = Number(line.id), before = remaining.get(id);
+    remaining.delete(id);
+    if (!before) append("ADDED", line);
+    else if (LINE_AUDIT_FIELDS.some(field => before[field] !== line[field])) append("UPDATED", line);
+  }
+  for (const removed of remaining.values()) append("REMOVED", removed);
+  return changes;
+}
 
 function addressSnapshot(address) {
   const json = JSON.stringify(Object.fromEntries(ADDRESS.map((key) => [key, address[key] ?? null])));
@@ -134,14 +157,20 @@ export class PurchaseOrderService {
   }
 
   async #command(command) {
+    let executor;
     try {
       if (command.kind !== "CREATE") positiveId(command.purchaseOrderId, "purchaseOrderId");
       const request = this.#request(command);
-      return await this.operations.run(this.database, (tx) => command.kind === "SUBMIT" ? this.#submit(tx, command, request)
-        : LIFECYCLE_KINDS.includes(command.kind) ? this.#lifecycle(tx, command, request)
-        : Object.hasOwn(DECISION, command.kind) ? this.#decide(tx, command, request) : this.#save(tx, command, request));
+      return await this.operations.run(this.database, tx => {
+        executor = tx;
+        if (command.kind === "SUBMIT") return this.#submit(tx, command, request);
+        if (LIFECYCLE_KINDS.includes(command.kind)) return this.#lifecycle(tx, command, request);
+        if (Object.hasOwn(DECISION, command.kind)) return this.#decide(tx, command, request);
+        return this.#save(tx, command, request);
+      });
     } catch (error) {
-      if (error instanceof ApplicationError && error.statusCode >= 400 && error.statusCode < 500) await this.#rejected(command, error);
+      const { kind, purchaseOrderId: targetId, claims, context } = command;
+      await recordPurchasingFailure(this, { error, executor, action: AUDIT_ACTION[kind], targetId, claims, context });
       throw error;
     }
   }
@@ -192,9 +221,15 @@ export class PurchaseOrderService {
 
     if (!current) await appendStatusHistory(tx, { purchaseOrderId: id, fromStatus: "", toStatus: "DRAFT", action: "CREATE", version, eventId: request.eventId, actor, nowMs });
     const summary = { id, number: number.number, status: "DRAFT", version };
+    const detail = { version, lineCount: lines.length, totalAmount: header.total_amount, currencyCode: header.currency_code };
+    let evidence;
+    if (current) {
+      const [persistedLines] = await tx.query(`SELECT id, ${LINE_AUDIT_SELECT} FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY line_number`, [id]);
+      evidence = lineChanges(current.lines, persistedLines);
+    }
     await this.audit.record(tx, { actor, action: AUDIT_ACTION[kind], targetId: id, targetLabel: number.number,
-      detail: { version, lineCount: lines.length, totalAmount: header.total_amount, currencyCode: header.currency_code,
-        ...(kind === "COPY" ? { sourcePurchaseOrderId: purchaseOrderId } : {}) },
+      detail: { ...detail, ...(kind === "COPY" ? { sourcePurchaseOrderId: purchaseOrderId } : {}) },
+      before: current ? lockedOrderSummary(current) : null, after: { ...detail, status: summary.status }, evidence,
       nowMs, ip: context.ip, ...trace });
     await this.operations.complete(tx, { operationId, result: summary, nowMs });
     return { ...summary, warnings, replayed: false };
@@ -234,10 +269,11 @@ export class PurchaseOrderService {
     await appendStatusHistory(tx, { purchaseOrderId: id, fromStatus: "DRAFT", toStatus: status, action: needsApproval ? "SUBMIT" : "CONFIRM", version, eventId: request.eventId, actor, nowMs });
 
     const summary = { id, number: current.po_number, status, version };
+    const after = { status, version, lineCount: lines.length, totalAmount: header.total_amount, currencyCode: header.currency_code };
     await this.audit.record(tx, { actor, action: needsApproval ? "purchase_order.submitted" : AUDIT_ACTION.SUBMIT, targetId: id, targetLabel: current.po_number,
-      detail: { version, lineCount: lines.length, totalAmount: header.total_amount, currencyCode: header.currency_code, policyVersion: Number(policy.version),
+      detail: { version, lineCount: after.lineCount, totalAmount: after.totalAmount, currencyCode: after.currencyCode, policyVersion: Number(policy.version),
         ...(needsApproval ? { assignedApproverId: request.assignedApproverId } : {}) },
-      nowMs, ip: context.ip, ...trace });
+      before: lockedOrderSummary(current), after, nowMs, ip: context.ip, ...trace });
     await this.operations.complete(tx, { operationId, result: summary, nowMs });
     return { ...summary, outcome: status, warnings: [], replayed: false };
   }
@@ -263,6 +299,7 @@ export class PurchaseOrderService {
 
     const summary = { id, number: current.po_number, status, version };
     await this.audit.record(tx, { actor, action: AUDIT_ACTION[kind], targetId: id, targetLabel: current.po_number, reason, detail: { version }, nowMs, ip: context.ip,
+      before: { status: current.status, version: Number(current.version) }, after: { status, version },
       requestId: context.requestId, correlationId: context.correlationId });
     await this.operations.complete(tx, { operationId, result: summary, nowMs });
     return { ...summary, replayed: false };
@@ -307,12 +344,12 @@ export class PurchaseOrderService {
 
   /** §2.6 第 4、5 步：鎖 PO，再按 ID 升序鎖 Lines。唔存在、唔屬於呢張 PO 嘅 child ID 一律 404（§5.1）。 */
   async #lockDraft(tx, id, draft, action = "SAVE") {
-    const [[row]] = await tx.query(`SELECT id, po_number, status, version, supplier_id, ordering_address_id, ordering_address_snapshot
-      FROM purchase_orders WHERE id = ? FOR UPDATE`, [id]);
+    const [[row]] = await tx.query(`SELECT id, po_number, status, version, supplier_id, ordering_address_id, ordering_address_snapshot,
+      currency_code, currency_decimal_places_snapshot, total_amount FROM purchase_orders WHERE id = ? FOR UPDATE`, [id]);
     if (!row) throw purchasingError("PURCHASE_ORDER_NOT_FOUND");
     row.nextStatus = nextPurchaseOrderStatus(row.status, action);
     if (Number(row.version) !== draft.version) throw purchasingError("VERSION_CONFLICT", { currentVersion: Number(row.version) });
-    const [lines] = await tx.query(`SELECT id, sku_id, purchase_sku_uom_id, version, created_at FROM purchase_order_lines
+    const [lines] = await tx.query(`SELECT id, version, created_at, ${LINE_AUDIT_SELECT} FROM purchase_order_lines
       WHERE purchase_order_id = ? ORDER BY id FOR UPDATE`, [id]);
     row.lines = new Map(lines.map((line) => [Number(line.id), line]));
     for (const line of draft.lines) if (line.id !== null && !row.lines.has(line.id)) throw purchasingError("PURCHASE_ORDER_NOT_FOUND");
@@ -474,20 +511,5 @@ export class PurchaseOrderService {
         version: existing ? Number(existing.version) + 1 : 1, created_at: existing ? Number(existing.created_at) : nowMs, updated_at: nowMs
       };
     });
-  }
-
-  async #rejected({ kind, claims, purchaseOrderId, context }, error) {
-    const action = error.code === "PURCHASING_EVENT_CONFLICT" ? "purchasing.operation_conflict" : AUDIT_ACTION[kind];
-    const targetId = Number.isSafeInteger(purchaseOrderId) && purchaseOrderId > 0 ? purchaseOrderId : null;
-    try {
-      await this.database.withTransaction((tx) => this.audit.recordRejected(tx, { actorId: Number(claims?.sub), action, targetId,
-        code: error.code, nowMs: this.time.nowMs(), requestId: context.requestId, correlationId: context.correlationId, ip: context.ip }));
-    } catch (auditError) {
-      // 唔可以話已經持久化 Audit；原本嘅拒絕照拋（§4.15）。
-      await this.logger.error("purchasing.audit.rejected_not_persisted", "Rejected Purchasing command could not be audited", {
-        action, code: error.code, auditErrorCode: auditError?.code ?? auditError?.name ?? null,
-        requestId: context.requestId ?? null, correlationId: context.correlationId ?? null
-      });
-    }
   }
 }

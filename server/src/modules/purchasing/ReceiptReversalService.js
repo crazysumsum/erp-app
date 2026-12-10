@@ -1,4 +1,4 @@
-import { ApplicationError } from "../../framework/errors/ApplicationError.js";
+import { recordPurchasingFailure } from "./PurchasingAuditService.js";
 import { permissionStaleError } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { purchasingError } from "./purchasingErrors.js";
@@ -113,10 +113,12 @@ export class ReceiptReversalService {
   }
 
   async create({ id, claims, input, req, context = {} }) {
+    let executor;
     try {
       positiveId(id, "id");
       const request = normalizeReceiptReversal(input);
       return await this.operations.run(this.database, async tx => {
+        executor = tx;
         const nowMs = this.time.nowMs();
         const actor = await authorize(tx, claims);
         const { operationId, replay } = await this.operations.claim(tx, {
@@ -179,7 +181,9 @@ export class ReceiptReversalService {
           reason: request.reason, version: orderVersion, eventId: request.eventId, actor, nowMs, sequenceNo: Number(latestHistory?.sequence_no ?? 0) + 1 });
         const summary = { id: reversalId, number, status: "POSTED", version };
         await this.audit.record(tx, { ...context, actor, action, targetId: id, targetLabel: number, nowMs, reason: request.reason,
-          detail: { version, reversalId } });
+          detail: { version, reversalId },
+          before: { status: locked.receipt.status, version: Number(locked.receipt.version), reversedBaseQuantity: String(locked.receipt.total_reversed_base_quantity) },
+          after: { status: plan.receiptStatus, version, reversedBaseQuantity: String(plan.totalReversed) } });
         await this.operations.complete(tx, { operationId, result: summary, nowMs });
         return { ...summary, replayed: false };
       });
@@ -187,15 +191,7 @@ export class ReceiptReversalService {
       const cause = failure?.cause ?? failure;
       const error = cause?.code === "ER_DUP_ENTRY" && cause.sqlMessage?.includes("uq_gr_reversal_event")
         ? purchasingError("PURCHASING_EVENT_CONFLICT") : failure;
-      if (error instanceof ApplicationError && error.statusCode >= 400 && error.statusCode < 500) {
-        try {
-          await this.database.withTransaction(tx => this.audit.recordRejected(tx, { ...context, actorId: Number(claims?.sub),
-            action, targetId: Number.isSafeInteger(id) && id > 0 ? id : null, code: error.code, nowMs: this.time.nowMs() }));
-        } catch (auditError) {
-          await this.logger.error("purchasing.audit.rejected_not_persisted", "Rejected receipt reversal could not be audited",
-            { code: error.code, auditErrorCode: auditError?.code ?? auditError?.name, requestId: context.requestId ?? null });
-        }
-      }
+      await recordPurchasingFailure(this, { error, executor, action, targetId: id, claims, context });
       throw error;
     }
   }

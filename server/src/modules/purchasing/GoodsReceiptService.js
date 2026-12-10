@@ -1,4 +1,4 @@
-import { ApplicationError } from "../../framework/errors/ApplicationError.js";
+import { recordPurchasingFailure } from "./PurchasingAuditService.js";
 import { formatDateForFile } from "../../services/time/timeFormat.js";
 import { permissionStaleError } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
@@ -128,14 +128,19 @@ export class GoodsReceiptService {
   }
 
   async #command(command) {
+    let executor;
     try {
       if (command.kind !== "CREATE") positiveId(command.goodsReceiptId, "goodsReceiptId");
       const request = this.#request(command);
       const work = { CREATE: (tx) => this.#create(tx, command, request), UPDATE: (tx) => this.#update(tx, command, request),
         CANCEL: (tx) => this.#cancel(tx, command, request), CONFIRM: (tx) => this.#confirm(tx, command, request) }[command.kind];
-      return await this.operations.run(this.database, work);
+      return await this.operations.run(this.database, tx => {
+        executor = tx;
+        return work(tx);
+      });
     } catch (error) {
-      if (error instanceof ApplicationError && error.statusCode >= 400 && error.statusCode < 500) await this.#rejected(command, error);
+      const { kind, goodsReceiptId: targetId, claims, context } = command;
+      await recordPurchasingFailure(this, { error, executor, action: AUDIT_ACTION[kind], targetId, claims, context });
       throw error;
     }
   }
@@ -185,7 +190,7 @@ export class GoodsReceiptService {
     }]);
     const id = Number(result.insertId);
     const warnings = await this.#duplicateNote(tx, { id, supplierId: po.supplier_id, note: request.supplierDeliveryNote, date: request.businessReceiptDate });
-    return this.#finish(tx, { kind: "CREATE", id, number: number.number, status: "DRAFT", version: 1, actor, trace, operationId, nowMs, context: command.context, warnings });
+    return this.#finish(tx, { kind: "CREATE", id, number: number.number, status: "DRAFT", version: 1, actor, trace, operationId, nowMs, context: command.context, warnings, receivedBaseQuantity: "0" });
   }
 
   async #update(tx, command, request) {
@@ -197,9 +202,9 @@ export class GoodsReceiptService {
     assertBusinessReceiptDate(request.businessReceiptDate, po.order_date, nowMs);
     const rows = await this.#prepare(tx, request, poLines, DRAFT_BLOCKING_CODES);
     const version = request.version + 1;
-    await this.#write(tx, { id, po, rows, request, version, actor, nowMs, confirm: null });
+    const { total } = await this.#write(tx, { id, po, rows, request, version, actor, nowMs, confirm: null });
     const warnings = await this.#duplicateNote(tx, { id, supplierId: gr.supplier_id, note: request.supplierDeliveryNote, date: request.businessReceiptDate });
-    return this.#finish(tx, { kind: "UPDATE", id, number: gr.gr_number, status: "DRAFT", version, actor, trace, operationId, nowMs, context: command.context, warnings });
+    return this.#finish(tx, { kind: "UPDATE", id, number: gr.gr_number, status: "DRAFT", version, actor, trace, operationId, nowMs, context: command.context, warnings, previous: gr, receivedBaseQuantity: String(total) });
   }
 
   /** §3.5、§8.7：同 update 一樣嘅 replace，但 PO／Lines 一開始就 FOR UPDATE（同 PO 嘅 Confirm 序列化），所有 issue 都擋。 */
@@ -215,11 +220,40 @@ export class GoodsReceiptService {
     const rows = await this.#prepare(tx, request, poLines, null);
     const confirm = await this.posting.evaluate(tx, { gr, rows, request, permissions, nowMs });
     const version = request.version + 1;
-    const detailIds = await this.#write(tx, { id, po, rows, request, version, actor, nowMs, confirm });
+    const { detailIds, total } = await this.#write(tx, { id, po, rows, request, version, actor, nowMs, confirm });
     await this.posting.post(tx, { req: command.req, gr, po, poLines, rows, detailIds, confirm, actor, permissions, request, version, nowMs,
       correlationId: trace.correlationId });
     const warnings = await this.#duplicateNote(tx, { id, supplierId: gr.supplier_id, note: request.supplierDeliveryNote, date: request.businessReceiptDate });
-    return this.#finish(tx, { kind: "CONFIRM", id, number: gr.gr_number, status: "CONFIRMED", version, actor, trace, operationId, nowMs, context: command.context, warnings });
+    const audit = { actor, targetId: id, targetLabel: gr.gr_number, detail: { version }, nowMs, ip: command.context.ip, ...trace };
+    const before = { status: gr.status, version: Number(gr.version), receivedBaseQuantity: String(gr.total_received_base_quantity) };
+    const after = { status: "CONFIRMED", version, receivedBaseQuantity: String(total) };
+    await this.#auditExceptions(tx, { audit, before, after, gr, rows, detailIds, confirm });
+    return this.#finish(tx, { kind: "CONFIRM", id, number: gr.gr_number, status: "CONFIRMED", version, actor, trace, operationId, nowMs,
+      context: command.context, warnings, previous: gr, receivedBaseQuantity: String(total) });
+  }
+
+  async #auditExceptions(tx, { audit, before, after, gr, rows, detailIds, confirm }) {
+    const over = [], sku = [], expiry = [];
+    for (const [index, facts] of confirm.lines.entries()) {
+      const { poLine } = rows[index], purchaseOrderLineId = Number(poLine.id);
+      if (facts.row.over_received_base_quantity > 0) over.push({
+        reason: facts.row.over_receipt_reason, purchaseOrderLineId, outstandingBaseQuantity: facts.row.po_outstanding_before_base_quantity,
+        receivedBaseQuantity: facts.received, overReceivedBaseQuantity: facts.row.over_received_base_quantity
+      });
+      if (facts.skuExceptionReason) sku.push({ reason: facts.skuExceptionReason, purchaseOrderLineId, skuId: Number(poLine.sku_id) });
+    }
+    for (const [path, facts] of confirm.details) {
+      if (facts.evidence) expiry.push({ reason: facts.expiry_override_reason, goodsReceiptDetailId: detailIds.get(path),
+        minimumLifeDays: facts.minimum_life_days_applied, remainingLifeDays: facts.actual_remaining_life_days });
+    }
+    const supplier = confirm.supplier.supplierExceptionReason ? [{ reason: confirm.supplier.supplierExceptionReason,
+      supplierId: Number(gr.supplier_id), supplierStatus: confirm.supplier.supplierStatusAtConfirm }] : [];
+    for (const [action, entries] of [["goods_receipt.over_received", over], ["goods_receipt.supplier_exception", supplier],
+      ["goods_receipt.sku_exception", sku], ["goods_receipt.expiry_overridden", expiry]]) {
+      if (!entries.length) continue;
+      const reason = entries.every(entry => entry.reason === entries[0].reason) ? entries[0].reason : "";
+      await this.audit.record(tx, { ...audit, action, before, after, reason, evidence: entries.map(({ reason: _reason, ...facts }) => facts) });
+    }
   }
 
   /** §2.6：先 PO（同 Lines）後 GR、Lines、Details。GR 嘅 PO 唔會變，所以先用普通讀攞 PO id。 */
@@ -311,7 +345,7 @@ export class GoodsReceiptService {
     }
     const [inserted] = await tx.query("SELECT id, detail_number FROM goods_receipt_details WHERE goods_receipt_id = ?", [id]);
     const byNumber = new Map(inserted.map((row) => [Number(row.detail_number), Number(row.id)]));
-    return new Map(detailRows.map((row) => [row.path, byNumber.get(row.detail_number)]));
+    return { total, detailIds: new Map(detailRows.map((row) => [row.path, byNumber.get(row.detail_number)])) };
   }
 
   /** §8.5：只限 DRAFT、原因必填；保留編號同資料快照，唔刪除。 */
@@ -327,11 +361,11 @@ export class GoodsReceiptService {
     [nowMs, actor.id, request.reason, nowMs, actor.id, actor.username, version, id, request.version]);
     if (Number(updated.affectedRows) !== 1) throw purchasingError("CONCURRENT_OPERATION");
     return this.#finish(tx, { kind: "CANCEL", id, number: gr.gr_number, status: "CANCELLED", version, actor, trace, operationId, nowMs,
-      context: command.context, warnings: [], reason: request.reason });
+      context: command.context, warnings: [], reason: request.reason, previous: gr, receivedBaseQuantity: String(gr.total_received_base_quantity) });
   }
 
   async #lockDraft(tx, id, expectedVersion) {
-    const [[gr]] = await tx.query("SELECT id, gr_number, status, version, supplier_id FROM goods_receipts WHERE id = ? FOR UPDATE", [id]);
+    const [[gr]] = await tx.query("SELECT id, gr_number, status, version, supplier_id, total_received_base_quantity FROM goods_receipts WHERE id = ? FOR UPDATE", [id]);
     if (!gr) throw purchasingError("GOODS_RECEIPT_NOT_FOUND");
     if (gr.status !== "DRAFT") throw purchasingError("GR_STATE_CONFLICT");
     if (Number(gr.version) !== expectedVersion) throw purchasingError("VERSION_CONFLICT", { currentVersion: Number(gr.version) });
@@ -377,25 +411,12 @@ export class GoodsReceiptService {
     return Number(count) > 0 ? [{ code: "DUPLICATE_DELIVERY_NOTE", field: "supplierDeliveryNote", count: Number(count) }] : [];
   }
 
-  async #finish(tx, { kind, id, number, status, version, actor, trace, operationId, nowMs, context, warnings, reason = "" }) {
+  async #finish(tx, { kind, id, number, status, version, actor, trace, operationId, nowMs, context, warnings, reason = "", previous = null, receivedBaseQuantity }) {
     const summary = { id, number, status, version };
-    await this.audit.record(tx, { actor, action: AUDIT_ACTION[kind], targetId: id, targetLabel: number, detail: { version }, reason, nowMs, ip: context.ip, ...trace });
+    const before = previous && { status: previous.status, version: Number(previous.version), receivedBaseQuantity: String(previous.total_received_base_quantity) };
+    await this.audit.record(tx, { actor, action: AUDIT_ACTION[kind], targetId: id, targetLabel: number, detail: { version }, reason,
+      before, after: { status, version, receivedBaseQuantity }, nowMs, ip: context.ip, ...trace });
     await this.operations.complete(tx, { operationId, result: summary, nowMs });
     return { ...summary, warnings, replayed: false };
-  }
-
-  async #rejected({ kind, claims, goodsReceiptId, context }, error) {
-    const action = error.code === "PURCHASING_EVENT_CONFLICT" ? "purchasing.operation_conflict" : AUDIT_ACTION[kind];
-    const targetId = Number.isSafeInteger(goodsReceiptId) && goodsReceiptId > 0 ? goodsReceiptId : null;
-    try {
-      await this.database.withTransaction((tx) => this.audit.recordRejected(tx, { actorId: Number(claims?.sub), action, targetId,
-        code: error.code, nowMs: this.time.nowMs(), requestId: context.requestId, correlationId: context.correlationId, ip: context.ip }));
-    } catch (auditError) {
-      // 唔可以話已經持久化 Audit；原本嘅拒絕照拋（§4.15）。
-      await this.logger.error("purchasing.audit.rejected_not_persisted", "Rejected Purchasing command could not be audited", {
-        action, code: error.code, auditErrorCode: auditError?.code ?? auditError?.name ?? null,
-        requestId: context.requestId ?? null, correlationId: context.correlationId ?? null
-      });
-    }
   }
 }

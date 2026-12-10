@@ -1,4 +1,4 @@
-import { ApplicationError } from "../../framework/errors/ApplicationError.js";
+import { recordPurchasingFailure } from "./PurchasingAuditService.js";
 import { permissionStaleError } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { purchasingError } from "./purchasingErrors.js";
@@ -35,13 +35,17 @@ export class PurchasingSettingsService {
   }
 
   async update({ claims, input, context = {} }) {
+    let executor;
     try {
       const { eventId: event, version, requirePoApproval, reason } = onlyFields(input, ["eventId", "version", "requirePoApproval", "reason"], "body");
       if (typeof requirePoApproval !== "boolean") throw purchasingError("PURCHASING_INPUT_INVALID", { field: "requirePoApproval" });
       const request = { eventId: eventId(event), version: positiveId(version, "version"), requirePoApproval, reason: validReason(reason) };
-      return await this.operations.run(this.database, (tx) => this.#update(tx, claims, request, context));
+      return await this.operations.run(this.database, tx => {
+        executor = tx;
+        return this.#update(tx, claims, request, context);
+      });
     } catch (error) {
-      if (error instanceof ApplicationError && error.statusCode >= 400 && error.statusCode < 500) await this.#rejected(claims, error, context);
+      await recordPurchasingFailure(this, { error, executor, action: AUDIT_ACTION, targetId: 1, claims, context });
       throw error;
     }
   }
@@ -58,7 +62,7 @@ export class PurchasingSettingsService {
     const { operationId, replay } = await this.operations.claim(tx, { commandType: "UPDATE_PURCHASING_SETTINGS", eventId: request.eventId, payload: request, actor, nowMs, ...trace });
     if (replay) return { ...replay, replayed: true };
 
-    const [[row]] = await tx.query("SELECT version FROM purchasing_settings WHERE id = 1 FOR UPDATE");
+    const [[row]] = await tx.query("SELECT version, require_po_approval FROM purchasing_settings WHERE id = 1 FOR UPDATE");
     if (!row) throw purchasingError("PURCHASING_DEPENDENCY_UNAVAILABLE");
     if (Number(row.version) !== request.version) throw purchasingError("VERSION_CONFLICT", { currentVersion: Number(row.version) });
     const version = request.version + 1;
@@ -66,22 +70,9 @@ export class PurchasingSettingsService {
       [request.requirePoApproval ? 1 : 0, version, nowMs, actor.id, actor.username]);
 
     const summary = { requirePoApproval: request.requirePoApproval, version };
-    await this.audit.record(tx, { actor, action: AUDIT_ACTION, targetId: 1, targetLabel: LABEL, reason: request.reason, detail: summary, nowMs, ip: context.ip, ...trace });
+    await this.audit.record(tx, { actor, action: AUDIT_ACTION, targetId: 1, targetLabel: LABEL, reason: request.reason, detail: summary,
+      before: { requirePoApproval: Boolean(row.require_po_approval), version: Number(row.version) }, after: summary, nowMs, ip: context.ip, ...trace });
     await this.operations.complete(tx, { operationId, result: summary, nowMs });
     return { ...summary, replayed: false };
-  }
-
-  async #rejected(claims, error, context) {
-    const action = error.code === "PURCHASING_EVENT_CONFLICT" ? "purchasing.operation_conflict" : AUDIT_ACTION;
-    try {
-      await this.database.withTransaction((tx) => this.audit.recordRejected(tx, { actorId: Number(claims?.sub), action, targetId: 1, code: error.code, nowMs: this.time.nowMs(),
-        requestId: context.requestId, correlationId: context.correlationId, ip: context.ip }));
-    } catch (auditError) {
-      // 唔可以話已經持久化 Audit；原本嘅拒絕照拋（§4.15）。
-      await this.logger.error("purchasing.audit.rejected_not_persisted", "Rejected Purchasing command could not be audited", {
-        action, code: error.code, auditErrorCode: auditError?.code ?? auditError?.name ?? null,
-        requestId: context.requestId ?? null, correlationId: context.correlationId ?? null
-      });
-    }
   }
 }

@@ -204,7 +204,8 @@ integrationTest("create 拎月度編號、server 計快照同金額、operation 
     assert.equal(operation.command_type, "CREATE_PURCHASE_ORDER");
     assert.deepEqual(operation.result_summary, { id: result.id, number: result.number, status: "DRAFT", version: 1 });
     assert.deepEqual(await audits(tx, f.actorId), [{ action: "purchase_order.created", outcome: "SUCCEEDED", target_id: result.id,
-      target_label: result.number, detail: { version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency } }]);
+      target_label: result.number, detail: { version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency, before: null,
+        after: { status: "DRAFT", version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency }, source: "PURCHASING_ORDER" } }]);
     assert.deepEqual(await inventoryCounts(tx), inventory);
   });
 });
@@ -220,8 +221,9 @@ integrationTest("同一 eventId 同內容 replay 唔會再建；唔同內容係�
     const [[{ count }]] = await tx.query("SELECT COUNT(*) count FROM purchase_orders WHERE created_by = ?", [f.actorId]);
     assert.equal(Number(count), 1);
     assert.deepEqual((await audits(tx, f.actorId)).map(({ action, outcome, detail }) => [action, outcome, detail]), [
-      ["purchase_order.created", "SUCCEEDED", { version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency }],
-      ["purchasing.operation_conflict", "REJECTED", { code: "PURCHASING_EVENT_CONFLICT" }]]);
+      ["purchase_order.created", "SUCCEEDED", { version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency,
+        before: null, after: { status: "DRAFT", version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency }, source: "PURCHASING_ORDER" }],
+      ["purchasing.operation_conflict", "REJECTED", { code: "PURCHASING_EVENT_CONFLICT", source: "PURCHASING_ORDER" }]]);
   });
 });
 
@@ -230,7 +232,7 @@ integrationTest("update 完整取代 Lines：保留 ID、重排、刪除、新�
   await inRollback(db, async (tx) => {
     const f = await masters(tx), po = service(db, tx);
     const created = await po.create({ claims: f.claims, input: body(f) });
-    const [boxLine] = await lines(tx, created.id);
+    const [boxLine, removedLine] = await lines(tx, created.id);
     await tx.query("UPDATE purchase_order_lines SET created_at = 1 WHERE id = ?", [boxLine.id]);
     const input = body(f, { version: 1, orderingAddressId: null, paymentTermId: null, defaultReceivingWarehouseId: null, expectedDeliveryDate: null,
       notes: "第二版", lines: [
@@ -259,7 +261,17 @@ integrationTest("update 完整取代 Lines：保留 ID、重排、刪除、新�
     assert.equal(Number(rows[1].ordered_base_quantity), 5);
     const last = (await audits(tx, f.actorId)).at(-1);
     assert.equal(last.action, "purchase_order.updated");
-    assert.deepEqual(last.detail, { version: 2, lineCount: 2, totalAmount: "17.50", currencyCode: f.currency });
+    const { evidence, ...audit } = last.detail;
+    assert.deepEqual(audit, { version: 2, lineCount: 2, totalAmount: "17.50", currencyCode: f.currency, source: "PURCHASING_ORDER",
+      before: { status: "DRAFT", version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency },
+      after: { status: "DRAFT", version: 2, lineCount: 2, totalAmount: "17.50", currencyCode: f.currency } });
+    assert.equal(evidence.count, 3);
+    assert.match(evidence.digest, /^[0-9a-f]{64}$/u);
+    assert.deepEqual(evidence.sample, [
+      { change: "ADDED", purchaseOrderLineId: Number(rows[0].id), lineNumber: 1, skuId: f.skuB },
+      { change: "UPDATED", purchaseOrderLineId: Number(boxLine.id), lineNumber: 2, skuId: f.skuA },
+      { change: "REMOVED", purchaseOrderLineId: Number(removedLine.id), lineNumber: 2, skuId: f.skuB }
+    ]);
     assert.equal((await operationsOf(tx, f.actorId)).at(-1).source_document_id, String(created.id));
   });
 });
@@ -407,8 +419,9 @@ integrationTest("Audit 失敗令成單 rollback；權限過時被拒；REJECTED 
     await assert.rejects(po.create({ claims: { ...f.claims, permissions: [] }, input: body(f) }), coded("PERMISSION_STALE"));
     await tx.query("DELETE FROM user_roles WHERE user_id = ?", [f.actorId]);
     await assert.rejects(po.create({ claims: { ...f.claims, roles: [], permissions: [] }, input: body(f) }), coded("PERMISSION_STALE"));
-    assert.deepEqual((await audits(tx, f.actorId)).map((row) => [row.outcome, row.detail.code]),
-      [["REJECTED", "PERMISSION_STALE"], ["REJECTED", "PERMISSION_STALE"]]);
+    const rejection = { code: "PERMISSION_STALE", source: "PURCHASING_ORDER" };
+    assert.deepEqual((await audits(tx, f.actorId)).map((row) => [row.outcome, row.detail]),
+      [["REJECTED", rejection], ["REJECTED", rejection]]);
 
     const logged = [];
     const logger = { ...silent, async error(event, message, details) { logged.push({ event, details }); } };
@@ -668,7 +681,9 @@ integrationTest("submit 審批關閉：完整 Draft 直接 CONFIRMED，寫目前
 
     const audit = (await audits(tx, f.actorId)).at(-1);
     assert.deepEqual([audit.action, audit.outcome, audit.target_id, audit.target_label], ["purchase_order.confirmed", "SUCCEEDED", draft.id, draft.number]);
-    assert.deepEqual(audit.detail, { version: 2, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency, policyVersion: 7 });
+    assert.deepEqual(audit.detail, { version: 2, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency, policyVersion: 7, source: "PURCHASING_ORDER",
+      before: { status: "DRAFT", version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency },
+      after: { status: "CONFIRMED", version: 2, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency } });
     const operation = (await operationsOf(tx, f.actorId)).at(-1);
     assert.deepEqual([operation.command_type, operation.source_document_id], ["SUBMIT_PURCHASE_ORDER", String(draft.id)]);
 

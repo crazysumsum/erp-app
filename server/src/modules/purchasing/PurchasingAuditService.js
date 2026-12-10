@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { ApplicationError } from "../../framework/errors/ApplicationError.js";
+import { getTransactionOutcome } from "../../services/mysqldatabase/MySqlDatabaseService.js";
 import { reason as validReason } from "./purchasingValidation.js";
 
 const DOCUMENT = ["version", "lineCount", "totalAmount", "currencyCode"];
@@ -19,11 +22,29 @@ const ACTIONS = Object.freeze({
   "goods_receipt.updated": { target: "GR", fields: ["version"] },
   "goods_receipt.cancelled": { target: "GR", fields: ["version"] },
   "goods_receipt.confirmed": { target: "GR", fields: ["version"] },
+  "goods_receipt.over_received": { target: "GR", fields: ["version"] },
+  "goods_receipt.supplier_exception": { target: "GR", fields: ["version"] },
+  "goods_receipt.sku_exception": { target: "GR", fields: ["version"] },
+  "goods_receipt.expiry_overridden": { target: "GR", fields: ["version"] },
   "purchasing.exported": { target: "EXPORT", fields: ["rowCount"] },
   "goods_receipt.reversed": { target: "GR", fields: ["version", "reversalId"] }
 });
 // 冇業務寫入嘅拒絕結果（§4.15）：同名 action 加 outcome REJECTED；同 event 唔同內容另用 operation_conflict（§12.2）。
-const REJECTABLE = new Set([...Object.keys(ACTIONS), "purchasing.operation_conflict"]);
+const SOURCES = { PO: "PURCHASING_ORDER", GR: "PURCHASING_RECEIVING", SETTING: "PURCHASING_SETTINGS", EXPORT: "PURCHASING_REPORT" };
+const STATUSES = new Set(["DRAFT", "PENDING_APPROVAL", "CONFIRMED", "PARTIALLY_RECEIVED", "FULLY_RECEIVED", "CLOSED", "CANCELLED",
+  "PARTIALLY_REVERSED", "REVERSED"]);
+const COUNTS = new Set(["lineCount", "rowCount", "outstandingBaseQuantity", "receivedBaseQuantity", "overReceivedBaseQuantity", "minimumLifeDays", "remainingLifeDays"]);
+const IDS = new Set(["version", "supplierId", "skuId", "purchaseOrderLineId", "goodsReceiptDetailId", "lineNumber"]);
+const SNAPSHOT_FIELDS = new Set(["status", "version", "lineCount", "rowCount", "totalAmount", "currencyCode", "requirePoApproval",
+  "receivedBaseQuantity", "reversedBaseQuantity", "supplierId"]);
+const EVIDENCE_FIELDS = {
+  "purchase_order.updated": ["change", "purchaseOrderLineId", "lineNumber", "skuId"],
+  "goods_receipt.over_received": ["purchaseOrderLineId", "outstandingBaseQuantity", "receivedBaseQuantity", "overReceivedBaseQuantity"],
+  "goods_receipt.supplier_exception": ["supplierId", "supplierStatus"],
+  "goods_receipt.sku_exception": ["purchaseOrderLineId", "skuId"],
+  "goods_receipt.expiry_overridden": ["goodsReceiptDetailId", "minimumLifeDays", "remainingLifeDays"]
+};
+const UNKNOWN = new Set(["TRANSACTION_OUTCOME_UNKNOWN", "DATABASE_TRANSACTION_INDETERMINATE", "DATABASE_OPERATION_ABORTED"]);
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/u;
 const AMOUNT = /^(0|[1-9][0-9]{0,20})(\.[0-9]{1,4})?$/u; // DECIMAL(25,4)
 const CURRENCY_CODE = /^[A-Z]{3}$/u;
@@ -47,7 +68,66 @@ function detailFor(fields, detail) {
     else if (key === "rowCount") { if (!Number.isSafeInteger(value) || value < 0) throw new TypeError("Invalid Purchasing export row count"); }
     else positive(value);
   }
-  return JSON.stringify(Object.fromEntries(fields.map(field => [field, detail[field]])));
+  return Object.fromEntries(fields.map(field => [field, detail[field]]));
+}
+
+function summaryValue(key, value) {
+  if (key === "status") return STATUSES.has(value);
+  if (key === "change") return ["ADDED", "UPDATED", "REMOVED"].includes(value);
+  if (key === "supplierStatus") return ["active", "suspended", "archived", "blocked"].includes(value);
+  if (key === "requirePoApproval") return typeof value === "boolean";
+  if (key === "totalAmount") return typeof value === "string" && AMOUNT.test(value);
+  if (key === "currencyCode") return typeof value === "string" && CURRENCY_CODE.test(value);
+  if (["receivedBaseQuantity", "reversedBaseQuantity"].includes(key) && typeof value === "string") return /^(0|[1-9][0-9]*)$/u.test(value);
+  if (IDS.has(key)) return Number.isSafeInteger(value) && value > 0;
+  return COUNTS.has(key) && Number.isSafeInteger(value) && value >= 0;
+}
+
+function snapshot(value) {
+  if (value === null) return null;
+  if (!value || Object.keys(value).length === 0 || Object.entries(value).some(([key, entry]) => !SNAPSHOT_FIELDS.has(key) || !summaryValue(key, entry))) {
+    throw new TypeError("Invalid Purchasing audit snapshot");
+  }
+  return value;
+}
+
+function evidenceSummary(action, evidence) {
+  const keys = EVIDENCE_FIELDS[action];
+  if (!keys || !Array.isArray(evidence) || evidence.length > 200) throw new TypeError("Invalid Purchasing audit evidence");
+  const facts = evidence.map(item => {
+    if (!item || Object.keys(item).length !== keys.length || keys.some(key => !summaryValue(key, item[key]))) throw new TypeError("Invalid Purchasing audit evidence");
+    return Object.fromEntries(keys.map(key => [key, item[key]]));
+  });
+  return { count: facts.length, sample: facts.slice(0, 8), digest: createHash("sha256").update(JSON.stringify(facts)).digest("hex") };
+}
+
+/** Only a positively acknowledged rollback may create a FAILED audit entry. */
+export function purchasingAuditOutcome(error, executor) {
+  const state = getTransactionOutcome(executor)?.state;
+  if (state === "INDETERMINATE" || UNKNOWN.has(error?.code) || UNKNOWN.has(error?.cause?.code)) return null;
+  if (error instanceof ApplicationError && error.statusCode >= 400 && error.statusCode < 500) return "REJECTED";
+  return state === "ROLLED_BACK" ? "FAILED" : null;
+}
+
+export async function recordPurchasingFailure({ database, audit, logger, time }, { error, executor, action, targetId, claims, context }) {
+  const outcome = purchasingAuditOutcome(error, executor);
+  if (!outcome) return;
+  const code = error instanceof ApplicationError && ERROR_CODE.test(error.code ?? "") ? error.code : "INTERNAL_SERVER_ERROR";
+  const entry = { actorId: Number(claims?.sub), action, targetId: Number.isSafeInteger(targetId) && targetId > 0 ? targetId : null,
+    code, nowMs: time.nowMs(), requestId: context.requestId, correlationId: context.correlationId, ip: context.ip };
+  try {
+    await database.withTransaction(tx => outcome === "REJECTED" ? audit.recordRejected(tx, entry) : audit.recordFailed(tx, entry));
+  } catch (auditError) {
+    try {
+      await logger.error(outcome === "REJECTED" ? "purchasing.audit.rejected_not_persisted" : "purchasing.audit.failed_not_persisted",
+        "Purchasing command outcome could not be audited", {
+          action, code, auditErrorCode: auditError?.code ?? auditError?.name ?? null,
+          requestId: context.requestId ?? null, correlationId: context.correlationId ?? null
+        });
+    } catch {
+      // Logging cannot replace the original command error.
+    }
+  }
 }
 
 /**
@@ -57,9 +137,13 @@ function detailFor(fields, detail) {
 export class PurchasingAuditService {
   constructor({ auditDetailMaxBytes }) { this.auditDetailMaxBytes = positive(auditDetailMaxBytes); }
 
-  async record(connection, { actor, action, targetId, targetLabel, detail, nowMs, reason = "", requestId = "", correlationId = "", ip = "" }) {
+  async record(connection, { actor, action, targetId, targetLabel, detail, before, after, evidence, nowMs,
+    reason = "", requestId = "", correlationId = "", ip = "" }) {
     if (!Object.hasOwn(ACTIONS, action)) throw new TypeError("Unsupported Purchasing audit action");
-    const { target, fields } = ACTIONS[action], json = detailFor(fields, detail);
+    const { target, fields } = ACTIONS[action], projection = detailFor(fields, detail);
+    if (before !== undefined || after !== undefined) Object.assign(projection, { before: snapshot(before), after: snapshot(after), source: SOURCES[target] });
+    if (evidence !== undefined) projection.evidence = evidenceSummary(action, evidence);
+    const json = JSON.stringify(projection);
     const id = target === "EXPORT" ? null : positive(targetId);
     if (Buffer.byteLength(json, "utf8") > this.auditDetailMaxBytes) throw new TypeError("Purchasing audit detail too large");
     if (!Number.isSafeInteger(nowMs) || nowMs < 0) throw new TypeError("Invalid Purchasing audit timestamp");
@@ -75,15 +159,23 @@ export class PurchasingAuditService {
    * 拒絕結果用 caller 開嘅獨立短 transaction 寫（§4.15），因為業務 transaction 已經 rollback。Actor label 喺 DB 讀，
    * 因為 PERMISSION_STALE 嗰陣未必攞到 fresh actor；user 唔存在就寫唔到，caller 要記 security log，唔可以當已持久化。
    */
-  async recordRejected(connection, { actorId, action, targetId = null, code, nowMs, requestId = "", correlationId = "", ip = "" }) {
-    if (!REJECTABLE.has(action) || typeof code !== "string" || !ERROR_CODE.test(code)) throw new TypeError("Unsupported Purchasing rejected audit");
+  recordRejected(connection, entry) { return this.#recordFailure(connection, entry, "REJECTED"); }
+
+  recordFailed(connection, entry) { return this.#recordFailure(connection, entry, "FAILED"); }
+
+  async #recordFailure(connection, { actorId, action, targetId = null, code, nowMs, requestId = "", correlationId = "", ip = "" }, outcome) {
+    if (!Object.hasOwn(ACTIONS, action)) throw new TypeError("Unsupported Purchasing failure audit");
+    const safeCode = typeof code === "string" && ERROR_CODE.test(code) ? code : "INTERNAL_SERVER_ERROR";
+    const event = safeCode === "PURCHASING_EVENT_CONFLICT" ? "purchasing.operation_conflict" : action;
     if (!Number.isSafeInteger(nowMs) || nowMs < 0) throw new TypeError("Invalid Purchasing audit timestamp");
-    const target = targetId === null ? null : positive(targetId), targetType = ACTIONS[action]?.target ?? "PO";
+    const target = targetId === null ? null : positive(targetId), targetType = ACTIONS[action].target;
     const [row] = await connection.execute(`INSERT INTO purchasing_audit_logs
       (occurred_at, actor_user_id, actor_label, action, outcome, target_type, target_id, purchase_order_id, goods_receipt_id, detail, request_id, correlation_id, ip)
-      SELECT ?, id, username, ?, 'REJECTED', ?, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id = ?`,
-    [nowMs, action, targetType, target, targetType === "PO" ? target : null, targetType === "GR" ? target : null, JSON.stringify({ code }), bounded(requestId, 64, { ascii: true, empty: true }),
-      bounded(correlationId, 64, { ascii: true, empty: true }), bounded(ip, 45, { ascii: true, empty: true }), positive(actorId)]);
-    if (Number(row.affectedRows) !== 1) throw new TypeError("Purchasing rejected audit actor not found");
+      SELECT ?, id, username, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id = ?`,
+    [nowMs, event, outcome, targetType, target, targetType === "PO" ? target : null, targetType === "GR" ? target : null,
+      JSON.stringify(outcome === "FAILED" ? { code: safeCode } : { code: safeCode, source: SOURCES[targetType] }),
+      bounded(requestId, 64, { ascii: true, empty: true }), bounded(correlationId, 64, { ascii: true, empty: true }),
+      bounded(ip, 45, { ascii: true, empty: true }), positive(actorId)]);
+    if (Number(row.affectedRows) !== 1) throw new TypeError("Purchasing audit actor not found");
   }
 }
