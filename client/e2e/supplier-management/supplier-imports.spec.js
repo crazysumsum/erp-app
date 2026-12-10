@@ -252,6 +252,7 @@ test("@technical typing a row number shows that row even when an earlier keystro
   await installApi(page, { slowRowNumber: "1", job: baseJob({ status: "ready", totalCount: 12, validCount: 12, version: 3 }), rows });
   await page.goto("/suppliers/imports?job=7");
   const rowNumberInput = page.locator(".q-dialog").getByLabel("行號");
+  await expect(rowNumberInput).toBeVisible();
   const late = page.waitForResponse((response) => new URL(response.url()).searchParams.get("rowNumber") === "1");
   // 等 rowNumber=1 個請求真係出咗去（輸入框 debounce 300 ms）先打「2」。以前用 350 ms 嘅按鍵延遲，只差 50 ms：
   // CI 慢少少，兩下按鍵就會被 debounce 併埋，rowNumber=1 從來冇發出，個 waitForResponse 就等到 timeout。

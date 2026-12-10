@@ -151,7 +151,19 @@ jobs:
         run: npm ci
 
       - name: Run browser tests (network-mocked suites)
+        id: mocked_browser
         run: npm run e2e:mocked
+
+      - name: Retain failed mocked-browser artifacts
+        if: failure() && steps.mocked_browser.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mocked-browser-failure-${{ github.run_attempt }}
+          path: |
+            /tmp/business-master-playwright/playwright-artifacts
+            /tmp/supplier-management-playwright/playwright-artifacts
+          if-no-files-found: warn
+          retention-days: 1
 
   server-tests:
     needs: admission
@@ -392,14 +404,14 @@ jobs:
           DB_SOCKET_PATH: /tmp/erp-ci-mysql-socket/mysqld.sock
           JWT_SECRET: related-browser-ci-only-synthetic-secret-32-characters
           FULFILLMENT_LIFECYCLE_ENABLED: "true"
-          RETURNS_TEST_API_PORT: "53101"
-          RETURNS_TEST_CLIENT_PORT: "53102"
-          REFUNDS_TEST_API_PORT: "53103"
-          REFUNDS_TEST_CLIENT_PORT: "53104"
-          AR_TEST_API_PORT: "53105"
-          AR_TEST_CLIENT_PORT: "53106"
-          AP_TEST_API_PORT: "53107"
-          AP_TEST_CLIENT_PORT: "53108"
+          RETURNS_TEST_API_PORT: "23011"
+          RETURNS_TEST_CLIENT_PORT: "23012"
+          REFUNDS_TEST_API_PORT: "23013"
+          REFUNDS_TEST_CLIENT_PORT: "23014"
+          AR_TEST_API_PORT: "23015"
+          AR_TEST_CLIENT_PORT: "23016"
+          AP_TEST_API_PORT: "23017"
+          AP_TEST_CLIENT_PORT: "23018"
         run: node .github/scripts/related-browser.mjs run
       - name: Retain selected browser JUnit reports
         if: always()
