@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { createConnection } from "mysql2/promise";
 import test, { before, after } from "node:test";
@@ -14,7 +15,7 @@ const enabled = process.env.DB_INTEGRATION_TESTS === "1" && process.env.INVENTOR
 const integrationTest = enabled ? test : test.skip;
 let app, db, origin, manager, viewer, managerToken, viewerToken, skuId, sourceWarehouseId, destinationWarehouseId, sourceBinId, destinationBinId;
 let requestIntervalMs, nextRequestAt = 0;
-let itemOnlyToken, lookupUomId;
+let itemOnly, itemOnlyToken, lookupUomId, systemLogDirectory;
 let adjuster, adjustToken, deviceKey, deviceId, password, adminActor;
 async function token(actor) {
   const version = await app.services.require("tokenRevocation").currentVersion(String(actor.id));
@@ -26,10 +27,17 @@ before(async () => {
   assert.match(process.env.DB_NAME ?? "", /^erp_inventory_p3_[a-z0-9_]+$/u);
   assert.match(process.env.DB_SOCKET_PATH ?? "", /^\/private\/tmp\/erp-inventory-p3-mysql-2670\.[a-zA-Z0-9]+\/mysql\.sock$/u);
   const config = defaultConfigurationSource();
+  const logDirectory = join(dirname(process.env.DB_SOCKET_PATH), "logs");
+  systemLogDirectory = join(logDirectory, "system");
+  const loggers = config.logging.loggers;
   // Keep the real limiter enabled; schedule requests within its configured steady rate.
   requestIntervalMs = Math.ceil(config.requestLimiter.ipWindowMs / config.requestLimiter.maxRequestsPerIpPerWindow) + 1;
   app = await createApplication({ configurationSource: { ...config,
     application: { ...config.application, host: "127.0.0.1", port: 0 },
+    logging: { ...config.logging, loggers: { ...loggers,
+      request: { ...loggers.request, directory: join(logDirectory, "requests") },
+      system: { ...loggers.system, directory: systemLogDirectory }
+    } },
     jwt: { ...config.jwt, secret: randomBytes(32).toString("hex") } },
   handlerRegistryOptions: { moduleUrls: ["transferHandlers.js", "skuLookupHandlers.js", "postingHandlers.js", "inquiryHandlers.js"].map(name => new URL(`../../src/handlers/inventory/${name}`, import.meta.url).href) } });
   db = app.services.require("mysqldatabase");
@@ -50,7 +58,8 @@ before(async () => {
   }
   manager = await actor(["inventory.view", "inventory.operation"]); viewer = await actor(["inventory.view"]);
   managerToken = await token(manager); viewerToken = await token(viewer);
-  itemOnlyToken = await token(await actor(["item.view"]));
+  itemOnly = await actor(["item.view"]);
+  itemOnlyToken = await token(itemOnly);
   adjuster = await actor(["inventory.view", "inventory.adjust"]);
   adminActor = await actor(["user.mgmt", ...adjuster.permissions]);
   password = randomBytes(32).toString("hex");
@@ -390,7 +399,31 @@ async function rejectedMove(body, status, code, actorToken = managerToken, key =
   assert.equal(response.status, status, JSON.stringify(response.body));
   if (code) assert.equal(response.body.error.code, code);
   assert.doesNotMatch(JSON.stringify(response.body), /SELECT |INSERT |inventory_stock|stack|synthetic-disabled-login/iu);
-  assert.equal(await snapshot(), before);
+  if (status !== 409) {
+    assert.equal(await snapshot(), before);
+    return response;
+  }
+  const requestId = response.body.meta?.requestId;
+  assert.match(requestId ?? "", /^[a-f0-9-]{36}$/u);
+  const previous = JSON.parse(before);
+  const current = JSON.parse(await snapshot());
+  const added = current.inventory_audit_logs.slice(previous.inventory_audit_logs.length);
+  assert.equal(added.length, 1);
+  const [audit] = added;
+  assert.deepEqual({
+    actor: Number(audit.actor_user_id), label: audit.actor_label, action: audit.action,
+    targetType: audit.target_type, targetId: audit.target_id, target: audit.target_label,
+    outcome: audit.outcome, reason: audit.reason_category, reasonText: audit.reason_text,
+    requestId: audit.request_id, correlationId: audit.correlation_id, operationId: audit.operation_request_id,
+    before: audit.before_summary, after: audit.after_summary
+  }, {
+    actor: Number(manager.id), label: `user:${manager.id}`, action: "bin_move.post",
+    targetType: "movement_group", targetId: null, target: "/api/v1/inventory/bin-moves",
+    outcome: "REJECTED", reason: code, reasonText: "", requestId, correlationId: requestId,
+    operationId: null, before: null, after: null
+  });
+  current.inventory_audit_logs = current.inventory_audit_logs.slice(0, previous.inventory_audit_logs.length);
+  assert.deepEqual(current, previous);
 }
 
 integrationTest("DEV-030-API-01 whole Bin Move posts paired legs and immutable HTTP/domain replay", async () => {
@@ -460,9 +493,34 @@ integrationTest("DEV-030-API-04 both permissions, fresh domain reauthorization a
   const body = await moveBody(), key = randomUUID();
   const posted = await binMove(body, managerToken, key); assert.equal(posted.status, 200, JSON.stringify(posted.body));
   await rejectedMove(body, 401, undefined, null);
-  await rejectedMove(body, 403, undefined, viewerToken);
-  await rejectedMove(body, 403, undefined, itemOnlyToken);
-  await rejectedMove(body, 403, undefined, await token({ ...manager, permissions: ["inventory.operation"] }));
+  const expectedDenials = new Map();
+  for (const [actorId, actorToken] of [
+    [viewer.id, viewerToken],
+    [itemOnly.id, itemOnlyToken],
+    [manager.id, await token({ ...manager, permissions: ["inventory.operation"] })]
+  ]) {
+    const idempotencyKey = randomUUID();
+    const denied = await rejectedMove(body, 403, "Forbidden", actorToken, idempotencyKey);
+    const requestId = denied.body.meta?.requestId;
+    assert.match(requestId ?? "", /^[a-f0-9-]{36}$/u);
+    assert.equal(expectedDenials.has(requestId), false);
+    expectedDenials.set(requestId, { actorId, actorToken, idempotencyKey });
+  }
+  await app.services.require("logging").logger.flush();
+  const logFiles = (await readdir(systemLogDirectory)).filter(name => /^system-.*\.log$/u.test(name));
+  const logs = (await Promise.all(logFiles.map(name => readFile(join(systemLogDirectory, name), "utf8"))))
+    .flatMap(contents => contents.split("\n").filter(Boolean).map(line => JSON.parse(line)));
+  for (const [requestId, { actorId, actorToken, idempotencyKey }] of expectedDenials) {
+    const matches = logs.filter(entry => entry.event === "http.request_failed" && entry.context.requestId === requestId);
+    assert.equal(matches.length, 1, "one system error log for each preflight denial");
+    const { context } = matches[0];
+    assert.deepEqual([context.actorUserId, context.method, context.url, context.error.code, context.error.statusCode],
+      [Number(actorId), "POST", "/api/v1/inventory/bin-moves", "AUTHORIZATION_DENIED", 403]);
+    const raw = JSON.stringify(matches[0]);
+    for (const value of [actorToken, idempotencyKey, body.source.eventId, body.reason]) {
+      assert.equal(raw.includes(value), false, "preflight denial log must omit credentials and request payload");
+    }
+  }
   await db.execute("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=? AND p.name='inventory.operation'", [manager.roleId]);
   try { await rejectedMove(body, 403, "PERMISSION_STALE"); }
   finally { await db.execute("INSERT INTO role_permissions (role_id,permission_id) SELECT ?,id FROM permissions WHERE name='inventory.operation'", [manager.roleId]); }

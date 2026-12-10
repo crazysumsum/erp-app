@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "PM agentmsg 85381f28 approved this exact receipt scope under Sam's 2026-11-26 delegation and 5ad7f453 assigned the queue head. CI administrator finding 7381dc5a identifies the existing protected test input. Independent review and trusted registration apply. Inventory STOCK-002/004 source b4b764be. PM 668f4402 approves the existing functional cases (A and B); PM 39ea666e, 69e9dbe2 and 335195f0 assign the combined candidate and in-place binding. The existing DEV-029-API-02 opt-in MySQL HTTP case adds up to 20 sequential read-only checks around the existing dispatch and receive journey. No new write, data, registration, routine trigger or capacity execution is approved.",
+  "decision": "PM agentmsg 85381f28 approved this exact receipt scope under Sam's 2026-11-26 delegation and 5ad7f453 assigned the queue head. CI administrator finding 7381dc5a identifies the existing protected test input. Independent review and trusted registration apply. Inventory STOCK-002/004 source b4b764be. PM 668f4402 approves the existing functional cases (A and B); PM 39ea666e, 69e9dbe2 and 335195f0 assign the combined candidate and in-place binding. The existing DEV-029-API-02 opt-in MySQL HTTP case adds up to 20 sequential read-only checks around the existing dispatch and receive journey. No new write, data, registration, routine trigger or capacity execution is approved. PM 6fa10292 and ba37eefc direct FR-AUDIT-007 on the reviewed STOCK and framework baseline. Author exact cdc18029 retains the existing DEV-029 and DEV-030 suite and routes domain audit through the existing failure hook. Rebind only the already approved opt-in test blob.",
   "purpose": "Bind the 31 existing Warehouse Operations integration cases after aligning the synthetic cost and existing permission prerequisites with current Inventory.",
   "data": "Keep the original synthetic warehouse data sizes. Supply unitCostHkd 1.0000 on the existing adjustment request and give the controlled administrator the existing inventory.view and inventory.adjust permissions.",
   "concurrency": "Original case concurrency and functional runner settings remain unchanged.",
   "repetitions": "All 31 existing case names and repetitions are retained.",
-  "thresholds": "All existing transaction, rollback, authentication, permission, assertion, timeout and coverage thresholds remain unchanged.",
+  "thresholds": "All existing transaction, rollback, authentication, permission, assertion, timeout and coverage thresholds remain unchanged. The existing DEV-030-API-04 case additionally verifies three preflight 403 responses against their system audit requestId and trusted actorUserId, retaining transaction, audit and redaction assertions.",
   "trigger": "Existing opt-in only. Requires DB_INTEGRATION_TESTS=1 and INVENTORY_WAREHOUSE_OPERATIONS_API_TESTS=1. The routine CI job does not enable this suite.",
   "cost": "No additional routine CI workload. Dedicated functional validation uses the existing synthetic scale.",
   "files": [
     {
       "path": "server/test/integration/inventoryWarehouseOperationsApi.integration.test.js",
       "mode": "100644",
-      "blob": "54411f7884479e00f38ec2016be8bbbe4726db39",
+      "blob": "b8aea59c44a62be62dc81185951bfc6076a50705",
       "kind": "functional",
       "cases": [
         "DEV-029-API-01 Draft full replacement, filters and cancellation leave stock untouched",

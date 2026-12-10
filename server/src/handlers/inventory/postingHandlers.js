@@ -3,7 +3,7 @@ import { deepFreeze, plainObject } from "../../framework/api/normalizeApiDefault
 import { permissionStaleError } from "../../modules/authorization/adminGuard.js";
 import { normalizeAdjustmentCommand } from "../../modules/inventory/inventoryAdjustmentPosting.js";
 import { normalizeReversalCommand } from "../../modules/inventory/inventoryReversalPosting.js";
-import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
+import { INVENTORY_ERROR_DEFINITIONS, inventoryError } from "../../modules/inventory/inventoryErrors.js";
 import { checkInventoryHighRiskContext, consumeInventoryHighRiskContext, issueInventoryHighRiskContext } from "../../modules/inventory/inventoryHighRiskContext.js";
 import { inventoryEventAdmissionOptions } from "../../modules/inventory/InventoryOperationService.js";
 import { readInventoryCostInstallation } from "../../modules/inventory/inventoryCostLedger.js";
@@ -222,6 +222,19 @@ export class PostInventoryBinMoveHandler extends BaseRequestHandler {
       source, correlationId: req.requestId ?? "", payload
     });
     return this.response(await withInventoryStocktakeLockDisclosure(command, req, this.inventory.database));
+  }
+
+  async auditFailure(req, error) {
+    if (error?.statusCode !== 409 || error.code === "IDEMPOTENCY_CONFLICT" ||
+        INVENTORY_ERROR_DEFINITIONS[error.code]?.statusCode !== 409) return;
+    const actorUserId = Number(req.auth?.claims?.sub);
+    if (!Number.isSafeInteger(actorUserId) || actorUserId <= 0) return;
+    const requestId = req.requestId ?? "";
+    await this.inventory.audit.recordRejected({
+      actorUserId, actorLabel: `user:${actorUserId}`, action: "bin_move.post",
+      targetType: "movement_group", targetLabel: PostInventoryBinMoveHandler.api.path,
+      requestId, correlationId: requestId, reasonCategory: error.code, errorCode: error.code
+    });
   }
 }
 
