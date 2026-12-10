@@ -152,6 +152,11 @@ export class SalesOrderConfirmationService {
       const [[locked]] = await tx.query("SELECT status,version,confirmation_event_id,line_count FROM sales_orders WHERE id=? FOR UPDATE", [Number(operation.target_id)]);
       if (!locked || locked.status !== "CONFIRMING" || locked.confirmation_event_id !== eventId || Number(locked.version) !== payload.version + 1) throw salesError("SALES_EVENT_CONFLICT");
       const order = await readSalesOrderDetail(tx, Number(operation.target_id)), nowMs = this.time.nowMs();
+      if (recovery) await this.audit.record(tx, {
+        actor: { id: null, username: "sales.confirmationRecovery" }, action: "sales_order.confirmation_recovered",
+        targetId: order.id, targetNumber: order.number, eventId, nowMs,
+        details: { fromStatus: "CONFIRMING", toStatus: "CONFIRMING", version: order.version }
+      });
       await tx.query("SAVEPOINT sales_confirmation_business");
       try {
         const result = await this.confirmDraftInTransaction(tx, { order,actor,eventId,nowMs });

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "decision": "PM agentmsg a6519964, b1658fb6 and 3c85dba4, under Sam's 2026-12-07 delegation for routine functional CI. Approves the existing TC-021 outcome assertions and four existing integration assertions for recovered audit behavior. TL F-1 preserves the legacy parameter positions. PM eeace78c assigns the existing salesConfirmation integration pin and TC-021 assertion to its current D-01 receipt. These other four pins retain their previously reviewed classifications and case lists.",
+  "purpose": "Check correct terminal audit outcomes and durable audit for leased Sales confirmation recovery.",
+  "data": "Same two in-memory INSERT calls and existing Sales confirmation and recovery integration fixtures. No new cases, fixture rows or seed workloads.",
+  "concurrency": "Existing workers, shards and concurrency remain.",
+  "repetitions": "One normal functional CI; no added job, retry or trigger.",
+  "thresholds": "Preserve existing assertions. Confirmed is SUCCESS and confirm_failed is FAILED. Actual settled recovery records one recovered SUCCESS under the original event before the terminal audit; deferred and ordinary confirmation emit none. Existing coverage floors remain.",
+  "trigger": "Existing routine functional PR CI after non-author review and trusted registration.",
+  "cost": "Estimated under one second of incremental read assertions with no additional runner or job.",
+  "files": [
+    {
+      "path": "server/test/sales/phase2/salesConfirmationPrimitives.test.js",
+      "mode": "100644",
+      "blob": "e16d6134454b3cedc4696290de06a2183ab4082d",
+      "kind": "functional",
+      "cases": [
+        "TC-021 confirmation transitions retain safe mandatory audit summaries"
+      ]
+    },
+    {
+      "path": "server/test/integration/salesRecovery.integration.test.js",
+      "mode": "100644",
+      "blob": "8491f2895b55b2de1d610280a76c4d0c091b11cd",
+      "kind": "functional",
+      "cases": [
+        "TC-026 live lease is excluded and expired original-human lease is completed exactly once",
+        "TC-026 newly inactive Customer is durably rejected as Draft/FAILED with no Inventory and no technical retry lease",
+        "TC-026 real Inventory technical rollback persists a doubled cooldown, keeps same UUID and cannot create a second effect"
+      ]
+    },
+    {
+      "path": "server/src/modules/sales/SalesAuditService.js",
+      "mode": "100644",
+      "blob": "52b1770debea43c35404e6f316b8b7b210c3efbb",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/sales/SalesOrderConfirmationService.js",
+      "mode": "100644",
+      "blob": "c48be1d14d3eee93b833ebc565189eed2c3a5a15",
+      "kind": "support"
+    }
+  ]
+}
