@@ -54,7 +54,7 @@ const drawerOpen = ref(false);
     <q-page-container>
       <q-page class="app-page-bg">
         <ErrorBoundary>
-          <router-view />
+          <router-view v-if="session.isAuthenticated" />
         </ErrorBoundary>
       </q-page>
     </q-page-container>
