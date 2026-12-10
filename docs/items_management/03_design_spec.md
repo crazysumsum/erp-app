@@ -728,7 +728,7 @@ Item 編輯 SKU 必須原地更新保留的 UOM association，保留 mapping `id
 
 | Method／Path | Handler | Auth／Permission | 輸入與行為 |
 | --- | --- | --- | --- |
-| `GET /api/v1/skus` | `listSkusHandler.js` | jwt／item.view | SKU 平鋪分頁；q 搜 Code、barcode、Item／SKU name；完整篩選及排序。 |
+| `GET /api/v1/skus` | `listSkusHandler.js` | jwt／item.view | SKU 平鋪分頁；q 搜 Code、barcode、Item／SKU name；完整篩選及排序。`variantSummary` 依 SKU 詳情順序列出屬性與選項標籤，無規格時為 `null`。 |
 | `GET /api/v1/skus/:id` | `getSkuHandler.js` | jwt／item.view | 回完整 SKU、Item 摘要、UOM、barcodes、variant values、media、價格口徑、version。 |
 | `POST /api/v1/skus/create` | `createSkuHandler.js` | jwt／item.mgmt | body 帶 itemId 及完整 SKU；預設 Draft；idempotency enabled。 |
 | `POST /api/v1/skus/:id/update` | `updateSkuHandler.js` | jwt／item.mgmt | 原子更新 mutable fields、UOM／barcode／attributes 全集合；帶 version；Base UOM／tracking policy 關鍵變更時 reason 必填。 |
@@ -955,7 +955,7 @@ Create／detail 頁沒有 menu metadata，但有 page metadata 供 router guard 
 ### 7.3 `ItemsPage.vue`
 
 - 預設 SKU 平鋪視圖，因 SKU 是實際查找單位；使用者可切 Item 彙總。
-- 搜尋框 debounce 300ms；Code／barcode exact match 排最前。
+- 搜尋框 debounce 300ms。Item／SKU 清單與 SKU CSV 查詢支持主／次條碼的完整、前綴及中段查找。SKU 清單的 Code／barcode 精確配對優先。
 - Filters：status、category、brand、tracking、purchasable、sellable、含 Archived。
 - Page、sort、view、q 及 filters 同步到 URL query；重新整理及分享 URL 可還原查詢狀態。本期不另建跨裝置 saved-filter table。
 - 列表顯示 SKU Code、主要條碼、Item／SKU name、variant summary、Base UOM、RRP、分類、品牌及狀態。

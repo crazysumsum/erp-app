@@ -61,6 +61,9 @@ const SKU_ROWS = [
     skuName: "Vitamin C 1000mg 90s",
     itemId: 1,
     itemName: "Vitamin C 1000mg",
+    categoryName: "Vitamins",
+    brandName: "Brand A",
+    variantSummary: "容量：90 粒",
     primaryBarcode: "4710088412345",
     baseUomCode: "EA",
     suggestedRetailPrice: { amount: "199.00", currency: "HKD", taxBasis: "exclusive" },
@@ -107,12 +110,26 @@ describe("pages/items/ItemsPage.vue", () => {
   });
 
   it("預設顯示 SKU 平鋪視圖，開機以分頁 fetch 載入", async () => {
-    const { wrapper } = await mountItemsPage();
+    const { wrapper, router } = await mountItemsPage();
 
     expect(itemService.listSkus).toHaveBeenCalled();
     expect(itemService.listItems).not.toHaveBeenCalled();
-    expect(wrapper.text()).toContain("VITC-90");
-    expect(wrapper.text()).toContain("Vitamin C 1000mg 90s");
+    const row = wrapper.get("tbody tr");
+    for (const value of ["VITC-90", "Vitamin C 1000mg 90s", "容量：90 粒", "Vitamins", "Brand A"]) {
+      expect(row.text()).toContain(value);
+    }
+
+    for (const [label, sortBy] of [["SKU 名稱", "name"], ["分類", "category"], ["品牌", "brand"], ["狀態", "status"]]) {
+      const header = wrapper.findAll("thead th").find((cell) => cell.text().startsWith(label));
+      expect(header, label).toBeDefined();
+      const requestCount = itemService.listSkus.mock.calls.length;
+      await header.get("button").trigger("click");
+      await flushPromises();
+
+      expect(itemService.listSkus).toHaveBeenCalledTimes(requestCount + 1);
+      expect(itemService.listSkus).toHaveBeenLastCalledWith(expect.objectContaining({ sortBy, descending: false }));
+      expect(router.currentRoute.value.query.sortBy).toBe(sortBy);
+    }
   });
 
   it("撳「商品」切換做 Item 視圖，改用 listItems 載入", async () => {

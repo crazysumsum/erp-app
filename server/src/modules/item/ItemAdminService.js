@@ -80,6 +80,21 @@ function escapeLikeTerm(value) {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
+// shortcut: Mid-string matching scans each candidate SKU's barcodes; revisit for larger catalogues or >20 users.
+function skuBarcodeSearch(skuIdColumn, term) {
+  const normalized = normalizeBarcodeForLookup(term);
+  const exactTerms = [normalized, term];
+  return {
+    condition: `EXISTS (
+      SELECT 1 FROM item_sku_barcodes eb
+       WHERE eb.sku_id = ${skuIdColumn}
+         AND (eb.normalized_barcode IN (?, ?) OR eb.normalized_barcode LIKE ? OR eb.barcode LIKE ?)
+    )`,
+    params: [...exactTerms, `%${escapeLikeTerm(normalized)}%`, `%${escapeLikeTerm(term)}%`],
+    exactTerms
+  };
+}
+
 const ITEM_SORT_COLUMNS = Object.freeze({
   name: "i.name",
   category: "c.name",
@@ -2326,18 +2341,15 @@ export class ItemAdminService {
     const term = String(q ?? "").trim();
     if (term) {
       const escaped = escapeLikeTerm(term);
-      const normalizedBarcode = normalizeBarcodeForLookup(term);
+      const barcodeSearch = skuBarcodeSearch("es.id", term);
       conditions.push(
         `(i.name LIKE ? OR EXISTS (
            SELECT 1 FROM item_skus es
             WHERE es.item_id = i.id
-              AND (es.sku_code LIKE ? OR es.sku_name LIKE ? OR EXISTS (
-                SELECT 1 FROM item_sku_barcodes eb
-                 WHERE eb.sku_id = es.id AND eb.normalized_barcode = ?
-              ))
+              AND (es.sku_code LIKE ? OR es.sku_name LIKE ? OR ${barcodeSearch.condition})
          ))`
       );
-      params.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`, normalizedBarcode);
+      params.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`, ...barcodeSearch.params);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -2781,22 +2793,20 @@ export class ItemAdminService {
 
     if (term) {
       const escaped = escapeLikeTerm(term);
-      const normalizedBarcode = normalizeBarcodeForLookup(term);
+      const barcodeSearch = skuBarcodeSearch("s.id", term);
 
       conditions.push(
-        `(s.sku_code = ? OR EXISTS (
-           SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode = ?
-         ) OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
+        `(s.sku_code = ? OR ${barcodeSearch.condition} OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
       );
-      params.push(term, normalizedBarcode, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
+      params.push(term, ...barcodeSearch.params, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
 
       rankExpression = `CASE
         WHEN s.sku_code = ? THEN 0
-        WHEN EXISTS (SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode = ?) THEN 0
+        WHEN EXISTS (SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode IN (?, ?)) THEN 0
         WHEN s.sku_code LIKE ? THEN 1
         ELSE 2
       END`;
-      rankParams.push(term, normalizedBarcode, `${escaped}%`);
+      rankParams.push(term, ...barcodeSearch.exactTerms, `${escaped}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -2833,8 +2843,13 @@ export class ItemAdminService {
       [...params, ...rankParams, pageSize, offset]
     );
 
+    const variantParts = new Map(rows.map(({ id }) => [id, []]));
+    for (const variant of await this.#readSkuVariantRows([...variantParts.keys()])) {
+      variantParts.get(variant.sku_id).push(`${variant.attribute_name}：${variant.option_label}`);
+    }
+
     return {
-      items: rows.map((row) => this.#toSkuSummary(row)),
+      items: rows.map((row) => this.#toSkuSummary(row, variantParts.get(row.id).join("／") || null)),
       total: Number(totalRows[0].total),
       page,
       pageSize
@@ -2901,13 +2916,11 @@ export class ItemAdminService {
     const term = String(q ?? "").trim();
     if (term) {
       const escaped = escapeLikeTerm(term);
-      const normalizedBarcode = normalizeBarcodeForLookup(term);
+      const barcodeSearch = skuBarcodeSearch("s.id", term);
       conditions.push(
-        `(s.sku_code = ? OR EXISTS (
-           SELECT 1 FROM item_sku_barcodes eb WHERE eb.sku_id = s.id AND eb.normalized_barcode = ?
-         ) OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
+        `(s.sku_code = ? OR ${barcodeSearch.condition} OR s.sku_code LIKE ? OR s.sku_name LIKE ? OR i.name LIKE ?)`
       );
-      params.push(term, normalizedBarcode, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
+      params.push(term, ...barcodeSearch.params, `${escaped}%`, `%${escaped}%`, `%${escaped}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -3005,18 +3018,7 @@ export class ItemAdminService {
       [id]
     );
 
-    const [variantRows] = await this.database.query(
-      `SELECT av.attribute_id, ad.code AS attribute_code, ad.name AS attribute_name, ad.data_type,
-              av.option_id, ao.value AS option_value, ao.label AS option_label,
-              av.value_text, av.value_decimal, av.value_boolean, av.value_date
-         FROM item_sku_attribute_values av
-         JOIN item_attribute_definitions ad ON ad.id = av.attribute_id
-         JOIN item_attribute_options ao ON ao.id = av.option_id AND ao.attribute_id = av.attribute_id
-         LEFT JOIN item_category_attributes ca ON ca.category_id = ? AND ca.attribute_id = av.attribute_id
-        WHERE av.sku_id = ?
-        ORDER BY COALESCE(ca.sort_order, 2147483647), av.attribute_id`,
-      [row.item_category_id, id]
-    );
+    const variantRows = await this.#readSkuVariantRows([id]);
 
     // SKU 專屬 media；Item 層級共用 media（sku_id NULL）喺 getItem() 出現，
     // 唔喺呢度重複。
@@ -3083,7 +3085,27 @@ export class ItemAdminService {
     };
   }
 
-  #toSkuSummary(row) {
+  async #readSkuVariantRows(skuIds) {
+    if (skuIds.length === 0) return [];
+
+    const [rows] = await this.database.query(
+      `SELECT av.sku_id, av.attribute_id, ad.code AS attribute_code, ad.name AS attribute_name, ad.data_type,
+              av.option_id, ao.value AS option_value, ao.label AS option_label,
+              av.value_text, av.value_decimal, av.value_boolean, av.value_date
+         FROM item_sku_attribute_values av
+         JOIN item_skus s ON s.id = av.sku_id
+         JOIN items i ON i.id = s.item_id
+         JOIN item_attribute_definitions ad ON ad.id = av.attribute_id
+         JOIN item_attribute_options ao ON ao.id = av.option_id AND ao.attribute_id = av.attribute_id
+         LEFT JOIN item_category_attributes ca ON ca.category_id = i.category_id AND ca.attribute_id = av.attribute_id
+        WHERE av.sku_id IN (${skuIds.map(() => "?").join(", ")})
+        ORDER BY av.sku_id, COALESCE(ca.sort_order, 2147483647), av.attribute_id`,
+      skuIds
+    );
+    return rows;
+  }
+
+  #toSkuSummary(row, variantSummary) {
     return {
       id: Number(row.id),
       skuCode: row.sku_code,
@@ -3096,6 +3118,7 @@ export class ItemAdminService {
       brandName: row.brand_name ?? null,
       status: row.status,
       primaryBarcode: row.primary_barcode ?? null,
+      variantSummary,
       baseUomCode: row.base_uom_code ?? null,
       suggestedRetailPrice: priceResponse(row.suggested_price_amount),
       purchasable: Boolean(row.purchasable),

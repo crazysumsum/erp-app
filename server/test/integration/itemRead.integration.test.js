@@ -506,6 +506,12 @@ test("TC-013 GET /items/:id 與 /skus/:id：投影已保存的 Attribute／Varia
   const { url } = await application.start();
   const itemDetail = await get(`${url}/api/v1/items/${itemId}`, token);
   const skuDetail = await get(`${url}/api/v1/skus/${skuId}`, token);
+  const skuList = await get(`${url}/api/v1/skus?itemId=${itemId}&pageSize=1`, token);
+
+  assert.equal(skuList.status, 200, JSON.stringify(skuList.body));
+  assert.equal(skuList.body.data.total, 1);
+  assert.equal(skuList.body.data.items[0].id, skuId);
+  assert.equal(skuList.body.data.items[0].variantSummary, "尺寸：大／顏色：藍");
 
   assert.equal(itemDetail.status, 200, JSON.stringify(itemDetail.body));
   assert.deepEqual(itemDetail.body.data.attributeValues, [
@@ -605,9 +611,11 @@ test("GET /skus：exact barcode 命中都排第一", { skip }, async (t) => {
   });
 
   const marker = randomUUID().slice(0, 8);
-  const itemId = await fixture.seedItem({ name: `barcode-rank-${marker}` });
+  const itemId = await fixture.seedItem({ name: "barcode ranking test" });
 
-  const containsSkuId = await fixture.seedSku(itemId, { skuCode: `ZZZ-${marker}` });
+  const containsSkuId = await fixture.seedSku(itemId, { skuCode: `unrelated-contains-${randomUUID().slice(0, 6)}` });
+  const containsSkuUomId = await fixture.seedSkuUom(containsSkuId);
+  await fixture.seedBarcode(containsSkuId, containsSkuUomId, { barcode: `INT-${marker}-BOX` });
   const barcodeSkuId = await fixture.seedSku(itemId, { skuCode: `unrelated-${randomUUID().slice(0, 6)}` });
   const barcodeSkuUomId = await fixture.seedSkuUom(barcodeSkuId);
   await fixture.seedBarcode(barcodeSkuId, barcodeSkuUomId, { barcode: marker });
@@ -634,12 +642,19 @@ test("商品及 SKU 列表與 SKU 匯出可按非主要內部條碼或含空格 
   const skuCode = `BC-TEST-${randomUUID().slice(0, 8)}`;
   const skuId = await fixture.seedSku(itemId, { skuCode });
   const skuUomId = await fixture.seedSkuUom(skuId);
-  const internalBarcode = `INT-UAT-${randomUUID().slice(0, 8)}`;
+  const internalBarcode = `INT-UAT-${randomUUID().slice(0, 8)}_75%`;
   await fixture.seedBarcode(skuId, skuUomId, { barcode: internalBarcode, isPrimary: 0 });
   await fixture.seedBarcode(skuId, skuUomId, { barcode: "9501234567891", barcodeType: "ean13" });
 
   const { url } = await application.start();
-  for (const term of ["9501 2345 67891", internalBarcode]) {
+  const terms = [
+    "9501 2345 67891",
+    "1234 567",
+    internalBarcode,
+    internalBarcode.slice(0, -4),
+    internalBarcode.slice(8, -1)
+  ];
+  for (const term of terms) {
     const query = `q=${encodeURIComponent(term)}&categoryId=${fixture.categoryId}`;
     const items = await get(`${url}/api/v1/items?${query}`, token);
     assert.equal(items.status, 200, JSON.stringify(items.body));
@@ -659,6 +674,11 @@ test("商品及 SKU 列表與 SKU 匯出可按非主要內部條碼或含空格 
     const records = parse(content, { bom: true, columns: true });
     assert.deepEqual(records.map((row) => row.skuCode), [skuCode], `SKU 匯出應找到 ${term}`);
   }
+
+  const wildcardQuery = new URLSearchParams({ q: "INT%UAT", categoryId: String(fixture.categoryId) });
+  const unmatched = await get(`${url}/api/v1/skus?${wildcardQuery}`, token);
+  assert.equal(unmatched.status, 200, JSON.stringify(unmatched.body));
+  assert.equal(unmatched.body.data.total, 0, "輸入中的 % 必須照字面比對");
 });
 
 test("GET /skus：itemId／status／purchasable／sellable 篩選", { skip }, async (t) => {
@@ -683,6 +703,7 @@ test("GET /skus：itemId／status／purchasable／sellable 篩選", { skip }, as
   assert.equal(status, 200, JSON.stringify(body));
   assert.equal(body.data.total, 1);
   assert.equal(body.data.items[0].id, purchasableSkuId);
+  assert.equal(body.data.items[0].variantSummary, null);
 });
 
 test("GET /skus/:id：完整詳情，含 Item 摘要、UOM、條碼與價格口徑", { skip }, async (t) => {
