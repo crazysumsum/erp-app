@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, URL } from "node:url";
 
 const sharedFiles = new Set([
   ".github/workflows/ci.yml", ".github/scripts/related-browser.mjs", ".node-version", ".nvmrc",
@@ -86,10 +86,10 @@ const suites = {
     databaseRunner: ".github/scripts/bin-move-browser-db.sh",
     env: {
       INVENTORY_STOCKTAKE_UI_BROWSER_TESTS: "1",
-      INVENTORY_STOCKTAKE_CLIENT_ORIGIN: "http://127.0.0.1:53109",
-      INVENTORY_STOCKTAKE_API_ORIGIN: "http://127.0.0.1:53110",
-      CLIENT_URL: "http://127.0.0.1:53109",
-      VITE_API_BASE_URL: "http://127.0.0.1:53110",
+      INVENTORY_STOCKTAKE_CLIENT_ORIGIN: "http://127.0.0.1:23019",
+      INVENTORY_STOCKTAKE_API_ORIGIN: "http://127.0.0.1:23020",
+      CLIENT_URL: "http://127.0.0.1:23019",
+      VITE_API_BASE_URL: "http://127.0.0.1:23020",
     },
     cases: ["Bin Move UAT-057/058 posts two rows with matching dimensions and explains a real Stocktake lock"],
   },
@@ -192,6 +192,29 @@ function verifySelection(file, directory, suite) {
   assert.deepEqual(cases.sort(), [...suite.cases].sort(), "Browser listing differs from the approved cases");
 }
 
+function logBrowserSockets(id, env) {
+  if (process.env.GITHUB_ACTIONS !== "true" || id === "customer") return;
+  const prefix = id.toUpperCase();
+  const values = id === "bin-move"
+    ? [new URL(env.INVENTORY_STOCKTAKE_CLIENT_ORIGIN).port, new URL(env.INVENTORY_STOCKTAKE_API_ORIGIN).port]
+    : [env[prefix + "_TEST_CLIENT_PORT"], env[prefix + "_TEST_API_PORT"]];
+  const ports = values.map(Number);
+  if (!ports.every(port => Number.isInteger(port) && port > 0 && port <= 65535)) return;
+
+  try {
+    const range = readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8").trim();
+    console.log("Runner IPv4 ephemeral port range: " + range);
+    console.log("TCP sockets for the " + id + " browser ports " + ports.join(", "));
+    const filters = ports.flatMap(port => ["sport = :" + port, "dport = :" + port]);
+    execFileSync("ss", ["-H", "-tanp", "( " + filters.join(" or ") + " )"], {
+      stdio: "inherit",
+      timeout: 5000,
+    });
+  } catch {
+    console.warn("Socket diagnostics unavailable for " + id);
+  }
+}
+
 function run() {
   const selected = JSON.parse(process.env.RELATED_BROWSER_SUITES);
   assert.ok(Array.isArray(selected) && selected.length > 0 && new Set(selected).size === selected.length);
@@ -216,7 +239,13 @@ function run() {
       const command = ["npx", ...args];
       if (suite.databaseRunner) command.unshift("bash", suite.databaseRunner);
       const [program, ...programArgs] = command;
-      execFileSync(program, programArgs, { env, stdio: "inherit" });
+      logBrowserSockets(id, env);
+      try {
+        execFileSync(program, programArgs, { env, stdio: "inherit" });
+      } catch (error) {
+        logBrowserSockets(id, env);
+        throw error;
+      }
       execFileSync("python3", ["-c", verifyReport, path.join(output, suite.report), JSON.stringify(suite.cases)], { stdio: "inherit" });
     } finally {
       console.log(`Related browser ${id} elapsed seconds ${((performance.now() - started) / 1000).toFixed(1)}`);

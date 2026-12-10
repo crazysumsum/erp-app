@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "decision": "PM decision 2513628e on 2026-12-10, under Sam's 2026-11-26 delegation of CI decisions to PM, authorizes the single readiness wait for the existing REV-073 L-2 case in the CI stability PR. TL 7cf776a6 reproduced the timing failure and verified the readiness wait in a private browser. The exact integrated candidate requires independent review and registration.",
+  "purpose": "Wait for the row number field to be visible before typing so that the existing regression reliably observes the first request and still verifies that a late response cannot replace the latest row.",
+  "data": "Existing mocked import job with 12 synthetic rows, with the response for row 1 delayed. No data changes.",
+  "concurrency": "Existing Supplier network-mocked Playwright suite and runner settings.",
+  "repetitions": "Existing case registration and Playwright repetitions are retained. No additional case execution or retry.",
+  "thresholds": "Preserve the first request and late response waits, both row 12 assertions, and all existing test and coverage thresholds.",
+  "trigger": "Existing network-mocked browser job and triggers are retained.",
+  "cost": "One event-driven visibility assertion before typing. Incremental hosted time unmeasured. No change in runner count or case volume.",
+  "files": [
+    {
+      "path": "client/e2e/supplier-management/supplier-imports.spec.js",
+      "mode": "100644",
+      "kind": "functional",
+      "cases": [
+        "@technical typing a row number shows that row even when an earlier keystroke answers late (REV-073 L-2)"
+      ],
+      "blob": "42c3084307c7c37fe75becf47ad89c6caaf98616"
+    }
+  ]
+}
