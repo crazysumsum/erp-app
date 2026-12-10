@@ -88,7 +88,7 @@ const MAX_LOG_QUEUE_HEAP_SHARE = 0.25;
 export function validateApplicationConfiguration(
   source = defaultConfigurationSource(),
   {
-    environment = process.env.NODE_ENV || "development",
+    environment = process.env.NODE_ENV,
     heapLimitBytes = getHeapStatistics().heap_size_limit
   } = {}
 ) {
@@ -120,7 +120,7 @@ export function validateApplicationConfiguration(
   validateSection("inventory", () => normalizeInventoryConfig(source?.inventory));
   validateSection("item", () => normalizeItemConfig(source?.item));
   validateSection("jwt", () => normalizeJwtConfig(source?.jwt));
-  validateSection("logging", () => normalizeLoggingConfig(source?.logging));
+  validateSection("logging", () => normalizeLoggingConfig(source?.logging, { environment }));
   validateSection("purchasing", () => normalizePurchasingConfig(source?.purchasing));
   validateSection("request", () =>
     normalizeRequestConfig(source?.request, { environment })

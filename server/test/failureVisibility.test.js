@@ -205,6 +205,7 @@ test("a cleanup failure during startup rollback still surfaces", async (t) => {
 
   assert.ok(reported, "rollback 清理失敗必須輸出到 stderr");
   assert.equal(reported.context.service, "broken");
-  assert.equal(reported.context.startupError, "could not connect");
-  assert.equal(reported.context.error.message, "could not clean up either");
+  assert.equal(reported.context.startupError.name, "Error");
+  assert.equal(reported.context.error.name, "Error");
+  assert.doesNotMatch(JSON.stringify(reported), /could not connect|could not clean up either|stack/);
 });

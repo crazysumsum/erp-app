@@ -26,13 +26,14 @@ function startWithInvalidConfig(timeZone, environment, execArgv = []) {
 }
 
 test("production and unspecified environments reject unsafe process time zones before application setup", () => {
-  for (const [zone, mode, offset] of [
-    ["Asia/Hong_Kong", "production", -480], ["Etc/GMT", "production", 0],
-    ["Asia/Hong_Kong", "", -480], ["Asia/Hong_Kong", "staging", -480]
+  for (const [zone, mode] of [
+    ["Asia/Hong_Kong", "production"], ["Etc/GMT", "production"],
+    ["Asia/Hong_Kong", ""], ["Asia/Hong_Kong", "staging"]
   ]) {
     const { error } = startWithInvalidConfig(zone, mode);
-    assert.ok(error.message.includes(`TZ=${zone}`));
-    assert.ok(error.message.includes(`getTimezoneOffset()=${offset}`));
+    assert.equal(error.code, "UNSAFE_PROCESS_TIME_ZONE");
+    assert.equal(error.stack, undefined);
+    assert.ok(!error.message.includes(`TZ=${zone}`));
     assert.match(error.message, /Set TZ=UTC/);
     assert.match(error.message, /APP_TIME_ZONE=Asia\/Hong_Kong/);
   }
@@ -43,7 +44,8 @@ test("a UTC label with a nonzero runtime offset still fails closed", () => {
   const { error } = startWithInvalidConfig("UTC", "production", [
     "--import", "data:text/javascript,Date.prototype.getTimezoneOffset = () => 60"
   ]);
-  assert.match(error.message, /TZ=UTC, getTimezoneOffset\(\)=60/);
+  assert.equal(error.code, "UNSAFE_PROCESS_TIME_ZONE");
+  assert.match(error.message, /Set TZ=UTC/);
 });
 
 test("both permitted UTC settings reach application configuration in production", () => {

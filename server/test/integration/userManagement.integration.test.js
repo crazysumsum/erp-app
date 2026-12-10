@@ -566,7 +566,10 @@ test("user.update audit row records the request's X-Request-Id and client IP", {
       ORDER BY id DESC LIMIT 1`,
     [target.userId]
   );
-  assert.equal(auditRow.request_id, requestId);
+  const serverId = response.headers.get("X-Request-Id");
+  assert.ok(serverId);
+  assert.notEqual(serverId, requestId);
+  assert.equal(auditRow.request_id, serverId);
   assert.ok(auditRow.ip, "audit row must record a non-empty client IP");
 });
 

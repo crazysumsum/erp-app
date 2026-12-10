@@ -76,6 +76,8 @@ test("fresh production keys and explicit nonproduction fixtures reach applicatio
   for (const overrides of [{}, { NODE_ENV: "test", JWT_SECRET: publicJwt }]) {
     const { error } = startup(overrides);
     assert.equal(error.code, "CONFIGURATION_INVALID");
-    assert.ok(error.message.includes("maxLinesPerDocument"));
+    assert.ok(error.sections.includes("fulfillment"));
+    assert.equal(error.message, undefined);
+    assert.doesNotMatch(JSON.stringify(error), /maxLinesPerDocument/);
   }
 });

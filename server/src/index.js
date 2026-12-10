@@ -1,3 +1,5 @@
+import { ApplicationError } from "./framework/errors/ApplicationError.js";
+import { errorLogFields, includeStackForEnvironment } from "./framework/diagnostics/errorLogFields.js";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { rejectPublishedKeys } from "./framework/configuration/rejectPublishedKeys.js";
@@ -10,9 +12,11 @@ async function bootstrap() {
   const { TZ: zone, NODE_ENV: environment } = process.env;
   const offset = new Date().getTimezoneOffset();
   if ((zone !== "UTC" && zone !== "Etc/UTC") || offset !== 0) {
-    const message = `Unsafe process time zone (TZ=${zone ?? "<unset>"}, getTimezoneOffset()=${offset} minutes). ` +
+    const message = "Unsafe process time zone. " +
       "MySQL DATE values can shift by a day. Set TZ=UTC and configure the business time zone with APP_TIME_ZONE=Asia/Hong_Kong.";
-    if (environment !== "test" && environment !== "development") throw new Error(message);
+    if (environment !== "test" && environment !== "development") {
+      throw new ApplicationError(message, { code: "UNSAFE_PROCESS_TIME_ZONE" });
+    }
     console.warn(message);
   }
 
@@ -58,9 +62,8 @@ bootstrap().catch(async (error) => {
 
   // 啟動失敗有可能發生在 logger 建立之前（設定錯誤就是最常見的一種），
   // 所以先無條件寫一份到 stderr，再嘗試走正規日誌。
-  reportInternalFailure("application.startup_failed", error, {
-    stack: error.stack || null
-  });
+  const options = application?.configuration.logging ?? { includeStack: includeStackForEnvironment(process.env.NODE_ENV) };
+  reportInternalFailure("application.startup_failed", error, {}, options);
 
   if (!application) {
     process.exitCode = 1;
@@ -71,11 +74,7 @@ bootstrap().catch(async (error) => {
     "application.startup_failed",
     "API startup failed",
     {
-      error: {
-        name: error.name,
-        message: error.message,
-        stack: error.stack
-      }
+      error: errorLogFields(error, options)
     }
   );
 

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { reportInternalFailure } from "../diagnostics/reportInternalFailure.js";
 import { redactUrl } from "../../services/logging/redactUrl.js";
 
@@ -66,19 +65,6 @@ function normalizeResponseBody(body, contentType) {
 }
 
 /**
- * 優先沿用上游傳入的 request ID，沒有時才建立新的 UUID，方便跨服務追蹤。
- */
-function requestIdFrom(req) {
-  const incomingId = req.headers?.["x-request-id"];
-
-  if (typeof incomingId === "string" && incomingId.trim()) {
-    return incomingId.trim().slice(0, 128);
-  }
-
-  return randomUUID();
-}
-
-/**
  * 建立請求日誌中間件。中間件只收集 request／response 資料並產生日誌事件，
  * 寫入、遮蔽及 flush 由注入的通用 Logger 負責。
  */
@@ -142,12 +128,9 @@ export function createRequestLogger({ logger, time } = {}) {
     const requestTimestamp = time.now();
     // hrtime 使用單調時鐘，計算回應時間時不會受系統時間校正影響。
     const startedAt = process.hrtime.bigint();
-    const requestId = requestIdFrom(req);
+    const { requestId } = req;
     let responseBody;
     let logged = false;
-
-    req.requestId = requestId;
-    res.setHeader("X-Request-Id", requestId);
 
     const originalSend = res.send;
     const originalEnd = res.end;

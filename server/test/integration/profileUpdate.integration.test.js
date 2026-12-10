@@ -99,7 +99,10 @@ test("a user can update their own displayName and email, and it is audited", { s
     [user.userId]
   );
   assert.ok(auditRow, "expected a user.profile audit row");
-  assert.equal(auditRow.request_id, requestId);
+  const serverId = response.headers.get("X-Request-Id");
+  assert.ok(serverId);
+  assert.notEqual(serverId, requestId);
+  assert.equal(auditRow.request_id, serverId);
   assert.ok(auditRow.ip);
   assert.deepEqual(auditRow.detail, {
     displayName: { before: "Integration Test User", after: "New Name" },

@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "decision": "PM 10b2d4e1, c282f10b, 3c9c0ca5, f7104345, caffe546 and e56aa0e9 under Sam’s functional CI delegation. PM be976977 assigns CI receipt binding for source 691237e2. TL 2a2935a6 passed the reviewed product and functional source. PM 9b3d1225 and TL dfee8b2c approve the existing dispatcher 403 and 401 assertions for authenticated actor IDs. Source 436e83c2.",
+  "purpose": "Verify stable diagnostic fields, controlled application error messages, and environment-sensitive stack output across server handlers and startup reporting. Verify that a request failure records the authenticated numeric actor where available.",
+  "data": "New checks use synthetic in-memory errors, diagnostic strings, and fake callbacks or loggers. Existing startup and stderr fixtures are reused. Reuse the existing authenticated subject 42 and unauthenticated request fixtures.",
+  "concurrency": "Existing server test workers and sequential fixture assertions.",
+  "repetitions": "Five new functional unit cases run once per existing server invocation. Existing failure-visibility, process-lifecycle, and failure reporter cases retain their registrations. The existing dispatcher cases gain log assertions and keep their registrations and triggers.",
+  "thresholds": "Keep diagnostic codes and contextual ID fields. Unexpected raw exception text is absent and production stacks are absent. Development and test can retain safe frames. Existing thresholds and all approval gates still apply. The existing 403 preserves the authenticated actor ID and the 401 has a null actor ID.",
+  "trigger": "Existing functional server CI discovery.",
+  "cost": "Five small in-process cases with no new service or setup. Incremental hosted time unmeasured.",
+  "files": [
+    {
+      "path": "server/src/framework/services/ServiceContainer.js",
+      "mode": "100644",
+      "blob": "0704f3931e3014e4c20885c624abb00a0ca5c459",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/errorLogFields.test.js",
+      "mode": "100644",
+      "blob": "b75029561c0f37376021a7c371bf731f8c3c03cf",
+      "kind": "functional",
+      "cases": [
+        "production and unknown environments retain diagnostic codes without raw error text",
+        "development and test diagnostics keep frames without including an untrusted message",
+        "application errors retain their authored message and omit stacks in production",
+        "production error middleware records safe fields for unexpected errors",
+        "production request handlers record error codes and the request ID"
+      ]
+    },
+    {
+      "path": "server/test/failureVisibility.test.js",
+      "mode": "100644",
+      "blob": "a6d0f05178dd8bf0db92f0f2ca74010fbd4254a6",
+      "kind": "functional",
+      "cases": [
+        "a rejected JWT records why it failed without telling the client",
+        "failing to release an idempotency key is logged, not swallowed",
+        "a cleanup failure during startup rollback still surfaces"
+      ]
+    },
+    {
+      "path": "server/test/processLifecycle.test.js",
+      "mode": "100644",
+      "blob": "53bc7fb02cded6b24755e470859f96e10b2d921a",
+      "kind": "functional",
+      "cases": [
+        "process lifecycle gracefully shuts down on SIGTERM",
+        "process lifecycle logs an unhandled rejection, shuts down and exits",
+        "process lifecycle treats an uncaught exception as fatal"
+      ]
+    },
+    {
+      "path": "server/test/reportInternalFailure.test.js",
+      "mode": "100644",
+      "blob": "96dd386e70e4bf44d8d9b2ce0dfcf6060248f0dc",
+      "kind": "functional",
+      "cases": [
+        "a failure is written to stderr as a parsable JSONL entry",
+        "a repeating failure is throttled into a count instead of flooding stderr",
+        "the suppressed count is carried into the next report",
+        "the reporter never throws, whatever it is handed"
+      ]
+    },
+    {
+      "path": "server/test/apiDispatcher.test.js",
+      "mode": "100644",
+      "blob": "733cd9d0a29123907df3f90e2e0a5812eae5081d",
+      "kind": "functional",
+      "cases": [
+        "ADJ031-HTTP-BOUNDARY preparation requires enabled idempotency and a handler hook",
+        "ADJ031-HTTP-BOUNDARY auth and strict schema precede preparation and cached replay",
+        "ADJ031-HTTP-BOUNDARY missing preparation never falls back to raw input or runs work",
+        "dispatcher invokes a configured public API",
+        "route-only strict validation runs before idempotency and preserves legacy coercion",
+        "dispatcher validates request schemas before invoking the handler",
+        "errorHandler redacts sensitive query values before logging the URL",
+        "JWT APIs reject missing tokens and accept valid tokens",
+        "dispatcher blocks handler output that violates its response schema",
+        "dispatcher prevents handlers from bypassing the response contract",
+        "dispatcher returns a generic 401 for APIs missing from registered definitions",
+        "dispatcher accepts newly registered authentication strategies",
+        "request context remains available across asynchronous handler work",
+        "authorization policies accept role options from API config",
+        "versioned deprecated APIs publish lifecycle headers",
+        "registering idempotency on an unauthenticated route is surfaced at startup",
+        "idempotency replays successful responses and rejects key reuse with new input",
+        "API config rejects route syntax that Express 5 removed",
+        "API config rejects routes that Express would treat as the same path",
+        "an upload budget the instance cannot afford stops startup",
+        "an ApplicationError's publicDetails, not just details, reaches the HTTP response body",
+        "handler authorization preflight is awaited before initial execution and cached replay",
+        "authorization preflight denies false/failure and rejects malformed declarations",
+        "request timeout cancels an authorization preflight before command execution"
+      ]
+    }
+  ]
+}

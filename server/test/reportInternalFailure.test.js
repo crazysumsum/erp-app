@@ -52,7 +52,8 @@ test("a failure is written to stderr as a parsable JSONL entry", (t) => {
   assert.deepEqual(entry.context.error, {
     name: "Error",
     code: "ENOSPC",
-    message: "disk is full"
+    statusCode: null,
+    requestId: null
   });
   assert.equal(entry.context.suppressedSinceLastReport, 0);
 });
@@ -103,7 +104,7 @@ test("the reporter never throws, whatever it is handed", (t) => {
   resetInternalFailureReports();
   // 非 Error 的值也要能收下。
   assert.equal(reportInternalFailure("test.string", "just a string"), true);
-  assert.deepEqual(JSON.parse(lines[0]).context.error, { message: "just a string" });
+  assert.deepEqual(JSON.parse(lines[0]).context.error, { name: "Error", code: null, statusCode: null, requestId: null });
 
   resetInternalFailureReports();
   assert.equal(reportInternalFailure("test.null", null), true);

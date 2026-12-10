@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam directed 「上線前加進CI」 for the four real browser suites, relayed by PM b92535f1. This receipt covers only the AR Credit Memo suite from backup 100d0be25fd601fb2a0bc2b3968521db60b65166, on main 489bcdf69cd40a1c9094cf62f631a29a32028ee9. CI administrator bafd3f40 confirmed the exact four cases, CI port and report contract. Independent review and trusted CI administrator registration apply. TL 6c95466c reviewed the unchanged four-case spec/config 2ea1243c. arShipmentFixture.js remains bound by ar-invoicing.json and p1CancellationFixture.js by fulfillment-ui-b-f70077ac-owner.json; their exact reviewed blobs are unchanged and each remains in its existing owner.",
+  "decision": "Sam directed 「上線前加進CI」 for the four real browser suites, relayed by PM b92535f1. This receipt covers only the AR Credit Memo suite from backup 100d0be25fd601fb2a0bc2b3968521db60b65166, on main 489bcdf69cd40a1c9094cf62f631a29a32028ee9. CI administrator bafd3f40 confirmed the exact four cases, CI port and report contract. Independent review and trusted CI administrator registration apply. TL 6c95466c reviewed the unchanged four-case spec/config 2ea1243c. arShipmentFixture.js remains bound by ar-invoicing.json and p1CancellationFixture.js by fulfillment-ui-b-f70077ac-owner.json; their exact reviewed blobs are unchanged and each remains in its existing owner. AUDIT-006 source 691237e2; PM be976977. PM 10b2d4e1 and f7104345 approve server-owned request IDs and fixed startup logging fields. Rebind the two application bootstrap inputs. AR browser case list, fixture and gating stay unchanged.",
   "purpose": "Exercise the credit-note lifecycle through real Chromium, Vue, the AR API and MySQL. Verify draft editing and cancellation, credit application and unapplication, voiding, read-only permissions and per-invoice-line rounding.",
   "data": "One disposable UUID MySQL schema per suite with synthetic data. One shipped two-line order supplies a regular invoice, and three opening invoices supply the credit source, application target and cancellation source. One operator and one read-only actor. The fixture shuts down the app and drops the UUID schema.",
   "concurrency": "One Chromium worker and no retries. No parallel business requests or capacity workload.",
@@ -36,13 +36,13 @@
     {
       "path": "server/src/framework/application/createApplication.js",
       "mode": "100644",
-      "blob": "bdab687d22a18d6159fe66a842233518ad644e39",
+      "blob": "1fc765c7be248ded8d9975fd67edb681c8b37781",
       "kind": "support"
     },
     {
       "path": "server/src/framework/configuration/applicationConfiguration.js",
       "mode": "100644",
-      "blob": "4ddefcec64dda02412f407b8719f0665b35280d9",
+      "blob": "949cd991cdfcbf7dcc034def8e574a625d43dcda",
       "kind": "support"
     },
     {

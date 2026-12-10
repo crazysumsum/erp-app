@@ -1,3 +1,4 @@
+import { errorLogFields } from "../diagnostics/errorLogFields.js";
 import path from "node:path";
 import {
   optionalService,
@@ -108,11 +109,7 @@ export class BaseRequestHandler {
 
     const startTime = this.time.now();
     const startedAt = process.hrtime.bigint();
-    const requestId =
-      req.requestId ||
-      req.get?.("x-request-id") ||
-      res.getHeader?.("x-request-id") ||
-      null;
+    const requestId = req.requestId ?? null;
     let handlerError;
     // this.logger 可能是 null（optionalService），所以遮蔽用的判斷式要能安全處理。
     const url = redactUrl(
@@ -223,11 +220,10 @@ export class BaseRequestHandler {
       };
 
       if (handlerError) {
-        context.error = {
-          name: handlerError.name,
-          message: handlerError.message,
-          stack: handlerError.stack
-        };
+        context.error = errorLogFields(handlerError, {
+          includeStack: this.logging?.config?.logging?.includeStack,
+          requestId
+        });
 
         this.writeLog(
           "error",

@@ -1,12 +1,4 @@
-function errorContext(error) {
-  const normalizedError = error instanceof Error ? error : new Error(String(error));
-
-  return {
-    name: normalizedError.name,
-    message: normalizedError.message,
-    stack: normalizedError.stack
-  };
-}
+import { errorLogFields } from "../diagnostics/errorLogFields.js";
 
 export function registerProcessLifecycle({
   application,
@@ -18,6 +10,7 @@ export function registerProcessLifecycle({
     throw new TypeError("Process lifecycle requires an application instance");
   }
 
+  const logFields = (error) => errorLogFields(error, application.configuration?.logging);
   let terminationPromise = null;
 
   const terminate = (
@@ -34,8 +27,8 @@ export function registerProcessLifecycle({
       let fatalLog = Promise.resolve();
 
       if (error !== undefined) {
-        const context = errorContext(error);
-        consoleTarget.error(`[${reason}] ${context.stack || context.message}`);
+        const context = logFields(error);
+        consoleTarget.error(`[${reason}] ${JSON.stringify(context)}`);
         fatalLog = Promise.resolve(
           application.logger.error(
             "process.fatal_error",
@@ -43,7 +36,7 @@ export function registerProcessLifecycle({
             { origin: reason, error: context }
           )
         ).catch((logError) => {
-          consoleTarget.error(`Failed to record fatal process error: ${logError.message}`);
+          consoleTarget.error(`Failed to record fatal process error: ${JSON.stringify(logFields(logError))}`);
         });
       }
 
@@ -58,7 +51,7 @@ export function registerProcessLifecycle({
 
         return result;
       } catch (shutdownError) {
-        consoleTarget.error(`Application shutdown failed: ${shutdownError.stack}`);
+        consoleTarget.error(`Application shutdown failed: ${JSON.stringify(logFields(shutdownError))}`);
         processTarget.exitCode = 1;
         exit(1);
         return null;
