@@ -109,14 +109,33 @@ function shown(value) {
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
+const BANK_FIELD_LABELS = Object.freeze({
+  accountHolderName: "帳戶名稱",
+  bankName: "銀行名稱",
+  bankCountryCode: "銀行國家／地區",
+  bankCode: "銀行代碼",
+  branchCode: "分行代碼",
+  swiftBic: "SWIFT/BIC",
+  accountCurrencyCode: "帳戶幣別",
+  accountNumber: "帳號"
+});
+
 /** `{ before, after }` 逐個欄位講「前 → 後」，兩邊都空就唔列（REV-113 L-2）；其餘欄位照列。 */
-function detailLines(detail) {
+function detailLines(detail, action) {
   if (!detail) return [];
   const before = detail.before && typeof detail.before === "object" ? detail.before : {};
   const after = detail.after && typeof detail.after === "object" ? detail.after : {};
   const lines = [...new Set([...Object.keys(before), ...Object.keys(after)])]
     .filter((key) => !(empty(before[key]) && empty(after[key])))
-    .map((key) => `${key}：${shown(before[key])} → ${shown(after[key])}`);
+    .map((key) => {
+      if (action === "supplier.bank.update" && key === "changedFields") {
+        const fields = Array.isArray(after.changedFields) ? after.changedFields : [];
+        const labels = fields.filter((field) => typeof field === "string" && Object.hasOwn(BANK_FIELD_LABELS, field))
+          .map((field) => BANK_FIELD_LABELS[field]);
+        return `變更欄位：${labels.join("、") || "無"}`;
+      }
+      return `${key}：${shown(before[key])} → ${shown(after[key])}`;
+    });
   for (const [key, value] of Object.entries(detail)) {
     if (key !== "before" && key !== "after") lines.push(`${key}：${shown(value)}`);
   }
@@ -134,10 +153,10 @@ function detailLines(detail) {
     </template>
     <template #body-cell-requestId="{ value }"><q-td class="text-left audit-request-id">{{ value || "—" }}</q-td></template>
     <template #body-cell-reason="{ value }"><q-td class="text-left audit-wrap">{{ value || "—" }}</q-td></template>
-    <template #body-cell-detail="{ value }">
+    <template #body-cell-detail="{ value, row }">
       <q-td class="text-left audit-wrap audit-detail">
-        <span v-if="detailLines(value).length === 0" class="text-grey-7">—</span>
-        <div v-for="(line, index) in detailLines(value)" :key="index" class="text-caption">{{ line }}</div>
+        <span v-if="detailLines(value, row.action).length === 0" class="text-grey-7">—</span>
+        <div v-for="(line, index) in detailLines(value, row.action)" :key="index" class="text-caption">{{ line }}</div>
       </q-td>
     </template>
   </DataTable>

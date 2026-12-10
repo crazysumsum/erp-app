@@ -179,9 +179,13 @@ describe("components/suppliers/SupplierAuditTimeline.vue (detail Audit tab)", ()
   });
 
   it("lists the other detail keys a record carries, such as changes and metadata (REV-113 M-3)", async () => {
-    const text = await mountTimeline([{ ...ROWS[1], action: "supplier.bank.update", detail: { after: { maskedAccountNumber: "**** 1234" },
-      changes: { accountNumberChanged: false }, metadata: { source: "ui" } } }]);
-    expect(text).toContain("changes：{\"accountNumberChanged\":false}");
+    const text = await mountTimeline([{ ...ROWS[1], action: "supplier.bank.update", detail: {
+      after: { maskedAccountNumber: "**** 1234", changedFields: ["bankName", "accountHolderName", "bankCountryCode", "bankCode", "branchCode", "swiftBic", "accountCurrencyCode", "accountNumber", "unexpectedKey"] },
+      changes: { accountNumberChanged: true }, metadata: { source: "ui" } } }]);
+    expect(text).toContain("變更欄位：銀行名稱、帳戶名稱、銀行國家／地區、銀行代碼、分行代碼、SWIFT/BIC、帳戶幣別、帳號");
+    expect(text).toContain("**** 1234");
+    expect(text).not.toMatch(/changedFields|bankName|unexpectedKey/u);
+    expect(text).toContain("changes：{\"accountNumberChanged\":true}");
     expect(text).toContain("metadata：{\"source\":\"ui\"}");
   });
 

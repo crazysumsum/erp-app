@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "decision": "PM 5a9657c9 and f56082d2 approve extending the existing TC-071 integration and REV-113 M-3 client assertions only. Independent TL 5bfe552b passed source 98260134.",
+  "purpose": "Verify that Supplier bank update audit detail records only names of changed fields, keeps the existing mask and account-change flag, and displays approved Traditional Chinese labels.",
+  "data": "Reuse the existing synthetic audit record, one Supplier bank account and the two original updates. No fixture or workload expansion.",
+  "concurrency": "Existing client worker configuration and existing Supplier MySQL integration fixture.",
+  "repetitions": "Existing TC-071 and REV-113 M-3 run under their original functional entry points. No added case, retry or browser job.",
+  "thresholds": "Audit data uses the approved field-name allowlist without raw account values. The client shows the existing mask and Chinese labels and ignores unrecognized names. Existing gates and coverage apply.",
+  "trigger": "Existing client and server functional discovery and the original Supplier integration fixture controls.",
+  "cost": "Additional assertions and audit readback within the existing fixture. Hosted incremental time unmeasured.",
+  "files": [
+    {
+      "path": "client/test/pages/suppliers/audit.test.js",
+      "mode": "100644",
+      "blob": "0431570a958b42aa3478bb947d55d5c2b60da0a2",
+      "kind": "functional",
+      "cases": [
+        "TC-121 (UI-001): is the 變更紀錄 entry of the Supplier menu and needs supplier.view",
+        "lists actions, targets, before and after, reasons and full request IDs, in Hong Kong time",
+        "shows notes digests (before and after, as the server writes them) as lengths, never the hash, and skips fields empty on both sides (REV-113 L-2)",
+        "sends every filter: Hong Kong day bounds, trimmed actor and target, action and target type (REV-113 M-3)",
+        "keeps the filters and page in the URL and restores them on load (REV-113 M-2)",
+        "ignores filter values in the URL that the page would not offer",
+        "goes back to page 1 when a filter changes (REV-113 L-4)",
+        "does not query a half-typed year or a reversed range (REV-113 L-3)",
+        "renders markup anywhere in a record as text, never as elements (REV-113 M-3)",
+        "asks only for the given Supplier's records",
+        "lists the other detail keys a record carries, such as changes and metadata (REV-113 M-3)",
+        "explains a list the server summarised as a count and a sample (REV-113 L-1)",
+        "name every action and target type the Supplier server writes"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierBankAcceptance.integration.test.js",
+      "mode": "100644",
+      "blob": "4839f93ce1efd4b479452d0503362cff87dd3d67",
+      "kind": "functional",
+      "cases": [
+        "TC-062 (BANK-001): every role that may list Bank rows sees only masks, short accounts fully masked, no crypto metadata",
+        "TC-063 (BANK-002): reveal needs bank.view and the current password, is audited, and is not cacheable",
+        "TC-064 (BANK-003): only view + bank.view + bank.mgmt, with device and password, may write; everyone else changes nothing",
+        "TC-068 (BANK-007): a row whose encryption key is not in the ring is never revealed",
+        "TC-068 (BANK-007): the refusal is 503 BANK_KEY_UNAVAILABLE, as design 6 and 8.3 specify",
+        "TC-068 (BANK-007): a duplicate check that cannot read an existing row's lookup key fails closed",
+        "TC-068 (BANK-007): re-entering the account on the only unreadable row repairs it; a second one still blocks",
+        "TC-068 (BANK-007): a deactivated row on a lookup key outside the ring still blocks, as the unique index would",
+        "TC-068 (BANK-007): a Supplier locked by a lost lookup key is recovered by the --from-lost reindex (HD-038)",
+        "TC-071 (BANK-010): an update that keeps the account keeps every encrypted byte; one that changes it replaces them all",
+        "TC-072 (BANK-011): deactivation clears the default and keeps the row; there is no route that deletes one",
+        "TC-073 (BANK-012): when the audit cannot be written, no Bank write lands and no reveal returns an account"
+      ]
+    }
+  ]
+}

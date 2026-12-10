@@ -23,10 +23,14 @@ const ACTION_LABELS = {
   "user.roles": "配置角色",
   "user.password.reset": "重設密碼",
   "user.password.change": "修改密碼",
+  "user.profile": "修改個人資料",
   "role.create": "新增角色",
   "role.update": "編輯角色",
   "role.delete": "刪除角色",
-  "role.permissions": "配置權限"
+  "role.permissions": "配置權限",
+  "device.approve": "核准設備",
+  "device.reject": "拒絕設備",
+  "device.revoke": "撤銷設備"
 };
 
 const ACTION_FILTER_OPTIONS = [

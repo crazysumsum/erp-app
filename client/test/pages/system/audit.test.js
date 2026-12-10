@@ -9,6 +9,7 @@ vi.mock("@/services/audit.js", () => ({
   service: { name: "audit" }
 }));
 
+import { AUDIT_ACTIONS } from "../../../../server/src/handlers/audit/auditSchemas.js";
 import auditService from "@/services/audit.js";
 import AuditLogsPage from "@/pages/system/AuditLogsPage.vue";
 import { useSessionStore } from "@/stores/session.js";
@@ -104,6 +105,18 @@ describe("pages/system/AuditLogsPage.vue", () => {
     );
     expect(wrapper.text()).toContain("amy");
     expect(wrapper.text()).toContain("配置角色");
+  });
+
+  it("動作選單涵蓋 API 的所有稽核動作並顯示中文標籤", async () => {
+    const { wrapper } = await mountAuditLogsPage();
+    const options = wrapper.getComponent({ name: "QSelect" }).props("options");
+    const actions = options.filter(option => option.value !== null);
+    expect(actions.map(option => option.value).sort()).toEqual([...AUDIT_ACTIONS].sort());
+    expect(Object.fromEntries(actions.map(({ value, label }) => [value, label]))).toMatchObject({
+      "user.profile": "修改個人資料", "device.approve": "核准設備",
+      "device.reject": "拒絕設備", "device.revoke": "撤銷設備"
+    });
+    wrapper.unmount();
   });
 
   it("動作字串翻做中文標籤，冇對應嘅就照原字串顯示", async () => {
