@@ -50,6 +50,37 @@ integrationTest("TC-034 native upload atomically owns file, replays original eve
  assert.deepEqual(await f.service.createFromUpload({claims:f.claims,eventId:duplicateEvent,file:await f.file()}),duplicate);
  const [[effects]]=await f.db.query("SELECT (SELECT COUNT(*) FROM sales_orders WHERE created_by=?) AS orders,(SELECT COUNT(*) FROM sales_intake_orders WHERE import_job_id IN (SELECT id FROM sales_import_jobs WHERE created_by=?)) AS intake",[f.userId,f.userId]);assert.equal(effects.orders,0);assert.equal(effects.intake,0);
 });
+integrationTest("TC-034 upload rejects invalid whole files before creating a batch or operation",async t=>{
+ const f=await setup(t),template=buildSalesImportTemplate(),[header,line]=template.trimEnd().split("\r\n");
+ const service=new SalesImportService({database:f.database,time:f.time,root:f.root,tempRoot:f.tempRoot,
+  config:{importMaxBytes:1024,importMaxRows:3,importMaxOrders:2}});
+ const data=(...keys)=>[header,...keys.map(key=>line.replaceAll("EXAMPLE-1",key))].join("\r\n");
+ const validRows=Buffer.from(data("A","A","B")+"\r\n");
+ const valid=Buffer.concat([validRows,Buffer.alloc(1024-validRows.length,10)]);
+ assert.equal(valid.length,1024);
+ const overBytes=Buffer.concat([valid,Buffer.from("\n")]);
+ for(const [content,message] of [
+  [template.replace("1.0,","2.0,"),/版本/u],["invalid,header\n",/表頭/u],
+  [Buffer.from([0xff]),/UTF-8/u],[Buffer.alloc(0),/空檔/u],[data("A","A","B","B"),/3 行/u],
+  [data("A","B","C"),/2 張.*拆/u],[overBytes,/1024.*位元組/u]
+ ]) {
+  const eventId=randomUUID();
+  const file=await f.file(content);
+  await assert.rejects(()=>service.createFromUpload({claims:f.claims,eventId,file}),error=>message.test(error.publicMessage));
+  const [[operation]]=await f.db.query("SELECT COUNT(*) AS n FROM sales_operation_requests WHERE event_id=?",[eventId]);
+  assert.equal(operation.n,0);
+ }
+ assert.equal(await f.jobs(),0);
+ const eventId=randomUUID();
+ const accepted=await service.createFromUpload({claims:f.claims,eventId,file:await f.file(valid)});
+ assert.equal(accepted.importJob.status,"UPLOADED");
+ const lowered=new SalesImportService({database:f.database,time:f.time,root:f.root,tempRoot:f.tempRoot,
+  config:{importMaxBytes:1024,importMaxRows:2,importMaxOrders:2}});
+ assert.deepEqual(await lowered.createFromUpload({claims:f.claims,eventId,file:await f.file(valid)}),accepted);
+ assert.equal(await f.jobs(),1);
+ const [[effects]]=await f.db.query("SELECT (SELECT COUNT(*) FROM sales_orders WHERE created_by=?) AS orders,(SELECT COUNT(*) FROM inventory_reservations WHERE created_by=?) AS reservations",[f.userId,f.userId]);
+ assert.deepEqual(effects,{orders:0,reservations:0});
+});
 integrationTest("TC-034 native move failure compensates staging Job and original operation",async t=>{
  const f=await setup(t),file=await f.file(),eventId=randomUUID();let calls=0;
  const database=f.database,transaction=database.withTransaction;

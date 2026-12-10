@@ -6,7 +6,7 @@ import {SalesIntakeService} from "./SalesIntakeService.js";
 import {SalesAuditService} from "./SalesAuditService.js";
 import {requireSalesImportActorById,requireSalesImportWorker} from "./salesAuthorization.js";
 import {createSalesImportResultStream} from "./salesImportResult.js";
-import {salesError} from "./salesErrors.js";
+import {SALES_ERROR_STATUS,salesError} from "./salesErrors.js";
 import defaults from "../../../config/sales.js";
 const terminal=["INVALID","DUPLICATE","SUCCEEDED","FAILED"];
 export class SalesIntakeWorker {
@@ -81,7 +81,18 @@ export class SalesIntakeWorker {
    for(const [row,owner] of [...csv.map(row=>[row,claim]),...channel.map(row=>[row,null])]){
     signal.throwIfAborted();result.processed++;let status;
     try{status=(await this.intake.process({intakeOrderId:Number(row.id),...(owner?{jobClaimToken:owner.token}:{}),signal})).status;}
-    catch(error){signal.throwIfAborted();if(error.code==="TRANSACTION_OUTCOME_UNKNOWN")try{status=(await this.intake.process({intakeOrderId:Number(row.id),...(owner?{jobClaimToken:owner.token}:{}),signal})).status;}catch{signal.throwIfAborted();}if(!status)status=await this.#defer(owner,row,signal);}
+    catch(error){
+     signal.throwIfAborted();
+     if(error.code==="TRANSACTION_OUTCOME_UNKNOWN")try{status=(await this.intake.process({intakeOrderId:Number(row.id),...(owner?{jobClaimToken:owner.token}:{}),signal})).status;}catch{signal.throwIfAborted();}
+     if(!status)status=await this.#defer(owner,row,signal);
+     if(status==="DEFERRED"){
+      const attempt=Number(row.attempt_count)+1,level=attempt>=5?"error":"warn";
+      await this.logger?.[level]?.("sales.import_order_deferred","Sales import order remains unresolved",{
+       batchId:owner?.id??null,intakeOrderId:Number(row.id),attempt,
+       errorCode:Object.hasOwn(SALES_ERROR_STATUS,error.code)?error.code:"SALES_DEPENDENCY_UNAVAILABLE"
+      });
+     }
+    }
     const counter={SUCCEEDED:"succeeded",FAILED:"failed",DUPLICATE:"duplicate",DEFERRED:"deferred"}[status];if(!counter)throw salesError("SALES_DEPENDENCY_UNAVAILABLE");result[counter]++;
     if(owner)await this.#transaction(owner,signal,async()=>{});
    }

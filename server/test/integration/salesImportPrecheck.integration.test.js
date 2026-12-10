@@ -103,10 +103,22 @@ integrationTest("TC-035 real registered worker persists bounded partial precheck
  await worker.scheduler.stop();const second=await f.registeredWorker();await second.run();assert.equal(second.scheduler.stats.get("sales.importWorker").failures,0);const result=await f.facts(job.id);assert.equal(result.job.status,"READY");assert.deepEqual([Number(result.job.valid_count),Number(result.job.invalid_count),Number(result.job.warning_count)],[2,2,2]);assert.deepEqual(result.children.map(r=>[r.id,r.processing_event_id]),first.children.map(r=>[r.id,r.processing_event_id]));assert.equal(result.errors.length,2);
  const [[effects]]=await f.db.query("SELECT (SELECT COUNT(*) FROM sales_orders WHERE created_by=?) AS orders,(SELECT COUNT(*) FROM inventory_reservations WHERE sku_id=?) AS reservations,(SELECT COUNT(*) FROM sales_external_order_keys WHERE external_order_id_hash IN (SELECT external_order_id_hash FROM sales_intake_orders WHERE import_job_id=?)) AS source_keys",[f.userId,f.skuId,job.id]);assert.deepEqual(effects,{orders:0,reservations:0,source_keys:0});
 });
+async function admittedMalformedFixture(f){
+ const job=await f.upload(),bytes=Buffer.from("invalid,header\n");
+ const {createHash}=await import("node:crypto"),{writeFile}=await import("node:fs/promises"),path=(await import("node:path")).default;
+ await writeFile(path.join(f.root,job.batchNumber,"source.csv"),bytes);
+ await f.db.execute("UPDATE sales_import_jobs SET file_size_bytes=?,file_sha256=? WHERE id=?",
+  [bytes.length,createHash("sha256").update(bytes).digest(),job.id]);
+ return job;
+}
 integrationTest("TC-035 registered worker refuses revoked actor and malformed whole file admits no child",async t=>{
  const f=await workerFixture(t),job=await f.upload(),worker=await f.registeredWorker();await f.db.execute("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=? AND p.name='sales.import'",[f.roleId]);await worker.run();assert.equal(worker.scheduler.stats.get("sales.importWorker").failures,0);assert.equal((await f.facts(job.id)).children.length,0);assert.equal((await f.facts(job.id)).job.status,"UPLOADED");
  await f.db.execute("INSERT INTO role_permissions (role_id,permission_id) SELECT ?,id FROM permissions WHERE name='sales.import'",[f.roleId]);await worker.run();assert.equal((await f.facts(job.id)).job.status,"READY");
- const malformed=await f.upload([],"invalid,header\n");await worker.run();const failed=await f.facts(malformed.id);assert.equal(failed.job.status,"FAILED");assert.equal(failed.children.length,0);assert.equal(failed.job.lease_owner,null);
+ const malformed=await admittedMalformedFixture(f);await worker.run();const failed=await f.facts(malformed.id);assert.equal(failed.job.status,"FAILED");assert.equal(failed.children.length,0);assert.equal(failed.job.lease_owner,null);
+ const {SalesImportQueryService}=await import("../../src/modules/sales/SalesImportQueryService.js");
+ const summary=await new SalesImportQueryService({database:f.database}).get({claims:f.claims,id:malformed.id});
+ assert.equal(summary.hasResultFile,false);
+ await assert.rejects(()=>f.service.resolveResultDownload({claims:f.claims,id:malformed.id}),{code:"SALES_IMPORT_RESULT_UNAVAILABLE"});
 });
 integrationTest("TC-035 a revoked oldest uploader cannot starve the next authorized job",async t=>{
  const f=await workerFixture(t),{randomUUID}=await import("node:crypto"),label="old-"+randomUUID().slice(0,8),oldId=await f.insert("users",{username:label,password_hash:"synthetic",display_name:"Synthetic",created_at:f.now,updated_at:f.now});await f.db.execute("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)",[oldId,f.roleId]);
@@ -117,7 +129,7 @@ integrationTest("TC-035 a revoked oldest uploader cannot starve the next authori
 integrationTest("TC-035 lost ingestion COMMIT acknowledgement resumes exact persisted source events once",async t=>{
  const f=await workerFixture(t),job=await f.upload([f.row,{...f.row,sourceOrderKey:"B",externalOrderId:"B"},{...f.row,sourceOrderKey:"C",externalOrderId:"C",quantity:"bad"},{...f.row,sourceOrderKey:"D",externalOrderId:"D"}]),worker=await f.registeredWorker();let lose=true;
  worker.runtime.importer.database={query:f.database.query.bind(f.database),async withTransaction(work,options){let inserted=false;const result=await f.database.withTransaction(tx=>work({query:tx.query.bind(tx),execute:async(sql,params)=>{const r=await tx.execute(sql,params);if(sql.startsWith("INSERT INTO sales_intake_orders"))inserted=true;return r;}}),options);if(inserted&&lose){lose=false;throw Object.assign(Error("synthetic lost acknowledgement"),{code:"DATABASE_TRANSACTION_INDETERMINATE"});}return result;}};
- await worker.run();assert.equal(worker.scheduler.stats.get("sales.importWorker").failures,1);const first=await f.facts(job.id);assert.equal(first.children.length,2);assert.equal(first.job.status,"VALIDATING");await worker.scheduler.stop();const next=await f.registeredWorker();await next.run();await next.run();const result=await f.facts(job.id);assert.equal(result.job.status,"READY");assert.equal(result.children.length,4);for(const child of first.children)assert.equal(result.children.find(r=>r.id===child.id).processing_event_id,child.processing_event_id);assert.equal(result.errors.length,1);
+ await worker.run();assert.equal(worker.scheduler.stats.get("sales.importWorker").failures,1);const first=await f.facts(job.id);assert.equal(first.children.length,2);assert.deepEqual(first.children.map(child=>Number(child.first_row_no)),[2,3]);assert.equal(first.job.status,"VALIDATING");await worker.scheduler.stop();const next=await f.registeredWorker();await next.run();await next.run();const result=await f.facts(job.id);assert.equal(result.job.status,"READY");assert.equal(result.children.length,4);assert.deepEqual(result.children.map(child=>Number(child.first_row_no)),[2,3,4,5]);for(const child of first.children)assert.equal(result.children.find(r=>r.id===child.id).processing_event_id,child.processing_event_id);assert.equal(result.errors.length,1);
 });
 integrationTest("TC-035 actual Scheduler stop aborts child persistence and expired business claim resumes on a new registered worker",async t=>{
  const f=await workerFixture(t),job=await f.upload([f.row,{...f.row,sourceOrderKey:"B",externalOrderId:"B"}]),worker=await f.registeredWorker(),entered=Promise.withResolvers();let held=false;
@@ -263,11 +275,90 @@ integrationTest("TC-038 server-verified synthetic Channel converts atomically an
  const options={channelVerifier:async value=>value?.code===identity.code&&value.serviceId===identity.serviceId?{...identity,active:true}:null},first=await f.effect(ids[0],options),duplicate=await f.effect(ids[1],options);assert.equal(first.status,"SUCCEEDED");assert.equal(duplicate.status,"DUPLICATE");assert.equal(duplicate.salesOrderId,first.salesOrderId);assert.deepEqual(await f.effect(ids[1],options),duplicate);await assert.rejects(()=>f.effect(ids[1],{channelVerifier:async()=>null}),{code:"SALES_DEPENDENCY_UNAVAILABLE"});const [[order]]=await f.db.query("SELECT source_type,created_by,confirmed_by FROM sales_orders WHERE id=?",[first.salesOrderId]);assert.deepEqual(order,{source_type:"CHANNEL",created_by:null,confirmed_by:null});
 });
 
-async function processingFixture(t,{batchSize=2,rows}={}){
- const f=await workerFixture(t,{batchSize}),{stock}=await import("../sales/phase2/fixtures.js"),{randomUUID}=await import("node:crypto");await stock(f,4);await f.db.execute("UPDATE currencies SET status='ACTIVE' WHERE code=?",[f.currency]);const job=await f.upload(rows?await rows(f):[f.row,{...f.row,sourceOrderKey:"Peer",externalOrderId:"Peer-"+f.row.externalOrderId}]),worker=await f.registeredWorker();
+async function processingFixture(t,{batchSize=2,rows,stockQuantity=4}={}){
+ const f=await workerFixture(t,{batchSize}),{stock}=await import("../sales/phase2/fixtures.js"),{randomUUID}=await import("node:crypto");await stock(f,stockQuantity);await f.db.execute("UPDATE currencies SET status='ACTIVE' WHERE code=?",[f.currency]);const job=await f.upload(rows?await rows(f):[f.row,{...f.row,sourceOrderKey:"Peer",externalOrderId:"Peer-"+f.row.externalOrderId}]),worker=await f.registeredWorker();
  for(let attempt=0;attempt<10&&(await f.facts(job.id)).job.status!=="READY";attempt++)await worker.run();const ready=await f.facts(job.id);assert.equal(ready.job.status,"READY");await worker.scheduler.stop();await f.service.confirm({claims:f.claims,id:job.id,input:{eventId:randomUUID(),version:Number(ready.job.version)}});
  f.beforeParents.push(async()=>{await f.db.execute("DELETE FROM sales_orders WHERE source_intake_order_id IN (SELECT id FROM sales_intake_orders WHERE import_job_id=?)",[job.id]);await f.db.execute("DELETE FROM sales_external_order_keys WHERE id IN (SELECT external_order_key_id FROM sales_intake_orders WHERE import_job_id=?)",[job.id]);});return {...f,job,ready};
 }
+function orderedCsvRows(f) {
+ return [
+  {...f.row,sourceOrderKey:"first",quantity:"2"},
+  {...f.row,sourceOrderKey:"second",externalOrderId:"B-"+f.row.externalOrderId,quantity:"8"},
+  {...f.row,sourceOrderKey:"first",quantity:"2"},
+  {...f.row,sourceOrderKey:"third",externalOrderId:"C-"+f.row.externalOrderId,quantity:"5"}
+ ];
+}
+async function allocations(f,jobId=f.job.id) {
+ const [lines]=await f.db.query(`SELECT i.source_order_key,i.first_row_no,o.status,
+  l.reserved_outstanding_base_quantity,l.backordered_base_quantity
+  FROM sales_intake_orders i JOIN sales_orders o ON o.source_intake_order_id=i.id
+  JOIN sales_order_lines l ON l.sales_order_id=o.id WHERE i.import_job_id=? ORDER BY i.first_row_no,i.id`,[jobId]);
+ return lines.map(line=>[line.source_order_key,Number(line.first_row_no),line.status,
+  Number(line.reserved_outstanding_base_quantity),Number(line.backordered_base_quantity)]);
+}
+const expectedOrdered=[
+ ["first",2,"CONFIRMED",4,0],["second",3,"CONFIRMED",6,2],["third",5,"CONFIRMED",0,5]
+];
+integrationTest("TC-038 CSV allocates scarce stock by first source row within one worker batch",async t=>{
+ const f=await processingFixture(t,{batchSize:3,stockQuantity:10,rows:orderedCsvRows}),worker=await f.registeredWorker();
+ assert.deepEqual(f.ready.children.map(child=>Number(child.first_row_no)),[2,3,5]);
+ await worker.run();await worker.scheduler.stop();
+ assert.deepEqual(await allocations(f),expectedOrdered);
+});
+integrationTest("TC-038 CSV preserves file order across separate worker batch claims",async t=>{
+ const f=await processingFixture(t,{batchSize:1,stockQuantity:10,rows:orderedCsvRows});
+ for(let index=0;index<expectedOrdered.length;index++){
+  const worker=await f.registeredWorker();
+  await worker.run();await worker.scheduler.stop();
+  assert.deepEqual(await allocations(f),expectedOrdered.slice(0,index+1));
+ }
+ assert.equal((await f.facts(f.job.id)).job.status,"COMPLETED");
+});
+integrationTest("TC-038 CSV with zero inventory confirms with the full quantity on backorder",async t=>{
+ const f=await processingFixture(t,{stockQuantity:0,rows:f=>[{...f.row,quantity:"3"}]}),worker=await f.registeredWorker();
+ await worker.run();await worker.scheduler.stop();
+ assert.deepEqual(await allocations(f),[["A",2,"CONFIRMED",0,3]]);
+ const [[facts]]=await f.db.query("SELECT COUNT(*) AS n FROM inventory_reservations WHERE sku_id=?",[f.skuId]);
+ assert.equal(facts.n,0);
+});
+integrationTest("TC-038 CSV business failure after confirmation allows a corrected resubmission with the same External ID",async t=>{
+ const f=await processingFixture(t,{rows:f=>[{...f.row,quantity:"2"}]}),worker=await f.registeredWorker();
+ const {randomUUID}=await import("node:crypto");
+ await f.db.execute("UPDATE customers SET status='inactive' WHERE id=?",[f.customerId]);
+ await worker.run();
+ const failed=await f.facts(f.job.id);
+ assert.equal(failed.children[0].status,"FAILED");
+ assert.equal(failed.children[0].result_code,"CUSTOMER_NOT_SALEABLE");
+ assert.deepEqual(await allocations(f),[]);
+ assert.equal((await f.db.query("SELECT COUNT(*) AS n FROM inventory_reservations WHERE sku_id=?",[f.skuId]))[0][0].n,0);
+ await f.db.execute("UPDATE customers SET status='active' WHERE id=?",[f.customerId]);
+ const retried=await f.upload([{...f.row,quantity:"2"}]);
+ f.beforeParents.push(async()=>{
+  await f.db.execute("DELETE FROM sales_orders WHERE source_intake_order_id IN (SELECT id FROM sales_intake_orders WHERE import_job_id=?)",[retried.id]);
+  await f.db.execute("DELETE FROM sales_external_order_keys WHERE id IN (SELECT external_order_key_id FROM sales_intake_orders WHERE import_job_id=?)",[retried.id]);
+ });
+ await worker.run();
+ const ready=await f.facts(retried.id);
+ assert.equal(ready.job.status,"READY");
+ await f.service.confirm({claims:f.claims,id:retried.id,input:{eventId:randomUUID(),version:Number(ready.job.version)}});
+ await worker.run();await worker.scheduler.stop();
+ assert.deepEqual(await allocations(f,retried.id),[["A",2,"CONFIRMED",2,0]]);
+ assert.equal((await f.facts(retried.id)).children[0].external_order_id,f.row.externalOrderId);
+});
+integrationTest("TC-038 CSV deferral logs only safe identifiers and escalates on the fifth attempt",async t=>{
+ const f=await processingFixture(t,{rows:f=>[f.row]}),worker=await f.registeredWorker(),child=f.ready.children[0],logs=[];
+ worker.runtime.importer.workerOptions.logger={
+  async warn(event,_message,details){logs.push(["warn",event,details]);},
+  async error(event,_message,details){logs.push(["error",event,details]);}
+ };
+ worker.runtime.importer.workerOptions.intakeService={async process(){throw Object.assign(Error(f.row.externalOrderId),{code:"untrusted-code"});}};
+ await worker.run();
+ await f.db.execute("UPDATE sales_intake_orders SET attempt_count=4,next_attempt_at=0 WHERE id=?",[child.id]);
+ await worker.run();await worker.scheduler.stop();
+ const details={batchId:f.job.id,intakeOrderId:Number(child.id),errorCode:"SALES_DEPENDENCY_UNAVAILABLE"};
+ assert.deepEqual(logs,[["warn","sales.import_order_deferred",{...details,attempt:1}],["error","sales.import_order_deferred",{...details,attempt:5}]]);
+ assert.equal((await f.facts(f.job.id)).children[0].status,"PROCESSING");
+});
 integrationTest("TC-038 registered processing worker bounds batches, isolates failed peers and publishes truthful private terminal CSV once",async t=>{
  let blockedId;const f=await processingFixture(t,{rows:async f=>{blockedId=await f.insert("customers",{customer_code:"blocked-"+f.row.externalOrderId,customer_code_key:"blocked-"+f.row.externalOrderId,legal_name:"Synthetic blocked customer",legal_name_key:"blocked-"+f.row.externalOrderId,default_currency_code:f.currency,status:"active",version:1,created_at:f.now,updated_at:f.now});return [{...f.row,quantity:"3"},{...f.row,sourceOrderKey:"Blocked",externalOrderId:"Blocked-"+f.row.externalOrderId,customerId:String(blockedId)},{...f.row,sourceOrderKey:"Peer",externalOrderId:"Peer-"+f.row.externalOrderId,quantity:"3"},{...f.row,sourceOrderKey:"Invalid",externalOrderId:"Invalid-"+f.row.externalOrderId,quantity:"bad"}];}});await f.db.execute("UPDATE customers SET status='blocked' WHERE id=?",[blockedId]);const worker=await f.registeredWorker();await worker.run();const partial=await f.facts(f.job.id);assert.equal(partial.job.status,"PROCESSING");assert.equal(partial.children.filter(row=>["SUCCEEDED","FAILED"].includes(row.status)).length,2);assert.equal(partial.job.lease_owner,null);assert.equal(partial.job.result_file_path,"");await worker.run();await worker.scheduler.stop();const final=await f.facts(f.job.id);assert.equal(final.job.status,"PARTIAL_SUCCESS");assert.deepEqual([Number(final.job.success_count),Number(final.job.failed_count),Number(final.job.invalid_count),Number(final.job.duplicate_count),Number(final.job.source_order_count)],[2,1,1,0,4]);assert.equal(final.job.lease_owner,null);assert.deepEqual(final.children.map(row=>[row.id,row.processing_event_id]),f.ready.children.map(row=>[row.id,row.processing_event_id]));
  const {parse}=await import("csv-parse/sync"),download=await f.service.resolveResultDownload({claims:f.claims,id:f.job.id});let csv="";for await(const chunk of download.stream)csv+=chunk;const rows=parse(csv,{bom:true});assert.equal(rows.length,5);assert.deepEqual(rows.slice(1).map(row=>row[3]).sort(),["FAILED","INVALID","SUCCEEDED","SUCCEEDED"]);const [[audits]]=await f.db.query("SELECT COUNT(*) AS n FROM sales_audit_logs WHERE target_type='IMPORT_JOB' AND target_id=? AND action='sales_import.completed'",[f.job.id]);assert.equal(Number(audits.n),1);assert.equal(worker.scheduler.stats.get("sales.importWorker").failures,0);
@@ -374,7 +465,7 @@ integrationTest("TC-035 actual CSV archived duplicate retains null Active order 
  const f=await workerFixture(t),{randomUUID}=await import("node:crypto"),{salesSourceHash}=await import("../../src/modules/sales/salesImportPrecheck.js"),external=randomUUID(),key=await f.insert("sales_external_order_keys",{channel_code:"SYNTHETIC",external_order_id:external,external_order_id_hash:salesSourceHash(external),source_type:"CSV",payload_hash:"0".repeat(64),status:"SUCCEEDED",sales_order_id:null,sales_order_number:"SO26000001",is_order_archived:1,claimed_at:f.now,updated_at:f.now}),job=await f.upload([{...f.row,externalOrderId:external}]),worker=await f.registeredWorker();await worker.run();const facts=await f.facts(job.id);assert.equal(facts.job.status,"READY");assert.equal(facts.children[0].status,"DUPLICATE");assert.equal(facts.children[0].sales_order_id,null);assert.equal(Number(facts.children[0].external_order_key_id),key);assert.equal(facts.children[0].sales_order_number,"SO26000001");const {SalesImportQueryService}=await import("../../src/modules/sales/SalesImportQueryService.js"),result=await new SalesImportQueryService({database:f.database}).orders({claims:f.claims,id:job.id});assert.equal(result.items[0].salesOrderId,null);assert.equal(result.items[0].isArchived,true);await worker.scheduler.stop();
 });
 integrationTest("TC-041 actual malformed precheck reaches terminal completion and becomes eligible for file retention",async t=>{
- const f=await workerFixture(t),job=await f.upload([],"invalid,header\n"),worker=await f.registeredWorker();await worker.run();const failed=await f.facts(job.id);assert.equal(failed.job.status,"FAILED");assert.ok(Number(failed.job.completed_at)>=f.now);assert.equal(failed.children.length,0);
+ const f=await workerFixture(t),job=await admittedMalformedFixture(f),worker=await f.registeredWorker();await worker.run();const failed=await f.facts(job.id);assert.equal(failed.job.status,"FAILED");assert.ok(Number(failed.job.completed_at)>=f.now);assert.equal(failed.children.length,0);
  const {SalesFileRetentionJob}=await import("../../src/services/salesJobs/jobs/SalesFileRetentionJob.js"),[[previous]]=await f.db.query("SELECT * FROM fr_job_leases WHERE job_name='sales.fileRetention'");f.beforeParents.push(async()=>{if(previous)await f.db.execute("UPDATE fr_job_leases SET owner=?,acquired_at=?,expires_at=? WHERE job_name='sales.fileRetention'",[previous.owner,previous.acquired_at,previous.expires_at]);else await f.db.execute("DELETE FROM fr_job_leases WHERE job_name='sales.fileRetention'");});f.beforeParents.push(()=>worker.scheduler.stop());const retention=new SalesFileRetentionJob({config:f.app.configuration,services:{require:key=>({scheduler:worker.scheduler,mysqldatabase:f.database,time:f.time,logging:{logger:f.logger}})[key]},options:{root:f.root}});await retention.initialize();await f.db.execute("UPDATE sales_import_jobs SET completed_at=? WHERE id=?",[Date.now()-91*86400000,job.id]);await worker.scheduler.execute(worker.scheduler.jobs.get("sales.fileRetention"));assert.equal(worker.scheduler.stats.get("sales.fileRetention").lastOutcome,"succeeded");assert.ok((await f.facts(job.id)).job.files_purged_at);const {lstat}=await import("node:fs/promises"),path=(await import("node:path")).default;await assert.rejects(()=>lstat(path.join(f.root,failed.job.source_file_path)),{code:"ENOENT"});await worker.scheduler.stop();
 });
 

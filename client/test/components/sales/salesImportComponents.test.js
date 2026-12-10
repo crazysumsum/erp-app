@@ -11,6 +11,18 @@ import {useImportJobPolling} from "@/composables/sales/useImportJobPolling.js";
 let wrapper,scope;
 afterEach(()=>{wrapper?.unmount();scope?.stop();wrapper=null;scope=null;vi.restoreAllMocks();vi.useRealTimers();document.body.innerHTML="";});
 it("TC-035 summary uses server counts/actions and view-only retains precheck truth",async()=>{wrapper=mount(Summary,{props:{job:{status:"READY",sourceOrderCount:9,validCount:2,invalidCount:3,duplicateCount:4,successCount:0,failedCount:0,warningCount:1,allowedActions:["confirm","cancel"]},canImport:false},global:{plugins:[Quasar]}});expect(wrapper.text()).toContain("有效 2");expect(wrapper.text()).toContain("重複 4");expect(wrapper.findAll("button")).toHaveLength(0);await wrapper.setProps({canImport:true});await wrapper.findAll("button")[0].trigger("click");expect(wrapper.emitted("action")[0]).toEqual(["confirm"]);await wrapper.setProps({job:{status:"PROCESSING",allowedActions:[]}});expect(wrapper.findAll("button")).toHaveLength(0);});
+it("Sales import warns only when a queued or processing batch exceeds thirty minutes",async()=>{
+ const now=Date.now(),warning="處理時間過長，請聯絡系統管理員";
+ vi.spyOn(Date,"now").mockReturnValue(now);
+ wrapper=mount(Summary,{props:{job:{status:"QUEUED",confirmedAt:now-1800000}},global:{plugins:[Quasar]}});
+ expect(wrapper.text()).not.toContain(warning);
+ await wrapper.setProps({job:{status:"QUEUED",confirmedAt:now-1800001}});
+ expect(wrapper.text()).toContain(warning);
+ await wrapper.setProps({job:{status:"PROCESSING",confirmedAt:now-1800001}});
+ expect(wrapper.text()).toContain(warning);
+ await wrapper.setProps({job:{status:"COMPLETED",confirmedAt:now-1800001}});
+ expect(wrapper.text()).not.toContain(warning);
+});
 it("TC-043 safe field errors render as plain text",async()=>{wrapper=mount(Errors,{props:{fetch:async()=>({rows:[{id:1,rowNo:7,field:"sku_code",code:"BAD",message:"<img src=x onerror=alert(1)> =SUM(A1)"}],rowsNumber:1})},global:{plugins:[Quasar]}});await flushPromises();expect(wrapper.text()).toContain("<img src=x onerror=alert(1)>");expect(wrapper.find("img").exists()).toBe(false);});
 it("TC-034 API upload preserves original event, file and abort",async()=>{httpClient.get.mockResolvedValue({items:[],total:0});await sales.listImports({page:2,rowsPerPage:10,status:"READY",sortBy:null,descending:false,filter:"ignored"});expect(httpClient.get).toHaveBeenCalledWith("/api/v1/sales-imports",{params:{page:2,pageSize:10,status:"READY",descending:false},signal:undefined});const file=new File(["csv"],"orders.csv"),signal=new AbortController().signal;await sales.uploadImport({file,eventId:"original",signal});const [path,options]=httpClient.post.mock.calls.at(-1);expect(path).toBe("/api/v1/sales-imports/upload");expect(options.body.get("eventId")).toBe("original");expect(options.idempotencyKey).toBe("original");expect(options.signal).toBe(signal);});
 it("TC-039 API confirmation preserves original event, version and abort",async()=>{const signal=new AbortController().signal;await sales.confirmImport(3,{eventId:"same",version:7},{signal});expect(httpClient.post).toHaveBeenLastCalledWith("/api/v1/sales-imports/3/confirm",{body:{eventId:"same",version:7},idempotent:true,idempotencyKey:"same",signal});});

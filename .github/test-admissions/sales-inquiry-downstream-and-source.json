@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM cb1fd7ed and 102b2660 under Sam’s functional CI delegation, plus TL b65a57cf. PM 05c12e47 limits this new receipt to the existing P3 spec and explicit local configuration. This binds the existing TC-038 functional journey for source d13f056e.",
-  "purpose": "Verify navigation from a CSV-created Sales order back to the source import result with the correct fulfillment-permission notice.",
-  "data": "The existing local synthetic CSV fixture has one batch with three sources and two successes.",
+  "decision": "PM cb1fd7ed and 102b2660 under Sam’s functional CI delegation, plus TL b65a57cf. PM 05c12e47 limits this new receipt to the existing P3 spec and explicit local configuration. This binds the existing TC-038 functional journey for source d13f056e. PM 21af5af4, cf9caa80, 0ead4b25 and 5159f0cd approved the small Sales CSV functional regressions under Sam's standing CI delegation. PM b77bd310 approves exact path-selected TC-034 in the existing related browser job. Other P3 journeys retain explicit local invocation. PM 7be3c7eb and independent TL 71d069be require a bounded wait for the existing precheck-ready UI condition, accommodating the two scheduled background batches. Keep the same exact approved browser case and scope.",
+  "purpose": "Verify navigation from a CSV-created Sales order back to the source import result with the correct fulfillment-permission notice. Verify early whole-file upload rejection, visible mobile CSV guidance and a nonblocking repeated-upload warning in a real browser.",
+  "data": "The existing local synthetic CSV fixture has one batch with three sources and two successes. One small private synthetic schema, two successful uploads and six rejection examples. The browser exercises the real line and order caps with small fixtures. File-size UI uses synthetic metadata against the original 50 MiB cap; no large file is transferred.",
   "concurrency": "Existing isolated Playwright configuration uses one worker.",
-  "repetitions": "The existing TC-038 case runs once when explicitly selected in the private local functional validation. Existing case registrations remain.",
-  "thresholds": "The order displays the permission notice and links to the same source batch and its partial-success result. Existing assertions and coverage gates are retained.",
-  "trigger": "Existing explicit private local functional validation. No new CI discovery or triggers.",
-  "cost": "An existing local browser journey gains one confirmation of the source link and result. No added CI job or runner.",
+  "repetitions": "The existing TC-038 case runs once when explicitly selected in the private local functional validation. Existing case registrations remain. Only the new named TC-034 is selected once in related CI. Other registered P3 cases remain.",
+  "thresholds": "The order displays the permission notice and links to the same source batch and its partial-success result. Existing assertions and coverage gates are retained. Exactly the named TC-034 passes with zero failure, error, skip or retry. Other functional and coverage gates retained. The precheck-ready assertion waits at most 20 seconds. The existing test timeout, result conditions, invocations, workers and zero retries remain identical.",
+  "trigger": "Existing explicit private local functional validation. No new CI discovery or triggers. TC-034 also runs only on admitted PRs with a directly related Sales CSV path. Ordinary main and capacity dispatches never select this additional case.",
+  "cost": "An existing local browser journey gains one confirmation of the source link and result. No added CI job or runner. Author 52951684 measured 10.5 seconds for the case and 17.37 seconds from private MySQL initialization to JUnit. Hosted impact is unmeasured.",
   "files": [
     {
       "path": "client/e2e/sales-order-management/playwright.phase3.config.js",
@@ -15,16 +15,18 @@
       "blob": "f9cad12e2934953501217ea5e36e4ef4009a2dd0",
       "kind": "functional",
       "cases": [
-        "TC-038 actual template/upload/precheck/confirm/partial result/exception/SO navigation"
+        "TC-038 actual template/upload/precheck/confirm/partial result/exception/SO navigation",
+        "TC-034 upload explains whole-file rejection and shows the guide and same-file warning on mobile"
       ]
     },
     {
       "path": "client/e2e/sales-order-management/sales-phase3.spec.js",
       "mode": "100644",
-      "blob": "3cbe3fa7e1258f5b18d4affd8ac488334a45a4cd",
+      "blob": "6f5191130ca8cd9bef6939b7d98392c611092853",
       "kind": "functional",
       "cases": [
-        "TC-038 actual template/upload/precheck/confirm/partial result/exception/SO navigation"
+        "TC-038 actual template/upload/precheck/confirm/partial result/exception/SO navigation",
+        "TC-034 upload explains whole-file rejection and shows the guide and same-file warning on mobile"
       ]
     }
   ]
