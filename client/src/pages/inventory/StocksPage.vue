@@ -45,6 +45,11 @@ const summaryError = ref("");
 const aggregateTable = ref(null);
 const aggregateHeading = ref(null);
 const bucketTable = ref(null);
+const bucketHeading = ref(null);
+const recentHeading = ref(null);
+const recent = ref(null);
+let recentController;
+let recentTrigger;
 const aggregateRequest = ref({
   page: positive(initial.page) ?? 1,
   sortBy: oneOf(initial.sortBy, ["skuCode", "skuName", "totalOnHand", "availableOnHand"], "skuCode"),
@@ -73,16 +78,22 @@ const expiryOptions = [
   { label: "全部效期", value: "ALL" }, { label: "未過期", value: "UNEXPIRED" },
   { label: "已過期", value: "EXPIRED" }, { label: "指定日數內到期", value: "WITHIN_DAYS" }
 ];
+function stockQuantity(value, row) {
+  if (value == null) return "—";
+  const unit = row.baseUom?.uomCode;
+  return unit ? `${value} ${unit}` : String(value);
+}
+
 const aggregateColumns = [
   { name: "skuCode", label: "SKU", field: (row) => row.sku.code, align: "left", sortable: true },
   { name: "skuName", label: "名稱", field: (row) => row.sku.name, align: "left", sortable: true },
-  { name: "totalOnHand", label: "總在庫數量", field: "totalOnHand", align: "right", sortable: true },
-  { name: "availableOnHand", label: "可用", field: "availableOnHand", align: "right", sortable: true },
-  { name: "reserved", label: "已預留", field: "reserved", align: "right" },
-  { name: "atp", label: "可承諾數量", field: "atp", align: "right" },
-  { name: "quarantined", label: "隔離數量", field: "quarantined", align: "right" },
-  { name: "damaged", label: "損壞", field: "damaged", align: "right" },
-  { name: "inTransit", label: "在途", field: "inTransit", align: "right" },
+  { name: "totalOnHand", label: "總在庫數量", field: "totalOnHand", align: "right", format: stockQuantity, sortable: true },
+  { name: "availableOnHand", label: "可用", field: "availableOnHand", align: "right", format: stockQuantity, sortable: true },
+  { name: "reserved", label: "已預留", field: "reserved", align: "right", format: stockQuantity },
+  { name: "atp", label: "可承諾數量", field: "atp", align: "right", format: stockQuantity },
+  { name: "quarantined", label: "隔離數量", field: "quarantined", align: "right", format: stockQuantity },
+  { name: "damaged", label: "損壞", field: "damaged", align: "right", format: stockQuantity },
+  { name: "inTransit", label: "在途", field: "inTransit", align: "right", format: stockQuantity },
   { name: "actions", label: "操作", field: (row) => row.sku.skuId, align: "right" }
 ];
 const bucketColumns = [
@@ -91,9 +102,10 @@ const bucketColumns = [
   { name: "lot", label: "批號", field: (row) => row.lot?.number ?? "無批號", align: "left", sortable: true },
   { name: "expiryDate", label: "效期", field: (row) => row.lot?.expiryDate ?? "—", align: "left", sortable: true },
   { name: "stockStatus", label: "狀態", field: "stockStatus", align: "left", sortable: true },
-  { name: "onHand", label: "在庫數量", field: "onHand", align: "right", sortable: true },
-  { name: "allocated", label: "已分配", field: "allocated", align: "right" },
-  { name: "available", label: "可分配", field: "bucketFree", align: "right", sortable: true }
+  { name: "onHand", label: "在庫數量", field: "onHand", align: "right", format: stockQuantity, sortable: true },
+  { name: "allocated", label: "已分配", field: "allocated", align: "right", format: stockQuantity },
+  { name: "available", label: "可分配", field: "bucketFree", align: "right", format: stockQuantity, sortable: true },
+  { name: "actions", label: "操作", field: "balanceId", align: "right" }
 ];
 const statusLabel = { AVAILABLE: "可用", QUARANTINED: "隔離", DAMAGED: "損壞" };
 const statusIcon = { AVAILABLE: "check_circle", QUARANTINED: "warning", DAMAGED: "dangerous" };
@@ -130,6 +142,7 @@ function fetchAggregates(request) {
   return inventoryService.listStockAggregates({ ...request, ...commonFilters(), signal: aggregateController.signal });
 }
 function fetchBuckets(request) {
+  clearRecent();
   bucketController?.abort();
   bucketController = new AbortController();
   bucketRequest.value = { page: request.page, sortBy: request.sortBy, descending: request.descending };
@@ -158,8 +171,42 @@ async function loadSummary() {
     if (error.name !== "AbortError") summaryError.value = error.message || "無法載入 SKU 摘要";
   }
 }
+function clearRecent() {
+  recentController?.abort();
+  recentController = null;
+  recentTrigger = null;
+  recent.value = null;
+}
+async function openRecent(bucket, trigger) {
+  clearRecent();
+  recentTrigger = trigger;
+  const controller = new AbortController();
+  recentController = controller;
+  recent.value = { bucket, items: [], loading: true, error: "" };
+  await nextTick();
+  if (controller.signal.aborted) return;
+  recentHeading.value?.focus();
+  try {
+    const detail = await inventoryService.getStock(bucket.balanceId, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    if (detail.balanceId !== bucket.balanceId) throw new Error("Bucket details do not match the selection");
+    recent.value.items = detail.recentMovements;
+  } catch {
+    if (!controller.signal.aborted) recent.value.error = "無法載入近期異動，請稍後重試。";
+  } finally {
+    if (!controller.signal.aborted) recent.value.loading = false;
+  }
+}
+async function closeRecent() {
+  const trigger = recentTrigger;
+  clearRecent();
+  await nextTick();
+  (trigger?.isConnected ? trigger : bucketHeading.value)?.focus();
+}
+
 let skuTrigger = null;
 async function selectSku(row, trigger) {
+  clearRecent();
   skuTrigger = trigger;
   selectedSku.value = row;
   selectedSkuId.value = row.sku.skuId;
@@ -170,6 +217,7 @@ async function selectSku(row, trigger) {
 async function closeSku() {
   const trigger = skuTrigger;
   skuTrigger = null;
+  clearRecent();
   bucketController?.abort();
   summaryController?.abort();
   selectedSkuId.value = null;
@@ -184,7 +232,7 @@ watch([warehouseId, binId, lot, status, availability, expiryState, withinDays], 
   if (selectedSkuId.value) loadSummary();
 });
 onMounted(() => { if (selectedSkuId.value) loadSummary(); });
-onUnmounted(() => { aggregateController?.abort(); bucketController?.abort(); summaryController?.abort(); });
+onUnmounted(() => { aggregateController?.abort(); bucketController?.abort(); summaryController?.abort(); clearRecent(); });
 </script>
 
 <template>
@@ -212,7 +260,7 @@ onUnmounted(() => { aggregateController?.abort(); bucketController?.abort(); sum
       <h2 id="aggregate-heading" ref="aggregateHeading" tabindex="-1" class="text-h6 q-mt-none">SKU 庫存摘要</h2>
       <DataTable ref="aggregateTable" :fetch="fetchAggregates" :columns="aggregateColumns" :filter="search" :initial-pagination="aggregatePagination" row-key="sku.skuId" sticky-actions>
         <template #body-cell-skuName="{ value }"><EllipsisCell :text="value" max-width="220px" /></template>
-        <template #body-cell-atp="{ row, value }"><q-td><q-icon v-if="row.uncoveredReserved" name="error" color="negative" class="q-mr-xs" /><span>{{ value }}</span><span v-if="row.uncoveredReserved" class="text-negative">（未覆蓋 {{ row.uncoveredReserved }}）</span></q-td></template>
+        <template #body-cell-atp="{ row, value }"><q-td><q-icon v-if="row.uncoveredReserved" name="error" color="negative" class="q-mr-xs" /><span>{{ value }}</span><span v-if="row.uncoveredReserved" class="text-negative">（未覆蓋 {{ stockQuantity(row.uncoveredReserved, row) }}）</span></q-td></template>
         <template #body-cell-actions="{ row }"><q-td class="text-right"><q-btn flat round dense icon="chevron_right" :aria-label="`查看 ${row.sku.code} 庫存明細`" @click="selectSku(row, $event.currentTarget)" /></q-td></template>
       </DataTable>
     </section>
@@ -220,7 +268,7 @@ onUnmounted(() => { aggregateController?.abort(); bucketController?.abort(); sum
       <q-separator class="q-mb-md" />
       <div class="row items-center q-gutter-sm q-mb-md">
         <q-btn flat icon="arrow_back" label="關閉明細" @click="closeSku" />
-        <h2 id="bucket-heading" class="text-h6 q-ma-none">{{ selectedSku.sku.code }} {{ selectedSku.sku.name }} 的庫存明細</h2>
+        <h2 id="bucket-heading" ref="bucketHeading" tabindex="-1" class="text-h6 q-ma-none">{{ selectedSku.sku.code }} {{ selectedSku.sku.name }} 的庫存明細</h2>
       </div>
       <q-banner v-if="summaryError" role="alert" class="bg-negative text-white q-mb-md">{{ summaryError }} <template #action><q-btn flat label="重試摘要" @click="loadSummary" /></template></q-banner>
       <div class="row q-col-gutter-sm q-mb-md" aria-label="SKU 數量摘要">
@@ -228,15 +276,43 @@ onUnmounted(() => { aggregateController?.abort(); bucketController?.abort(); sum
           ['在庫數量', selectedSku.totalOnHand], ['可用', selectedSku.availableOnHand],
           ['已預留', selectedSku.reserved], ['可承諾數量', selectedSku.atp], ['隔離數量', selectedSku.quarantined],
           ['損壞', selectedSku.damaged], ['在途', selectedSku.inTransit]
-        ]" :key="item[0]" flat bordered class="col-6 col-sm-3 col-lg"><q-card-section class="q-pa-sm"><div class="text-caption text-grey-8">{{ item[0] }}</div><div class="text-h6">{{ item[1] ?? '—' }}</div></q-card-section></q-card>
+        ]" :key="item[0]" flat bordered class="col-6 col-sm-3 col-lg"><q-card-section class="q-pa-sm"><div class="text-caption text-grey-8">{{ item[0] }}</div><div class="text-h6">{{ stockQuantity(item[1], selectedSku) }}</div></q-card-section></q-card>
       </div>
-      <DataTable ref="bucketTable" :fetch="fetchBuckets" :columns="bucketColumns" :initial-pagination="bucketPagination" row-key="balanceId">
-        <template #body-cell-warehouse="{ row, value }"><q-td><EllipsisCell :text="`${value} — ${row.warehouse.name}`" max-width="180px" /></q-td></template>
-        <template #body-cell-bin="{ row, value }"><q-td><EllipsisCell :text="row.bin.name ? `${value} — ${row.bin.name}` : value" max-width="180px" /></q-td></template>
+      <DataTable ref="bucketTable" :fetch="fetchBuckets" :columns="bucketColumns" :initial-pagination="bucketPagination" row-key="balanceId" sticky-actions>
+        <template #body-cell-warehouse="{ row, value }"><EllipsisCell :text="`${value} — ${row.warehouse.name}`" max-width="180px" /></template>
+        <template #body-cell-bin="{ row, value }"><EllipsisCell :text="row.bin.name ? `${value} — ${row.bin.name}` : value" max-width="180px" /></template>
         <template #body-cell-lot="{ value }"><EllipsisCell :text="value" max-width="180px" /></template>
         <template #body-cell-expiryDate="{ row, value }"><q-td><q-icon v-if="row.isExpired" name="error" color="negative" class="q-mr-xs" /><span>{{ row.isExpired ? `已過期 ${value}` : value }}</span></q-td></template>
         <template #body-cell-stockStatus="{ value }"><q-td><q-icon :name="statusIcon[value]" class="q-mr-xs" /><span>{{ statusLabel[value] }}</span></q-td></template>
+        <template #body-cell-actions="{ row }">
+          <q-td class="text-right">
+            <q-btn flat dense label="近期異動" :aria-label="`查看 ${row.bin.code} ${row.lot?.number ?? '無批號'} ${statusLabel[row.stockStatus]}庫存近期異動`"
+              @click="openRecent(row, $event.currentTarget)" />
+          </q-td>
+        </template>
       </DataTable>
+      <section v-if="recent" class="q-mt-md q-pa-md" aria-labelledby="recent-movements-heading" :aria-busy="recent.loading">
+        <div class="row items-center q-gutter-sm">
+          <h3 id="recent-movements-heading" ref="recentHeading" tabindex="-1" class="text-subtitle1 q-ma-none">
+            {{ recent.bucket.bin.code }} 的近期異動
+          </h3>
+          <q-space />
+          <q-btn flat round dense icon="close" aria-label="關閉近期異動" @click="closeRecent" />
+        </div>
+        <p v-if="recent.loading" role="status">正在載入近期異動…</p>
+        <q-banner v-else-if="recent.error" role="alert" class="bg-negative text-white">
+          {{ recent.error }}
+          <template #action><q-btn flat label="重試近期異動" @click="openRecent(recent.bucket, recentTrigger)" /></template>
+        </q-banner>
+        <p v-else-if="!recent.items.length" role="status">此結餘沒有近期異動。</p>
+        <ul v-else class="q-pl-md">
+          <li v-for="movement in recent.items" :key="movement.movementId" class="q-mb-sm">
+            <router-link :to="{ path: '/inventory/movements', query: { movementId: movement.movementId } }">異動 {{ movement.movementId }}</router-link>
+            · {{ new Date(movement.postedAt).toLocaleString('zh-HK') }} · {{ movement.direction === 'IN' ? '入庫' : '出庫' }} {{ stockQuantity(movement.quantity, recent.bucket) }}
+            <div style="overflow-wrap: anywhere">{{ movement.source.module }} / {{ movement.source.documentType }} / {{ movement.source.documentId }}</div>
+          </li>
+        </ul>
+      </section>
     </section>
   </div>
 </template>

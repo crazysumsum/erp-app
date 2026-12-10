@@ -31,7 +31,7 @@ before(async () => {
   app = await createApplication({ configurationSource: { ...config,
     application: { ...config.application, host: "127.0.0.1", port: 0 },
     jwt: { ...config.jwt, secret: randomBytes(32).toString("hex") } },
-  handlerRegistryOptions: { moduleUrls: ["transferHandlers.js", "skuLookupHandlers.js", "postingHandlers.js"].map(name => new URL(`../../src/handlers/inventory/${name}`, import.meta.url).href) } });
+  handlerRegistryOptions: { moduleUrls: ["transferHandlers.js", "skuLookupHandlers.js", "postingHandlers.js", "inquiryHandlers.js"].map(name => new URL(`../../src/handlers/inventory/${name}`, import.meta.url).href) } });
   db = app.services.require("mysqldatabase");
   const [[server]] = await db.query("SELECT VERSION() AS version, @@skip_networking AS skip_networking, DATABASE() AS db_name");
   assert.deepEqual([server.version, Number(server.skip_networking), server.db_name], ["26.7.0", 1, process.env.DB_NAME]);
@@ -143,14 +143,49 @@ integrationTest("DEV-029-API-01 Draft full replacement, filters and cancellation
 
 integrationTest("DEV-029-API-02 whole Dispatch and Receive conserve stock with paired immutable legs", async () => {
   const [[before]] = await db.query("SELECT on_hand_quantity FROM inventory_stock_balances WHERE bin_id = ? AND stock_status='AVAILABLE'", [sourceBinId]);
+  const readStock = async (path, query) => {
+    const result = await request(`${path}?${new URLSearchParams({ skuId, ...query })}`, undefined, viewerToken, undefined, "/api/v1/inventory/stocks");
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    return result.body.data;
+  };
+  const assertStock = async (warehouseId, onHand, inTransit, filters = {}) => {
+    const scope = warehouseId === null ? {} : { warehouseId };
+    const summary = await readStock("/summary", { purpose: "SALE", minimumRemainingDays: 0, ...scope });
+    const page = await readStock("/aggregates", { ...scope, ...filters });
+    assert.deepEqual([summary.totalOnHand, summary.atp, summary.inTransit], [onHand, onHand, inTransit]);
+    assert.equal(summary.reserved, 0);
+    assert.equal(page.total, onHand > 0 || inTransit > 0 ? 1 : 0);
+    assert.equal(page.items.length, page.total);
+    if (page.total) {
+      const [row] = page.items;
+      assert.equal(row.sku.skuId, skuId);
+      assert.deepEqual([row.totalOnHand, row.atp, row.inTransit], [onHand, onHand, inTransit]);
+      assert.equal(row.reserved, 0);
+    }
+  };
+
   const created = await create(true);
+  await assertStock(null, Number(before.on_hand_quantity), 0);
+  await assertStock(sourceWarehouseId, Number(before.on_hand_quantity), 0);
+  await assertStock(destinationWarehouseId, 0, 0);
   const dispatched = await success(`/${created.id}/dispatch`, { source: source(), version: created.version });
   const transit = await success(`/${created.id}`);
   assert.equal(dispatched.status, "IN_TRANSIT"); assert.equal(transit.inTransitQuantity, 5); assert.equal(transit.movements.length, 4);
   assert.equal(transit.dispatchedBy, manager.id); assert.ok(transit.dispatchedAt);
   const [[remaining]] = await db.query("SELECT on_hand_quantity FROM inventory_stock_balances WHERE bin_id = ? AND stock_status='AVAILABLE'", [sourceBinId]);
   assert.equal(Number(remaining.on_hand_quantity), Number(before.on_hand_quantity) - 5);
+  await assertStock(null, Number(remaining.on_hand_quantity), 5, { availability: "IN_STOCK" });
+  await assertStock(sourceWarehouseId, Number(remaining.on_hand_quantity), 0, { availability: "IN_STOCK" });
+  await assertStock(destinationWarehouseId, 0, 5);
+  for (const filter of [{ binId: destinationBinId }, { availability: "IN_STOCK" }]) {
+    const page = await readStock("/aggregates", { warehouseId: destinationWarehouseId, ...filter });
+    assert.deepEqual([page.total, page.items], [0, []]);
+  }
+
   const received = await success(`/${created.id}/receive`, receiveBody(transit));
+  await assertStock(null, Number(before.on_hand_quantity), 0);
+  await assertStock(sourceWarehouseId, Number(remaining.on_hand_quantity), 0);
+  await assertStock(destinationWarehouseId, 5, 0);
   const final = await success(`/${created.id}`);
   assert.equal(received.status, "RECEIVED"); assert.equal(final.inTransitQuantity, 0); assert.equal(final.movements.length, 8);
   assert.equal(final.receivedBy, manager.id); assert.ok(final.lines.every(line => line.destinationBinId === destinationBinId && line.inTransitQuantity === 0));

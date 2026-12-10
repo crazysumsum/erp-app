@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/inventory.js", () => ({
   default: {
-    listStockAggregates: vi.fn(), listStocks: vi.fn(), getStockSummary: vi.fn(),
+    listStockAggregates: vi.fn(), listStocks: vi.fn(), getStock: vi.fn(), getStockSummary: vi.fn(),
     listLots: vi.fn(), listMovements: vi.fn(), getMovement: vi.fn()
   },
   service: { name: "inventory" }
@@ -49,7 +49,11 @@ const MOVEMENT = {
 async function mountPage(component, definition, query = "") {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: definition.path, component, meta: { title: definition.title } }]
+    routes: [
+      { path: stocksDefinition.path, component: StocksPage, meta: { title: stocksDefinition.title } },
+      { path: lotsDefinition.path, component: LotsPage, meta: { title: lotsDefinition.title } },
+      { path: movementsDefinition.path, component: MovementsPage, meta: { title: movementsDefinition.title } }
+    ]
   });
   await router.push(`${definition.path}${query}`);
   await router.isReady();
@@ -81,6 +85,13 @@ describe("TASK-017 Stock / Lot / Movement UI", () => {
   });
 
   it("restores Stock URL filters and drills from a complete SKU aggregate into buckets", async () => {
+    inventoryService.listStockAggregates.mockResolvedValue({
+      rows: [SUMMARY, {
+        ...SUMMARY, sku: { skuId: 7, code: "SKU-7", name: "Case" },
+        baseUom: { uomId: 9, uomCode: "BOX" }, totalOnHand: 8
+      }],
+      rowsNumber: 2
+    });
     const { wrapper, body } = await mountPage(
       StocksPage,
       stocksDefinition,
@@ -91,12 +102,38 @@ describe("TASK-017 Stock / Lot / Movement UI", () => {
       availability: "ZERO_ATP", signal: expect.any(AbortSignal)
     }));
     expect(wrapper.text()).toContain("未覆蓋 4");
+    const skuRow = code => wrapper.findAll("tbody tr").find(row => row.find("td").text() === code);
+    const ea = skuRow("SKU-3").findAll("td");
+    expect([...ea.slice(2, 5), ...ea.slice(6, 9)].map(cell => cell.text())).toEqual([
+      "30 EA", "20 EA", "12 EA", "6 EA", "4 EA", "0 EA"
+    ]);
+    expect(ea[5].findAll('span:not([aria-hidden="true"])').map(cell => cell.text())).toEqual(["0 EA", "（未覆蓋 4 EA）"]);
+    expect(skuRow("SKU-7").findAll("td")[2].text()).toBe("8 BOX");
 
     await body.find('button[aria-label="查看 SKU-3 庫存明細"]').trigger("click");
     await flushPromises();
     expect(inventoryService.listStocks).toHaveBeenCalledWith(expect.objectContaining({ skuId: 3, warehouseId: 1 }));
     expect(wrapper.text()).toContain("SKU-3 Widget 的庫存明細");
     expect(wrapper.text()).toContain("已過期 2026-09-27");
+    const summaryCards = wrapper.get('[aria-label="SKU 數量摘要"]').findAll(".text-h6");
+    expect(summaryCards.map(card => card.text())).toEqual(["30 EA", "20 EA", "12 EA", "0 EA", "6 EA", "4 EA", "0 EA"]);
+    const bucket = wrapper.findAll("tbody tr").find(row => row.text().includes("LOT-4"));
+    expect(bucket.findAll("td").map(cell => cell.text()).filter(value => value.endsWith(" EA"))).toEqual(["10 EA", "3 EA", "7 EA"]);
+
+    inventoryService.getStock.mockResolvedValueOnce({ ...BUCKET, recentMovements: [MOVEMENT] });
+    const recent = bucket.get('button[aria-label="查看 A-01 LOT-4 可用庫存近期異動"]');
+    recent.element.focus();
+    await recent.trigger("click");
+    await flushPromises();
+    expect(inventoryService.getStock).toHaveBeenCalledWith(12, { signal: expect.any(AbortSignal) });
+    const panel = wrapper.get('section[aria-labelledby="recent-movements-heading"]');
+    expect(panel.text()).toContain("RECEIVING / GOODS_RECEIPT / GR-42");
+    expect(panel.get('a[href="/inventory/movements?movementId=21"]').text()).toContain("異動 21");
+    expect(document.activeElement).toBe(panel.get("h3").element);
+    await panel.get('button[aria-label="關閉近期異動"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('section[aria-labelledby="recent-movements-heading"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(recent.element);
   });
 
   it("UAT-110 restores keyboard focus to the SKU that opened Stock details", async () => {
@@ -158,5 +195,22 @@ describe("TASK-017 Stock / Lot / Movement UI", () => {
     expect(wrapper.text()).toContain("同組異動明細");
     expect(wrapper.text()).toContain("沖銷異動 25");
     expect(router.currentRoute.value.query.movementId).toBe("21");
+    const stockLink = () => wrapper.get('a[href^="/inventory/stocks?"]').attributes("href");
+    const linkQuery = href => Object.fromEntries(new URL(href, "https://example.test").searchParams);
+    expect(linkQuery(stockLink())).toEqual({
+      skuId: "3", warehouseId: "1", binId: "2", lot: "LOT-4", status: "AVAILABLE"
+    });
+    expect(linkQuery(wrapper.get('a[href^="/inventory/lots?"]').attributes("href"))).toEqual({
+      skuId: "3", warehouseId: "1", lot: "LOT-4"
+    });
+
+    const transit = { ...MOVEMENT, movementId: 22, locationKind: "IN_TRANSIT", bin: null, lot: null };
+    inventoryService.getMovement.mockResolvedValueOnce({
+      movement: transit, groupLegs: [transit], reversal: { reversalOfMovementId: null, reversedByMovementId: null }
+    });
+    await body.get('button[aria-label="查看同組異動 22"]').trigger("click");
+    await flushPromises();
+    expect(linkQuery(stockLink())).toEqual({ skuId: "3", warehouseId: "1" });
+    expect(wrapper.find('a[href^="/inventory/lots?"]').exists()).toBe(false);
   });
 });

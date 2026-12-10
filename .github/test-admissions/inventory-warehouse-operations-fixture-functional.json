@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM agentmsg 85381f28 approved this exact receipt scope under Sam's 2026-11-26 delegation and 5ad7f453 assigned the queue head. CI administrator finding 7381dc5a identifies the existing protected test input. Independent review and trusted registration apply.",
+  "decision": "PM agentmsg 85381f28 approved this exact receipt scope under Sam's 2026-11-26 delegation and 5ad7f453 assigned the queue head. CI administrator finding 7381dc5a identifies the existing protected test input. Independent review and trusted registration apply. Inventory STOCK-002/004 source b4b764be. PM 668f4402 approves the existing functional cases (A and B); PM 39ea666e, 69e9dbe2 and 335195f0 assign the combined candidate and in-place binding. The existing DEV-029-API-02 opt-in MySQL HTTP case adds up to 20 sequential read-only checks around the existing dispatch and receive journey. No new write, data, registration, routine trigger or capacity execution is approved.",
   "purpose": "Bind the 31 existing Warehouse Operations integration cases after aligning the synthetic cost and existing permission prerequisites with current Inventory.",
   "data": "Keep the original synthetic warehouse data sizes. Supply unitCostHkd 1.0000 on the existing adjustment request and give the controlled administrator the existing inventory.view and inventory.adjust permissions.",
   "concurrency": "Original case concurrency and functional runner settings remain unchanged.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/inventoryWarehouseOperationsApi.integration.test.js",
       "mode": "100644",
-      "blob": "8dfebdd13b4b6d7fb226d6d516a6f0ea9abab48a",
+      "blob": "54411f7884479e00f38ec2016be8bbbe4726db39",
       "kind": "functional",
       "cases": [
         "DEV-029-API-01 Draft full replacement, filters and cancellation leave stock untouched",

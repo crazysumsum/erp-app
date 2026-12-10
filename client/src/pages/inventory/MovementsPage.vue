@@ -148,6 +148,22 @@ async function openDetail(rowOrId) {
   }
 }
 function closeDetail() { detailGeneration++; detailController?.abort(); selectedId.value = null; detail.value = null; detailLoading.value = false; detailError.value = ""; syncUrl(); }
+function stockLink(movement) {
+  return { path: "/inventory/stocks", query: {
+    skuId: movement.sku.skuId,
+    warehouseId: movement.warehouse.warehouseId,
+    binId: movement.bin?.binId,
+    lot: movement.lot?.number,
+    status: movement.bin ? movement.stockStatus : undefined
+  } };
+}
+
+function lotLink(movement) {
+  return { path: "/inventory/lots", query: {
+    skuId: movement.sku.skuId, warehouseId: movement.bin ? movement.warehouse.warehouseId : undefined, lot: movement.lot.number
+  } };
+}
+
 function sourceText(source) { return `${source.module} / ${source.documentType} / ${source.documentId}${source.lineId ? ` / 行 ${source.lineId}` : ""} / 事件 ${source.eventId}`; }
 function formatTime(value) { return new Date(value).toLocaleString("zh-HK"); }
 watch([postedFrom, postedTo, movementType, sourceModule, sourceDocumentType, sourceDocumentId, skuId, warehouseId, binId, lotId, actorId], () => table.value?.reload({ resetPage: true }));
@@ -199,6 +215,11 @@ onUnmounted(() => { detailGeneration++; listController?.abort(); detailControlle
               <div><dt>來源</dt><dd>{{ sourceText(detail.movement.source) }}</dd></div>
               <div><dt>操作者</dt><dd>{{ detail.movement.postedBy.label }}</dd></div>
             </dl>
+            <div class="row q-gutter-sm q-mb-md">
+              <q-btn outline :to="stockLink(detail.movement)"
+                :label="`查看庫存 ${detail.movement.sku.code}${detail.movement.bin ? '／' + detail.movement.bin.code : ''}`" />
+              <q-btn v-if="detail.movement.lot" outline :to="lotLink(detail.movement)" :label="`查詢批號 ${detail.movement.lot.number}`" />
+            </div>
             <div class="row q-gutter-sm q-mb-md">
               <q-btn v-if="detail.reversal.reversalOfMovementId" outline icon="undo" :label="`原異動 ${detail.reversal.reversalOfMovementId}`" @click="openDetail(detail.reversal.reversalOfMovementId)" />
               <q-btn v-if="detail.reversal.reversedByMovementId" outline icon="redo" :label="`沖銷異動 ${detail.reversal.reversedByMovementId}`" @click="openDetail(detail.reversal.reversedByMovementId)" />
