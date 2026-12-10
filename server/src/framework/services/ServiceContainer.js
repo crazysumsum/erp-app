@@ -1,3 +1,4 @@
+import { errorLogFields } from "../diagnostics/errorLogFields.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { reportInternalFailure } from "../diagnostics/reportInternalFailure.js";
 
@@ -429,8 +430,8 @@ export class ServiceContainer {
         // 消失了。logging service 自己可能就是啟動失敗的那一個，所以走 stderr。
         reportInternalFailure("services.rollback_cleanup_failed", cleanupError, {
           service: definition.name,
-          startupError: error.message
-        });
+          startupError: errorLogFields(error, { includeMessage: true })
+        }, { includeMessage: true });
       }
 
       throw error;

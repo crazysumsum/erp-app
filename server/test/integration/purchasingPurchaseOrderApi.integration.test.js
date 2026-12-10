@@ -20,7 +20,7 @@ function request(url, { method = "POST", token, key, body } = {}) {
     headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(key ? { "Idempotency-Key": key } : {}),
       ...(body ? { "Content-Type": "application/json" } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {})
-  }).then(async (response) => ({ status: response.status, body: await response.json() }));
+  }).then(async (response) => ({ status: response.status, requestId: response.headers.get("X-Request-Id"), body: await response.json() }));
 }
 
 /** 已 commit 嘅最少主檔；t.after 刪走 PO、主檔同 token version。 */
@@ -80,6 +80,10 @@ integrationTest("Create 經 HTTP 回 201；同 key 同內容 replay、同 key �
   assert.deepEqual({ ...first.body.data, id: 0, number: "" }, { id: 0, number: "", status: "DRAFT", version: 1, warnings: [], replayed: false });
   const [[header]] = await db.query("SELECT po_number, created_by, total_amount, buyer_label FROM purchase_orders WHERE id = ?", [first.body.data.id]);
   assert.deepEqual({ ...header }, { po_number: first.body.data.number, created_by: created.buyer, total_amount: "2.5000", buyer_label: "Buyer mgmt" });
+
+  const [audit] = await db.query("SELECT correlation_id FROM purchasing_audit_logs WHERE purchase_order_id = ?", [first.body.data.id]);
+  assert.ok(first.requestId);
+  assert.deepEqual(audit.map(row => row.correlation_id), [first.requestId]);
 
   const replay = await request(create, { token, key: input.eventId, body: input });
   assert.equal(replay.status, 201);

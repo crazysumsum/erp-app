@@ -1,3 +1,4 @@
+import { requestIdentity } from "../src/framework/middleware/requestIdentity.js";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdtemp, readdir, readFile, utimes, writeFile } from "node:fs/promises";
@@ -66,6 +67,29 @@ test("request logger requires an injected logger", () => {
   );
 });
 
+test("requests retain an ID and correlation ID when logging is disabled", () => {
+  const req = {}, res = new MockResponse();
+  const disabled = createRequestLogger({ logger: { enabled: false, write: assert.fail } });
+  const next = test.mock.fn();
+  requestIdentity(req, res, () => disabled(req, res, next));
+  assert.equal(next.mock.callCount(), 1);
+  assert.match(req.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(req.correlationId, req.requestId);
+  assert.equal(res.getHeader("X-Request-Id"), req.requestId);
+});
+
+test("repeated external request IDs receive independent server IDs", () => {
+  const ids = [];
+  for (let i = 0; i < 2; i++) {
+    const req = { headers: { "x-request-id": "same-external-id" } }, res = new MockResponse();
+    requestIdentity(req, res, () => {});
+    assert.notEqual(req.requestId, req.headers["x-request-id"]);
+    assert.equal(req.correlationId, res.getHeader("X-Request-Id"));
+    ids.push(req.requestId);
+  }
+  assert.notEqual(ids[0], ids[1]);
+});
+
 test("request logger captures metadata and redacts sensitive fields", async () => {
   let resolveEntry;
   const entryWritten = new Promise((resolve) => {
@@ -86,7 +110,8 @@ test("request logger captures metadata and redacts sensitive fields", async () =
   const req = {
     method: "POST",
     originalUrl: "/api/users?active=true",
-    headers: { "x-request-id": "test-request-id" },
+    requestId: "test-request-id",
+    headers: { "x-request-id": "external-id" },
     ip: "127.0.0.1",
     query: { active: "true" },
     params: { id: "42" },

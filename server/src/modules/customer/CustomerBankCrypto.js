@@ -59,7 +59,7 @@ export class CustomerBankCrypto {
 
   constructor({ encryption, lookup } = {}) {
     if (!encryption?.activeKeyId || !encryption?.keyRing || !lookup?.activeKeyId || !lookup?.keyRing) {
-      throw new TypeError("CustomerBankCrypto requires encryption and lookup key rings");
+      throw Object.assign(new TypeError("CustomerBankCrypto requires encryption and lookup key rings"), { code: "CONFIGURATION_INVALID" });
     }
     if (!Object.hasOwn(encryption.keyRing, encryption.activeKeyId) ||
         !Object.hasOwn(lookup.keyRing, lookup.activeKeyId)) {

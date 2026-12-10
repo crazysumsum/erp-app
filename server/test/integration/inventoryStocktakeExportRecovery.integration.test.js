@@ -395,16 +395,18 @@ integrationTest("ST041-ED12 committed role/view revocation after actual native r
       }
       assert.deepEqual((await audits(f)).slice(0, previousAudit.length), previousAudit);
       const requestAudits = (await audits(f)).slice(beforeAudit.length);
+      const serverId = generation[0].request_id;
+      assert.match(serverId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
       assert.deepEqual(requestAudits.map(row => row.outcome), ["SUCCEEDED", "FAILED", "REJECTED"]);
       assert.deepEqual(requestAudits.map(row => ({ actorId: Number(row.actor_user_id), actorLabel: row.actor_label,
         action: row.action, targetType: row.target_type, targetId: row.target_id === null ? null : Number(row.target_id),
         targetLabel: row.target_label, requestId: row.request_id, correlationId: row.correlation_id })), [
         { actorId: f.actor.id, actorLabel: f.actor.role, action: "inventory.export", targetType: "stocktake", targetId: f.id,
-          targetLabel: `stocktake:${f.id}`, requestId: "", correlationId: "" },
+          targetLabel: `stocktake:${f.id}`, requestId: serverId, correlationId: serverId },
         { actorId: f.actor.id, actorLabel: f.actor.role, action: "inventory.export", targetType: "stocktake", targetId: f.id,
-          targetLabel: `stocktake:${f.id}`, requestId: "", correlationId: "" },
+          targetLabel: `stocktake:${f.id}`, requestId: serverId, correlationId: serverId },
         { actorId: f.actor.id, actorLabel: `user:${f.actor.id}`, action: "inventory.export", targetType: "stocktake", targetId: null,
-          targetLabel: `${ROOT}/:id/export`, requestId: "", correlationId: "" }
+          targetLabel: `${ROOT}/:id/export`, requestId: serverId, correlationId: serverId }
       ]);
       const auditMessages = f.w.messages.slice(request.offset);
       const inserts = auditMessages.filter(message => message.type === "auditSqlCompleted");

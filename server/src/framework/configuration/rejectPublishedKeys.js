@@ -1,3 +1,4 @@
+import { ApplicationError } from "../errors/ApplicationError.js";
 import { createHash } from "node:crypto";
 
 const publishedFingerprints = new Set([
@@ -33,7 +34,7 @@ function rejectUnsafeKey(variable, value, size) {
   const isBankEncoding = decoded.length === 32 && decoded.toString("base64") === text;
   const unsafeBankBytes = isBankEncoding && (isPublished(decoded) || decoded.every(byte => byte === decoded[0]));
   if (isPublished(text) || /^(.)\1+$/su.test(text) || unsafeBankBytes) {
-    throw new Error(`${variable} contains a published or repeated-byte key. Generate fresh key material with openssl rand -base64 ${size}.`);
+    throw new ApplicationError(`${variable} contains a published or repeated-byte key. Generate fresh key material with openssl rand -base64 ${size}.`, { code: "UNSAFE_KEY_MATERIAL" });
   }
 }
 
@@ -51,7 +52,7 @@ export function rejectPublishedKeys(env) {
     }
     for (const value of Object.values(ring ?? {})) {
       if (typeof value !== "string") {
-        throw new Error(`${variable} must contain base64 strings. Generate fresh key material with openssl rand -base64 32.`);
+        throw new ApplicationError(`${variable} must contain base64 strings. Generate fresh key material with openssl rand -base64 32.`, { code: "INVALID_BANK_KEY_RING" });
       }
       rejectUnsafeKey(variable, value, 32);
     }

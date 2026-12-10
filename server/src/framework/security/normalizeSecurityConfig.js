@@ -19,7 +19,7 @@ const TRUST_PROXY_PRESETS = new Set(["loopback", "linklocal", "uniquelocal"]);
  * 這裡真的解析而不是放行任意字串。打錯的網段不會報錯，只會靜默地改變信任
  * 範圍——太窄就是誰都不信（限流失準），太寬就是信了不該信的跳。
  */
-function trustedSource(entry) {
+function trustedSource(entry, index) {
   if (TRUST_PROXY_PRESETS.has(entry)) {
     return entry;
   }
@@ -29,7 +29,7 @@ function trustedSource(entry) {
 
   if (family === 0 || rest.length > 0) {
     throw new Error(
-      `Security config "reverseProxy.trustProxy" has an invalid entry: ${entry}. Use a hop count, an IP address, a CIDR range, or one of: ${[...TRUST_PROXY_PRESETS].join(", ")}.`
+      `Security config "reverseProxy.trustProxy" has an invalid entry at position ${index + 1}. Use a hop count, an IP address, a CIDR range, or one of: ${[...TRUST_PROXY_PRESETS].join(", ")}.`
     );
   }
 
@@ -42,7 +42,7 @@ function trustedSource(entry) {
 
   if (!/^\d+$/.test(prefix) || bits > maximum) {
     throw new Error(
-      `Security config "reverseProxy.trustProxy" has an invalid CIDR prefix: ${entry}. IPv${family} allows /0 to /${maximum}.`
+      `Security config "reverseProxy.trustProxy" has an invalid CIDR prefix at position ${index + 1}. IPv${family} allows /0 to /${maximum}.`
     );
   }
 
@@ -107,7 +107,7 @@ export function normalizeSecurityConfig(source) {
     throw new Error("Security config requires a non-wildcard CORS origin allowlist");
   }
 
-  for (const origin of allowedOrigins) {
+  for (const [index, origin] of allowedOrigins.entries()) {
     try {
       const parsed = new URL(origin);
 
@@ -115,14 +115,14 @@ export function normalizeSecurityConfig(source) {
         throw new Error("unsupported protocol");
       }
     } catch {
-      throw new Error(`Security config contains an invalid CORS origin: ${origin}`);
+      throw new Error(`Security config contains an invalid CORS origin at position ${index + 1}`);
     }
   }
 
   const jsonBodyLimit = String(source.jsonBodyLimit || "100kb").toLowerCase();
 
   if (!/^\d+(b|kb|mb)$/.test(jsonBodyLimit)) {
-    throw new Error(`Security config "jsonBodyLimit" is invalid: ${jsonBodyLimit}`);
+    throw new Error(`Security config "jsonBodyLimit" is invalid; use a whole number followed by b, kb or mb`);
   }
 
   return Object.freeze({

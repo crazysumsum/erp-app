@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM assignment f11ea60e. Independent TL review 7854ccfc of product revision 3011abe02c1650ef4451cf784b4c6b6f6065d920. CI administrator precheck de5ef8a1 assigned the inputs to these receipts. PM 60c1a07d and TL fe610fb4 approved one additional startup assertion.",
+  "decision": "PM assignment f11ea60e. Independent TL review 7854ccfc of product revision 3011abe02c1650ef4451cf784b4c6b6f6065d920. CI administrator precheck de5ef8a1 assigned the inputs to these receipts. PM 60c1a07d and TL fe610fb4 approved one additional startup assertion. AUDIT-006 source 691237e2; PM be976977. PM 3c9c0ca5 approves existing production guard assertions for safe diagnostics and the stable configuration-error code. Preserve the original production rejection and secure-input controls. PM 194fb553 and fb549c40 approved updating existing startup-diagnostic assertions after #510. TL ee2c0500 passed e7277e0e. Startup diagnostics retain the reason and setting position without echoing raw values; request and fatal-process logging protections remain. No routine test registration, worker or trigger is added by this fix.",
   "purpose": "Validate production key configuration at the API entry point and preserve explicit test and development behavior.",
   "data": "Synthetic CLI environments, published fixture values and freshly generated keys. Thirteen serial child processes across four cases stop before database access.",
   "concurrency": "One child process at a time per test file. Existing functional workers and jobs.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/productionKeysStartup.test.js",
       "mode": "100644",
-      "blob": "a7a90353193e51ffc8c99b35159cf4446692a117",
+      "blob": "0f84a60b4b4fa38faa040a8d9f01193047bfc590",
       "kind": "functional",
       "cases": [
         "production rejects published or constant JWT secrets and names only the setting",

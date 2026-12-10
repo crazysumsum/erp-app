@@ -21,7 +21,7 @@ function timeZone(value) {
   try {
     new Intl.DateTimeFormat("en", { timeZone: normalized }).format();
   } catch {
-    throw new Error(`Application config "timeZone" is invalid: ${normalized}`);
+    throw new Error(`Application config "timeZone" is invalid; use an IANA time zone name such as Asia/Hong_Kong`);
   }
 
   return normalized;

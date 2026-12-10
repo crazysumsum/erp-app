@@ -1,3 +1,4 @@
+import { errorLogFields } from "../diagnostics/errorLogFields.js";
 import { ApplicationError } from "../errors/ApplicationError.js";
 import { sendError } from "../http/apiResponse.js";
 import { redactUrl } from "../../services/logging/redactUrl.js";
@@ -25,7 +26,7 @@ function normalizeError(error) {
     });
   }
 
-  return new ApplicationError(error?.message || "Unhandled application error", {
+  return new ApplicationError("Unhandled application error", {
     code: "INTERNAL_SERVER_ERROR",
     statusCode: 500,
     publicCode: "INTERNAL_SERVER_ERROR",
@@ -34,7 +35,7 @@ function normalizeError(error) {
   });
 }
 
-export function createErrorHandler({ logger, time } = {}) {
+export function createErrorHandler({ logger, time, includeStack = false } = {}) {
   if (!logger || typeof logger.error !== "function") {
     throw new TypeError("Error handler requires a system logger");
   }
@@ -46,17 +47,21 @@ export function createErrorHandler({ logger, time } = {}) {
   return function errorHandler(error, req, res, next) {
     const applicationError = normalizeError(error);
 
+    const fields = errorLogFields(error, { includeStack, requestId: req.requestId });
+    fields.code ??= applicationError.code;
+    fields.statusCode ??= applicationError.statusCode;
+
+    const subject = req.auth?.claims?.sub;
+    const actorId = typeof subject === "string" && /^\d+$/u.test(subject) ? Number(subject) : subject;
     void logger.error("http.request_failed", "HTTP request failed", {
+      actorUserId: Number.isSafeInteger(actorId) && actorId > 0 ? actorId : null,
       requestId: req.requestId || null,
       method: req.method,
       url: redactUrl(req.originalUrl || req.url, (field) => logger.isSensitiveField(field)),
       api: req.apiRoute || null,
       error: {
-        name: applicationError.name,
-        code: applicationError.code,
-        message: applicationError.message,
-        details: applicationError.details,
-        stack: applicationError.stack
+        ...fields,
+        details: applicationError.details
       }
     });
 
