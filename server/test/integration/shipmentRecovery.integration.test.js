@@ -18,6 +18,18 @@ async function ownedScenario(t,run){
  for(const close of cleanup)try{await close();}catch(error){errors.push(error);}
  if(errors.length)throw errors.length===1?errors[0]:new AggregateError(errors,'Recovery scenario and owned cleanup failed');
 }
+async function confirmationRetryAudits(f,shipmentId,correlationId,count){
+ const [rows]=await f.db.query("SELECT * FROM fulfillment_audit_logs WHERE action='RETRY' ORDER BY id");
+ assert.equal(rows.length,count);
+ for(const row of rows){
+  assert.equal(row.target_type,'SHIPMENT');assert.equal(String(row.target_id),shipmentId);
+  assert.equal(row.event_id,null);assert.equal(row.correlation_id,correlationId);
+  assert.equal(row.actor_user_id,null);assert.equal(row.actor_label,'fulfillment.confirmationRecovery');
+  assert.deepEqual(row.after_summary,{shipmentId,status:'IN_PROGRESS',code:'SHIP_RECOVERY_RETRY'});
+  assert.ok(Number.isSafeInteger(Number(row.occurred_at))&&Number(row.occurred_at)>0);
+ }
+ return rows;
+}
 const nativeDeadlock=(()=>{
 // Existing75B native deadlock fixture: exact native victim required; no load or timeout changes.
 
@@ -66,7 +78,7 @@ const nativeLockTimeout=(()=>{
 
 return async function(t){
  const f=await shipmentDraftFixture(t),draft=await f.create(f.body()),eventId=randomUUID();
- await f.execute(()=>new ShipmentConfirmationService(f.options).startConfirmation(draft.outcome.id,{eventId,version:1}));
+ const started=await f.execute(()=>new ShipmentConfirmationService(f.options).startConfirmation(draft.outcome.id,{eventId,version:1}));
  // A fixture-only clock fence models the crashed worker lease expiring, without waiting or changing the application deadline.
  await f.db.execute('UPDATE fulfillment_operation_requests SET lease_expires_at=0 WHERE event_id=?',[eventId]);
  await applyLegacyFulfillmentMigrations(f.db, [92,93,95,96,98]);
@@ -79,6 +91,22 @@ return async function(t){
  const scheduler=app.services.require('scheduler'),job=scheduler.jobs.get('fulfillment.confirmationRecovery');
  assert.ok(job,'The approved Fulfillment Confirmation Recovery cluster job must be registered');assert.equal(job.scope,'cluster');
  for(const [key,timer]of scheduler.timers)if(key!==job.name){scheduler.clearTimer(timer);scheduler.timers.delete(key);}assert.equal(scheduler.running.size,0);
+ async function takeoverFacts(){
+  const tables=['fulfillment_operation_requests','fulfillment_audit_logs','shipments','shipment_status_history','shipment_issue_details'];
+  const rows=[];
+  for(const table of tables)rows.push((await f.db.query(`SELECT * FROM ${table} ORDER BY id`))[0]);
+  return rows;
+ }
+ const beforeAuditFailure=await takeoverFacts();
+ await f.db.query("CREATE TRIGGER synthetic_recovery_retry_audit BEFORE INSERT ON fulfillment_audit_logs FOR EACH ROW BEGIN IF NEW.action='RETRY' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='SHIP_RETRY_AUDIT_REJECTED'; END IF; END");
+ try{
+  await scheduler.execute(job);
+  assert.equal(scheduler.stats.get(job.name).lastOutcome,'failed','MySQL rejection must abort the takeover');
+  assert.deepEqual(await takeoverFacts(),beforeAuditFailure);
+  assert.deepEqual(await facts(),before);
+ }finally{await f.db.query('DROP TRIGGER synthetic_recovery_retry_audit');}
+ const failuresBeforeLock=scheduler.stats.get(job.name).failures;
+
  const [[original]]=await f.db.query('SELECT lease_owner,CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED) AS now_ms FROM fulfillment_operation_requests WHERE event_id=?',[eventId]);
  await f.db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');await f.db.beginTransaction();
  try{
@@ -89,7 +117,8 @@ return async function(t){
  assert.deepEqual(nativeFaults,[{code:'ER_LOCK_WAIT_TIMEOUT',errno:1205,sqlState:'HY000'}]);assert.equal(acknowledgedRootRollbacks,1);
  const [[deferred]]=await f.db.query('SELECT status,attempt_count,lease_owner,lease_expires_at,next_attempt_at FROM fulfillment_operation_requests WHERE event_id=?',[eventId]);assert.equal(deferred.status,'IN_PROGRESS');assert.equal(Number(deferred.attempt_count),2);assert.notEqual(deferred.lease_owner,original.lease_owner);assert.ok(deferred.lease_owner);assert.notEqual(deferred.next_attempt_at,null);
  const [[clock]]=await f.db.query('SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED) AS now_ms');assert.ok(Number(deferred.lease_expires_at)>=Number(original.now_ms)+app.configuration.fulfillment.operationLeaseMs);assert.ok(Number(deferred.next_attempt_at)>=Number(original.now_ms)+2000);assert.ok(Number(deferred.next_attempt_at)<=Number(clock.now_ms)+2500);assert.ok(Number(deferred.next_attempt_at)-Number(clock.now_ms)<=300000);
- assert.deepEqual(await facts(),before);assert.equal((await f.db.query('SELECT id FROM shipment_issue_details WHERE shipment_id=?',[draft.outcome.id]))[0].length,0);assert.equal((await f.db.query('SELECT status FROM shipments WHERE id=?',[draft.outcome.id]))[0][0].status,'SHIPPING');assert.equal(scheduler.stats.get(job.name).failures,1);assert.equal(scheduler.running.has(job.name),false);
+ assert.deepEqual(await facts(),before);assert.equal((await f.db.query('SELECT id FROM shipment_issue_details WHERE shipment_id=?',[draft.outcome.id]))[0].length,0);assert.equal((await f.db.query('SELECT status FROM shipments WHERE id=?',[draft.outcome.id]))[0][0].status,'SHIPPING');assert.equal(scheduler.stats.get(job.name).failures,failuresBeforeLock+1);assert.equal(scheduler.running.has(job.name),false);
+ await confirmationRetryAudits(f,draft.outcome.id,started.correlationId,1);
  // A fixture-only expiry/due fence admits one further manual invocation; production lease/backoff budgets are unchanged.
  await f.db.execute('UPDATE fulfillment_operation_requests SET lease_expires_at=0,next_attempt_at=0 WHERE event_id=?',[eventId]);await scheduler.execute(job);
  assert.equal(scheduler.stats.get(job.name).lastOutcome,'succeeded');assert.equal(scheduler.stats.get(job.name).runs,1);
@@ -99,6 +128,7 @@ return async function(t){
  const [[inventory]]=await f.db.query('SELECT consumed_quantity,outstanding_quantity FROM inventory_reservations WHERE id=?',[f.reservationId]);assert.equal(String(inventory.consumed_quantity),'3');assert.equal(String(inventory.outstanding_quantity),'2');
  const [[sales]]=await f.db.query('SELECT fulfilled_base_quantity,reserved_outstanding_base_quantity FROM sales_order_lines WHERE id=?',[f.s.lineId]);assert.equal(String(sales.fulfilled_base_quantity),'3');assert.equal(String(sales.reserved_outstanding_base_quantity),'2');
  assert.equal(scheduler.running.has(job.name),false);assert.equal(nativeFaults.length,1);
+ await confirmationRetryAudits(f,draft.outcome.id,started.correlationId,2);
 
 };
 })();
@@ -171,7 +201,8 @@ return async function(t){
  }
  try{
   const first=await makeApp('abort'),worker1=first.scheduler.execute(first.job);workers.push(worker1);await Promise.race([abortBarrier,worker1.then(()=>{throw new Error('First worker finished before actual B X-lock gate');})]);const signal=first.scheduler.running.get(first.job.name).controller.signal,stopping=first.scheduler.stop();assert.equal(signal.aborted,true);assert.equal(signal.reason.message,'Scheduler is shutting down');releaseAbort();assert.deepEqual(await stopping,{stopped:true,drained:true});await worker1;
-  assert.deepEqual(abortOutcomes,[{state:'INDETERMINATE',code:'DATABASE_OPERATION_ABORTED',reason:'Scheduler is shutting down'}]);assert.equal(destroys,1);assert.equal(releases,0);assert.deepEqual(await noEffectFacts(),before);assert.deepEqual((await f.db.query('SELECT * FROM shipments WHERE id=?',[draft.outcome.id]))[0][0],beforeShipment);const [[pending]]=await f.db.query('SELECT status,attempt_count,event_id,initiated_by,payload_hash,correlation_id FROM fulfillment_operation_requests WHERE event_id=?',[eventId]);assert.equal(pending.status,'IN_PROGRESS');assert.equal(Number(pending.attempt_count),2);assert.equal(pending.event_id,eventId);assert.equal(String(pending.initiated_by),String(f.userId));assert.equal(pending.correlation_id,started.correlationId);assert.equal((await f.db.query('SELECT id FROM shipment_issue_details WHERE shipment_id=?',[draft.outcome.id]))[0].length,0);assert.equal(first.scheduler.running.size,0);assert.equal(first.scheduler.stats.get(first.job.name).runs,0);assert.equal(first.scheduler.stats.get(first.job.name).failures,1);assert.equal(first.scheduler.stats.get(first.job.name).timeouts,1);await first.app.shutdown('private_intentional_shutdown_complete');
+  assert.deepEqual(abortOutcomes,[{state:'INDETERMINATE',code:'DATABASE_OPERATION_ABORTED',reason:'Scheduler is shutting down'}]);assert.equal(destroys,1);assert.equal(releases,0);const retries=await confirmationRetryAudits(f,draft.outcome.id,started.correlationId,1);
+  assert.deepEqual(await noEffectFacts(),{...before,fulfillment_audit_logs:[...before.fulfillment_audit_logs,...retries]});assert.deepEqual((await f.db.query('SELECT * FROM shipments WHERE id=?',[draft.outcome.id]))[0][0],beforeShipment);const [[pending]]=await f.db.query('SELECT status,attempt_count,event_id,initiated_by,payload_hash,correlation_id FROM fulfillment_operation_requests WHERE event_id=?',[eventId]);assert.equal(pending.status,'IN_PROGRESS');assert.equal(Number(pending.attempt_count),2);assert.equal(pending.event_id,eventId);assert.equal(String(pending.initiated_by),String(f.userId));assert.equal(pending.correlation_id,started.correlationId);assert.equal((await f.db.query('SELECT id FROM shipment_issue_details WHERE shipment_id=?',[draft.outcome.id]))[0].length,0);assert.equal(first.scheduler.running.size,0);assert.equal(first.scheduler.stats.get(first.job.name).runs,0);assert.equal(first.scheduler.stats.get(first.job.name).failures,1);assert.equal(first.scheduler.stats.get(first.job.name).timeouts,1);await first.app.shutdown('private_intentional_shutdown_complete');
   // This fixture clock reset models retry after the stopped worker; no new event or source is made.
   await f.db.execute('UPDATE fulfillment_operation_requests SET lease_expires_at=0,next_attempt_at=0 WHERE event_id=?',[eventId]);const second=await makeApp('renew'),worker2=second.scheduler.execute(second.job);workers.push(worker2);await Promise.race([renewBarrier,worker2.then(()=>{throw new Error('Second worker finished before its native preparation COMMIT ACK');})]);
   await f.db.beginTransaction();try{[[expectedRenewal]]=await f.db.query('SELECT lease_owner,payload_hash,initiated_by,correlation_id,status,attempt_count FROM fulfillment_operation_requests WHERE event_id=? FOR UPDATE',[eventId]);assert.equal(expectedRenewal.status,'IN_PROGRESS');assert.equal(Number(expectedRenewal.attempt_count),3);assert.equal(expectedRenewal.payload_hash,pending.payload_hash);assert.equal(expectedRenewal.correlation_id,pending.correlation_id);assert.equal(String(expectedRenewal.initiated_by),String(f.userId));assert.ok(expectedRenewal.lease_owner);assert.equal((await f.db.execute('UPDATE fulfillment_operation_requests SET lease_expires_at=CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)+25000 WHERE event_id=? AND lease_owner=?',[eventId,expectedRenewal.lease_owner]))[0].affectedRows,1);await f.db.commit();}catch(error){await f.db.rollback();throw error;}

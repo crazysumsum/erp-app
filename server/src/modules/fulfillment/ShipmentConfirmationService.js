@@ -54,8 +54,12 @@ export class ShipmentConfirmationService {
    await this.#recoveryVerifier(tx,token);
    const [changed]=await tx.execute("UPDATE fulfillment_operation_requests SET lease_owner=?,lease_expires_at=?,attempt_count=attempt_count+1,next_attempt_at=NULL,updated_at=? WHERE id=? AND event_id=? AND operation_type='SHIP' AND target_type='SHIPMENT' AND target_id=? AND initiated_by=? AND payload_hash=? AND correlation_id=? AND status='IN_PROGRESS' AND result_json IS NULL AND completed_at IS NULL AND public_error_code='' AND public_error_details IS NULL AND is_document_archived=0 AND lease_owner=? AND lease_expires_at<=CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED) AND (next_attempt_at IS NULL OR next_attempt_at<=CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)) AND attempt_count<?",[request.leaseOwner,now+this.operations.leaseMs,now,operationId,eventId,request.target.id,actor.id,digest(request),request.correlationId,original.leaseOwner,SHIPMENT_RECOVERY_MAX_ATTEMPTS]);
    if(changed.affectedRows!==1)fail("CONCURRENT_OPERATION");
+   const knownLockedAtMono=performance.now();
+   // Correlate technical retries without adding a row to the original event's posting evidence.
+   await tx.execute("INSERT INTO fulfillment_audit_logs (target_type,target_id,action,event_id,correlation_id,actor_user_id,actor_label,after_summary,occurred_at) VALUES ('SHIPMENT',?,'RETRY',NULL,?,NULL,'fulfillment.confirmationRecovery',?,?)",
+    [request.target.id,request.correlationId,JSON.stringify({shipmentId:request.target.id,status:"IN_PROGRESS",code:"SHIP_RECOVERY_RETRY"}),now]);
    const started=Object.freeze(pending({operationId,eventId,correlationId:request.correlationId}));
-   this.#pendingRequests.set(started,request);this.#startedActors.set(started,actor);this.#recoveryStarts.set(started,token);this.#leaseBoundaries.set(started,Object.freeze({tx,request,outcome:"COMMITTED",operationLocked:true,knownLockedAtMono:performance.now()}));
+   this.#pendingRequests.set(started,request);this.#startedActors.set(started,actor);this.#recoveryStarts.set(started,token);this.#leaseBoundaries.set(started,Object.freeze({tx,request,outcome:"COMMITTED",operationLocked:true,knownLockedAtMono}));
    return {started,actor};
   },{isolationLevel:"READ COMMITTED",signal,eventAdmissionId:eventId});
   if(!prepared)return {state:"UNKNOWN"};

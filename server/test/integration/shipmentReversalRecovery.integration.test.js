@@ -30,6 +30,18 @@ function sameIdentity(before,after){
   assert.deepEqual(after[field],before[field],field+" original identity");
 }
 function assertNoWriter(runtime){assert.equal(runtime.state.takeovers.length,0);assert.equal(runtime.state.phaseBs,0);assert.equal(runtime.state.preclaims,0);assert.equal(runtime.state.posts,0);}
+function reversalRetryAudits(snapshot,f,count){
+ const rows=snapshot.fulfillment_audit_logs.filter(row=>row.action==="RETRY");
+ assert.equal(rows.length,count);
+ for(const row of rows){
+  assert.equal(row.target_type,"REVERSAL");assert.equal(String(row.target_id),f.started.reversal.id);
+  assert.equal(row.event_id,null);assert.equal(row.correlation_id,f.started.correlationId);
+  assert.equal(row.actor_user_id,null);assert.equal(row.actor_label,"fulfillment.reversalRecovery");
+  assert.deepEqual(row.after_summary,{shipmentId:f.shipmentId,reversalId:f.started.reversal.id,status:"IN_PROGRESS",code:"REVERSE_RECOVERY_RETRY"});
+  assert.ok(Number.isSafeInteger(Number(row.occurred_at))&&Number(row.occurred_at)>0);
+ }
+ return rows;
+}
 
 nativeTest("TASK036-RECOVERY registered cost-aware Job restores original ISSUE cost once",nativeOptions,async t=>{
  const f=await reversalFixture(t,{archives:true,preflightConfiguration:true,beforeConfirm:installOpeningCost});
@@ -45,13 +57,22 @@ nativeTest("TASK036-RECOVERY registered cost-aware Job restores original ISSUE c
   await app.start();
   const scheduler=app.services.require("scheduler"),job=scheduler.jobs.get("fulfillment.reversalRecovery");
   assert.equal(job?.enabled,true);assert.equal(job.scope,"cluster");assert.equal(job.intervalMs,60000);
+  const beforeAuditFailure=await facts(f);
+  await f.db.query("CREATE TRIGGER synthetic_recovery_retry_audit BEFORE INSERT ON fulfillment_audit_logs FOR EACH ROW BEGIN IF NEW.action='RETRY' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='REVERSE_RETRY_AUDIT_REJECTED'; END IF; END");
+  try{
+   await scheduler.execute(job);
+   assert.equal(scheduler.stats.get(job.name).lastOutcome,"failed","MySQL rejection must abort the takeover");
+   assert.deepEqual(await facts(f),beforeAuditFailure);
+  }finally{await f.db.query("DROP TRIGGER synthetic_recovery_retry_audit");}
   await scheduler.execute(job);
   assert.equal(scheduler.stats.get(job.name).lastOutcome,"succeeded");
-  const after=operation(await facts(f),f);
+  const completed=await facts(f),after=operation(completed,f);
+  reversalRetryAudits(completed,f,1);
   assert.equal(after.status,"SUCCEEDED");assert.equal(Number(after.attempt_count),2);
   assert.equal(after.correlation_id,f.started.correlationId);
   await scheduler.execute(job);
   assert.equal(scheduler.stats.get(job.name).lastOutcome,"succeeded");
+  reversalRetryAudits(await facts(f),f,1);
   const [costs]=await f.db.query("SELECT entry_kind,quantity_delta,value_delta_hkd FROM inventory_cost_entries ORDER BY id");
   assert.deepEqual(costs.map(row=>[row.entry_kind,String(row.quantity_delta),row.value_delta_hkd]),
    [["ENABLEMENT","5","6.2500"],["ISSUE","-3","-3.7500"],["ISSUE_REVERSAL","3","3.7500"]]);
@@ -99,7 +120,8 @@ nativeTest("TASK036-RECOVERY genuine Job restart and stale writer fence",nativeO
   await Promise.race([entered.promise,worker.then(()=>assert.fail("old writer never reached pre-BEGIN gate"))]);
   child.send({type:"start",schema:f.f.name,connectionOptions:f.f.connectionOptions,eventId:f.command.eventId,cleanupTimeoutMs:f.f.applicationSource.application.shutdownTimeoutMs});
   const unknown=await message("unknown");assert.deepEqual(unknown.snapshot,before);assert.equal(unknown.dispatches,1);
-  await message("takeover");
+  const {auditSnapshot}=await message("takeover");
+  const retryAudits=reversalRetryAudits(auditSnapshot,f,1);
   const [[taken]]=await f.db.query("SELECT * FROM fulfillment_operation_requests WHERE event_id=?",[f.command.eventId]);
   sameIdentity(old,taken);assert.equal(Number(taken.attempt_count),2);assert.notEqual(taken.lease_owner,old.lease_owner);
   resume.resolve();const [stale]=await outcome;assert.equal(stale.status,"rejected");assert.equal(stale.reason.code,"CONCURRENT_OPERATION");assert.equal(oldClaims,0);
@@ -114,6 +136,7 @@ nativeTest("TASK036-RECOVERY genuine Job restart and stale writer fence",nativeO
    assert.ok(coverage.result.some(script=>script.url.endsWith("/ShipmentReversalService.js")&&script.functions.some(fn=>fn.ranges.some(range=>range.count>0))));
   }
   const after=await facts(f),completed=operation(after,f);sameIdentity(old,completed);assert.equal(completed.status,"SUCCEEDED");assert.equal(Number(completed.attempt_count),2);
+  assert.deepEqual(reversalRetryAudits(after,f,1),retryAudits);
   assert.equal(after.inventory_movements.length-before.inventory_movements.length,2);assert.equal(after.shipment_reversal_details.length-before.shipment_reversal_details.length,2);
   t.diagnostic(JSON.stringify({id:"TASK036-C1",counts:result.counts,childPid:child.pid,exitCode:code,signal,coverage:result.coverageEnabled}));
  }finally{t.signal.removeEventListener("abort",abort);await drain();f.database.withTransaction=originalTransaction;inventory.claimFulfillmentBatchInTransaction=claim;}
@@ -184,14 +207,18 @@ nativeTest("TASK036-RECOVERY unknown takeover commit never creates a writer bind
  assert.equal(runtime.state.ackLosses,1);assert.equal(runtime.state.destroys,1);assert.equal(runtime.state.releasesAfterAck,0);
  assert.deepEqual(runtime.state.unknownOutcomes,[{state:"INDETERMINATE"}]);assert.equal(runtime.state.phaseBs,0);assert.equal(runtime.state.preclaims,0);assert.equal(runtime.state.posts,0);
  const pending=await facts(f),row=operation(pending,f);sameIdentity(old,row);assert.equal(Number(row.attempt_count),2);assert.notEqual(row.lease_owner,old.lease_owner);
- const expected=structuredClone(before),changed=operation(expected,f);for(const field of ["lease_owner","lease_expires_at","attempt_count","next_attempt_at","updated_at"])changed[field]=row[field];assert.deepEqual(pending,expected,"Only the genuinely committed takeover changed");
+ const expected=structuredClone(before),changed=operation(expected,f);for(const field of ["lease_owner","lease_expires_at","attempt_count","next_attempt_at","updated_at"])changed[field]=row[field];
+ expected.fulfillment_audit_logs.push(...reversalRetryAudits(pending,f,1));
+ assert.deepEqual(pending,expected,"Only the genuinely committed takeover and its audit changed");
  assert.deepEqual(await runtime.dispatch("succeeded"),[]);assert.deepEqual(await facts(f),pending);assert.equal(runtime.state.takeovers.length,1);
  await expire(f);
  const observed={...f,reversal:runtime.state.service,database:runtime.database,context:runtime.database.context,options:{...f.options,time:runtime.app.services.require("time")}},evidence=observeCommittedInputs(observed);
  try{
   assert.deepEqual(await runtime.dispatch("succeeded"),[{state:"SUCCEEDED"}]);
   const after=await facts(f),final=operation(after,f);sameIdentity(old,final);assert.equal(Number(final.attempt_count),3);
-  const baseline=structuredClone(before);operation(baseline,f).attempt_count=3;assertCommittedReversal(baseline,after,observed);
+  const baseline=structuredClone(before);operation(baseline,f).attempt_count=3;
+  baseline.fulfillment_audit_logs.push(...reversalRetryAudits(after,f,2));
+  assertCommittedReversal(baseline,after,observed);
   assert.equal(runtime.state.dispatches,3);assert.equal(runtime.state.takeovers.length,2);assert.equal(runtime.state.phaseBs,1);assert.equal(runtime.state.posts,1);assert.equal(runtime.state.preclaims,1);
   assert.deepEqual(runtime.state.takeovers.map(item=>getTransactionOutcome(item.tx).state),["INDETERMINATE","COMMITTED"]);
   assert.notEqual(runtime.state.takeovers[0].nonce,runtime.state.takeovers[1].nonce);

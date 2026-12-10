@@ -7,8 +7,8 @@ const initialized=Promise.withResolvers(),reads=new Set();
 const send=message=>new Promise((resolve,reject)=>{process.send(message,error=>error?reject(error):resolve());});
 function running(){if(stopping)throw Object.assign(new Error("TASK036 child stopped"),{code:"TASK036_CANCELLED"});}
 function cancel(){stopping=true;runtime?.abortOwned();runtime?.state.resumePhaseB();}
-async function readFacts(f){
- running();const read=facts(f);reads.add(read);
+async function readFacts(f,tables){
+ running();const read=facts(f,tables);reads.add(read);
  try{return await read;}finally{reads.delete(read);}
 }
 async function close(){
@@ -54,10 +54,14 @@ async function run(input){
  runtime.state.declared=true;f.reversal=runtime.state.service;evidence=observeCommittedInputs(f);
  running();second=runtime.dispatch("succeeded");
  await Promise.race([runtime.state.phaseBReached,second.then(()=>assert.fail("genuine takeover never reached fresh Phase B"))]);running();
- await send({type:"takeover"});
+ const auditSnapshot=await readFacts(f,["fulfillment_audit_logs"]);
+ await send({type:"takeover",auditSnapshot});
  assert.deepEqual(await second,[{state:"SUCCEEDED"}]);running();
  assert.equal(runtime.state.cloneRefusals,2);
  const after=await readFacts(f),baseline=structuredClone(before);baseline.fulfillment_operation_requests.find(row=>row.event_id===input.eventId).attempt_count=2;
+ // The parent validates the committed RETRY before releasing Phase B.
+ const retryAudits=auditSnapshot.fulfillment_audit_logs.filter(row=>row.action==="RETRY");
+ baseline.fulfillment_audit_logs.push(...retryAudits);
  assertCommittedReversal(baseline,after,f);
  running();assert.deepEqual(await runtime.dispatch("succeeded"),[]);running();assert.deepEqual(await readFacts(f),after);
  const counts={dispatches:runtime.state.dispatches,posts:runtime.state.posts,preclaims:runtime.state.preclaims,takeovers:runtime.state.takeovers.length,phaseBs:runtime.state.phaseBs,cloneRefusals:runtime.state.cloneRefusals,fakeInvocationRefusals:1};
