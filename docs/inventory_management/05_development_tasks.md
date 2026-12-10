@@ -4555,8 +4555,8 @@ Sam's selected consolidated decision controls the optional one-current-Character
 
 ## TASK-054 — 上線前庫存估值報表
 
-- Design：依「上線前增補 — 庫存估值報表」交付查詢、篩選和 CSV，沿用既有成本池、授權、5,000 列匯出上限及只讀快照。
-- Developer verification：真 MySQL 核對跨倉、批次、在途、四位金額及正負尾差；核對分頁與同快照總計、倉／批次縮限及不平拒絕。另一連線在報表查詢中提交調整，讀取不得混用前後數值。真 HTTP 核對 `inventory.view`、撤權、匯出過濾與防公式注入。真 Playwright 驗頁面、刷新、CSV 及空結果。
+- Design：依「上線前增補 — 庫存估值報表」交付查詢、篩選和 CSV，沿用既有成本池、5,000 列匯出上限及只讀快照。查詢、CSV 及頁面均須同時具備 `inventory.view` 與 `inventory.cost.view`。
+- Developer verification：真 MySQL 核對跨倉、批次、在途、四位金額及正負尾差；核對分頁與同快照總計、倉／批次縮限及不平拒絕。另一連線在報表查詢中提交調整，讀取不得混用前後數值。真 HTTP 核對僅有 `inventory.view` 時估值與估值 CSV 均拒絕，雙權限可讀，撤除成本權限後舊 token 亦遭拒絕，以及匯出過濾與防公式注入。真 Playwright 核對財務角色的頁面、刷新、CSV 及空結果，以及倉務角色的選單隱藏與直連拒絕。
 - Completion：非作者 TL 覆核實作及證據，CI 管理員預核測試回執，僅在隊首執行一次當前候選的功能 CI。驗收以固定部署版本另行安排。
 
 ## 上線前任務 — UAT-088 過帳稽核及 R7-F03

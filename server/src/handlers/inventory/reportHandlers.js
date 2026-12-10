@@ -6,10 +6,10 @@ import { readInventoryValuation } from "../../modules/inventory/inventoryValuati
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
 import { EMPTY, MOVEMENT_LIST_QUERY, STOCK_LIST_QUERY, VIEW_POLICY } from "./inventorySchemas.js";
 
-function reportApi(path, description, schema) {
+function reportApi(path, description, schema, authorizationPolicies = VIEW_POLICY) {
   const { page: _page, pageSize: _pageSize, ...properties } = schema.properties;
   return {
-    method: "GET", path, description, authType: "jwt", authorizationPolicies: VIEW_POLICY,
+    method: "GET", path, description, authType: "jwt", authorizationPolicies,
     download: { enabled: true },
     requestSchema: { params: EMPTY, query: { ...schema, properties } },
     responseSchema: { 200: { type: "object", additionalProperties: true } }
@@ -36,13 +36,13 @@ class InventoryReportHandler extends BaseRequestHandler {
     this.inventory = new InventoryInquiryService({ database: services.require("mysqldatabase"), time: services.require("time") });
   }
 
-  options(req) {
+  options(req, requiredPermissions = VIEW_POLICY[0].options.permissions) {
     const { sub, roles, permissions } = req.auth.claims;
     return {
       signal: req.requestTimeout?.signal,
       authorize: async (tx) => {
         const actor = await assertActorFresh(tx, { actorId: Number(sub), claimedRoles: roles, claimedPermissions: permissions });
-        if (!actor.username || !actor.permissions.includes("inventory.view")) throw inventoryError("PERMISSION_STALE");
+        if (!actor.username || !requiredPermissions.every(permission => actor.permissions.includes(permission))) throw inventoryError("PERMISSION_STALE");
       }
     };
   }
@@ -83,6 +83,11 @@ export class ExportInventoryMovementsHandler extends InventoryReportHandler {
   }
 }
 
+const VALUATION_PERMISSIONS = Object.freeze(["inventory.view", "inventory.cost.view"]);
+const VALUATION_POLICY = Object.freeze([Object.freeze({
+  name: "hasPermission",
+  options: Object.freeze({ permissions: VALUATION_PERMISSIONS })
+})]);
 const valuationPath = "/api/v1/inventory/valuation";
 const valuationFilter = maxLength => ({
   type: "string", trim: true, minLength: 1, maxLength, pattern: "^[^\\p{Cc}]+$"
@@ -118,7 +123,7 @@ class InventoryValuationHandler extends InventoryReportHandler {
   }
 
   readValuation(req, exportCsv = false) {
-    const { signal, authorize } = this.options(req);
+    const { signal, authorize } = this.options(req, VALUATION_PERMISSIONS);
     return this.database.withTransaction(async tx => {
       await authorize(tx);
       signal?.throwIfAborted();
@@ -134,7 +139,7 @@ export class ListInventoryValuationHandler extends InventoryValuationHandler {
   static handlerName = "listInventoryValuation";
   static api = {
     method: "GET", path: valuationPath, description: "按 SKU、倉庫及批號查詢庫存估值。",
-    authType: "jwt", authorizationPolicies: VIEW_POLICY,
+    authType: "jwt", authorizationPolicies: VALUATION_POLICY,
     requestSchema: { params: EMPTY, query: VALUATION_QUERY },
     responseSchema: {
       200: {
@@ -156,7 +161,7 @@ export class ListInventoryValuationHandler extends InventoryValuationHandler {
 
 export class ExportInventoryValuationHandler extends InventoryValuationHandler {
   static handlerName = "exportInventoryValuation";
-  static api = reportApi(valuationPath + "/export", "匯出已篩選的庫存估值。", VALUATION_QUERY);
+  static api = reportApi(valuationPath + "/export", "匯出已篩選的庫存估值。", VALUATION_QUERY, VALUATION_POLICY);
 
   async execute(req) {
     const { items, totalValueHkd } = await this.readValuation(req, true);

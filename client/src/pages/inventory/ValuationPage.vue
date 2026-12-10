@@ -3,7 +3,7 @@ export const page = {
   name: "inventory-valuation",
   path: "/inventory/valuation",
   title: "庫存估值",
-  requires: { permissions: ["inventory.view"] },
+  requires: { permissions: ["inventory.view", "inventory.cost.view"] },
   menu: { group: "inventory", icon: "assessment", order: 85 }
 };
 </script>

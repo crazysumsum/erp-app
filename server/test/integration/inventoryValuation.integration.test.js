@@ -172,7 +172,19 @@ nativeTest("Inventory valuation HTTP enforces inventory.view and CSV matches the
   for (const suffix of ["", "/export"]) assert.equal((await get(suffix, denied)).status, 403);
   await f.db.execute(`INSERT INTO role_permissions(role_id,permission_id)
     SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.name=? AND p.name='inventory.view'`, [f.actor.claimedRoles[0]]);
-  const allowed = await issue([...f.actor.claimedPermissions, "inventory.view"]);
+  const viewer = await issue([...f.actor.claimedPermissions, "inventory.view"]);
+  for (const suffix of ["", "/export"]) assert.equal((await get(suffix, viewer)).status, 403);
+  for (const report of ["stocks", "movements"]) {
+    const response = await fetch(`${url}/api/v1/inventory/reports/${report}`, {
+      headers: { Authorization: `Bearer ${viewer}` }
+    });
+    assert.equal(response.status, 200, `${report} export must remain available with inventory.view`);
+    assert.match(response.headers.get("content-disposition"), new RegExp(`inventory-${report}\\.csv`));
+    await response.text();
+  }
+  await f.db.execute(`INSERT INTO role_permissions(role_id,permission_id)
+    SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.name=? AND p.name='inventory.cost.view'`, [f.actor.claimedRoles[0]]);
+  const allowed = await issue([...f.actor.claimedPermissions, "inventory.view", "inventory.cost.view"]);
   assert.equal((await get("", allowed, { pageSize: 101 })).status, 400);
   const filter = { lotNumber: "=LOT" };
   const report = await get("", allowed, filter);
@@ -190,6 +202,6 @@ nativeTest("Inventory valuation HTTP enforces inventory.view and CSV matches the
   const fullCsv = await get("/export", allowed);
   assert.equal(fullCsv.status, 200);
   assert.match(await fullCsv.text(), /ROUNDING,SYN,,,,,-0\.0001\r\n/u);
-  await f.db.execute("DELETE rp FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE r.name=? AND p.name='inventory.view'", [f.actor.claimedRoles[0]]);
-  assert.equal((await get("/export", allowed)).status, 403);
+  await f.db.execute("DELETE rp FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE r.name=? AND p.name='inventory.cost.view'", [f.actor.claimedRoles[0]]);
+  for (const suffix of ["", "/export"]) assert.equal((await get(suffix, allowed)).status, 403);
 });

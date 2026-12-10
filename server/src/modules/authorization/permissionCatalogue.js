@@ -39,6 +39,7 @@ export const PERMISSION_CATALOGUE = Object.freeze([
   Object.freeze({ name: "supplier.bank.mgmt", description: "管理供應商銀行資料" }),
   Object.freeze({ name: "supplier.settings", description: "管理供應商模組參數" }),
   Object.freeze({ name: "inventory.view", description: "查看庫存、批次、異動及匯出" }),
+  Object.freeze({ name: "inventory.cost.view", description: "查看庫存估值及成本" }),
   Object.freeze({ name: "inventory.operation", description: "執行一般庫存、預留、調撥及盤點操作" }),
   Object.freeze({ name: "inventory.mgmt", description: "管理倉庫、庫位、期初庫存及上線" }),
   Object.freeze({ name: "inventory.adjust", description: "執行庫存調整、狀態轉移、沖銷及盤點過帳" }),

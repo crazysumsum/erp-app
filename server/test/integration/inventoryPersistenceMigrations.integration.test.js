@@ -78,6 +78,7 @@ integrationTest("TASK-005 creates durable operation identity and immutable Inven
   );
   assert.deepEqual(permissions.map(({ name }) => name), [
     "inventory.adjust",
+    "inventory.cost.view",
     "inventory.fefo.override",
     "inventory.mgmt",
     "inventory.operation",
