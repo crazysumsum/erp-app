@@ -144,6 +144,7 @@ async function createPo(page, key) {
   const date = page.getByLabel("訂單日期 *", { exact: true });
   await date.fill(orderDate);
   await expect(date).toHaveValue(orderDate);
+  if (key === "A") await page.getByLabel("預計交期（選填）", { exact: true }).fill(orderDate);
   await pickLookup(page, { label: "搜尋貨品", kind: "skus", text: skuCode, optionPrefix: `${skuCode} — ` });
   await page.getByRole("button", { name: "新增明細", exact: true }).click();
   await page.getByLabel("數量 1 *", { exact: true }).fill(key === "A" ? "2" : "1");
@@ -299,6 +300,34 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   res = await pending;
   expect(res.status()).toBe(200);
   expect((await res.json()).data).toMatchObject({ status: "DRAFT", replayed: false });
+
+  await menu(page, "採購單").click();
+  const outstandingPath = "/api/v1/purchase-orders/outstanding";
+  pending = response(page, "GET", outstandingPath);
+  await page.getByRole("link", { name: "未收採購單", exact: true }).click();
+  expect((await pending).status()).toBe(200);
+  await expect(page.getByRole("heading", { name: "未收採購單", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "新增採購單" })).toHaveCount(0);
+  const approvedOrder = page.getByRole("row").filter({ hasText: po.A.number });
+  const sku = page.getByRole("combobox", { name: "SKU ID" });
+  await sku.fill(String(skuId));
+  await sku.press("Enter");
+
+  for (const [label, value] of [["已逾期", "true"], ["未逾期", "false"]]) {
+    await page.getByRole("combobox", { name: "逾期狀態" }).click();
+    await page.getByRole("option", { name: label, exact: true }).click();
+    pending = page.waitForResponse((result) => {
+      const url = new URL(result.url());
+      return url.pathname === outstandingPath && url.searchParams.get("overdue") === value && url.searchParams.get("skuId") === String(skuId);
+    });
+    await page.getByRole("button", { name: "搜尋", exact: true }).click();
+    expect((await pending).status()).toBe(200);
+    if (value === "true") {
+      await expect(approvedOrder).toBeVisible();
+      await expect(page.getByRole("row").filter({ hasText: po.B.number })).toHaveCount(0);
+    }
+  }
+  await expect(page.getByText("沒有符合條件的採購單；請調整搜尋條件。", { exact: true })).toBeVisible();
   await context.close();
 
   // U1: receipt of the approved PO must post the base quantity exactly once.
@@ -365,6 +394,11 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   expect(res.status()).toBe(200);
   await page.waitForURL(`**${receiptPath}`);
   await expect(page.getByText("已確認", { exact: true }).first()).toBeVisible();
+  const originalConfirmer = page.getByText(`確認人：${users.U1.username}`, { exact: true });
+  const originalConfirmationTime = page.getByText(/^確認時間：/u);
+  await expect(originalConfirmer).toBeVisible();
+  await expect(originalConfirmationTime).toContainText(/\d{2}:\d{2}/u);
+  const confirmationTime = await originalConfirmationTime.innerText();
   const movementLabel = page.getByText(/^庫存異動 #\d+$/u);
   await expect(movementLabel).toBeVisible();
   const movementId = (await movementLabel.innerText()).split("#")[1];
@@ -440,6 +474,10 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   expect([await onHand(), await movementCount()]).toEqual([0, 2]);
   await page.reload();
   await expect(page.getByRole("heading", { name: "沖銷紀錄" })).toBeVisible();
+  await expect(page.getByText(`沖銷人：${users.U1.username}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(/^沖銷時間：/u)).toContainText(/\d{2}:\d{2}/u);
+  await expect(originalConfirmer).toBeVisible();
+  await expect(originalConfirmationTime).toHaveText(confirmationTime);
   await expect(openReversal).toHaveCount(0);
   expect(unexpectedResponses).toEqual([`409 ${confirmPath}`, `403 ${reversePath}`]);
   await context.close();

@@ -17,6 +17,7 @@ const route = useRoute(), cancelCommand = useCommandEvent();
 const receipt = ref(null), loading = ref(true), loadError = ref("");
 const id = computed(() => Number(route.params.id));
 const STATUS = { AVAILABLE: "可用", QUARANTINED: "隔離", DAMAGED: "損壞" };
+const timestamp = (value) => new Date(value).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" });
 let controller = null;
 
 async function load() {
@@ -66,6 +67,10 @@ async function reversalPosted(result) {
             <div class="row q-col-gutter-md items-center">
               <div class="col-auto"><q-badge :color="receiptStatusColors[receipt.status]" :label="receiptStatusLabels[receipt.status]" /></div>
               <div class="col-12 col-sm-auto">收貨日期：{{ receipt.businessReceiptDate }}</div>
+              <template v-if="receipt.confirmedAt != null">
+                <div class="col-12 col-sm-auto">確認人：{{ receipt.confirmedByLabel || "無紀錄" }}</div>
+                <div class="col-12 col-sm-auto">確認時間：{{ timestamp(receipt.confirmedAt) }}</div>
+              </template>
               <div class="col-12 col-sm-auto">送貨單號：{{ receipt.supplierDeliveryNote || "未填" }}</div>
               <div class="col-12 col-sm-auto">收貨數量（基本單位）：{{ receipt.totalReceivedBaseQuantity }}</div>
               <div v-if="receipt.totalReversedBaseQuantity !== '0'" class="col-12 col-sm-auto">已沖銷（基本單位）：{{ receipt.totalReversedBaseQuantity }}</div>
@@ -107,7 +112,9 @@ async function reversalPosted(result) {
               <q-item v-for="reversal in receipt.reversals" :key="reversal.id">
                 <q-item-section>
                   <q-item-label>{{ reversal.number }} · 基本數量 {{ reversal.totalReversedBaseQuantity }}</q-item-label>
-                  <q-item-label caption>{{ new Date(reversal.confirmedAt).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" }) }} · {{ reversal.reason }}</q-item-label>
+                  <q-item-label caption>沖銷人：{{ reversal.confirmedByLabel || "無紀錄" }}</q-item-label>
+                  <q-item-label caption>沖銷時間：{{ timestamp(reversal.confirmedAt) }}</q-item-label>
+                  <q-item-label caption>{{ reversal.reason }}</q-item-label>
                 </q-item-section>
               </q-item>
             </q-list>

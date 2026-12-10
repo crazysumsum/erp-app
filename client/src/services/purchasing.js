@@ -24,10 +24,11 @@ export default {
   lookupPaymentTerms(query) { return lookup("payment-terms", query); },
   lookupWarehouses(query) { return lookup("warehouses", query); },
   lookupBuyers(query) { return lookup("buyers", query); },
-  listPurchaseOrders({ rowsPerPage, filter, signal, ...query } = {}) {
+  listPurchaseOrders({ rowsPerPage, filter, signal, outstandingOnly = false, ...query } = {}) {
     const params = Object.fromEntries(Object.entries({ ...query, pageSize: rowsPerPage ?? query.pageSize, q: filter ?? query.q })
       .filter(([, value]) => value !== undefined && value !== null && value !== ""));
-    return httpClient.get("/api/v1/purchase-orders", { params, signal }).then(({ items, total }) => ({ rows: items, rowsNumber: total }));
+    const path = outstandingOnly ? "/api/v1/purchase-orders/outstanding" : "/api/v1/purchase-orders";
+    return httpClient.get(path, { params, signal }).then(({ items, total }) => ({ rows: items, rowsNumber: total }));
   },
   exportPurchaseOrders({ signal, ...query } = {}) {
     const params = new URLSearchParams();

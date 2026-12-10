@@ -98,7 +98,8 @@ const BASE = { type: "string", pattern: "^[0-9]+$" }, FLAG = { type: "boolean" }
 const HEADER_PROPERTIES = { id: ID, number: TEXT, status: { enum: ["DRAFT", "CONFIRMED", "PARTIALLY_REVERSED", "REVERSED", "CANCELLED"] }, version: ID,
   purchaseOrderId: ID, purchaseOrderNumber: TEXT, supplierId: ID, supplierCode: TEXT, supplierName: TEXT, businessReceiptDate: TEXT,
   supplierDeliveryNote: TEXT, totalReceivedBaseQuantity: BASE, hasOverReceipt: FLAG, hasExpiryOverride: FLAG, hasSkuException: FLAG, updatedAt: INT, confirmedAt: NINT };
-const strict = (properties) => ({ type: "object", required: Object.keys(properties), additionalProperties: false, properties });
+const strict = (properties, optional = {}) => ({ type: "object", required: Object.keys(properties), additionalProperties: false,
+  properties: { ...properties, ...optional } });
 const GR_DETAIL = strict({ id: ID, detailNumber: ID, inputUomId: ID, inputUomCode: TEXT, receivedQuantity: TEXT, receivedBaseQuantity: BASE, warehouseId: ID,
   binId: ID, warehouseCode: TEXT, binCode: TEXT, lotNumber: TEXT, expiryDate: NTEXT, manufactureDate: NTEXT, stockStatus: TEXT, expiryOverrideReason: TEXT,
   inventoryMovementId: NINT, reversedBaseQuantity: BASE });
@@ -109,5 +110,7 @@ export const GOODS_RECEIPT_LIST_RESPONSE = strict({ items: { type: "array", item
   pageSize: { type: "integer", minimum: 1, maximum: 100 } });
 export const GOODS_RECEIPT_DETAIL_RESPONSE = strict({ ...HEADER_PROPERTIES, notes: TEXT, supplierStatusAtConfirm: TEXT, supplierExceptionReason: TEXT,
   createdByLabel: TEXT, updatedByLabel: TEXT, createdAt: INT, cancelledAt: NINT, cancelReason: TEXT,
-  totalReversedBaseQuantity: BASE, reversals: { type: "array", items: strict({ id: ID, number: TEXT, reason: TEXT, confirmedAt: INT, totalReversedBaseQuantity: BASE }) },
-  allowedActions: { type: "array", items: { enum: ["update", "cancel", "confirm", "reverse"] } }, lines: { type: "array", items: GR_LINE } });
+  totalReversedBaseQuantity: BASE,
+  reversals: { type: "array", items: strict({ id: ID, number: TEXT, reason: TEXT, confirmedAt: INT, totalReversedBaseQuantity: BASE }, { confirmedByLabel: TEXT }) },
+  allowedActions: { type: "array", items: { enum: ["update", "cancel", "confirm", "reverse"] } }, lines: { type: "array", items: GR_LINE }
+}, { confirmedByLabel: NTEXT });
