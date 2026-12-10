@@ -155,15 +155,25 @@ const HISTORY_ACTIONS = [
 ];
 const HISTORY_ACTION_PARAMS = HISTORY_ACTIONS.map(() => "?").join(", ");
 
-function allowlistedSnapshot(value) {
+const BANK_UPDATE_FIELDS = [
+  "accountHolderName", "bankName", "bankCountryCode", "bankCode", "branchCode", "swiftBic",
+  "accountCurrencyCode", "purposeCode", "accountNumber"
+];
+
+function allowlistedSnapshot(value, action) {
   if (value === null || value === undefined) return undefined;
-  return Object.fromEntries(
+  const fields = Object.fromEntries(
     Object.entries(value).filter(([field, fieldValue]) => ROOT_AUDIT_FIELDS.has(field) && fieldValue !== undefined)
   );
+  if (action === "bank.update" && Array.isArray(value.changedFields)) {
+    const changed = new Set(value.changedFields);
+    fields.changedFields = BANK_UPDATE_FIELDS.filter(field => changed.has(field));
+  }
+  return fields;
 }
 
-function historySnapshot(snapshot) {
-  const fields = allowlistedSnapshot(snapshot);
+function historySnapshot(snapshot, action) {
+  const fields = allowlistedSnapshot(snapshot, action);
   if (!fields) return undefined;
   const safe = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
     key !== "maskedAccountNumber" && (value === null || ["string", "number", "boolean"].includes(typeof value))
@@ -171,6 +181,7 @@ function historySnapshot(snapshot) {
   if (typeof fields.maskedAccountNumber === "string" && /^[•*]+[A-Z0-9]{0,4}$/iu.test(fields.maskedAccountNumber)) {
     safe.maskedAccountNumber = fields.maskedAccountNumber;
   }
+  if (fields.changedFields) safe.changedFields = fields.changedFields;
   if (Array.isArray(fields.purposes)) {
     safe.purposes = fields.purposes
       .filter(purpose => typeof purpose?.code === "string" && typeof purpose.isDefault === "boolean")
@@ -179,9 +190,9 @@ function historySnapshot(snapshot) {
   return safe;
 }
 
-function historyDetail(detail) {
-  const before = historySnapshot(detail?.before);
-  const after = historySnapshot(detail?.after);
+function historyDetail(detail, action) {
+  const before = historySnapshot(detail?.before, action);
+  const after = historySnapshot(detail?.after, action);
   return before || after ? { ...(before && { before }), ...(after && { after }) } : null;
 }
 
@@ -190,11 +201,11 @@ function settingHistorySnapshot(snapshot) {
   return { requireActivationApproval: typeof value === "boolean" ? value : null };
 }
 
-function boundedDetail(detail) {
+function boundedDetail(detail, action) {
   if (detail === null || detail === undefined) return null;
   const value = {};
-  const before = allowlistedSnapshot(detail.before);
-  const after = allowlistedSnapshot(detail.after);
+  const before = allowlistedSnapshot(detail.before, action);
+  const after = allowlistedSnapshot(detail.after, action);
   if (before !== undefined) value.before = before;
   if (after !== undefined) value.after = after;
   const serialized = JSON.stringify(value);
@@ -213,11 +224,16 @@ export class CustomerAuditLogService {
     this.database = database;
   }
 
-  async list({ customerId, page, pageSize, action, ...actorInput }) {
+  async list({ customerId, page, pageSize, action, actor: actorUsername, targetType, from, to, ...actorInput }) {
     const actor = await assertActorFresh(this.database, actorInput);
     if (!actor.permissions.includes("customer.view")) {
       throw new ApplicationError("Customer history requires customer.view", {
         code: "Forbidden", statusCode: 403, publicMessage: "沒有查看客戶變更歷程的權限"
+      });
+    }
+    if (from !== undefined && to !== undefined && from > to) {
+      throw new ApplicationError("Customer audit date range is reversed", {
+        code: "CUSTOMER_AUDIT_RANGE_INVALID", statusCode: 400, publicMessage: "結束日期不可早於開始日期"
       });
     }
     const [[customer]] = await this.database.query("SELECT id FROM customers WHERE id = ?", [customerId]);
@@ -238,9 +254,14 @@ export class CustomerAuditLogService {
         ))`
     ];
     const params = [customerId, ...HISTORY_ACTIONS, actor.permissions.includes("customer.bank.view")];
-    if (action) {
-      conditions.push("audit.action = ?");
-      params.push(action);
+    for (const [condition, value] of [
+      ["audit.action = ?", action], ["audit.actor_username = ?", actorUsername?.trim()],
+      ["audit.target_type = ?", targetType], ["audit.occurred_at >= ?", from], ["audit.occurred_at <= ?", to]
+    ]) {
+      if (value !== undefined) {
+        conditions.push(condition);
+        params.push(value);
+      }
     }
     const where = conditions.join(" AND ");
     const [[{ total }]] = await this.database.query(
@@ -255,7 +276,7 @@ export class CustomerAuditLogService {
     return { items: rows.map(row => ({
       id: Number(row.id), occurredAt: Number(row.occurred_at), actorUsername: row.actor_username,
       action: row.action, targetType: row.target_type, targetLabel: row.target_label, reason: row.reason,
-      detail: historyDetail(row.detail), requestId: row.request_id
+      detail: historyDetail(row.detail, row.action), requestId: row.request_id
     })), total: Number(total), page, pageSize };
   }
 
@@ -310,7 +331,7 @@ export class CustomerAuditLogService {
         numberOrNull(input.customerId),
         String(input.targetLabel ?? ""),
         String(input.reason ?? ""),
-        boundedDetail(input.detail),
+        boundedDetail(input.detail, input.action),
         String(input.requestId ?? ""),
         String(input.ip ?? "")
       ]

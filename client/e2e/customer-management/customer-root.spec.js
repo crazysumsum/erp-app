@@ -13,8 +13,9 @@ const catalogs = {
   territories: [{ id: 15, name: "香港地區" }, { id: 25, name: "澳門地區" }]
 };
 
-async function installApi(page, { sessionUser = user, customerStatus = "draft", listRows, businessFields = false, approvalComparison, catalogItems = catalogs } = {}) {
+async function installApi(page, { sessionUser = user, customerStatus = "draft", getDetailStatus = () => customerStatus, listRows, businessFields = false, approvalComparison, catalogItems = catalogs } = {}) {
   const calls = [];
+  let historyFailed = false;
   let createdCustomer = null;
   let correctedCustomer = null;
   const importJob = { id: 12, templateVersion: "v1", mode: "upsert", activationMode: "draft", sourceStorageStatus: "active", resultStorageStatus: null, status: "ready_with_errors", totalCount: 2, validCount: 1, warningCount: 0, invalidCount: 1, successCount: 0, failedCount: 0, skippedCount: 0, lastErrorCode: "", errorSummary: "", createdBy: 1, confirmedBy: null, createdAt: 1700000000000, updatedAt: 1700000000000, confirmedAt: null, completedAt: null, version: 2 };
@@ -58,7 +59,7 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
         catalogFilters.every(key => row[key] === Number(url.searchParams.get(key))));
       return ok({ items: matching.slice(offset, offset + pageSize).map(row => ({ ...row, status: customerStatus })), total: matching.length });
     }
-    if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)$/u.test(path)) { const id = Number(path.split("/").at(-1)); return ok({ ...customer, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : customer.legalName, status: customerStatus, tradingName: "Evergreen", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", version: 2, ...state, ...(id === 7 ? correctedCustomer : null) }); }
+    if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)$/u.test(path)) { const id = Number(path.split("/").at(-1)); return ok({ ...customer, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : customer.legalName, status: getDetailStatus(id), tradingName: "Evergreen", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", version: 2, ...state, ...(id === 7 ? correctedCustomer : null) }); }
     if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)\/completeness$/u.test(path)) return ok({ customerId: Number(path.split("/")[4]), issues: [], warnings: [{ field: "credit", code: "CREDIT_POLICY_MISSING", message: "尚未設定信用政策（不等同 0 額度）" }] });
     if (request.method() === "GET" && path === "/api/v1/customers/41" && createdCustomer) {
       const { defaultPaymentTermId, accountManagerUserId, categoryId, industryId, territoryId } = createdCustomer;
@@ -72,11 +73,24 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
       });
     }
     if (request.method() === "GET" && path === "/api/v1/customers/41/completeness") return ok({ customerId: 41, issues: [], warnings: [] });
-    if (request.method() === "GET" && path === "/api/v1/customers/7/audit-logs") return ok({
-      items: [{ id: 1, occurredAt: 1700000000000, actorUsername: "customer-manager", action: "customer.update", targetType: "customer",
-        targetLabel: "CUS-007", reason: "修訂法定名稱", detail: { before: { legalName: "Old Name" }, after: { legalName: "Evergreen Customer" } }, requestId: "history-fixture" }],
-      total: 1, page: 1, pageSize: 20
-    });
+    if (request.method() === "GET" && path === "/api/v1/customers/7/audit-logs") {
+      const actor = url.searchParams.get("actor");
+      if (actor === "temporarily-unavailable" && !historyFailed) {
+        historyFailed = true;
+        return route.fulfill({ status: 503, headers, body: JSON.stringify({
+          success: false, error: { code: "UNAVAILABLE", message: "暫時無法載入歷程" }
+        }) });
+      }
+      const bank = url.searchParams.get("targetType") === "bank";
+      const entry = { id: 1, occurredAt: 1700000000000, actorUsername: "customer-manager", targetLabel: "CUS-007",
+        action: bank ? "bank.update" : "customer.update", targetType: bank ? "bank" : "customer",
+        reason: bank ? "調整銀行資料" : "修訂法定名稱", requestId: "history-fixture",
+        detail: bank ? { after: { changedFields: ["bankName", "accountNumber"] } } :
+          { before: { legalName: "Old Name" }, after: { legalName: "Evergreen Customer" } } };
+      const items = actor && actor !== entry.actorUsername ? [] : [entry];
+      return ok({ items, total: actor ? items.length : 21,
+        page: Number(url.searchParams.get("page") ?? 1), pageSize: Number(url.searchParams.get("pageSize") ?? 20) });
+    }
     if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)\/bank-accounts$/u.test(path)) { const customerId = Number(path.split("/")[4]); return ok({ items: state.banks.map((bank) => ({ ...bank, customerId, bankName: customerId === 8 ? "Second Bank" : bank.bankName })) }); }
     if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)\/attachments$/u.test(path)) { const allowed = sessionUser.permissions.includes("customer.bank.view"); return ok({ items: state.attachments.filter((item) => item.sensitivity === "general" || allowed), restrictedCount: allowed ? 0 : 1 }); }
     if (request.method() === "POST" && path === "/api/v1/customers/7/attachments/5/download-session") return ok({ token: "browser-attachment-session", expiresAt: Date.now() + 60_000 });
@@ -387,7 +401,7 @@ test("@technical sensitive attachment preview is reauthenticated and cleared fro
 });
 
 test("@technical unauthorized attachment list exposes only a restricted count", async ({ page }) => {
-  const problems = collectConsole(page); const calls = await installApi(page, { sessionUser: { ...user, permissions: ["customer.view"] } });
+  const problems = collectConsole(page, { ignore: ["status of 503"] }); const calls = await installApi(page, { sessionUser: { ...user, permissions: ["customer.view"] } });
   await page.goto("/customers/7"); await page.getByRole("tab", { name: "附件" }).click();
   await expect(page.getByText("另有 1 份受限制文件")).toBeVisible();
   await expect(page.getByText("Customer contract")).toBeVisible();
@@ -400,16 +414,51 @@ test("@technical unauthorized attachment list exposes only a restricted count", 
   await expect(page.getByText("customer-manager", { exact: true })).toBeVisible();
   await page.getByText("查看變更詳情", { exact: true }).click();
   await expect(page.getByText("Old Name", { exact: true })).toBeVisible();
-  expect(calls.filter(call => call.path === "/api/v1/customers/7/audit-logs")).toHaveLength(1);
+  const historyCalls = () => calls.filter(call => call.path === "/api/v1/customers/7/audit-logs");
+  expect(historyCalls()).toHaveLength(1);
+  await page.getByRole("button", { name: "下一頁" }).click();
+  await expect.poll(() => historyCalls().at(-1).query.page).toBe("2");
+  await page.getByRole("textbox", { name: "操作者帳號" }).fill("customer-manager");
+  await page.getByRole("combobox", { name: "對象類型" }).click();
+  await page.getByRole("option", { name: "銀行帳戶", exact: true }).click();
+  const action = page.getByRole("combobox", { name: "動作", exact: true });
+  await action.click();
+  await action.press("End");
+  await page.getByRole("option", { name: "銀行帳戶 · 修改", exact: true }).click();
+  await page.getByLabel("開始日期").fill("2023-11-15");
+  await page.getByLabel("結束日期").fill("2023-11-15");
+  await page.getByRole("button", { name: "套用歷程篩選" }).click();
+  await expect.poll(() => historyCalls().at(-1).query).toMatchObject({
+    page: "1", actor: "customer-manager", targetType: "bank", action: "bank.update",
+    from: String(Date.parse("2023-11-15T00:00:00.000+08:00")),
+    to: String(Date.parse("2023-11-15T23:59:59.999+08:00"))
+  });
+  await expect(page.getByText("調整銀行資料")).toBeVisible();
+  await page.getByText("查看變更詳情", { exact: true }).click();
+  await expect(page.getByText("變更欄位", { exact: true })).toBeVisible();
+  await expect(page.getByText("銀行名稱、帳號", { exact: true })).toBeVisible();
+  await page.getByRole("textbox", { name: "操作者帳號" }).fill("temporarily-unavailable");
+  await page.getByRole("button", { name: "套用歷程篩選" }).click();
+  await expect(page.getByRole("button", { name: "重試" })).toBeVisible();
+  await page.getByRole("button", { name: "重試" }).click();
+  await expect(page.getByText("沒有資料", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "清除歷程篩選" }).click();
+  await expect(page.getByText("修訂法定名稱")).toBeVisible();
+  expect(historyCalls().at(-1).query).toEqual({ page: "1", pageSize: "20" });
   expect(problems).toEqual([]);
 });
 
 test("@technical lifecycle actions follow role boundaries and keep conflicts actionable", async ({ page }) => {
   const problems = collectConsole(page, { ignore: ["status of 409"] });
   const manager = { ...user, permissions: ["customer.view", "customer.mgmt"] };
-  const calls = await installApi(page, { sessionUser: manager, customerStatus: "active" });
+  let secondStatus = "pending_approval";
+  const calls = await installApi(page, {
+    sessionUser: manager, customerStatus: "active",
+    getDetailStatus: id => id === 8 ? secondStatus : "active"
+  });
   await page.goto("/customers/7");
   await expect(page.getByRole("button", { name: "暫停" })).toBeVisible();
+  await expect(page.getByText("不可建立新交易", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "封鎖" })).toHaveCount(0);
   await page.getByRole("button", { name: "暫停" }).click();
   await page.getByLabel("原因 *").fill("暫停進行客戶覆核");
@@ -449,6 +498,16 @@ test("@technical lifecycle actions follow role boundaries and keep conflicts act
   });
   await page.reload();
   await expect(page.getByRole("heading", { name: "CUS-007A — Evergreen Customer" })).toBeVisible();
+  const labels = {
+    draft: "草稿", pending_approval: "待審批", suspended: "已暫停", blocked: "已封鎖", archived: "已封存"
+  };
+  for (const [status, label] of Object.entries(labels)) {
+    secondStatus = status;
+    await page.goto("/customers/8");
+    await expect(page.getByRole("heading", { name: "CUS-008 — Second Customer" })).toBeVisible();
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+    await expect(page.getByText("不可建立新交易", { exact: true })).toBeVisible();
+  }
   expect(problems).toEqual([]);
 });
 

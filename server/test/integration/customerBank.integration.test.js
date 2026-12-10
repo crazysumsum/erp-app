@@ -180,10 +180,22 @@ integrationTest("Customer bank update/default/deactivate enforce ownership and o
   const first = await banks.create({
     ...actor, ...details, customerId: customerIds[0], accountNumber: SECRET, reason: "建立第一個帳戶供修改"
   });
+  const replacementAccount = "88" + SECRET.slice(2);
   const updated = await banks.update({
-    ...actor, ...details, bankName: "Renamed Bank", customerId: customerIds[0],
-    bankAccountId: first.id, version: first.version, reason: "修改銀行名稱並保留帳號"
+    ...actor, ...details, bankName: "Renamed Bank", purposeCode: "refund", accountNumber: replacementAccount,
+    customerId: customerIds[0], bankAccountId: first.id, version: first.version, reason: "修改銀行名稱、用途及帳號"
   });
+  assert.equal(updated.maskedAccountNumber, first.maskedAccountNumber);
+  const [[event]] = await connection.execute(
+    "SELECT detail FROM customer_audit_logs WHERE customer_id = ? AND target_id = ? AND action = 'bank.update'",
+    [customerIds[0], first.id]
+  );
+  assert.deepEqual(event.detail, { after: {
+    maskedAccountNumber: updated.maskedAccountNumber, isDefault: updated.isDefault,
+    changedFields: ["bankName", "purposeCode", "accountNumber"]
+  } });
+  const serialized = JSON.stringify(event.detail);
+  assert.equal(serialized.includes(SECRET) || serialized.includes(replacementAccount), false);
   const promoted = await banks.setDefault({
     ...actor, customerId: customerIds[0], bankAccountId: first.id,
     version: updated.version, reason: "設為唯一預設銀行帳戶"

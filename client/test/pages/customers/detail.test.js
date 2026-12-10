@@ -106,8 +106,9 @@ describe("pages/customers/CustomerDetailPage.vue", () => {
   });
   it("shows the Draft transaction restriction and loads Customer history on demand", async () => {
     customerService.auditLogs.mockResolvedValue({ rows: [], rowsNumber: 0 });
+    const statuses = ["draft", "active", "pending_approval", "suspended", "blocked", "archived"];
     const { body, router, wrapper } = await mountPage({
-      getById: async (id) => ({ ...CUSTOMER, id, status: id === 7 ? "draft" : "active" })
+      getById: async (id) => ({ ...CUSTOMER, id, status: statuses[id - 7] })
     });
     expect(body.text()).toContain("不可建立新交易");
     expect(customerService.auditLogs).not.toHaveBeenCalled();
@@ -117,6 +118,11 @@ describe("pages/customers/CustomerDetailPage.vue", () => {
     await router.push("/customers/8");
     await flushPromises();
     expect(body.text()).not.toContain("不可建立新交易");
+    for (let id = 9; id < 7 + statuses.length; id += 1) {
+      await router.push("/customers/" + id);
+      await flushPromises();
+      expect(body.text(), statuses[id - 7]).toContain("不可建立新交易");
+    }
     wrapper.unmount();
   });
   it("keeps the edit visible when the server reports a version conflict", async () => {

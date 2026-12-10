@@ -3,15 +3,22 @@ import { CustomerAuditLogService } from "../../modules/customer/CustomerAuditLog
 import { CUSTOMER_ROUTE_POLICIES } from "../../modules/customer/customerPermissions.js";
 import { CUSTOMER_CHILD_LIST_QUERY, CUSTOMER_ID_PARAMS } from "./customerSchemas.js";
 
+const AUDIT_TIMESTAMP = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
+
 const QUERY = Object.freeze({
   ...CUSTOMER_CHILD_LIST_QUERY,
   properties: {
     ...CUSTOMER_CHILD_LIST_QUERY.properties,
-    action: { type: "string", maxLength: 80, pattern: "^[a-z][a-z0-9_.]*$" }
+    action: { type: "string", maxLength: 80, pattern: "^[a-z][a-z0-9_.]*$" },
+    actor: { type: "string", maxLength: 190, pattern: "\\S" },
+    targetType: { type: "string", enum: ["customer", "address", "contact", "identifier", "credit", "approval", "bank", "attachment"] },
+    from: AUDIT_TIMESTAMP,
+    to: AUDIT_TIMESTAMP
   }
 });
 const SNAPSHOT = {
   type: "object",
+  properties: { changedFields: { type: "array", maxItems: 9, uniqueItems: true, items: { type: "string" } } },
   additionalProperties: {
     anyOf: [
       { type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" },
