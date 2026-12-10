@@ -10,7 +10,7 @@ const BUILDERS = Object.freeze({ "sales_quotation.created": DOCUMENT, "sales_quo
   "sales_order.withdrawn": [...TRANSITION,"commitmentHash"], "sales_order.cancelled": [...TRANSITION,"commitmentHash"], "sales_order.remaining_closed": [...TRANSITION,"commitmentHash"],
   "sales_order.fulfillment_confirmed": [...TRANSITION,"commitmentHash"], "sales_order.fulfillment_reversed": [...TRANSITION,"commitmentHash"],
   "sales_order.backorder_allocated": [...TRANSITION,"commitmentHash"], "sales_order.backorder_deferred": [...TRANSITION,"commitmentHash"], "sales_order.backorder_stale": [...TRANSITION,"commitmentHash"],
-  "sales_order.confirm_started": TRANSITION, "sales_order.confirmed": TRANSITION, "sales_order.confirm_failed": TRANSITION,
+  "sales_order.confirm_started": TRANSITION, "sales_order.confirmation_recovered": TRANSITION, "sales_order.confirmed": TRANSITION, "sales_order.confirm_failed": TRANSITION,
   "sales_import.uploaded": ["version"], "sales_import.confirmed": TRANSITION, "sales_import.cancelled": TRANSITION,
   "sales_import.prechecked": ["version","rowCount","sourceOrderCount","validCount","invalidCount","duplicateCount"],
   "sales_import.completed": ["version","sourceOrderCount","successCount","failedCount","invalidCount","duplicateCount"] });
@@ -42,12 +42,13 @@ function detailsFor(action, details) {
 export class SalesAuditService {
   async record(connection, { actor, action, targetId, targetNumber, eventId, details, nowMs, reason = "", requestId = "", correlationId = "", ipAddress = "" }) {
     const summary = detailsFor(action, details);
+    const outcome = action === "sales_order.confirm_failed" ? "FAILED" : "SUCCESS";
     if (!Number.isSafeInteger(nowMs) || nowMs < 0) throw new TypeError("Invalid Sales audit timestamp");
     await connection.execute(`INSERT INTO sales_audit_logs
-      (occurred_at, actor_user_id, actor_label, action, target_type, target_id, target_number, outcome, reason, details,
-        event_id, request_id, correlation_id, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?, ?, ?, ?)`,
+      (occurred_at, actor_user_id, actor_label, action, target_type, target_id, target_number, reason, details,
+        event_id, request_id, correlation_id, ip_address, outcome) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [nowMs, actor.id === null ? null : positive(actor.id), bounded(actor.username, 190), action, action.startsWith("sales_quotation.") ? "QUOTATION" : action.startsWith("sales_import.") ? "IMPORT_JOB" : "ORDER",
       positive(targetId), bounded(targetNumber, 30, { ascii: true }), reason === "" ? "" : salesReason(reason), summary, salesEventId(eventId),
-      bounded(requestId, 64, { ascii: true, empty: true }), bounded(correlationId, 64, { ascii: true, empty: true }), bounded(ipAddress, 45, { ascii: true, empty: true })]);
+      bounded(requestId, 64, { ascii: true, empty: true }), bounded(correlationId, 64, { ascii: true, empty: true }), bounded(ipAddress, 45, { ascii: true, empty: true }), outcome]);
   }
 }

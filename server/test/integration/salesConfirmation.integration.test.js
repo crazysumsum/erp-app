@@ -68,6 +68,9 @@ integrationTest("TC-021 Phase B confirms full, partial and zero ATP with exact m
     assert.equal(Number(mapping.n), available ? 1 : 0); assert.equal(Number(mapping.quantity), available);
     const [[queue]] = await f.db.query("SELECT COUNT(*) AS n,COALESCE(SUM(outstanding_base_quantity),0) AS quantity FROM sales_backorder_entries WHERE sales_order_id=?", [f.request.id]);
     assert.equal(Number(queue.n), available < 10 ? 1 : 0); assert.equal(Number(queue.quantity), 10 - available);
+    const [[recovery]] = await f.db.query("SELECT COUNT(*) AS n FROM sales_audit_logs WHERE event_id=? AND action='sales_order.confirmation_recovered'",
+      [intent.eventId]);
+    assert.equal(recovery.n, 0);
     assert.equal((await f.db.query("SELECT COUNT(*) AS n FROM sales_order_status_history WHERE sales_order_id=? AND action='confirmed'", [f.request.id]))[0][0].n, 1);
   });
 });

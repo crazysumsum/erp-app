@@ -237,8 +237,10 @@ async function shipConfirmedOrder(page, { db, orderId, orderNumber, skuId }) {
 
   const [[saved]] = await db.query(
     `SELECT s.sales_order_id, s.fulfillment_id, s.status AS shipment_status,
-            o.status AS sales_status, l.fulfilled_base_quantity, l.reserved_outstanding_base_quantity
+            o.status AS sales_status, l.fulfilled_base_quantity, l.reserved_outstanding_base_quantity,
+            f.fulfillment_number, s.shipment_number
      FROM shipments s JOIN sales_orders o ON o.id=s.sales_order_id
+     JOIN fulfillments f ON f.id=s.fulfillment_id
      JOIN sales_order_lines l ON l.sales_order_id=o.id AND l.sku_id=?
      WHERE s.id=? AND o.sales_order_number=?`, [skuId, shipmentId, orderNumber]
   );
@@ -267,6 +269,12 @@ async function shipConfirmedOrder(page, { db, orderId, orderNumber, skuId }) {
   expect(journal.map(row => Object.values(row).map(String))).toEqual([
     ["ADJUSTMENT_IN", "5", "10.0000", "5", "10.0000"], ["ISSUE", "-3", "-6.0000", "2", "4.0000"]
   ]);
+
+  await page.goto(`${origin}/sales/orders/${orderId}`);
+  const references = page.getByRole("region", { name:"下游履約參考" });
+  await expect(references.getByText(`${saved.fulfillment_number} · 已出貨`, { exact:true })).toBeVisible();
+  await expect(references.getByText(`${saved.shipment_number} · 已出貨`, { exact:true })).toBeVisible();
+  await expect(references.getByRole("link")).toHaveCount(0);
 }
 
 test("A quoted order ships stock sourced solely from a costed adjustment", async ({ page }) => {

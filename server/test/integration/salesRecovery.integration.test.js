@@ -15,8 +15,18 @@ async function effects(f){const [[row]]=await f.db.query(`SELECT o.status,o.vers
  (SELECT COUNT(*) FROM inventory_reservations r WHERE r.sku_id=?) AS reservations,
  (SELECT COUNT(*) FROM sales_order_status_history h WHERE h.sales_order_id=o.id AND h.action='confirmed') AS confirmations
  FROM sales_orders o JOIN sales_operation_requests p ON p.event_id=o.confirmation_event_id WHERE o.id=?`,[f.skuId,f.request.id]);return row;}
+async function recoveryAudit(f) {
+ const [rows] = await f.db.query(`SELECT action,outcome FROM sales_audit_logs WHERE event_id=? AND target_type='ORDER' AND target_id=?
+  AND action IN ('sales_order.confirmation_recovered','sales_order.confirmed','sales_order.confirm_failed') ORDER BY id`,
+ [f.request.input.eventId,f.request.id]);
+ return rows;
+}
 integrationTest("TC-026 live lease is excluded and expired original-human lease is completed exactly once",async t=>{
  const f=await pending(t);assert.equal((await f.service().recover()).processed,0);await expire(f);const result=await f.service().recover();assert.equal(result.recovered,1);const row=await effects(f);assert.equal(row.status,"CONFIRMED");assert.equal(row.operation_status,"SUCCEEDED");assert.equal(row.confirmations,1);assert.equal(row.reservations,1);assert.equal((await f.service().recover()).processed,0);
+ assert.deepEqual(await recoveryAudit(f), [
+  {action:"sales_order.confirmation_recovered",outcome:"SUCCESS"},
+  {action:"sales_order.confirmed",outcome:"SUCCESS"}
+ ]);
 });
 integrationTest("TC-026 an initiating application clock ahead of DB time clamps age without disabling expired recovery",async t=>{
  const f=await pending(t);await expire(f);await f.db.execute("UPDATE sales_operation_requests SET created_at=CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)+600000 WHERE event_id=?",[f.request.input.eventId]);
@@ -32,10 +42,16 @@ integrationTest("TC-026 newly inactive Customer is durably rejected as Draft/FAI
  const f=await pending(t);await expire(f);await f.db.execute("UPDATE customers SET status='inactive' WHERE id=?",[f.customerId]);const result=await f.service().recover();assert.equal(result.failed,1);assert.equal(result.deferred,0);
  const [[row]]=await f.db.query("SELECT o.status,o.confirmation_event_id,p.status AS operation_status,p.lease_until FROM sales_orders o JOIN sales_operation_requests p ON p.event_id=? WHERE o.id=?",[f.request.input.eventId,f.request.id]);assert.equal(row.status,"DRAFT");assert.equal(row.operation_status,"FAILED");assert.equal(row.confirmation_event_id,null);assert.equal(row.lease_until,null);assert.equal((await f.service().recover()).processed,0);
  assert.equal((await f.db.query("SELECT COUNT(*) AS n FROM inventory_reservations WHERE sku_id=?",[f.skuId]))[0][0].n,0);
+ assert.deepEqual(await recoveryAudit(f), [
+  {action:"sales_order.confirmation_recovered",outcome:"SUCCESS"},
+  {action:"sales_order.confirm_failed",outcome:"FAILED"}
+ ]);
 });
 integrationTest("TC-026 real Inventory technical rollback persists a doubled cooldown, keeps same UUID and cannot create a second effect",async t=>{
  const f=await pending(t);await f.db.execute("UPDATE sales_operation_requests SET lease_until=CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)-1,updated_at=CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)-60001 WHERE event_id=?",[f.request.input.eventId]);
- const service=f.service({inventory:{reserveAvailableForSalesBatchInTransaction:async()=>{throw new Error("Synthetic unavailable provider");}}});assert.equal((await service.recover()).deferred,1);const row=await effects(f);assert.equal(row.status,"CONFIRMING");assert.equal(row.reservations,0);assert.equal(Number(row.lease_until)-Number(row.updated_at),120000);assert.equal((await f.service().recover()).processed,0);await expire(f);assert.equal((await f.service().recover()).recovered,1);
+ const service=f.service({inventory:{reserveAvailableForSalesBatchInTransaction:async()=>{throw new Error("Synthetic unavailable provider");}}});assert.equal((await service.recover()).deferred,1);const row=await effects(f);assert.equal(row.status,"CONFIRMING");assert.equal(row.reservations,0);assert.equal(Number(row.lease_until)-Number(row.updated_at),120000);assert.equal((await f.service().recover()).processed,0);
+ assert.deepEqual(await recoveryAudit(f), []);
+ await expire(f);assert.equal((await f.service().recover()).recovered,1);
 });
 integrationTest("TC-026 real COMMIT followed by lost acknowledgement is read as terminal and never replays effects blindly",async t=>{
  const f=await pending(t);await expire(f);let writes=0;

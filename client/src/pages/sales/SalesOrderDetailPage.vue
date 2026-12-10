@@ -12,11 +12,34 @@ import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import { statusLabels,statusColors,sourceLabels,quantityLabels,historyActionLabels } from "@/components/sales/salesOrderPresentation.js";
 import { ERROR_CODE_MESSAGES } from "@/framework/http/errorMessages.js";
 import sales from "@/services/sales.js";
+import fulfillment from "@/services/fulfillment.js";
+import shipment from "@/services/shipment.js";
+import { statusLabels as fulfillmentStatusLabels } from "@/components/fulfillment/fulfillmentPresentation.js";
 import { useSessionStore } from "@/stores/session.js";
 import { useSalesCommandEvent } from "@/composables/sales/useSalesCommandEvent.js";
 import BackorderAllocationDialog from "@/components/sales/BackorderAllocationDialog.vue";
 import SalesOrderReturns from "@/components/sales/SalesOrderReturns.vue";
 const route=useRoute(),session=useSessionStore(),document=ref(null),loading=ref(false),error=ref(""),showAudit=ref(false);let controller,creditController;
+const canViewFulfillment = computed(() => session.permissions.includes("fulfillment.view"));
+const downstream = ref(null);
+const downstreamStatusLabels = { ...fulfillmentStatusLabels, SHIPPING:"出貨處理中", REVERSING:"沖銷處理中" };
+async function loadDownstream(salesOrderId, signal) {
+ const options = { salesOrderId, page:1, pageSize:100, signal };
+ const fulfillmentReferences = Promise.all([
+  fulfillment.listFulfillments({...options, view:"active"}),
+  fulfillment.listFulfillments({...options, view:"finalized"})
+ ]).then(([active, finalized]) => {
+  const rows = new Map([...active.items, ...finalized.items].map(row => [row.id, row]));
+  return { items:[...rows.values()], hasMore:active.hasMore || finalized.hasMore };
+ });
+ const [fulfillments, shipments] = await Promise.allSettled([fulfillmentReferences, shipment.listShipments(options)]);
+ if (!signal.aborted) {
+  downstream.value = [
+   { label:"履約單", data:fulfillments.status === "fulfilled" ? fulfillments.value : null },
+   { label:"出貨單", data:shipments.status === "fulfilled" ? shipments.value : null }
+  ];
+ }
+}
 const dialog=ref(false),credit=ref(null),creditLoading=ref(false),creditError=ref(""),notice=ref(""),failed=ref(false);
 const warningLabels={PARTIAL_BACKORDER:"部分商品欠貨。",CREDIT_LIMIT_ADVISORY:"信用額度只供參考。",MASTER_DATA_CHANGED:"資料已有變更，訂單已儲存確認時的最新資料。"};
 const command=useSalesCommandEvent({userId:()=>session.user?.id,onTerminal:async operation=>{
@@ -43,8 +66,8 @@ const canConfirm=computed(()=>session.permissions.includes("sales.mgmt")&&action
 const masterChanged=computed(()=>{const value=document.value;if(!value)return false;const current=value.currentMaster.customer;
  return !current||current.customerCode!==value.customerCode||current.customerName!==value.customerName||
   value.lines.some(line=>{const sku=value.currentMaster.skus.find(row=>row.skuId===line.skuId);return !sku||sku.skuName!==line.skuName||sku.skuCode!==line.skuCode;});});
-async function load(){command.stop();lifecycle.stop();controller?.abort();creditController?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";showAudit.value=false;document.value=null;dialog.value=false;lifecycleDialog.value=false;allocationDialog.value=false;
- try{const value=await sales.getOrder(Number(route.params.id),{signal});if(!signal.aborted){document.value=value;if(session.permissions.includes("sales.mgmt")){await command.resume(value.id);if(!signal.aborted)await lifecycle.resume(value.id);}}}
+async function load(){command.stop();lifecycle.stop();controller?.abort();creditController?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";showAudit.value=false;document.value=null;downstream.value=null;dialog.value=false;lifecycleDialog.value=false;allocationDialog.value=false;
+ try{const value=await sales.getOrder(Number(route.params.id),{signal});if(!signal.aborted){document.value=value;if(canViewFulfillment.value)void loadDownstream(value.id,signal);if(session.permissions.includes("sales.mgmt")){await command.resume(value.id);if(!signal.aborted)await lifecycle.resume(value.id);}}}
  catch(e){if(!signal.aborted)error.value=e.message||"載入銷售訂單失敗";}finally{if(!signal.aborted)loading.value=false;}}
 watch([()=>route.params.id,()=>session.user?.id,()=>session.permissions.join("|")],()=>{notice.value="";load();},{immediate:true});
 onBeforeUnmount(()=>{controller?.abort();creditController?.abort();});
@@ -84,7 +107,23 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
    <template #body-cell-base="{row}"><q-td><div>{{ quantityLabels.ordered }} {{ formatQuantity(row.orderedBaseQuantity) }}</div><div>{{ quantityLabels.reserved }} {{ formatQuantity(row.reservedBaseQuantity) }}</div><div>{{ quantityLabels.backordered }} {{ formatQuantity(row.backorderedBaseQuantity) }}</div><div>{{ quantityLabels.fulfilled }} {{ formatQuantity(row.fulfilledBaseQuantity) }}</div><div>{{ quantityLabels.cancelled }} {{ formatQuantity(row.cancelledBaseQuantity) }}</div></q-td></template>
    <template #body-cell-lineNote="{row}"><EllipsisCell :text="row.lineNote" /></template>
   </DataTable>
-  <q-card flat bordered class="q-my-md"><q-card-section><h2 class="text-h6 q-ma-none q-mb-md">來源</h2><p>{{ sourceLabels[document.sourceType] }}</p><q-btn v-if="document.sourceQuotationId" flat label="返回來源報價" :to="`/sales/quotations/${document.sourceQuotationId}`" /><p v-if="document.externalOrderId" class="break-word">{{ document.channelCode }}／{{ document.externalOrderId }}</p></q-card-section></q-card>
+  <q-card flat bordered class="q-my-md"><q-card-section><h2 class="text-h6 q-ma-none q-mb-md">來源</h2><p>{{ sourceLabels[document.sourceType] }}</p><q-btn v-if="document.sourceQuotationId" flat label="返回來源報價" :to="`/sales/quotations/${document.sourceQuotationId}`" /><q-btn v-if="document.sourceType==='CSV' && document.sourceImportJobId" flat label="查看來源匯入結果" :to="`/sales/imports/${document.sourceImportJobId}`" /><p v-if="document.externalOrderId" class="break-word">{{ document.channelCode }}／{{ document.externalOrderId }}</p></q-card-section></q-card>
+  <section class="q-my-md" aria-labelledby="sales-downstream-title">
+   <h2 id="sales-downstream-title" class="text-h6 q-ma-none q-mb-md">下游履約參考</h2>
+   <p v-if="!canViewFulfillment">下游履約資料需具備履約檢視權限</p>
+   <p v-else-if="!downstream" role="status">正在讀取下游履約參考…</p>
+   <div v-else v-for="{ label, data } in downstream" :key="label">
+    <h3 class="text-subtitle2 q-ma-none">{{ label }}</h3>
+    <p v-if="!data" role="status">未能讀取{{ label }}，請重新載入訂單。</p>
+    <p v-else-if="!data.items.length">沒有相關{{ label }}。</p>
+    <template v-else>
+     <ul>
+      <li v-for="row in data.items" :key="row.id">{{ row.number }} · {{ downstreamStatusLabels[row.status] ?? row.status }}</li>
+     </ul>
+     <p v-if="data.hasMore">只顯示部分{{ label }}。</p>
+    </template>
+   </div>
+  </section>
   <h2 class="text-h6 q-ma-none q-mb-md">狀態歷史</h2><p v-if="document.historyTruncated" role="status">只顯示最近 100 項狀態歷史。</p><ol><li v-for="event in document.history" :key="event.id" class="q-mb-sm break-word">{{ timestamp(event.occurredAt) }} — {{ event.actorLabel }}：{{ event.fromStatus?`${statusLabels[event.fromStatus]} → `:'' }}{{ statusLabels[event.toStatus] }}；{{ historyActionLabels[event.action] ?? event.action }}；版本 {{ event.version }}<span v-if="event.reason">；{{ event.reason }}</span></li></ol>
   <SalesOrderReturns v-if="session.permissions.includes('returns.view')" :key="document.id" :order-id="document.id" />
   <section class="q-my-md" aria-labelledby="sales-audit-title"><h2 id="sales-audit-title" class="text-h6 q-ma-none q-mb-md">審計紀錄</h2><q-btn v-if="!showAudit" flat label="查看審計紀錄" @click="showAudit=true" />

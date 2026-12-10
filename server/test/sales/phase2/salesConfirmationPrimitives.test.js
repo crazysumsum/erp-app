@@ -28,6 +28,8 @@ test("TC-021 confirmation transitions retain safe mandatory audit summaries", as
       targetNumber: "SO-202610-000001", eventId: "11111111-1111-4111-8111-111111111111", nowMs: 1,
       details: { fromStatus: "CONFIRMING", toStatus, version: 3 } });
   assert.equal(writes.length, 2);
+  assert.equal(writes[1][1][13], "FAILED");
+  assert.equal(writes[0][1][13], "SUCCESS");
   assert.deepEqual(JSON.parse(writes[0][1][8]), { fromStatus: "CONFIRMING", toStatus: "CONFIRMED", version: 3 });
 });
 test("TC-021 malformed Inventory confirmation results have a stable unavailable error", () => {

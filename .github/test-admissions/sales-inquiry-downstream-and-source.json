@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "decision": "PM cb1fd7ed and 102b2660 under Sam’s functional CI delegation, plus TL b65a57cf. PM 05c12e47 limits this new receipt to the existing P3 spec and explicit local configuration. This binds the existing TC-038 functional journey for source d13f056e.",
+  "purpose": "Verify navigation from a CSV-created Sales order back to the source import result with the correct fulfillment-permission notice.",
+  "data": "The existing local synthetic CSV fixture has one batch with three sources and two successes.",
+  "concurrency": "Existing isolated Playwright configuration uses one worker.",
+  "repetitions": "The existing TC-038 case runs once when explicitly selected in the private local functional validation. Existing case registrations remain.",
+  "thresholds": "The order displays the permission notice and links to the same source batch and its partial-success result. Existing assertions and coverage gates are retained.",
+  "trigger": "Existing explicit private local functional validation. No new CI discovery or triggers.",
+  "cost": "An existing local browser journey gains one confirmation of the source link and result. No added CI job or runner.",
+  "files": [
+    {
+      "path": "client/e2e/sales-order-management/playwright.phase3.config.js",
+      "mode": "100644",
+      "blob": "f9cad12e2934953501217ea5e36e4ef4009a2dd0",
+      "kind": "functional",
+      "cases": [
+        "TC-038 actual template/upload/precheck/confirm/partial result/exception/SO navigation"
+      ]
+    },
+    {
+      "path": "client/e2e/sales-order-management/sales-phase3.spec.js",
+      "mode": "100644",
+      "blob": "3cbe3fa7e1258f5b18d4affd8ac488334a45a4cd",
+      "kind": "functional",
+      "cases": [
+        "TC-038 actual template/upload/precheck/confirm/partial result/exception/SO navigation"
+      ]
+    }
+  ]
+}
