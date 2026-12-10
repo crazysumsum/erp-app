@@ -34,6 +34,7 @@ export const SALES_ERROR_STATUS = Object.freeze({
   SALES_IMPORT_FILE_INVALID: 400,
   SALES_IMPORT_VERSION_UNSUPPORTED: 400,
   SALES_IMPORT_RESULT_EXPIRED: 410,
+  SALES_IMPORT_RESULT_UNAVAILABLE: 409,
   SALES_EXPORT_EXPIRED: 410,
   ARCHIVE_NOT_ELIGIBLE: 409,
   ARCHIVE_DATA_CONFLICT: 409,
@@ -54,7 +55,9 @@ export function salesError(code, { field, currentVersion } = {}) {
     ? "此訂單已有履約歷史，不能撤回草稿；請先處理未完成履約，再取消未履約訂單並另建正確訂單"
     : code === "SALES_UOM_CONVERSION_INVALID"
       ? "數量無法換算成有效的整數基本單位，請檢查數量及銷售單位。"
-      : "銷售操作未能完成，請檢查輸入或重新讀取資料";
+      : code === "SALES_IMPORT_RESULT_UNAVAILABLE"
+        ? "檔案未能完成預檢，沒有可下載的結果。請檢查檔案後重新上傳。"
+        : "銷售操作未能完成，請檢查輸入或重新讀取資料";
   return new ApplicationError(code, { code, statusCode: SALES_ERROR_STATUS[code], publicMessage,
     publicDetails: currentVersion !== undefined ? { currentVersion } : publicDetails });
 }

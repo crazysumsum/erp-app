@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "decision": "PM 5159f0cd under Sam's functional CI delegation. One existing-client-runner regression for late Sales import batches. The three changed Sales import UI support files are bound to this exact candidate.",
+  "purpose": "Show a warning only when a queued or processing Sales CSV batch exceeds 30 minutes.",
+  "data": "In-memory status, timestamps and fixed clock. No MySQL, browser or network.",
+  "concurrency": "Existing Vitest workers.",
+  "repetitions": "One new unit case once in the existing client invocation.",
+  "thresholds": "Show the warning strictly after the limit for the two affected statuses and retain original component behavior.",
+  "trigger": "Existing client functional CI.",
+  "cost": "Small synchronous component case. Hosted change unmeasured.",
+  "files": [
+    {
+      "path": "client/test/components/sales/salesImportComponents.test.js",
+      "mode": "100644",
+      "kind": "functional",
+      "blob": "7f1473aeef438fafbc392da0d24012a186e2ab9e",
+      "cases": [
+        "Sales import warns only when a queued or processing batch exceeds thirty minutes"
+      ]
+    },
+    {
+      "path": "client/src/components/sales/SalesImportSummary.vue",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "14a50b7a01ba71b017bed23f8f0a6db496fd6b4e"
+    },
+    {
+      "path": "client/src/pages/sales/SalesImportCreatePage.vue",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "6444de28f17f12f5c30b47b7f19667a1f361e617"
+    },
+    {
+      "path": "client/src/pages/sales/SalesImportDetailPage.vue",
+      "mode": "100644",
+      "kind": "support",
+      "blob": "67c0be1c4ad70a75afbe1e6d91920cca0a8c29d1"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import {createHash} from "node:crypto";
-import {mkdtemp,chmod,readFile,writeFile,opendir,rm} from "node:fs/promises";
+import {mkdtemp,chmod,readFile,writeFile,rm} from "node:fs/promises";
 import path from "node:path";
 import {Readable} from "node:stream";
 import {pipeline} from "node:stream/promises";
@@ -26,17 +26,34 @@ export const SALES_CSV_COLUMNS=Object.freeze([
 const names=SALES_CSV_COLUMNS.map(column=>column.name),headerFields=names.slice(0,12);
 export function buildSalesImportTemplate(){return "\uFEFF"+stringify([names,SALES_CSV_COLUMNS.map(column=>column.example)],{record_delimiter:"\r\n"});}
 
-async function* utf8(source,signal) {
+export function salesCsvFileError(field,limit) {
+  const error=field==="version"?salesError("SALES_IMPORT_VERSION_UNSUPPORTED"):salesError("SALES_IMPORT_FILE_INVALID",{field});
+  const reasons={
+    version:"CSV 範本版本不支援，請使用 1.0 版範本。",
+    header:"CSV 表頭錯誤，請對照最新範本。",
+    encoding:"CSV 編碼錯誤，請另存為 UTF-8。",
+    empty:"CSV 為空檔或只有表頭，請加入至少一行資料。",
+    file:"CSV 內容或格式錯誤，請確認檔案包含表頭及至少一行資料。",
+    sourceOrderKey:"CSV 的來源訂單 key 格式錯誤，請對照欄位說明。",
+    bytes:`CSV 檔案大小超過 ${limit} 位元組，請拆分檔案後重試。`,
+    rows:`CSV 資料超過 ${limit} 行，請拆分檔案後重試。`,
+    orders:`CSV 來源訂單超過 ${limit} 張，請拆分檔案後重試。`
+  };
+  error.publicMessage=reasons[field];
+  return error;
+}
+
+async function* utf8(source,signal,maxBytes) {
   const decoder=new TextDecoder("utf-8",{fatal:true});let bytes=0;
   for await(const chunk of Buffer.isBuffer(source)||source instanceof Uint8Array?[source]:source) {
     signal?.throwIfAborted();const buffer=Buffer.from(chunk);bytes+=buffer.length;
-    if(bytes>IMPORT_MAX_BYTES)throw salesError("SALES_IMPORT_FILE_INVALID",{field:"file"});
+    if(bytes>maxBytes)throw salesCsvFileError("bytes",maxBytes);
     let text;
-    try {text=decoder.decode(buffer,{stream:true});}catch {throw salesError("SALES_IMPORT_FILE_INVALID",{field:"encoding"});}
-    if(text.includes("\0"))throw salesError("SALES_IMPORT_FILE_INVALID",{field:"file"});
+    try {text=decoder.decode(buffer,{stream:true});}catch {throw salesCsvFileError("encoding");}
+    if(text.includes("\0"))throw salesCsvFileError("file");
     yield text;
   }
-  try {yield decoder.decode();}catch {throw salesError("SALES_IMPORT_FILE_INVALID",{field:"encoding"});}
+  try {yield decoder.decode();}catch {throw salesCsvFileError("encoding");}
 }
 
 export const safeSalesCsvCell=value=>/^\s*[=+\-@]/u.test(value)?"'"+value:sanitizeCsvCell(value);
@@ -68,67 +85,90 @@ function appendErrors(group,errors,rowNo) {
 }
 const safePayload=group=>({...group.payload,lines:group.payload.lines.map(({formulaPrefixed: _formulaPrefixed,...line})=>line)});
 
-// A group file holds at most100 rows/128KiB; there is no file-wide in-memory order map.
-export async function parseSalesCsv(source,{spoolRoot,abortSignal,onOrder,onFileValidated,maxRows=IMPORT_MAX_ROWS,maxOrders=IMPORT_MAX_ORDERS}={}) {
+async function* readSalesCsvRows(source,{abortSignal,maxRows=IMPORT_MAX_ROWS,maxBytes=IMPORT_MAX_BYTES}={}) {
+  const rowLimit=Math.min(IMPORT_MAX_ROWS,maxRows),byteLimit=Math.min(IMPORT_MAX_BYTES,maxBytes);
+  const parser=parse({bom:true,record_delimiter:["\r\n","\n"],skip_empty_lines:true,relax_column_count:false,max_record_size:65536});
+  const completed=pipeline(Readable.from(utf8(source,abortSignal,byteLimit)),parser,{signal:abortSignal});
+  void completed.catch(()=>{});
+  let headers,rowCount=0;
+  try {
+    for await(const values of parser) {
+      abortSignal?.throwIfAborted();
+      if(!headers) {
+        if(values.length!==names.length||new Set(values).size!==names.length||names.some(name=>!values.includes(name)))throw salesCsvFileError("header");
+        headers=values;
+        continue;
+      }
+      if(values.every((value,index)=>value===headers[index]))throw salesCsvFileError("header");
+      if(++rowCount>rowLimit)throw salesCsvFileError("rows",rowLimit);
+      const row=Object.fromEntries(headers.map((name,index)=>[name,values[index]]));
+      if(row.templateVersion!=="1.0")throw salesCsvFileError("version");
+      if(!row.sourceOrderKey.trim()||[...row.sourceOrderKey].length>190||/[\p{Cc}\p{Cf}]/u.test(row.sourceOrderKey))throw salesCsvFileError("sourceOrderKey");
+      yield {row,rowNo:rowCount+1};
+    }
+    await completed;
+    if(!rowCount)throw salesCsvFileError("empty");
+  } catch(error) {
+    if(abortSignal?.aborted)throw abortSignal.reason;
+    if(error instanceof CsvError)throw salesCsvFileError("file");
+    throw error;
+  } finally {
+    parser.destroy();
+    if(abortSignal?.aborted)source.destroy?.();
+    else await completed.catch(()=>{});
+  }
+}
+
+export async function validateSalesCsvUpload(source,{maxOrders=IMPORT_MAX_ORDERS,...options}={}) {
+  const keys=new Set(),limit=Math.min(IMPORT_MAX_ORDERS,maxOrders);
+  for await(const {row} of readSalesCsvRows(source,options)) {
+    keys.add(row.sourceOrderKey);
+    if(keys.size>limit)throw salesCsvFileError("orders",limit);
+  }
+}
+
+// Keep only the first-seen group paths in memory. Group payloads stay in bounded spool files.
+export async function parseSalesCsv(source,{spoolRoot,abortSignal,onOrder,onFileValidated,maxRows,maxBytes,maxOrders=IMPORT_MAX_ORDERS}={}) {
   if(!path.isAbsolute(spoolRoot)||typeof onOrder!=="function")throw new TypeError("Sales CSV requires a managed spool root and bounded order consumer");
-  abortSignal?.throwIfAborted();const directory=await mkdtemp(path.join(spoolRoot,"sales-csv-"));
-  let rowCount=0,orderCount=0,currentFile,currentGroup;
+  abortSignal?.throwIfAborted();const directory=await mkdtemp(path.join(spoolRoot,"sales-csv-")),groupFiles=[];
+  const orderLimit=Math.min(IMPORT_MAX_ORDERS,maxOrders);
+  let rowCount=0,currentFile,currentGroup;
   try {
     await chmod(directory,0o700);
-    const parser=parse({bom:true,record_delimiter:["\r\n","\n"],skip_empty_lines:true,relax_column_count:false,max_record_size:65536});
-    const completed=pipeline(Readable.from(utf8(source,abortSignal)),parser,{signal:abortSignal});void completed.catch(()=>{});
-    let headers;
-    try {
-      for await(const values of parser) {
-        abortSignal?.throwIfAborted();
-        if(!headers) {
-          if(values.length!==names.length||new Set(values).size!==names.length||names.some(name=>!values.includes(name)))throw salesError("SALES_IMPORT_FILE_INVALID",{field:"header"});
-          headers=values;continue;
-        }
-        if(values.every((value,index)=>value===headers[index]))throw salesError("SALES_IMPORT_FILE_INVALID",{field:"header"});
-        if(++rowCount>IMPORT_MAX_ROWS||rowCount>maxRows)throw salesError("SALES_IMPORT_FILE_INVALID",{field:"rows"});
-        const row=Object.fromEntries(headers.map((name,index)=>[name,values[index]])),rowNo=rowCount+1;
-        if(row.templateVersion!=="1.0")throw salesError("SALES_IMPORT_VERSION_UNSUPPORTED");
-        if(!row.sourceOrderKey.trim()||[...row.sourceOrderKey].length>190||/[\p{Cc}\p{Cf}]/u.test(row.sourceOrderKey))throw salesError("SALES_IMPORT_FILE_INVALID",{field:"sourceOrderKey"});
-        const hash=createHash("sha256").update(row.sourceOrderKey,"utf8").digest("hex"),file=path.join(directory,hash);
-        let group=currentFile===file?currentGroup:undefined;
-        if(currentFile!==file) {
-          if(currentFile)await writeFile(currentFile,JSON.stringify(currentGroup),{mode:0o600});
-          try {group=JSON.parse(await readFile(file,"utf8"));}catch(error){if(error.code!=="ENOENT")throw error;}
-        }
-        const normalized=normalizeRow(row,rowNo);
-        if(!group) {
-          if(++orderCount>IMPORT_MAX_ORDERS||orderCount>maxOrders)throw salesError("SALES_IMPORT_FILE_INVALID",{field:"orders"});
-          group={sourceOrderKey:row.sourceOrderKey,externalOrderId:normalized.externalOrderId,channelCode:normalized.payload.channelCode,header:headerFields.map(name=>[...row[name]].length>(name==="orderNotes"?2000:190)?null:row[name]),payload:{...normalized.payload,lines:[]},errors:[],firstRowNo:rowNo,lastRowNo:rowNo,rowCount:0,limited:false};
-        }
-        if(group.sourceOrderKey!==row.sourceOrderKey)throw salesError("SALES_SOURCE_HASH_COLLISION");
-        if(group.header.some((value,index)=>value!==row[headerFields[index]]))normalized.errors.push({rowNo,field:"header",code:"SALES_IMPORT_ORDER_INVALID"});
-        group.rowCount++;group.lastRowNo=rowNo;
-        if(group.rowCount>MAX_DOCUMENT_LINES&&!group.limited){group.limited=true;group.payload.lines=[];normalized.errors.push({rowNo,field:"lines",code:"SALES_IMPORT_ORDER_INVALID"});}
-        if(!group.limited&&!normalized.errors.length) {
-          const previous=group.payload.lines.find(line=>line.skuCode===normalized.line.skuCode&&line.salesUomCode===normalized.line.salesUomCode);
-          if(previous) {
-            if(previous.unitSellingPrice!==normalized.line.unitSellingPrice||previous.lineNote!==normalized.line.lineNote||previous.formulaPrefixed!==normalized.line.formulaPrefixed)normalized.errors.push({rowNo,field:"lines",code:"SALES_LINE_MERGE_CONFLICT"});
-            else try {previous.quantity=normalizeQuantity(formatSalesDecimal(quantityUnits(previous.quantity)+quantityUnits(normalized.line.quantity),6));previous.rowNumbers.push(rowNo);}catch(error){normalized.errors.push({rowNo,field:"quantity",code:error.code});}
-          } else group.payload.lines.push(normalized.line);
-        }
-        appendErrors(group,normalized.errors,rowNo);
-        if(Buffer.byteLength(JSON.stringify(safePayload(group)))>131072){group.limited=true;group.payload.lines=[];appendErrors(group,[{rowNo,field:"payload",code:"SALES_IMPORT_ORDER_INVALID"}],rowNo);}
-        currentFile=file;currentGroup=group;
+    for await(const {row,rowNo} of readSalesCsvRows(source,{abortSignal,maxRows,maxBytes})) {
+      rowCount++;
+      const hash=createHash("sha256").update(row.sourceOrderKey,"utf8").digest("hex"),file=path.join(directory,hash);
+      let group=currentFile===file?currentGroup:undefined;
+      if(currentFile!==file) {
+        if(currentFile)await writeFile(currentFile,JSON.stringify(currentGroup),{mode:0o600});
+        try {group=JSON.parse(await readFile(file,"utf8"));}catch(error){if(error.code!=="ENOENT")throw error;}
       }
-      await completed;
-      if(currentFile)await writeFile(currentFile,JSON.stringify(currentGroup),{mode:0o600});
-      if(!headers||!rowCount)throw salesError("SALES_IMPORT_FILE_INVALID",{field:"file"});
-    } catch(error) {
-      parser.destroy();
-      if(abortSignal?.aborted){source.destroy?.();throw abortSignal.reason;}
-      await completed.catch(()=>{});
-      if(error instanceof CsvError)throw salesError("SALES_IMPORT_FILE_INVALID",{field:"file"});
-      throw error;
+      const normalized=normalizeRow(row,rowNo);
+      if(!group) {
+        if(groupFiles.length>=orderLimit)throw salesCsvFileError("orders",orderLimit);
+        groupFiles.push(file);
+        group={sourceOrderKey:row.sourceOrderKey,externalOrderId:normalized.externalOrderId,channelCode:normalized.payload.channelCode,header:headerFields.map(name=>[...row[name]].length>(name==="orderNotes"?2000:190)?null:row[name]),payload:{...normalized.payload,lines:[]},errors:[],firstRowNo:rowNo,lastRowNo:rowNo,rowCount:0,limited:false};
+      }
+      if(group.sourceOrderKey!==row.sourceOrderKey)throw salesError("SALES_SOURCE_HASH_COLLISION");
+      if(group.header.some((value,index)=>value!==row[headerFields[index]]))normalized.errors.push({rowNo,field:"header",code:"SALES_IMPORT_ORDER_INVALID"});
+      group.rowCount++;group.lastRowNo=rowNo;
+      if(group.rowCount>MAX_DOCUMENT_LINES&&!group.limited){group.limited=true;group.payload.lines=[];normalized.errors.push({rowNo,field:"lines",code:"SALES_IMPORT_ORDER_INVALID"});}
+      if(!group.limited&&!normalized.errors.length) {
+        const previous=group.payload.lines.find(line=>line.skuCode===normalized.line.skuCode&&line.salesUomCode===normalized.line.salesUomCode);
+        if(previous) {
+          if(previous.unitSellingPrice!==normalized.line.unitSellingPrice||previous.lineNote!==normalized.line.lineNote||previous.formulaPrefixed!==normalized.line.formulaPrefixed)normalized.errors.push({rowNo,field:"lines",code:"SALES_LINE_MERGE_CONFLICT"});
+          else try {previous.quantity=normalizeQuantity(formatSalesDecimal(quantityUnits(previous.quantity)+quantityUnits(normalized.line.quantity),6));previous.rowNumbers.push(rowNo);}catch(error){normalized.errors.push({rowNo,field:"quantity",code:error.code});}
+        } else group.payload.lines.push(normalized.line);
+      }
+      appendErrors(group,normalized.errors,rowNo);
+      if(Buffer.byteLength(JSON.stringify(safePayload(group)))>131072){group.limited=true;group.payload.lines=[];appendErrors(group,[{rowNo,field:"payload",code:"SALES_IMPORT_ORDER_INVALID"}],rowNo);}
+      currentFile=file;currentGroup=group;
     }
+    if(currentFile)await writeFile(currentFile,JSON.stringify(currentGroup),{mode:0o600});
+    const orderCount=groupFiles.length;
     await onFileValidated?.({rowCount,orderCount});
-    for await(const entry of await opendir(directory)) {
-      abortSignal?.throwIfAborted();const group=JSON.parse(await readFile(path.join(directory,entry.name),"utf8"));
+    for(const file of groupFiles) {
+      abortSignal?.throwIfAborted();const group=JSON.parse(await readFile(file,"utf8"));
       delete group.header;delete group.limited;
       group.payload=safePayload(group);
       await onOrder(group);

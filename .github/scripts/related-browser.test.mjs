@@ -70,6 +70,25 @@ test("related application and fixture changes select all four browser suites", (
     "client/e2e/customer-management/customer-root.spec.js",
     "client/e2e/inventory-management/inventory-stocktakes.spec.js",
   ]), ["bin-move", "customer"]);
+  for (const file of [
+    "client/src/pages/sales/SalesImportCreatePage.vue",
+    "server/src/modules/sales/SalesImportService.js",
+  ]) {
+    assert.deepEqual(selectSuites([file]), ["returns", "refunds", "ar", "ap", "sales-csv"], file);
+  }
+  for (const file of [
+    "client/e2e/sales-order-management/sales-phase3.spec.js",
+    "client/e2e/sales-order-management/playwright.phase3.config.js",
+    ".github/scripts/sales-csv-browser-db.mjs",
+  ]) {
+    assert.deepEqual(selectSuites([file]), ["sales-csv"], file);
+  }
+  assert.deepEqual(selectSuites(["server/src/modules/sales/SalesImportArchiveService.js"]), ["returns", "refunds", "ar", "ap"]);
+  assert.deepEqual(selectSuites([
+    "client/e2e/customer-management/customer-root.spec.js",
+    "client/e2e/inventory-management/inventory-stocktakes.spec.js",
+    "client/e2e/sales-order-management/sales-phase3.spec.js",
+  ]), ["bin-move", "customer", "sales-csv"]);
 });
 
 test("documentation and unrelated browser paths select no related suites", () => {

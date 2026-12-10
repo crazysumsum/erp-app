@@ -519,7 +519,7 @@ Backorder 是行級數量狀態，不另設與 Header 狀態互相衝突的 `BAC
 | FR-CSV-008 | 操作人員確認後才正式處理；有效訂單自動建立及確認，不需逐張人工操作。 |
 | FR-CSV-009 | 一張來源訂單任何表頭或明細失敗時，整張訂單失敗，不得留下部分 SO、部分明細或 Reservation。 |
 | FR-CSV-010 | 同一批次內其他有效來源訂單可繼續處理，不因單一失敗全部中止。 |
-| FR-CSV-011 | 成功訂單須執行與人工 SO 相同的 Customer、SKU、價格、Reservation 及 Backorder 規則。 |
+| FR-CSV-011 | 成功訂單須執行與人工 SO 相同的 Customer、SKU、價格、Reservation 及 Backorder 規則。庫存不足時，按同一 CSV 檔案中每張來源訂單首次出現的行序分配。因系統暫時故障而延後重試的訂單，其後的訂單可能先取得庫存（Sam 2026-12-10 決定）。 |
 | FR-CSV-012 | `Channel Code + External Order ID` 對成功訂單必須唯一；同一檔案重傳或跨批次重傳不得重複開單。 |
 | FR-CSV-013 | 檔案雜湊可用於提示完整檔案重傳，但不得取代訂單級唯一性判斷。 |
 | FR-CSV-014 | 先前失敗且未建立 SO 的 External Order ID 可在修正後重新提交；成功後即受唯一性約束。 |
@@ -2355,7 +2355,7 @@ CSV 必填資料至少包括 Source Order Key、Channel Code、External Order ID
 
 ### Statement
 
-成功訂單須執行與人工 SO 相同的 Customer、SKU、價格、Reservation 及 Backorder 規則。 （Legacy identity：`FR-CSV-011`。）
+成功訂單須執行與人工 SO 相同的 Customer、SKU、價格、Reservation 及 Backorder 規則。庫存不足時，按同一 CSV 檔案中每張來源訂單首次出現的行序分配。因系統暫時故障而延後重試的訂單，其後的訂單可能先取得庫存（Sam 2026-12-10 決定）。 （Legacy identity：`FR-CSV-011`。）
 
 ### Acceptance criteria
 

@@ -14,6 +14,8 @@ import {transitionImportJob} from "./salesIntakeStateMachine.js";
 import {salesPayloadHash} from "./salesCanonicalHash.js";
 import {salesEventId} from "./salesValidation.js";
 import {salesError} from "./salesErrors.js";
+import {salesCsvFileError,validateSalesCsvUpload} from "./salesCsv.js";
+import defaults from "../../../config/sales.js";
 import {assertShipmentEventAdmissionInTransaction} from "../fulfillment/shipmentEventAdmission.js";
 
 const invalid=()=>salesError("SALES_IMPORT_FILE_INVALID");
@@ -46,8 +48,8 @@ function summary(row,warnings=[]) {
 }
 
 export class SalesImportService {
- constructor({database,time,root="storage/sales-imports",tempRoot="storage/uploads/tmp",...options}={}) {
-  this.workerOptions=options;this.database=database;this.time=time;this.root=prepareDiskTempDirectory(root,"Sales import");
+ constructor({database,time,root="storage/sales-imports",tempRoot="storage/uploads/tmp",config=defaults,...options}={}) {
+  this.workerOptions={...options,config};this.config=config;this.database=database;this.time=time;this.root=prepareDiskTempDirectory(root,"Sales import");
   this.tempRoot=prepareDiskTempDirectory(tempRoot,"Sales import temp");this.operations=new SalesOperationService({database});this.sequence=new SalesSequenceService({time});this.audit=options.audit??new SalesAuditService();
  }
  runPrecheckBatch(request){
@@ -88,6 +90,7 @@ export class SalesImportService {
    await requireSalesActor(tx,claims,"sales.view");const [[row]]=await tx.query("SELECT id,batch_number,status,result_file_path,completed_at,files_purged_at FROM sales_import_jobs WHERE id=? AND (source_file_path<>'' OR files_purged_at IS NOT NULL)",[id]);
    if(!row)throw salesError("SALES_IMPORT_NOT_FOUND");
    if(row.files_purged_at!==null)throw salesError("SALES_IMPORT_RESULT_EXPIRED");
+   if(row.status==="FAILED"&&!row.result_file_path)throw salesError("SALES_IMPORT_RESULT_UNAVAILABLE");
    if(!["COMPLETED","PARTIAL_SUCCESS","FAILED"].includes(row.status))throw salesError("SALES_STATE_CONFLICT");
    if(row.completed_at===null||this.time.nowMs()>=Number(row.completed_at)+90*86400000)throw salesError("SALES_IMPORT_RESULT_EXPIRED");
    return row;
@@ -103,6 +106,7 @@ export class SalesImportService {
  }
  async createFromUpload({claims,eventId,file,abortSignal,trace={}}) {
   abortSignal?.throwIfAborted();salesEventId(eventId);
+  if(file?.size===0)throw salesCsvFileError("empty");
   if(!file||file.field!=="file"||!["text/csv","application/csv"].includes(file.mimeType)||!Number.isSafeInteger(file.size)||file.size<1||file.size>52428800||
    !/^[a-f0-9]{64}$/u.test(file.contentHash)||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.csv$/u.test(file.storedName)||
    typeof file.path!=="string"||path.basename(file.path)!==file.storedName||path.dirname(path.dirname(file.path))!==this.tempRoot||
@@ -110,10 +114,29 @@ export class SalesImportService {
   prepareDiskTempDirectory(this.tempRoot);
   if(!privateEntry(await lstat(path.dirname(file.path)),true)||await readFile(path.join(path.dirname(file.path),".upload-owner"),"utf8")!=="erp-disk-upload-v1\n")throw invalid();
   await checkFile(file.path,file.size,file.contentHash,abortSignal);
+  let fileError;
+  try {
+   await validateSalesCsvUpload(createReadStream(file.path,{signal:abortSignal,flags:constants.O_RDONLY|constants.O_NOFOLLOW}),{
+    abortSignal,maxBytes:this.config.importMaxBytes,maxRows:this.config.importMaxRows,maxOrders:this.config.importMaxOrders
+   });
+  } catch(error) {
+   if(!["SALES_IMPORT_FILE_INVALID","SALES_IMPORT_VERSION_UNSUPPORTED"].includes(error.code))throw error;
+   fileError=error;
+  }
   const intent={fileHash:file.contentHash,fileSize:file.size,templateVersion:"1.0"},hash=salesPayloadHash(intent),nowMs=this.time.nowMs();
   const stage=await this.operations.run(this.database,async tx=>{
    const actor=await actorInTransaction(tx,claims);abortSignal?.throwIfAborted();
    await assertShipmentEventAdmissionInTransaction(this.database,tx,{eventId});
+   if(fileError){
+    // A tightened limit must not invalidate an already admitted upload of the same bytes.
+    const [[existing]]=await tx.query("SELECT command_type,target_type,request_hash,actor_user_id,status,result_summary FROM sales_operation_requests WHERE event_id=?",[eventId]);
+    if(existing&&(existing.command_type!=="UPLOAD_IMPORT"||existing.target_type!=="IMPORT_JOB"||
+      existing.request_hash!==hash||Number(existing.actor_user_id)!==actor.id))throw salesError("SALES_EVENT_CONFLICT");
+    if(existing?.status==="SUCCEEDED"){
+     return {admitted:true,result:typeof existing.result_summary==="string"?JSON.parse(existing.result_summary):existing.result_summary};
+    }
+    throw fileError;
+   }
    let operationId;
    try {
     const [inserted]=await tx.execute(`INSERT INTO sales_operation_requests

@@ -16,8 +16,11 @@ let f,app,vite,origin,operator,viewer,operatorId,row,completedId;const cleanup=[
 test.beforeAll(async()=>{
  if(process.env.DB_INTEGRATION_TESTS!=="1"||!/^erp_sales_p3_[a-f0-9]+_t038$/u.test(process.env.DB_NAME??""))throw Error("P3 browser tests require the approved owned synthetic schema");
  const importRoot=prepareDiskTempDirectory("storage/sales-imports");
- f=await migrationFixture({after(fn){cleanup.push(fn);}},[]);const source=defaultConfigurationSource(),port=randomInt(32000,59000);origin=`http://127.0.0.1:${port}`;
- app=await createApplication({configurationSource:{...source,application:{...source.application,port:0},sales:{...source.sales,importChannelCodes:["SYNTHETIC"]},scheduler:{...source.scheduler,jobs:{...source.scheduler.jobs,"sales.confirmationRecovery":{enabled:false},"sales.backorderAllocate":{enabled:false},"sales.importWorker":{enabled:true}}},security:{...source.security,cors:{...source.security.cors,allowedOrigins:origin}}}});
+ const configuredPort=process.env.SALES_CSV_TEST_CLIENT_PORT;
+ const port=configuredPort===undefined?randomInt(32000,59000):Number(configuredPort);
+ if(!Number.isSafeInteger(port)||port<1024||port>65535)throw Error("Invalid Sales CSV browser client port");
+ f=await migrationFixture({after(fn){cleanup.push(fn);}},[]);const source=defaultConfigurationSource();origin=`http://127.0.0.1:${port}`;
+ app=await createApplication({configurationSource:{...source,application:{...source.application,port:0},sales:{...source.sales,importChannelCodes:["SYNTHETIC"],importMaxRows:4,importMaxOrders:3,importWorkerBatchSize:2},scheduler:{...source.scheduler,jobs:{...source.scheduler.jobs,"sales.confirmationRecovery":{enabled:false},"sales.backorderAllocate":{enabled:false},"sales.importWorker":{enabled:true}}},security:{...source.security,cors:{...source.security.cors,allowedOrigins:origin}}}});
  async function actor(permissions){const label="p3-browser-"+randomUUID().slice(0,8),roleId=await f.insert("roles",{name:label,created_at:f.now}),id=await f.insert("users",{username:label,password_hash:"synthetic-only",display_name:"Synthetic browser",created_at:f.now,updated_at:f.now});await f.db.execute("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)",[id,roleId]);for(const name of permissions)await f.db.execute("INSERT INTO role_permissions (role_id,permission_id) SELECT ?,id FROM permissions WHERE name=?",[roleId,name]);
  f.beforeParents.push(async()=>{const [jobs]=await f.db.query("SELECT batch_number,source_file_path FROM sales_import_jobs WHERE created_by=?",[id]);await f.db.execute("DELETE FROM sales_orders WHERE customer_id=?",[f.customerId]);await f.db.execute("DELETE FROM sales_external_order_keys WHERE channel_code='SYNTHETIC' AND external_order_id LIKE ?",['p3-browser-'+f.customerId+'-%']);await f.db.execute("DELETE FROM sales_import_jobs WHERE created_by=?",[id]);for(const job of jobs){expect(job.batch_number).toMatch(/^SI-\d{6}-\d{6}$/u);expect(job.source_file_path).toBe(`${job.batch_number}/source.csv`);const directory=path.join(importRoot,job.batch_number);await rm(directory,{recursive:true,force:true});await expect(lstat(directory)).rejects.toMatchObject({code:"ENOENT"});}await f.db.execute("DELETE FROM sales_audit_logs WHERE actor_user_id=?",[id]);await f.db.execute("DELETE FROM sales_operation_requests WHERE actor_user_id=?",[id]);await f.db.execute("DELETE FROM fr_token_versions WHERE subject=?",[String(id)]);await f.db.execute("DELETE FROM role_permissions WHERE role_id=?",[roleId]);await f.db.execute("DELETE FROM user_roles WHERE user_id=?",[id]);});
  if(permissions.includes('sales.import'))operatorId=id;return app.services.require('jwt').issue({roles:[label],permissions},{subject:String(id),version:await app.services.require('tokenRevocation').currentVersion(String(id)),authTime:Math.floor(f.now/1000)});}
@@ -34,7 +37,7 @@ test.afterAll(async()=>{try{await vite?.close();await app?.shutdown('sales_p3_br
 function monitor(page,expected=[]){const errors=[],network=[];let offline=false;page.on('pageerror',error=>errors.push(error.message));page.on('console',m=>{if(m.text().startsWith('[Vue warn]')||(m.type()==='error'&&!m.text().includes('Failed to load resource')&&!m.text().includes('net::ERR_INTERNET_DISCONNECTED')))errors.push(m.text());});page.on('requestfailed',r=>{if(!offline&&!['net::ERR_ABORTED'].includes(r.failure()?.errorText))network.push(r.failure()?.errorText);});page.on('response',r=>{if(r.status()>=400&&!expected.some(([status,part])=>r.status()===status&&new URL(r.url()).pathname.startsWith(part)))network.push(r.status());});return {offline(value){offline=value;},verify(){expect(errors).toEqual([]);expect(network).toEqual([]);}};}
 async function authenticate(page,token=operator){await page.goto(origin+'/login');await page.evaluate(async token=>{const {setToken}=await import('/src/framework/auth/tokenStorage.js');setToken(token,900,3600);},token);}
 function csv(rows){return stringify([SALES_CSV_COLUMNS.map(c=>c.name),...rows.map(r=>SALES_CSV_COLUMNS.map(c=>r[c.name]))]);}
-async function upload(page,rows){await page.goto(origin+'/sales/imports/new');await page.getByLabel('銷售 CSV 檔案').setInputFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv(rows))});await page.getByRole('button',{name:'上傳並預檢',exact:true}).click();await expect(page).toHaveURL(/\/sales\/imports\/\d+$/u);await expect(page.getByRole('status').filter({hasText:'預檢完成'})).toBeVisible();return Number(new URL(page.url()).pathname.split('/').at(-1));}
+async function upload(page,rows){await page.goto(origin+'/sales/imports/new');await page.getByLabel('銷售 CSV 檔案').setInputFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv(rows))});await page.getByRole('button',{name:'上傳並預檢',exact:true}).click();await expect(page).toHaveURL(/\/sales\/imports\/\d+$/u);await expect(page.getByRole('status').filter({hasText:'預檢完成'})).toBeVisible({timeout:20000});return Number(new URL(page.url()).pathname.split('/').at(-1));}
 const external=()=>`p3-browser-${f.customerId}-${randomUUID()}`;
 async function ensureCompleted(page){if(completedId)return;completedId=await upload(page,[{...row,externalOrderId:external()},{...row,sourceOrderKey:'Bad',externalOrderId:external(),quantity:'bad'}]);await page.getByRole('button',{name:'確認匯入',exact:true}).click();await page.getByRole('button',{name:'提交匯入操作',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'部分成功'})).toBeVisible();}
 test('TC-038 actual template/upload/precheck/confirm/partial result/exception/SO navigation',async({page})=>{
@@ -50,6 +53,57 @@ test('TC-038 actual template/upload/precheck/confirm/partial result/exception/SO
  await page.getByRole('link',{name:'查看來源匯入結果',exact:true}).click();
  await expect(page).toHaveURL(new RegExp(`/sales/imports/${completedId}$`));
  await expect(page.getByRole('status').filter({hasText:'部分成功'})).toBeVisible();
+ check.verify();
+});
+test('TC-034 upload explains whole-file rejection and shows the guide and same-file warning on mobile',async({page})=>{
+ const endpoint='/api/v1/sales-imports/upload',check=monitor(page,[[400,endpoint],[415,endpoint]]);
+ await authenticate(page);
+ await page.setViewportSize({width:375,height:820});
+ await page.goto(origin+'/sales/imports/new');
+ await page.getByText('查看 17 欄欄位說明',{exact:true}).focus();
+ await page.keyboard.press('Enter');
+ await expect(page.locator('dl dt')).toHaveCount(17);
+ await expect(page.getByText('相同來源訂單使用完全相同的key',{exact:true})).toBeVisible();
+ await expect(page.getByText(/52,428,800 位元組、4 行、3 張來源訂單/u)).toBeVisible();
+ await expect(page.getByText(/庫存不足時按檔案次序分配/u)).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+
+ let posts=0;
+ page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname===endpoint)posts++;});
+ const source=index=>({...row,sourceOrderKey:`source-${index}`,externalOrderId:external()});
+ const [[before]]=await f.db.query("SELECT COUNT(*) AS n FROM sales_import_jobs WHERE created_by=?",[operatorId]);
+ for(const [buffer,message,status] of [
+  [Buffer.from(csv([{...source(1),templateVersion:'2.0'}])),/版本不支援/u],
+  [Buffer.from('wrong,header\n'),/表頭錯誤/u],
+  [Buffer.from([0xff]),/UTF-8/u,415],
+  [Buffer.from(csv(Array.from({length:5},()=>source(1)))),/超過 4 行.*拆/u],
+  [Buffer.from(csv(Array.from({length:4},(_,index)=>source(index)))),/超過 3 張.*拆/u],
+ ]){
+  await page.getByLabel('銷售 CSV 檔案').setInputFiles({name:'reject.csv',mimeType:'text/csv',buffer});
+  const response=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===endpoint);
+  await page.getByRole('button',{name:'上傳並預檢',exact:true}).click();
+  expect((await response).status()).toBe(status??400);
+  await expect(page.getByRole('alert').first()).toContainText(message);
+  await expect(page).toHaveURL(/\/sales\/imports\/new$/u);
+ }
+ // Exercise the real client size guard without allocating or transferring a large fixture.
+ await page.evaluate(()=>{
+  const size=Object.getOwnPropertyDescriptor(Blob.prototype,"size").get;
+  Object.defineProperty(File.prototype,"size",{configurable:true,get(){
+   return this.name==="oversize.csv"?52_428_801:size.call(this);
+  }});
+ });
+ await page.getByLabel('銷售 CSV 檔案').setInputFiles({name:'oversize.csv',mimeType:'text/csv',buffer:Buffer.from('small fixture')});
+ await page.getByRole('button',{name:'上傳並預檢',exact:true}).click();
+ await expect(page.getByRole('alert').first()).toContainText(/超過 52,428,800 位元組.*拆/u);
+ expect(posts).toBe(5);
+ const [[after]]=await f.db.query("SELECT COUNT(*) AS n FROM sales_import_jobs WHERE created_by=?",[operatorId]);
+ expect(after.n).toBe(before.n);
+ const accepted=[source(1),source(2),source(3)];
+ const first=await upload(page,accepted);
+ const repeated=await upload(page,accepted);
+ expect(repeated).not.toBe(first);
+ await expect(page.getByText('這個 CSV 檔案曾上傳，本次仍會繼續預檢。',{exact:true})).toBeVisible();
  check.verify();
 });
 test('TC-039 offline unknown confirm retains original event across refresh and cancel uses actual CAS',async({page,context})=>{

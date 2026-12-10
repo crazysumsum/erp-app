@@ -46,6 +46,24 @@ const customerPaths = new Set([
 ]);
 const customerDirectories = ["client/src/pages/customers/", "client/src/components/customers/"];
 
+const salesCsvPaths = new Set([
+  "client/src/pages/sales/SalesImportCreatePage.vue",
+  "client/src/pages/sales/SalesImportDetailPage.vue",
+  "client/src/components/sales/SalesImportSummary.vue",
+  "client/src/services/sales.js",
+  "server/src/handlers/sales-imports/uploadSalesImportHandler.js",
+  "server/src/handlers/sales-imports/salesImportSchemas.js",
+  "server/src/handlers/sales-import-templates/getCurrentSalesImportTemplateHandler.js",
+  "server/src/modules/sales/salesCsv.js",
+  "server/src/modules/sales/SalesImportService.js",
+  "server/src/modules/sales/SalesIntakeWorker.js",
+  "server/src/modules/sales/SalesImportPrecheckWorker.js",
+  "server/src/modules/sales/SalesImportQueryService.js",
+  "client/e2e/sales-order-management/sales-phase3.spec.js",
+  "client/e2e/sales-order-management/playwright.phase3.config.js",
+  ".github/scripts/sales-csv-browser-db.mjs",
+]);
+
 const suites = {
   returns: {
     directory: "returns", spec: "return-posting.spec.js", report: "returns-browser.xml",
@@ -83,7 +101,7 @@ const suites = {
     config: "playwright.stocktake-ui.config.js",
     spec: "inventory-stocktakes.spec.js",
     report: "inventory-task040-browser.xml",
-    databaseRunner: ".github/scripts/bin-move-browser-db.sh",
+    databaseRunner: ["bash", ".github/scripts/bin-move-browser-db.sh"],
     env: {
       INVENTORY_STOCKTAKE_UI_BROWSER_TESTS: "1",
       INVENTORY_STOCKTAKE_CLIENT_ORIGIN: "http://127.0.0.1:23019",
@@ -92,6 +110,15 @@ const suites = {
       VITE_API_BASE_URL: "http://127.0.0.1:23020",
     },
     cases: ["Bin Move UAT-057/058 posts two rows with matching dimensions and explains a real Stocktake lock"],
+  },
+  "sales-csv": {
+    directory: "sales-order-management",
+    config: "playwright.phase3.config.js",
+    spec: "sales-phase3.spec.js",
+    report: "tests.xml",
+    databaseRunner: ["node", ".github/scripts/sales-csv-browser-db.mjs"],
+    env: { SALES_CSV_TEST_CLIENT_PORT: "23021" },
+    cases: ["TC-034 upload explains whole-file rejection and shows the guide and same-file warning on mobile"],
   },
   customer: {
     directory: "customer-management", spec: "customer-root.spec.js", report: "customer-browser.xml",
@@ -131,6 +158,7 @@ export function selectSuites(files) {
   if (files.some(file => customerPaths.has(file) || customerDirectories.some(prefix => file.startsWith(prefix)))) {
     selected.push("customer");
   }
+  if (files.some(file => salesCsvPaths.has(file))) selected.push("sales-csv");
   return selected;
 }
 
@@ -237,7 +265,7 @@ function run() {
       execFileSync("npx", [...args, "--list", "--reporter=json"], { env: { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: listing }, stdio: "inherit" });
       verifySelection(listing, directory, suite);
       const command = ["npx", ...args];
-      if (suite.databaseRunner) command.unshift("bash", suite.databaseRunner);
+      if (suite.databaseRunner) command.unshift(...suite.databaseRunner);
       const [program, ...programArgs] = command;
       logBrowserSockets(id, env);
       try {

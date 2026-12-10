@@ -56,7 +56,7 @@ export class SalesImportPrecheckWorker {
     const flush=async()=>{if(batch.length){const current=batch;batch=[];await this.#persist(claim,signal,current);}};
     const digest=createHash("sha256"),stream=createReadStream(source,{signal,flags:constants.O_RDONLY|constants.O_NOFOLLOW});
     async function* verifiedBytes(){for await(const chunk of stream){digest.update(chunk);yield chunk;}}
-    await parseSalesCsv(verifiedBytes(),{spoolRoot:this.root,abortSignal:signal,maxRows:this.config.importMaxRows,maxOrders:this.config.importMaxOrders,
+    await parseSalesCsv(verifiedBytes(),{spoolRoot:this.root,abortSignal:signal,maxBytes:this.config.importMaxBytes,maxRows:this.config.importMaxRows,maxOrders:this.config.importMaxOrders,
      onFileValidated:counts=>{if(digest.digest("hex")!==Buffer.from(job.file_sha256).toString("hex"))throw salesError("SALES_IMPORT_FILE_INVALID");return this.#transaction(claim,signal,(tx,_job,nowMs)=>tx.execute("UPDATE sales_import_jobs SET total_row_count=?,source_order_count=?,updated_at=? WHERE id=?",[counts.rowCount,counts.orderCount,nowMs,claim.id]));},
      onOrder:async group=>{batch.push(group);if(batch.length===this.config.importWorkerBatchSize)await flush();}});
     await flush();

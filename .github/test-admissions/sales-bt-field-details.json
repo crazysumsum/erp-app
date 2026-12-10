@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "decision": "PM 306adad0 and bcad91d3 assigned the pre-go-live BT-M1/M2 correction and two focused functional regressions under Sam's temporary suspension of per-case functional test admission, as recorded in AGENTS.md. TL daec9795 and CI administrator 8340d4be required aligning and binding the existing TC-009 assertion to the same row metadata contract.",
+  "decision": "PM 306adad0 and bcad91d3 assigned the pre-go-live BT-M1/M2 correction and two focused functional regressions under Sam's temporary suspension of per-case functional test admission, as recorded in AGENTS.md. TL daec9795 and CI administrator 8340d4be required aligning and binding the existing TC-009 assertion to the same row metadata contract. PM 7be3c7eb and independent TL 71d069be require updating the existing Sales error catalogue assertion for the new import-result-unavailable application error. Preserve the existing TC-009 registration.",
   "purpose": "Pin the original input row for a rejected UOM conversion and the field and row for rejected order, quotation, and conversion formats.",
   "data": "One in-memory three-line draft with two product snapshots, and four in-memory request validations. Neither new case uses SQL, browser, network, or fixtures on disk.",
   "concurrency": "Sequential assertions in the two cases; existing server functional worker settings.",
-  "repetitions": "Once per existing server functional discovery run.",
-  "thresholds": "Retain the verified 400 and Sales error codes; match the exact field and one-based line number for line failures, and the exact header field without a line number.",
+  "repetitions": "Once per existing server functional discovery run. The existing catalogue case still runs once.",
+  "thresholds": "Retain the verified 400 and Sales error codes; match the exact field and one-based line number for line failures, and the exact header field without a line number. Assert the exact new catalogue count of 42 and its new application error's HTTP status 409. Existing checks and coverage thresholds apply.",
   "trigger": "Ordinary PR and main functional CI. Existing jobs and discovery.",
   "cost": "Both case bodies complete in a few milliseconds locally; nominal CI effect on an existing shard. No new job.",
   "files": [
@@ -40,7 +40,7 @@
     {
       "path": "server/test/sales/salesConfig.test.js",
       "mode": "100644",
-      "blob": "414f0311b3bebca9f024ca067dc0278bbfee5b13",
+      "blob": "24684d93cb726d8aa1c546a0bf9ed0a96d787e81",
       "kind": "functional",
       "cases": [
         "TC-009 Sales error catalogue exposes stable codes and only safe field metadata"
