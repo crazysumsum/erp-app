@@ -132,8 +132,12 @@ export class ShipmentReversalService {
     const request=freezeShipmentIntent({...durable.request,leaseOwner:randomUUID()});
     const [changed]=await tx.execute("UPDATE fulfillment_operation_requests SET lease_owner=?,lease_expires_at=?,attempt_count=attempt_count+1,next_attempt_at=NULL,updated_at=? WHERE id=? AND event_id=? AND operation_type='REVERSE' AND target_type='SHIPMENT' AND target_id=? AND initiated_by=? AND payload_hash=? AND correlation_id=? AND status='IN_PROGRESS' AND result_json IS NULL AND completed_at IS NULL AND public_error_code='' AND public_error_details IS NULL AND is_document_archived=0 AND lease_owner=? AND attempt_count=? AND lease_expires_at=? AND lease_expires_at<=CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED) AND next_attempt_at<=>? AND (next_attempt_at IS NULL OR next_attempt_at<=CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)) AND attempt_count<?",[request.leaseOwner,now+this.operations.leaseMs,now,row.id,eventId,request.target.id,durable.actorId,row.payload_hash,request.correlationId,row.lease_owner,attemptCount,row.lease_expires_at,row.next_attempt_at,SHIPMENT_RECOVERY_MAX_ATTEMPTS]);
     if(changed.affectedRows!==1)fail("CONCURRENT_OPERATION");
+    const knownLockedAtMono=performance.now(),reversalId=String(durable.reversal.id);
+    // Correlate technical retries without adding a row to the original event's posting evidence.
+    await tx.execute("INSERT INTO fulfillment_audit_logs (target_type,target_id,action,event_id,correlation_id,actor_user_id,actor_label,after_summary,occurred_at) VALUES ('REVERSAL',?,'RETRY',NULL,?,NULL,'fulfillment.reversalRecovery',?,?)",
+     [reversalId,request.correlationId,JSON.stringify({shipmentId:request.target.id,reversalId,status:"IN_PROGRESS",code:"REVERSE_RECOVERY_RETRY"}),now]);
     const started=pending({operationId:String(row.id),eventId,correlationId:request.correlationId},durable.reversal,request.payload.version+1);
-    return {state:"PREPARED",started,binding:Object.freeze({request,initiatorId:durable.actorId,operationId:String(row.id),correlationId:request.correlationId,leaseOwner:request.leaseOwner,attemptCount:attemptCount+1,payloadHash:row.payload_hash}),knownLockedAtMono:performance.now()};
+    return {state:"PREPARED",started,binding:Object.freeze({request,initiatorId:durable.actorId,operationId:String(row.id),correlationId:request.correlationId,leaseOwner:request.leaseOwner,attemptCount:attemptCount+1,payloadHash:row.payload_hash}),knownLockedAtMono};
    },{isolationLevel:"READ COMMITTED",signal,eventAdmissionId:eventId});}
    finally{if(session)this.#zeroSessions.delete(session);}
    if(getTransactionOutcome(executor)?.state!=="COMMITTED")return {state:"UNKNOWN"};
