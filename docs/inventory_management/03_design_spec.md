@@ -2584,11 +2584,11 @@ The verifier's LIVE branch requires the private bound original B attempt's actua
 
 ## 上線前增補 — 庫存估值報表
 
-Sam 於 2026-12-02 確認上線前交付庫存估值。此增補沿用已合併的成本池及原上線範圍 §5.1、§8。畫面為 `/inventory/valuation`，查詢及 CSV 為 `GET /api/v1/inventory/valuation` 與 `GET /api/v1/inventory/valuation/export`，兩者均要求 `inventory.view`。查詢可依 SKU 代碼、倉庫代碼及批號精確篩選。
+Sam 於 2026-12-02 確認上線前交付庫存估值。此增補沿用已合併的成本池及原上線範圍 §5.1、§8。畫面為 `/inventory/valuation`，查詢及 CSV 為 `GET /api/v1/inventory/valuation` 與 `GET /api/v1/inventory/valuation/export`，頁面、查詢及匯出均須同時具備 `inventory.view` 及 `inventory.cost.view`。查詢可依 SKU 代碼、倉庫代碼及批號精確篩選。
 
 在庫數量涵蓋所有庫存狀態，按 SKU、倉庫及批號合併。每列以全公司池金額除以池數量計算單位成本，再乘該列實存，以精確小數計算及 half-up 至四位。只按 SKU 或未篩選時，在途按 SKU 另列，明細四捨五入與池金額的差額以「尾差」列呈現，調整後 SKU 小計與池金額相等。按倉庫或批號篩選時，合計只包括選中的在庫列。畫面金額以 HKD 呈現。
 
-報表各列、分頁總數與金額來自同一個普通 InnoDB SELECT 的一致性快照。沿用 Inventory 報表的前後權限確認，不新增 schema 或權限。若範圍內 SKU 缺少成本池或全公司池數量與實物不符，回 409 並提示對帳。CSV 使用同一查詢、Windows 換列及 UTF-8 BOM，防護文字欄位的試算表公式。最多 5,000 列含合計列，不含欄標。
+報表各列、分頁總數與金額來自同一個普通 InnoDB SELECT 的一致性快照。交易內於查詢前後核對現行帳號與兩項權限。2026-12-10 新增 `inventory.cost.view`，migration 0141 只登錄權限目錄，不新增 schema 或自動授權任何角色。先套用 migration 再啟動服務，由系統管理員將兩項權限指派給獲授權的財務及管理角色，使用者重新登入後生效。庫存數量及異動匯出仍使用 `inventory.view`。若範圍內 SKU 缺少成本池或全公司池數量與實物不符，回 409 並提示對帳。CSV 使用同一查詢、Windows 換列及 UTF-8 BOM，防護文字欄位的試算表公式。最多 5,000 列含合計列，不含欄標。
 
 ## 上線前增補 — 盤點過帳稽核
 

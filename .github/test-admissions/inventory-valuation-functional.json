@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam 12-02 A to deliver valuation before go-live, PM agentmsg 9df2fc23 and e1501920; functional per-case approval suspension through go-live recorded in AGENTS.md. TL 8fd68320 approved the consistent read and required the overlapping commit case.",
+  "decision": "Sam 12-02 A to deliver valuation before go-live, PM agentmsg 9df2fc23 and e1501920; functional per-case approval suspension through go-live recorded in AGENTS.md. TL 8fd68320 approved the consistent read and required the overlapping commit case. Inventory REPORT-007 source 60a405f5. PM c773f926 and 776a8233 approve the existing functional cases and the TASK-005 compatibility assertion. Existing valuation HTTP case verifies dual authorization, loss of permission using the existing session, and unchanged quantity-report access.",
   "purpose": "Prevent cross-warehouse pool misreconciliation, mixed read snapshots and unauthorized or unsafe valuation downloads.",
   "data": "Three isolated tiny schemas, each with two warehouses, two lots, one SKU, one transit row and three physical units; one concurrent case changes one balance and its matching pool. HTTP case uses one synthetic actor before and after role grants.",
   "concurrency": "Sequential HTTP; one controlled reader, writer and MySQL test-barrier connection in one scenario. Existing CI workers do not change.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/inventoryValuation.integration.test.js",
       "mode": "100644",
-      "blob": "e1ab5c37c1e25223a566e452241823a37ef0686c",
+      "blob": "910f5fd28c9546af67f3297f2004c55fa0a08284",
       "kind": "functional",
       "cases": [
         "Inventory valuation uses company unit cost, includes transit and reconciles only without warehouse or lot filters",

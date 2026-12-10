@@ -175,6 +175,7 @@ KPI為上線前驗收基線；正式量測方式、環境及報表口徑由業�
 | 角色 | 主要責任 | 建議權限 |
 | --- | --- | --- |
 | 庫存查閱者 | 查看Warehouse、Bin、結餘、Lot、效期、預留、調撥、盤點結果及異動。 | `inventory.view` |
+| 庫存成本查閱者 | 財務及獲授權的管理人員可查閱並匯出庫存估值。 | `inventory.view`＋`inventory.cost.view` |
 | 倉務操作員 | 執行來源明確的入庫、出庫、庫內移動、調撥收發、揀貨分配及盤點錄入。 | `inventory.view`＋`inventory.operation` |
 | 庫存管理員 | 維護Warehouse／Bin、管理Opening Balance及監察庫存異常。 | `inventory.view`＋`inventory.mgmt` |
 | 庫存調整人員 | 過帳庫存增減、狀態轉換、盤點差異及正式沖銷。 | `inventory.view`＋`inventory.adjust` |
@@ -182,7 +183,7 @@ KPI為上線前驗收基線；正式量測方式、環境及報表口徑由業�
 | 下游業務角色 | 只在其採購、收貨、銷售、發貨或退貨流程使用所需Inventory能力。 | 由下游模組權限授權，不自動取得Inventory管理頁面權限 |
 | 系統管理員 | 指派權限及處理系統營運；不應因角色名稱而自動取得調整或FEFO例外能力。 | 按職責明確指派 |
 
-權限須由後端執行，不能只隱藏UI按鈕。`inventory.operation`、`inventory.mgmt`、`inventory.adjust`及`inventory.fefo.override`互不自動包含；角色可按實際工作組合權限。本期不建立Inventory雙人審批流程。
+權限須由後端執行，不能只隱藏UI按鈕。`inventory.operation`、`inventory.mgmt`、`inventory.adjust`、`inventory.fefo.override`及`inventory.cost.view`互不自動包含；角色可按實際工作組合權限。本期不建立Inventory雙人審批流程。
 
 ## 5. 核心業務原則
 

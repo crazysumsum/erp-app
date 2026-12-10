@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "decision": "PM c773f926 approves the functional REPORT-007 cases. PM 776a8233 approves adding the permission to the existing TASK-005 assertion. TL b3ee3579 passed source 60a405f5.",
+  "purpose": "Verify that the existing Inventory permission catalogue check includes inventory.cost.view after the data seed.",
+  "data": "Existing isolated MySQL schema and Inventory fixture. Migration 0141 adds one permission and no role grants.",
+  "concurrency": "Existing server MySQL test configuration.",
+  "repetitions": "One assertion in the existing TASK-005 case. No extra registration or invocation.",
+  "thresholds": "A fresh schema includes the new permission. The existing operation identity, audit persistence and permission assertions remain.",
+  "trigger": "Existing server MySQL integration runner, including the existing DB_INTEGRATION_TESTS gate.",
+  "cost": "One existing catalogue assertion. No added CI job or runner.",
+  "files": [
+    {
+      "path": "server/database/migrations/0141_seed_inventory_cost_view_permission.js",
+      "mode": "100644",
+      "blob": "34c8cffb3defda7961266b350703272a88565cb1",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/inventoryPersistenceMigrations.integration.test.js",
+      "mode": "100644",
+      "blob": "f9c6b67c350f5cdaad235e68c0e6bb54668d0a26",
+      "kind": "functional",
+      "cases": [
+        "TASK-005 creates durable operation identity and immutable Inventory audit persistence"
+      ]
+    }
+  ]
+}
