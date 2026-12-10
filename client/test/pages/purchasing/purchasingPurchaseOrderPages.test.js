@@ -201,6 +201,29 @@ describe("TASK-019 PO 列表", () => {
     expect(router.currentRoute.value.query).toMatchObject({ q: "abc", page: "3", sortBy: "totalAmount", descending: "false" });
     expect(wrapper.find('input[aria-label="編號／供應商／SKU／供應商參考"]').element.value).toBe("abc");
   });
+  it("FR-REPORT-003 未收列表保留網址篩選，返回一般列表時清除逾期條件", async () => {
+    const router = await open("/purchasing/purchase-orders?mode=outstanding&skuId=7&overdue=false&hasOutstanding=false&q=舊搜尋");
+    expect(wrapper.get("h1").text()).toBe("未收採購單");
+    expect(wrapper.text()).not.toContain("匯出 CSV");
+    expect(purchasing.listPurchaseOrders).toHaveBeenLastCalledWith(expect.objectContaining({ outstandingOnly: true, skuId: "7", overdue: "false" }));
+    const request = purchasing.listPurchaseOrders.mock.lastCall[0];
+    expect(request).not.toHaveProperty("hasOutstanding");
+    expect(request).not.toHaveProperty("q");
+    expect(router.currentRoute.value.query).toMatchObject({ mode: "outstanding", skuId: "7", overdue: "false" });
+
+    await router.push({ query: { mode: "outstanding", overdue: "true" } });
+    await flushPromises();
+    expect(purchasing.listPurchaseOrders).toHaveBeenLastCalledWith(expect.objectContaining({ outstandingOnly: true, overdue: "true" }));
+    await button("清除篩選").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toMatchObject({ mode: "outstanding", page: "1" });
+    expect(router.currentRoute.value.query).not.toHaveProperty("overdue");
+    await button("返回採購單列表").trigger("click");
+    await flushPromises();
+    expect(purchasing.listPurchaseOrders.mock.lastCall[0]).not.toHaveProperty("outstandingOnly");
+    expect(router.currentRoute.value.query).not.toHaveProperty("mode");
+    expect(wrapper.text()).toContain("匯出 CSV");
+  });
   it("排序欄同頁碼唔合法就用預設", async () => {
     await open("/purchasing/purchase-orders?sortBy=password&page=-1");
     expect(purchasing.listPurchaseOrders).toHaveBeenNthCalledWith(1, expect.objectContaining({ page: 1, sortBy: "updatedAt" }));

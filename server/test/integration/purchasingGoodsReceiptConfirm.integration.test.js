@@ -452,6 +452,7 @@ integrationTest("收貨沖銷部分與全部過帳可重送，已開票或退回
   const confirmed = await f.confirm(id, 1, receiptLines);
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
   assert.equal((await f.po(poRow.id)).status, "FULLY_RECEIVED");
+  const originalConfirmedAt = Number((await f.header(id)).confirmed_at);
   const [source] = await f.db.query("SELECT id FROM goods_receipt_details WHERE goods_receipt_id = ? ORDER BY id", [id]);
   const [detailA, detailB] = source.map(row => Number(row.id));
 
@@ -516,6 +517,12 @@ integrationTest("收貨沖銷部分與全部過帳可重送，已開票或退回
   assert.deepEqual([afterFull.number, (await f.header(id)).status, (await f.po(poRow.id)).status, postingCalls],
     [`${confirmed.body.data.number}-R02`, "REVERSED", "CONFIRMED", 3]);
   assert.equal(Number((await f.po(poRow.id)).has_confirmed_receipt), 1);
+  const receipt = await f.read(`/api/v1/goods-receipts/${id}`, f.viewer.token);
+  assert.equal(receipt.status, 200, JSON.stringify(receipt.body));
+  assert.deepEqual([receipt.body.data.confirmedByLabel, receipt.body.data.confirmedAt, receipt.body.data.updatedByLabel, receipt.body.data.allowedActions],
+    [f.receiver.name, originalConfirmedAt, holder.name, []]);
+  assert.deepEqual(receipt.body.data.reversals.map(({ number, confirmedByLabel }) => [number, confirmedByLabel]),
+    [[afterFull.number, holder.name], [posted.number, holder.name]]);
   const [rows] = await f.db.query(`SELECT r.reversal_reference, d.original_inventory_movement_id, m.direction, m.movement_type
     FROM goods_receipt_reversals r JOIN goods_receipt_reversal_details d ON d.reversal_id = r.id
     JOIN inventory_movements m ON m.id = d.reversal_inventory_movement_id WHERE r.goods_receipt_id = ? ORDER BY r.reversal_sequence, d.id`, [id]);

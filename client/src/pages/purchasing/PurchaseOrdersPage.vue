@@ -18,18 +18,30 @@ import purchasing from "@/services/purchasing.js";
 
 const route = useRoute(), router = useRouter(), session = useSessionStore();
 const manage = computed(() => can(session, { permissions: ["purchasing.mgmt"] }));
-const SELECTS = ["status", "supplierId", "buyerId", "hasOutstanding"];
-const filters = reactive({ q: "", status: null, supplierId: null, buyerId: null, currencyCode: "", hasOutstanding: null, orderDateFrom: "", orderDateTo: "", expectedDeliveryDateFrom: "", expectedDeliveryDateTo: "" });
+const outstanding = computed(() => route.query.mode === "outstanding");
+const modeQuery = computed(() => outstanding.value ? { mode: "outstanding" } : {});
+const generalOnly = ["q", "status", "currencyCode", "hasOutstanding", "orderDateFrom", "orderDateTo"];
+const outstandingOnly = ["skuId", "overdue"];
+const selects = ["status", "supplierId", "buyerId", "hasOutstanding", ...outstandingOnly];
+const filters = reactive({ q: "", status: null, supplierId: null, buyerId: null, skuId: null, currencyCode: "", hasOutstanding: null, overdue: null,
+  orderDateFrom: "", orderDateTo: "", expectedDeliveryDateFrom: "", expectedDeliveryDateTo: "" });
+const activeKeys = computed(() => Object.keys(filters).filter((key) => !(outstanding.value ? generalOnly : outstandingOnly).includes(key)));
 const rows = ref([]);
 const exporting = ref(false), exportError = ref("");
 const statusOptions = Object.entries(statusLabels).map(([value, label]) => ({ value, label }));
 const outstandingOptions = [{ value: "true", label: "仍有未收" }, { value: "false", label: "沒有未收" }];
+const overdueOptions = [{ value: "true", label: "已逾期" }, { value: "false", label: "未逾期" }];
 const optionsFrom = (id, label) => [...new Map(rows.value.filter((row) => row[id]).map((row) => [String(row[id]), { value: String(row[id]), label: label(row) }])).values()];
 const suppliers = computed(() => optionsFrom("supplierId", (row) => `${row.supplierCode} — ${row.supplierName}`));
 const buyers = computed(() => optionsFrom("buyerId", (row) => row.buyerLabel));
-const filterQuery = computed(() => Object.fromEntries(Object.entries(route.query).filter(([key, value]) => key in filters && value !== "")));
-const tableKey = computed(() => JSON.stringify(filterQuery.value));
-watch(tableKey, () => { for (const key of Object.keys(filters)) filters[key] = route.query[key] ?? (SELECTS.includes(key) ? null : ""); }, { immediate: true });
+function activeFilters(source) {
+  return Object.fromEntries(activeKeys.value.map((key) => [key, source[key]]).filter(([, value]) => value != null && value !== ""));
+}
+const filterQuery = computed(() => activeFilters(route.query));
+const tableKey = computed(() => JSON.stringify({ ...modeQuery.value, ...filterQuery.value }));
+watch(tableKey, () => {
+  for (const key of Object.keys(filters)) filters[key] = filterQuery.value[key] ?? (selects.includes(key) ? null : "");
+}, { immediate: true });
 
 const columns = [
   { name: "number", label: "採購單編號", field: "number", align: "left", sortable: true },
@@ -52,15 +64,16 @@ const pagination = () => ({
 });
 async function fetchRows(params) {
   const key = tableKey.value, query = { ...filterQuery.value };
-  const result = await purchasing.listPurchaseOrders({ ...params, ...query, filter: query.q ?? "", signal: controller.signal });
+  const mode = outstanding.value ? { outstandingOnly: true } : {};
+  const result = await purchasing.listPurchaseOrders({ ...params, ...query, ...mode, filter: query.q ?? "", signal: controller.signal });
   if (key === tableKey.value && !controller.signal.aborted) {
     rows.value = result.rows;
-    await router.replace({ query: { ...query, page: String(params.page), sortBy: params.sortBy ?? "updatedAt", descending: String(params.descending) } });
+    await router.replace({ query: { ...modeQuery.value, ...query, page: String(params.page), sortBy: params.sortBy ?? "updatedAt", descending: String(params.descending) } });
   }
   return result;
 }
-function apply() { router.replace({ query: Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== null && value !== "")) }); }
-function reset() { router.replace({ query: {} }); }
+function apply() { router.replace({ query: { ...modeQuery.value, ...activeFilters(filters) } }); }
+function reset() { router.replace({ query: modeQuery.value }); }
 function acceptId(value, done) { if (/^[1-9]\d*$/u.test(value) && Number.isSafeInteger(Number(value))) done(value, "add-unique"); }
 async function exportOrders() {
   if (exporting.value) return;
@@ -82,27 +95,37 @@ async function exportOrders() {
 
 <template>
   <div>
-    <PageHeader subtitle="顯示交易快照；可用編號、供應商、SKU 或供應商參考搜尋。">
+    <PageHeader :title="outstanding ? '未收採購單' : null" :subtitle="outstanding ? null : '顯示交易快照；可用編號、供應商、SKU 或供應商參考搜尋。'">
       <template #actions>
-        <q-btn flat icon="download" label="匯出 CSV" :loading="exporting" @click="exportOrders" />
+        <q-btn v-if="outstanding" flat label="返回採購單列表" :to="{ name: 'purchase-orders' }" />
+        <q-btn v-else flat label="未收採購單" :to="{ name: 'purchase-orders', query: { mode: 'outstanding' } }" />
+        <q-btn v-if="!outstanding" flat icon="download" label="匯出 CSV" :loading="exporting" @click="exportOrders" />
         <q-btn v-if="manage" color="primary" label="新增採購單" to="/purchasing/purchase-orders/new" />
       </template>
     </PageHeader>
     <div class="q-px-md q-pb-md">
       <div class="row q-col-gutter-md">
-        <div class="col-12 col-md-6"><q-input v-model="filters.q" label="編號／供應商／SKU／供應商參考" maxlength="190" outlined dense @keyup.enter="apply" /></div>
-        <div class="col-12 col-sm-6 col-md-3"><q-select v-model="filters.status" label="狀態" :options="statusOptions" clearable emit-value map-options outlined dense /></div>
-        <div class="col-12 col-sm-6 col-md-3"><q-select v-model="filters.hasOutstanding" label="未收" :options="outstandingOptions" clearable emit-value map-options outlined dense /></div>
+        <template v-if="!outstanding">
+          <div class="col-12 col-md-6"><q-input v-model="filters.q" label="編號／供應商／SKU／供應商參考" maxlength="190" outlined dense @keyup.enter="apply" /></div>
+          <div class="col-12 col-sm-6 col-md-3"><q-select v-model="filters.status" label="狀態" :options="statusOptions" clearable emit-value map-options outlined dense /></div>
+          <div class="col-12 col-sm-6 col-md-3"><q-select v-model="filters.hasOutstanding" label="未收" :options="outstandingOptions" clearable emit-value map-options outlined dense /></div>
+        </template>
         <div class="col-12 col-sm-6 col-md-4"><q-select v-model="filters.supplierId" label="供應商 ID" :options="suppliers" hint="輸入正整數 ID 後按 Enter，或選擇目前頁的供應商" use-input clearable emit-value map-options outlined dense @new-value="acceptId" /></div>
         <div class="col-12 col-sm-6 col-md-4"><q-select v-model="filters.buyerId" label="採購員 ID" :options="buyers" hint="輸入正整數 ID 後按 Enter，或選擇目前頁的採購員" use-input clearable emit-value map-options outlined dense @new-value="acceptId" /></div>
-        <div class="col-12 col-md-4"><q-input v-model="filters.currencyCode" label="貨幣代碼" hint="例如 HKD" mask="AAA" outlined dense @keyup.enter="apply" /></div>
-        <div class="col-6 col-md-3"><q-input v-model="filters.orderDateFrom" label="訂單日期由" type="date" stack-label outlined dense /></div>
-        <div class="col-6 col-md-3"><q-input v-model="filters.orderDateTo" label="訂單日期至" type="date" stack-label outlined dense /></div>
+        <template v-if="outstanding">
+          <div class="col-12 col-sm-6 col-md-4"><q-select v-model="filters.skuId" label="SKU ID" hint="輸入正整數 ID 後按 Enter" use-input clearable emit-value outlined dense @new-value="acceptId" /></div>
+          <div class="col-12 col-sm-6 col-md-4"><q-select v-model="filters.overdue" label="逾期狀態" :options="overdueOptions" clearable emit-value map-options outlined dense /></div>
+        </template>
+        <template v-else>
+          <div class="col-12 col-md-4"><q-input v-model="filters.currencyCode" label="貨幣代碼" hint="例如 HKD" mask="AAA" outlined dense @keyup.enter="apply" /></div>
+          <div class="col-6 col-md-3"><q-input v-model="filters.orderDateFrom" label="訂單日期由" type="date" stack-label outlined dense /></div>
+          <div class="col-6 col-md-3"><q-input v-model="filters.orderDateTo" label="訂單日期至" type="date" stack-label outlined dense /></div>
+        </template>
         <div class="col-6 col-md-3"><q-input v-model="filters.expectedDeliveryDateFrom" label="預計交貨由" type="date" stack-label outlined dense /></div>
         <div class="col-6 col-md-3"><q-input v-model="filters.expectedDeliveryDateTo" label="預計交貨至" type="date" stack-label outlined dense /></div>
       </div>
       <div class="row q-gutter-sm q-mt-md"><q-btn label="搜尋" color="primary" @click="apply" /><q-btn flat label="清除篩選" @click="reset" /></div>
-      <q-banner v-if="exportError" class="bg-negative text-white q-mt-md" role="alert">{{ exportError }}</q-banner>
+      <q-banner v-if="!outstanding && exportError" class="bg-negative text-white q-mt-md" role="alert">{{ exportError }}</q-banner>
     </div>
     <div class="q-px-md q-pb-md" aria-live="polite">
       <DataTable :key="tableKey" :fetch="fetchRows" :columns="columns" sticky-actions :initial-pagination="pagination()">
