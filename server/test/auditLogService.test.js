@@ -1,3 +1,7 @@
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { AUDIT_ACTIONS } from "../src/handlers/audit/auditSchemas.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AuditLogService } from "../src/modules/audit/AuditLogService.js";
@@ -201,4 +205,18 @@ test("record keeps a detail payload right at the 4KB boundary untouched", async 
     logger.entries.some((entry) => entry.event === "audit.detail_truncated"),
     false
   );
+});
+
+test("audit filters cover the actions written by user, role and device handlers and services", () => {
+  const root = fileURLToPath(new URL("../src/", import.meta.url));
+  const writers = globSync(["handlers/**/*.js", "modules/{user,role}/**/*.js"], { cwd: root });
+  const actions = new Set();
+  for (const file of writers) {
+    const source = readFileSync(join(root, file), "utf8");
+    if (!source.includes("auditLog.record(") && !source.includes("static auditAction")) continue;
+    for (const match of source.matchAll(/(?:static\s+auditAction\s*=|\baction\s*:)\s*["']([^"']+)["']/gu)) {
+      actions.add(match[1]);
+    }
+  }
+  assert.deepEqual([...actions].sort(), [...AUDIT_ACTIONS].sort());
 });

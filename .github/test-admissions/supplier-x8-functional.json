@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved. Supplier FR-LIST-004/006: PM 9c6e63f1 approved updating existing list cases; PM a054c0e6 approved lookup fixture updates and current pins; PM 91e1cd80 approved the existing server query assertion from TL finding ac41a3db. Reviewed scope per TL 933523e8. Product/test source c1f37fbfaa65ed18d7d3ad88dd27f6b060f00089 on base 46031117. Sam's 2026-11-24 decision (AGENTS.md in #395, cc7ca3dc) extends the functional-only per-case suspension to production go-live. PM's exact fixture approval under Sam's 2026-12-07 delegation is recorded in PM 9c6e63f1, a054c0e6 and 91e1cd80. CI administrator registration and independent review are separate.",
+  "decision": "Sam’s UI plan B decision of 2026-11-27 and PM 8a6b496a assign the Supplier UI alignment on current main 9f7d1eb5. Functional-only admission under #395. Product and test source 14404f361900e1a57963c612fa4b2960c85c150e. Existing cases and opt-in UAT invocations, fixtures, limits and workloads are preserved. Supplier FR-LIST-004/006: PM 9c6e63f1 approved updating existing list cases; PM a054c0e6 approved lookup fixture updates and current pins; PM 91e1cd80 approved the existing server query assertion from TL finding ac41a3db. Reviewed scope per TL 933523e8. Product/test source c1f37fbfaa65ed18d7d3ad88dd27f6b060f00089 on base 46031117. Sam's 2026-11-24 decision (AGENTS.md in #395, cc7ca3dc) extends the functional-only per-case suspension to production go-live. PM's exact fixture approval under Sam's 2026-12-07 delegation is recorded in PM 9c6e63f1, a054c0e6 and 91e1cd80. CI administrator registration and independent review are separate. Supplier FR-AUDIT-004 source 98260134. PM 5a9657c9 and f56082d2 approve the existing Supplier audit tests and Chinese field labels. Rebind SupplierAuditTimeline only and preserve all existing cases and other pins.",
   "purpose": "Keep existing Supplier tests aligned with the reviewed Traditional Chinese labels, route behavior and shared UI components.",
   "data": "Existing client fixtures and browser/UAT fixtures. No new cases, records or workers.",
   "concurrency": "Existing functional and opt-in browser runner settings.",
@@ -146,7 +146,7 @@
       "path": "client/src/components/suppliers/SupplierAuditTimeline.vue",
       "kind": "support",
       "mode": "100644",
-      "blob": "e1953a31bfef3083cb7f87605c6ee09191dcf325"
+      "blob": "9bbe67e9b272d7c05f19affcaf3c01f4e5483d7d"
     },
     {
       "path": "client/src/pages/suppliers/SupplierApprovalsPage.vue",

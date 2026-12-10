@@ -38,6 +38,16 @@ const MASKED_COLUMNS = `id, supplier_id, account_holder_name, bank_name, bank_co
   bank_code, branch_code, swift_bic, account_currency_code, last_four, account_length,
   is_default, status, version, created_at, updated_at`;
 
+const BANK_UPDATE_AUDIT_FIELDS = Object.freeze({
+  accountHolderName: "account_holder_name",
+  bankName: "bank_name",
+  bankCountryCode: "bank_country_code",
+  bankCode: "bank_code",
+  branchCode: "branch_code",
+  swiftBic: "swift_bic",
+  accountCurrencyCode: "account_currency_code"
+});
+
 const ACTIVE = "active";
 const INACTIVE = "inactive";
 
@@ -459,12 +469,19 @@ export class SupplierBankService {
         throw supplierConflict("VERSION_CONFLICT", "銀行帳戶已被其他人修改，請重新載入");
       }
       const projected = await this.#project(connection, input.supplierId, input.bankAccountId);
+      const changedFields = Object.entries(BANK_UPDATE_AUDIT_FIELDS)
+        .filter(([field, column]) => details[field] !== current[column])
+        .map(([field]) => field);
+      if (sealed) changedFields.push("accountNumber");
+
       await this.audit.record(connection, {
         actorUserId: input.actorId, actorUsername: actor?.username ?? "",
         action: "supplier.bank.update", targetType: "bank", targetId: Number(input.bankAccountId),
         supplierId: Number(input.supplierId), targetLabel: details.bankName, reason,
-        // 稽核要講得出「帳號有冇改過」，但唔可以講改成乜。
-        detail: { changes: { accountNumberChanged: Boolean(sealed) }, after: { maskedAccountNumber: projected.maskedAccountNumber } },
+        detail: {
+          changes: { accountNumberChanged: Boolean(sealed) },
+          after: { maskedAccountNumber: projected.maskedAccountNumber, changedFields }
+        },
         requestId: input.requestId, ip: input.ip
       });
       return { ...projected, warnings };

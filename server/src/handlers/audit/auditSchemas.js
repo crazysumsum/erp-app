@@ -19,7 +19,7 @@ export const AUDIT_LOG_POLICY = Object.freeze([
   })
 ]);
 
-/** AuditLogService.record() 呼叫端目前用到的全部 action 字串（見各 *AdminService.js）。 */
+/** AuditLogService.record() 呼叫端目前用到的全部 action 字串（用戶、角色及設備審批）。 */
 export const AUDIT_ACTIONS = Object.freeze([
   "user.create",
   "user.update",
@@ -32,7 +32,10 @@ export const AUDIT_ACTIONS = Object.freeze([
   "role.create",
   "role.update",
   "role.delete",
-  "role.permissions"
+  "role.permissions",
+  "device.approve",
+  "device.reject",
+  "device.revoke"
 ]);
 
 /**

@@ -375,3 +375,31 @@ test("from/to narrow by time range, and actor narrows by actor_username", { skip
   assert.equal(byWrongActor.status, 200);
   assert.equal(byWrongActor.body.data.total, 0);
 });
+
+test("filtering device approvals returns only matching device audit rows", { skip }, async (t) => {
+  const application = await startApplication();
+  const db = application.services.require("mysqldatabase");
+  const role = await seedRole(db, { permissionNames: ["user.mgmt"] });
+  const actor = await seedUser(db, {
+    username: `it-device-${randomUUID().slice(0, 8)}`, password: randomUUID(), roleId: role.roleId
+  });
+  const target = `it-device-${randomUUID()}`;
+  t.after(async () => {
+    await db.execute("DELETE FROM user_audit_logs WHERE target_label = ?", [target]);
+    await cleanupUser(db, actor.userId);
+    await role.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  for (const action of ["device.approve", "device.reject"]) {
+    await db.execute(`INSERT INTO user_audit_logs
+      (occurred_at, actor_user_id, actor_username, action, target_type, target_label)
+      VALUES (?, ?, ?, ?, 'device', ?)`, [Date.now(), actor.userId, actor.username, action, target]);
+  }
+  const { url } = await application.start();
+  const token = await tokenIssuer(application)(actor.userId, { roles: [role.roleName], permissions: ["user.mgmt"] });
+  const { status, body } = await listAuditLogs(url, token, { target, action: "device.approve" });
+  assert.equal(status, 200);
+  assert.equal(body.data.total, 1);
+  assert.deepEqual(body.data.items.map(row => [row.action, row.targetLabel]), [["device.approve", target]]);
+});

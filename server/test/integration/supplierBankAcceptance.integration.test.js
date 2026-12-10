@@ -477,7 +477,10 @@ async function rawRow(id) {
 
 integrationTest("TC-071 (BANK-010): an update that keeps the account keeps every encrypted byte; one that changes it replaces them all", async () => {
   const supplierId = await seedSupplier();
-  const service = await serviceWith();
+  const { SupplierAuditLogService } = await import("../../src/modules/supplier/SupplierAuditLogService.js");
+  const service = await serviceWith({
+    audit: new SupplierAuditLogService({ database: h.db, logger: {}, time: { nowMs: Date.now } })
+  });
   const created = await service.create({ ...svcActor, supplierId, accountHolderName: "U", bankName: "Before",
     accountNumber: SECRET, reason: "TC-071 建立" });
   const original = await rawRow(created.id);
@@ -494,7 +497,9 @@ integrationTest("TC-071 (BANK-010): an update that keeps the account keeps every
   // 改帳號：新 IV、新密文、新 blind index，而舊帳號喺呢行任何欄位都搵唔返。
   const NEXT = NEXT_SECRET;
   await service.update({ ...svcActor, supplierId, bankAccountId: created.id, version: renamed.version,
-    accountHolderName: "U", bankName: "After", accountNumber: NEXT, reason: "TC-071 改帳號" });
+    accountHolderName: "Updated Holder", bankName: "After", bankCountryCode: "hk",
+    bankCode: "123", branchCode: "456", swiftBic: "examplehh", accountCurrencyCode: "hkd",
+    accountNumber: NEXT, reason: "TC-071 改帳號及收款資料" });
   const afterChange = await rawRow(created.id);
   for (const field of ["c", "iv", "idx"]) {
     assert.notEqual(afterChange[field], original[field], `changing the account must replace ${field}`);
@@ -507,6 +512,18 @@ integrationTest("TC-071 (BANK-010): an update that keeps the account keeps every
     "SELECT detail FROM supplier_audit_logs WHERE supplier_id = ? AND action = 'supplier.bank.update' ORDER BY id", [supplierId]);
   assert.equal(updates.length, 2, "both updates are audited");
   assert.ok(!JSON.stringify(updates).includes(SECRET) && !JSON.stringify(updates).includes(NEXT), "the audit carries no account");
+  assert.deepEqual(updates.map(({ detail }) => detail), [
+    {
+      changes: { accountNumberChanged: false },
+      after: { maskedAccountNumber: created.maskedAccountNumber, changedFields: ["bankName"] }
+    },
+    {
+      changes: { accountNumberChanged: true },
+      after: { maskedAccountNumber: `**** ${NEXT.slice(-4)}`, changedFields: [
+        "accountHolderName", "bankCountryCode", "bankCode", "branchCode", "swiftBic", "accountCurrencyCode", "accountNumber"
+      ] }
+    }
+  ], "the audit stores only changed names and the existing mask and account flag");
 });
 
 integrationTest("TC-072 (BANK-011): deactivation clears the default and keeps the row; there is no route that deletes one", async () => {
