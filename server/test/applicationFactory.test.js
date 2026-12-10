@@ -29,11 +29,7 @@ function memoryLogger() {
 }
 
 function testRequestLogger() {
-  const middleware = (req, res, next) => {
-    req.requestId = "factory-request";
-    res.setHeader("X-Request-Id", req.requestId);
-    next();
-  };
+  const middleware = (_req, _res, next) => next();
   middleware.flush = async () => {};
   return middleware;
 }
@@ -164,7 +160,8 @@ test("application factory builds a startable and stoppable API with injected res
   assert.equal(response.status, 200);
   assert.equal(body.success, true);
   assert.equal(body.data.database, "connected");
-  assert.equal(body.meta.requestId, "factory-request");
+  assert.ok(body.meta.requestId);
+  assert.equal(body.meta.requestId, response.headers.get("X-Request-Id"));
 
   // 框架不認識的路徑仍必須使用統一 JSON 信封，而不是 Express 內建的 HTML 404。
   for (const path of ["/", "/does-not-exist", "/apidocs"]) {

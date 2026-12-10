@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "decision": "PM 10b2d4e1 and c282f10b approve the functional request-identity cases and the existing profile-update audit assertions. PM be976977 assigns CI receipt binding for source 691237e2. TL 2a2935a6 passed the reviewed product and functional source.",
+  "purpose": "Verify a server-owned request UUID and consistent correlation across headers, logging and audit records.",
+  "data": "One synthetic request with logging disabled and two sequential synthetic requests with the same inbound header. Existing profile-update HTTP and MySQL fixtures are unchanged.",
+  "concurrency": "Existing server test workers with sequential synthetic calls.",
+  "repetitions": "Two new in-process unit cases run once per existing server invocation. Existing profile HTTP integration and request logging registrations remain.",
+  "thresholds": "Response ID and audit correlation match and are nonempty. Caller-provided identifiers do not become the server identity. Repeated inbound values still produce distinct server IDs. Existing coverage and gates apply.",
+  "trigger": "Existing functional server CI discovery.",
+  "cost": "Two small in-process cases and existing integration assertions. Incremental hosted time unmeasured.",
+  "files": [
+    {
+      "path": "server/test/requestLogger.test.js",
+      "mode": "100644",
+      "blob": "f224b7f454629ce3339e7cc29438461acf08bed0",
+      "kind": "functional",
+      "cases": [
+        "request logger requires an injected logger",
+        "requests retain an ID and correlation ID when logging is disabled",
+        "repeated external request IDs receive independent server IDs",
+        "request logger captures metadata and redacts sensitive fields",
+        "request logger records full bodies when a route opts in",
+        "request logger records full bodies on any error status",
+        "request logger keeps successful bodies out of the log",
+        "request logger never records file uploads or downloads",
+        "request logger honours a disabled error-status override",
+        "request logger redacts sensitive query values in the logged URL",
+        "request logger records client disconnects with the shared log contract",
+        "file writer appends JSONL and removes expired log files",
+        "file writer reuses its resolved target instead of rescanning per write",
+        "file writer keeps log files and their directory owner-only",
+        "logging config rejects an out-of-range file mode",
+        "file writer rotates logs before the size limit is exceeded"
+      ]
+    },
+    {
+      "path": "server/test/integration/profileUpdate.integration.test.js",
+      "mode": "100644",
+      "blob": "42f2b1a587dda8c2209889acf1f15d373ac0125d",
+      "kind": "functional",
+      "cases": [
+        "a user can update their own displayName and email, and it is audited",
+        "an empty email clears it back to unset",
+        "an invalid email format is rejected by schema validation"
+      ]
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+import { errorLogFields } from "./errorLogFields.js";
+
 /**
  * 日誌管道本身失效時的最後手段。
  *
@@ -19,26 +21,10 @@
 const THROTTLE_MS = 60000;
 const reported = new Map();
 
-function errorShape(error) {
-  if (!error) {
-    return null;
-  }
-
-  if (!(error instanceof Error)) {
-    return { message: String(error) };
-  }
-
-  return {
-    name: error.name,
-    code: error.code ?? null,
-    message: error.message
-  };
-}
-
 /**
  * @returns {boolean} 是否真的輸出（false 代表被節流壓成計數）
  */
-export function reportInternalFailure(event, error, context = {}) {
+export function reportInternalFailure(event, error, context = {}, options = {}) {
   const now = Date.now();
   const state = reported.get(event) || { suppressed: 0, lastReportedAt: 0 };
 
@@ -64,7 +50,7 @@ export function reportInternalFailure(event, error, context = {}) {
       message: "Internal failure reported outside the logging pipeline",
       context: {
         ...context,
-        error: errorShape(error),
+        error: error == null ? null : errorLogFields(error, { ...options, requestId: context.requestId }),
         // 上一次輸出之後被壓掉的次數，讓持續性故障的規模仍然看得出來。
         suppressedSinceLastReport,
         throttleMs: THROTTLE_MS

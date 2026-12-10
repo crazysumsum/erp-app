@@ -8,6 +8,7 @@ function createFixture() {
   const shutdownCalls = [];
   const logEntries = [];
   const exitCalls = [];
+  const stderr = [];
   const application = {
     logger: {
       error: async (event, message, context) => {
@@ -23,7 +24,7 @@ function createFixture() {
     application,
     processTarget,
     exit: (code) => exitCalls.push(code),
-    consoleTarget: { error: () => {} }
+    consoleTarget: { error: line => stderr.push(line) }
   });
 
   return {
@@ -32,6 +33,7 @@ function createFixture() {
     shutdownCalls,
     logEntries,
     exitCalls,
+    stderr,
     lifecycle
   };
 }
@@ -62,7 +64,8 @@ test("process lifecycle logs an unhandled rejection, shuts down and exits", asyn
     { reason: "unhandledRejection", requestedExitCode: 1 }
   ]);
   assert.equal(fixture.logEntries[0].event, "process.fatal_error");
-  assert.equal(fixture.logEntries[0].context.error.message, "fatal rejection");
+  assert.deepEqual(fixture.logEntries[0].context.error, { name: "Error", code: null, statusCode: null, requestId: null });
+  assert.doesNotMatch(fixture.stderr.join(" "), /fatal rejection|stack/);
   assert.equal(result.exitCode, 1);
   assert.deepEqual(fixture.exitCalls, [1]);
   fixture.lifecycle.dispose();
@@ -81,7 +84,8 @@ test("process lifecycle treats an uncaught exception as fatal", async () => {
   assert.deepEqual(fixture.shutdownCalls, [
     { reason: "uncaughtException", requestedExitCode: 1 }
   ]);
-  assert.equal(fixture.logEntries[0].context.error.message, "uncaught failure");
+  assert.deepEqual(fixture.logEntries[0].context.error, { name: "Error", code: null, statusCode: null, requestId: null });
+  assert.doesNotMatch(fixture.stderr.join(" "), /uncaught failure|stack/);
   assert.equal(result.exitCode, 1);
   assert.deepEqual(fixture.exitCalls, [1]);
   fixture.lifecycle.dispose();

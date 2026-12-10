@@ -174,18 +174,20 @@ test("security config refuses to run without a real CORS allowlist", () => {
 test("security config rejects an origin that is not an http origin", () => {
   // 兩條不同的路徑：解析得出來但協定不對，以及根本解析不出來。兩者的修正方式
   // 一樣，但少了任何一條都會讓一個壞掉的 origin 靜靜進到 cors 中間件。
-  assert.throws(
-    () => normalizeSecurityConfig({ cors: { allowedOrigins: "ftp://files.example.com" } }),
-    /invalid CORS origin: ftp:\/\/files\.example\.com/
-  );
-  assert.throws(
-    () => normalizeSecurityConfig({ cors: { allowedOrigins: "app.example.com" } }),
-    /invalid CORS origin: app\.example\.com/
-  );
-  assert.throws(
-    () => normalizeSecurityConfig({ cors: { allowedOrigins: "https://ok.example.com,nope" } }),
-    /invalid CORS origin: nope/
-  );
+  for (const [allowedOrigins, position, invalid] of [
+    ["ftp://files.example.com", 1, "ftp://files.example.com"],
+    ["app.example.com", 1, "app.example.com"],
+    ["https://ok.example.com,nope", 2, "nope"]
+  ]) {
+    assert.throws(
+      () => normalizeSecurityConfig({ cors: { allowedOrigins } }),
+      error => {
+        assert.equal(error.message, `Security config contains an invalid CORS origin at position ${position}`);
+        assert.ok(!error.message.includes(invalid));
+        return true;
+      }
+    );
+  }
 });
 
 test("security config validates the JSON body limit format", () => {
@@ -251,7 +253,7 @@ test("trustProxy entries are parsed, not passed through", () => {
   for (const value of ["notanip", "10.0.0.0/8/9", "-1", "1.5", "10.0.0.256"]) {
     assert.throws(
       () => trustProxyOf(value),
-      /has an invalid entry/,
+      error => error.message.includes("has an invalid entry at position 1.") && !error.message.includes(value),
       `${value} 不該被接受`
     );
   }
@@ -259,13 +261,14 @@ test("trustProxy entries are parsed, not passed through", () => {
   for (const value of ["10.0.0.0/33", "::1/129", "10.0.0.0/x", "10.0.0.0/"]) {
     assert.throws(
       () => trustProxyOf(value),
-      /has an invalid CIDR prefix/,
+      error => error.message.includes("has an invalid CIDR prefix at position 1.") && !error.message.includes(value),
       `${value} 不該被接受`
     );
   }
 
   // 清單裡有一個壞的就整個拒絕，不能只採用看得懂的那些。
-  assert.throws(() => trustProxyOf("10.0.0.0/8, oops"), /invalid entry: oops/);
+  assert.throws(() => trustProxyOf("10.0.0.0/8, oops"), error =>
+    error.message.includes("invalid entry at position 2.") && !error.message.includes("oops"));
 });
 
 test("security config validates the CORS max age", () => {

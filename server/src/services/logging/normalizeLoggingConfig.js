@@ -1,3 +1,4 @@
+import { includeStackForEnvironment } from "../../framework/diagnostics/errorLogFields.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -180,7 +181,7 @@ export function normalizeLoggerConfig(source, name = "logger") {
   });
 }
 
-export function normalizeLoggingConfig(source) {
+export function normalizeLoggingConfig(source, { environment } = {}) {
   const config = requirePlainObject(source, "logging config");
   const sourceLoggers = requirePlainObject(config.loggers, "logging.loggers");
   const entries = Object.entries(sourceLoggers);
@@ -207,7 +208,7 @@ export function normalizeLoggingConfig(source) {
     throw new Error('Logging config must define the default "system" logger');
   }
 
-  return Object.freeze({ loggers: Object.freeze(loggers) });
+  return Object.freeze({ includeStack: includeStackForEnvironment(environment), loggers: Object.freeze(loggers) });
 }
 
 export { LOG_LEVELS, MIN_ENTRY_BYTES };

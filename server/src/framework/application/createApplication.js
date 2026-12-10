@@ -1,3 +1,4 @@
+import { requestIdentity } from "../middleware/requestIdentity.js";
 import http from "node:http";
 import cors from "cors";
 import express from "express";
@@ -406,7 +407,7 @@ function mergeServiceValues(...sources) {
 
 export async function createApplication({
   configurationSource = defaultConfigurationSource(),
-  environment = process.env.NODE_ENV || "development",
+  environment = process.env.NODE_ENV,
   routes,
   handlers,
   handlerServices,
@@ -557,6 +558,7 @@ export async function createApplication({
       app.disable("x-powered-by");
     }
 
+    app.use(requestIdentity);
     app.use(activeRequestLogger);
     app.use(context.createMiddleware());
 
@@ -619,7 +621,7 @@ export async function createApplication({
         time
       });
     });
-    app.use(createErrorHandler({ logger: activeLogger, time }));
+    app.use(createErrorHandler({ logger: activeLogger, time, includeStack: configuration.logging.includeStack }));
 
     void activeLogger.info(
       "configuration.validated",
@@ -639,6 +641,7 @@ export async function createApplication({
       "Application factory completed",
       {
         middleware: [
+          "requestIdentity",
           "requestLogger",
           "requestContext",
           ...(security.helmetEnabled ? ["helmet"] : []),

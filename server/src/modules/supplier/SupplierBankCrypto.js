@@ -190,7 +190,7 @@ export class SupplierBankCrypto {
    */
   constructor({ encryption, lookup } = {}) {
     if (!encryption?.activeKeyId || !encryption?.keyRing || !lookup?.activeKeyId || !lookup?.keyRing) {
-      throw new TypeError("SupplierBankCrypto requires both the bankEncryption and bankLookup key rings");
+      throw Object.assign(new TypeError("SupplierBankCrypto requires both the bankEncryption and bankLookup key rings"), { code: "CONFIGURATION_INVALID" });
     }
     this.#encryption = encryption;
     this.#lookup = lookup;

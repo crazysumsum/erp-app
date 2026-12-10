@@ -78,8 +78,11 @@ test("invalid Fulfillment environment configuration stops the actual server befo
   });
   assert.ifError(result.error);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /CONFIGURATION_INVALID/);
-  assert.match(result.stderr, /maxLinesPerDocument/);
+  const entry = result.stderr.split("\n").filter(line => line.startsWith("{"))
+    .map(line => JSON.parse(line)).find(line => line.event === "application.startup_failed");
+  assert.equal(entry.context.error.code, "CONFIGURATION_INVALID");
+  assert.ok(entry.context.error.sections.includes("fulfillment"));
+  assert.match(entry.context.error.message, /maxLinesPerDocument/);
   assert.doesNotMatch(result.stdout + result.stderr, /API listening|DATABASE_OPERATION_FAILED/);
 });
 

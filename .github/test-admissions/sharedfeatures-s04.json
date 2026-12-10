@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM 6c591269, TL 6b7f7d44 and 61b62562: 依 TL 安全審核 S-04。 F-03／F-10: PM 60c1a07d, TL fe610fb4. Login Scheme A: Sam via PM faaebe8b on 2026-12-04, functional scope PM 14b6d376 and reservation design TL 64c9bb9f/cda5a9cb. PM 506b0357/1c6c088a approved the single storage regression required by TL 54b3ddb1/32668f9d.",
+  "decision": "PM 6c591269, TL 6b7f7d44 and 61b62562: 依 TL 安全審核 S-04。 F-03／F-10: PM 60c1a07d, TL fe610fb4. Login Scheme A: Sam via PM faaebe8b on 2026-12-04, functional scope PM 14b6d376 and reservation design TL 64c9bb9f/cda5a9cb. PM 506b0357/1c6c088a approved the single storage regression required by TL 54b3ddb1/32668f9d. AUDIT-006 source 691237e2; PM be976977. PM 3c9c0ca5 and TL 116b223f approve retaining the fixed startup guidance through the typed configuration error. Rebind that support input only.",
   "purpose": "Maintain S-04 functional coverage. Confirm only login failures consume the per-IP quota, including verification of the existing IPv6 /64 and atomic admission boundaries.",
   "data": "Existing in-memory handler fixtures. The two MySQL examples are bound in ar-schema-permissions. Login uses stub users, signatures and device approvals, including 25 sequential accepted or pending-device attempts in the respective cases. The storage case uses an injected clock, 20 in-memory reservations, and at most 25 sequential consume calls overall.",
   "concurrency": "Existing functional workers. One additional in-process batch of 25 stub authentication requests to one IP.",
@@ -81,7 +81,7 @@
     {
       "path": "server/src/framework/configuration/rejectPublishedKeys.js",
       "mode": "100644",
-      "blob": "fe7e37c3e8100d9b7ca1a64696cbe0d458528156",
+      "blob": "39c005b6435cfe49a290b271abd789506977b895",
       "kind": "support"
     },
     {

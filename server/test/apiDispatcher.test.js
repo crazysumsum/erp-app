@@ -548,10 +548,15 @@ test("JWT APIs reject missing tokens and accept valid tokens", async (t) => {
     },
     logger: silentLogger
   });
-  const baseUrl = await startTestServer(t, dispatcher);
+  const errorLog = t.mock.fn();
+  const baseUrl = await startTestServer(t, dispatcher, { ...silentLogger, error: errorLog });
 
   const missingTokenResponse = await fetch(`${baseUrl}/api/v1/profile`);
   assert.equal(missingTokenResponse.status, 401);
+  assert.equal(errorLog.mock.callCount(), 1);
+  const [event, , context] = errorLog.mock.calls[0].arguments;
+  assert.equal(event, "http.request_failed");
+  assert.equal(context.actorUserId, null);
   assert.deepEqual((await missingTokenResponse.json()).error, {
     code: "Unauthorized Access",
     message: "Unauthorized Access"
@@ -790,13 +795,18 @@ test("authorization policies accept role options from API config", async (t) => 
     },
     logger: silentLogger
   });
-  const baseUrl = await startTestServer(t, dispatcher);
-  const userToken = issueAccessToken({ role: "user" }, { subject: "user-1" });
+  const errorLog = t.mock.fn();
+  const baseUrl = await startTestServer(t, dispatcher, { ...silentLogger, error: errorLog });
+  const userToken = issueAccessToken({ role: "user" }, { subject: "42" });
   const denied = await fetch(`${baseUrl}/api/v1/admin`, {
     headers: { Authorization: `Bearer ${userToken}` }
   });
 
   assert.equal(denied.status, 403);
+  assert.equal(errorLog.mock.callCount(), 1);
+  const [event, , context] = errorLog.mock.calls[0].arguments;
+  assert.equal(event, "http.request_failed");
+  assert.equal(context.actorUserId, 42);
   assert.deepEqual((await denied.json()).error, {
     code: "Forbidden",
     message: "Forbidden"
