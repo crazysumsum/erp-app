@@ -1172,3 +1172,148 @@ integrationTest("supply history stays fixed when the original receipt is fully r
   const [[relation]] = await f.db.query("SELECT last_supplied_at FROM supplier_sku_refs WHERE supplier_id = ? AND sku_id = ?", [f.supplier, f.skuA]);
   assert.deepEqual(relation, initialRelation);
 });
+
+/** Start the second request while the first is paused after reading the same PO. */
+async function raceOnPo(f, poId, firstPost, secondPost) {
+  const parentRead = /\bFROM purchase_orders WHERE id = \?/iu;
+  const firstRead = Promise.withResolvers(), secondRead = Promise.withResolvers();
+  let firstWaiting = false, secondStarted = false, overlapObserved = false;
+  const transact = f.db.withTransaction;
+  f.db.withTransaction = (work, options) => transact.call(f.db, async (tx, context) => {
+    const query = tx.query.bind(tx);
+    let observed = false;
+    tx.query = async (sql, params) => {
+      const pending = query(sql, params);
+      // Match the parent read even when a scratch build omits the locking clause.
+      if (observed || typeof sql !== "string" || Number(params?.[0]) !== poId || !parentRead.test(sql)) return pending;
+      observed = true;
+      if (secondStarted) {
+        overlapObserved = firstWaiting;
+        secondRead.resolve();
+        return pending;
+      }
+      const rows = await pending;
+      firstWaiting = true;
+      firstRead.resolve();
+      await secondRead.promise;
+      firstWaiting = false;
+      return rows;
+    };
+    try { return await work(tx, context); } finally { delete tx.query; }
+  }, options);
+
+  try {
+    const first = Promise.resolve().then(firstPost);
+    const releaseFirst = () => {
+      firstWaiting = false;
+      firstRead.resolve();
+    };
+    void first.then(releaseFirst, releaseFirst);
+    await firstRead.promise;
+    secondStarted = true;
+    const second = Promise.resolve().then(secondPost);
+    void second.then(secondRead.resolve, secondRead.resolve);
+    const results = await Promise.allSettled([first, second]);
+    assert.ok(overlapObserved, "Race did not form: both HTTP requests must reach the same PO read while the first is paused");
+    return results.map(result => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
+  } finally {
+    f.db.withTransaction = transact;
+  }
+}
+
+const lineABoxes = (f, po, boxes, fields = {}) => [{
+  purchaseOrderLineId: po.lineA, details: [detail(f, { inputUomId: f.box, receivedQuantity: String(boxes) })], ...fields
+}];
+
+integrationTest("FR-101 / NFR-008 A 兩張收貨單同收一行，各收 12，淨收為 24 而且各過帳一次", async () => {
+  const f = await fixture(), po = await f.order(), a = await f.draft(po.id), b = await f.draft(po.id), [moves, onHand] = await f.stock();
+  const results = await raceOnPo(f, po.id, () => f.confirm(a, 1, lineABoxes(f, po, 1)), () => f.confirm(b, 1, lineABoxes(f, po, 1)));
+  assert.deepEqual(await f.progress(po.id), [[24, 24, 0, 0], [0, 0, 1, 0]], "The PO line must include all 24 units from both receipts");
+  assert.deepEqual(results.map(result => [result.status, result.body.data?.status ?? result.body.error?.code]),
+    [[200, "CONFIRMED"], [200, "CONFIRMED"]], "Both receipts within the ordered quantity must post");
+  assert.deepEqual(await f.stock(), [moves + 2, onHand + 24]);
+  const [[counts]] = await f.db.query(`SELECT COUNT(*) AS details, COUNT(DISTINCT inventory_movement_id) AS movements,
+    COUNT(DISTINCT inventory_operation_request_id) AS operations FROM goods_receipt_details
+    WHERE goods_receipt_id IN (?) AND inventory_movement_id IS NOT NULL`, [[a, b]]);
+  assert.deepEqual([Number(counts.details), Number(counts.movements), Number(counts.operations)], [2, 2, 2]);
+  assert.deepEqual([await f.audits(a), await f.audits(b)], [1, 1]);
+  const stored = await f.po(po.id);
+  assert.deepEqual([stored.status, Number(stored.version)], ["PARTIALLY_RECEIVED", 3]);
+});
+
+integrationTest("FR-101 / NFR-008 B 兩張收貨單各收 24，後到者無超收原因時零效果，補原因後淨收 48", async () => {
+  const f = await fixture(), po = await f.order(), a = await f.draft(po.id), b = await f.draft(po.id), [moves, onHand] = await f.stock();
+  const [first, second] = await raceOnPo(f, po.id, () => f.confirm(a, 1, lineABoxes(f, po, 2)), () => f.confirm(b, 1, lineABoxes(f, po, 2)));
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.deepEqual(failure(second), [409, "OVER_RECEIPT_REASON_REQUIRED", "lines.0.overReceiptReason"]);
+  assert.deepEqual(await f.progress(po.id), [[24, 24, 0, 0], [0, 0, 1, 0]]);
+  assert.deepEqual(await f.stock(), [moves + 1, onHand + 24]);
+  const draft = await f.header(b);
+  assert.deepEqual([draft.status, Number(draft.version), draft.confirmed_at], ["DRAFT", 1, null]);
+  assert.deepEqual(await f.details(b), []);
+  assert.equal(await f.audits(b), 0);
+
+  const retry = await f.confirm(b, 1, lineABoxes(f, po, 2, { overReceiptReason: "供應商多送" }));
+  assert.equal(retry.status, 200, JSON.stringify(retry.body));
+  assert.deepEqual(await f.progress(po.id), [[48, 48, 0, 1], [0, 0, 1, 0]]);
+  assert.deepEqual(await f.stock(), [moves + 2, onHand + 48]);
+  assert.equal(Number((await f.header(b)).has_over_receipt), 1);
+});
+
+const postPoLifecycle = (f, buyer, id, action, version) => f.send(`/api/v1/purchase-orders/${id}/${action}`, {
+  token: buyer.token, body: { eventId: randomUUID(), version, reason: "收貨整合測試" }
+});
+let receivingRaceBuyer;
+const buyerForReceivingRace = (f) => (receivingRaceBuyer ??= f.person("receiving_race_buyer", ["purchasing.view", "purchasing.mgmt"]));
+
+for (const [name, action, status] of [
+  ["FR-100 C1 採購單撤回後，既有收貨草稿的確認整張拒絕、零效果", "confirmation/withdraw", "DRAFT"],
+  ["FR-100 C2 採購單取消後，既有收貨草稿的確認整張拒絕、零效果", "cancel", "CANCELLED"]
+]) {
+  integrationTest(name, async () => {
+    const f = await fixture(), buyer = await buyerForReceivingRace(f), po = await f.order(), id = await f.draft(po.id);
+    const changed = await postPoLifecycle(f, buyer, po.id, action, 1);
+    assert.deepEqual([changed.status, changed.body.data?.status], [200, status], JSON.stringify(changed.body));
+    const before = await snapshot(f, po), result = await f.confirm(id, 1, lineABoxes(f, po, 1));
+    assert.deepEqual(failure(result).slice(0, 2), [409, "PO_STATE_CONFLICT"]);
+    await assertUntouched(f, id, po, before);
+    assert.deepEqual(await f.details(id), []);
+  });
+}
+
+integrationTest("FR-100 C3 採購單結案後，既有收貨草稿的確認整張拒絕、零效果", async () => {
+  const f = await fixture(), buyer = await buyerForReceivingRace(f), po = await f.order(), first = await f.draft(po.id);
+  assert.equal((await f.confirm(first, 1, lineABoxes(f, po, 1))).status, 200);
+  const id = await f.draft(po.id), closed = await postPoLifecycle(f, buyer, po.id, "close-remaining", 2);
+  assert.deepEqual([closed.status, closed.body.data?.status], [200, "CLOSED"], JSON.stringify(closed.body));
+  const before = await snapshot(f, po), result = await f.confirm(id, 1, lineABoxes(f, po, 1));
+  assert.deepEqual(failure(result).slice(0, 2), [409, "PO_STATE_CONFLICT"]);
+  await assertUntouched(f, id, po, before);
+  assert.deepEqual(await f.details(id), []);
+});
+
+for (const [name, confirmFirst] of [
+  ["FR-100 / NFR-008 E1 確認收貨與結案競爭，收貨先讀：結案不得覆蓋", true],
+  ["FR-100 / NFR-008 E2 確認收貨與結案競爭，結案先讀：收貨不得過帳", false]
+]) {
+  integrationTest(name, async () => {
+    const f = await fixture(), buyer = await buyerForReceivingRace(f), po = await f.order(), first = await f.draft(po.id);
+    assert.equal((await f.confirm(first, 1, lineABoxes(f, po, 1))).status, 200);
+    const id = await f.draft(po.id), [moves, onHand] = await f.stock();
+    const receive = () => f.confirm(id, 1, lineABoxes(f, po, 1));
+    const close = () => postPoLifecycle(f, buyer, po.id, "close-remaining", 2);
+    const [winner, loser] = await raceOnPo(f, po.id, ...(confirmFirst ? [receive, close] : [close, receive]));
+
+    assert.deepEqual([winner.status, winner.body.data?.status ?? winner.body.error?.code],
+      [200, confirmFirst ? "CONFIRMED" : "CLOSED"], "The first command must succeed");
+    assert.deepEqual(failure(loser).slice(0, 2), [409, confirmFirst ? "VERSION_CONFLICT" : "PO_STATE_CONFLICT"]);
+    const storedPo = await f.po(po.id), storedGr = await f.header(id);
+    assert.deepEqual([storedPo.status, Number(storedPo.version), storedGr.status, Number(storedGr.version)],
+      confirmFirst ? ["PARTIALLY_RECEIVED", 3, "CONFIRMED", 2] : ["CLOSED", 3, "DRAFT", 1]);
+    assert.deepEqual(await f.progress(po.id), confirmFirst ? [[24, 24, 0, 0], [0, 0, 1, 0]] : [[12, 12, 0, 0], [0, 0, 0, 0]]);
+    assert.deepEqual(await f.stock(), confirmFirst ? [moves + 1, onHand + 12] : [moves, onHand]);
+  });
+}
