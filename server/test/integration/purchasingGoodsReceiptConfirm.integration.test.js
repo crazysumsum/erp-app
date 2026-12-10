@@ -589,6 +589,12 @@ integrationTest("TASK-032 C2 同 event 同內容重送回原結果而且冇第�
   assert.deepEqual(await snapshot(f, poRow), after);
 });
 
+async function receiptAudit(db, id, action, outcome = "SUCCEEDED") {
+  const [rows] = await db.query("SELECT reason, detail FROM purchasing_audit_logs WHERE goods_receipt_id = ? AND action = ? AND outcome = ? ORDER BY id",
+    [id, action, outcome]);
+  return rows;
+}
+
 integrationTest("TASK-032 C3 超收冇原因整張拒絕、零效果；有原因就確認並標記超收（AC-039）", async () => {
   const f = await fixture();
   const poRow = await f.order(), id = await f.draft(poRow.id), before = await snapshot(f, poRow);
@@ -596,6 +602,8 @@ integrationTest("TASK-032 C3 超收冇原因整張拒絕、零效果；有原因
   assert.deepEqual(failure(await f.confirm(id, 1, over)), [409, "OVER_RECEIPT_REASON_REQUIRED", "lines.0.overReceiptReason"]);
   await assertUntouched(f, id, poRow, before);
   assert.equal(await f.audits(id, "REJECTED"), 1);
+  const [rejected] = await receiptAudit(f.db, id, "goods_receipt.confirmed", "REJECTED");
+  assert.deepEqual(rejected.detail, { code: "OVER_RECEIPT_REASON_REQUIRED", source: "PURCHASING_RECEIVING" });
   over[0].overReceiptReason = "供應商按整箱多送兩件";
   const done = await f.confirm(id, 1, over);
   assert.equal(done.status, 200, JSON.stringify(done.body));
@@ -603,6 +611,14 @@ integrationTest("TASK-032 C3 超收冇原因整張拒絕、零效果；有原因
   assert.deepEqual((await f.progress(poRow.id))[1], [12, 12, 0, 1]);
   const [[line]] = await f.db.query("SELECT po_outstanding_before_base_quantity AS before_qty, over_received_base_quantity AS over_qty, over_receipt_reason FROM goods_receipt_lines WHERE goods_receipt_id = ?", [id]);
   assert.deepEqual([Number(line.before_qty), Number(line.over_qty), line.over_receipt_reason], [10, 2, "供應商按整箱多送兩件"]);
+  const [confirmation] = await receiptAudit(f.db, id, "goods_receipt.confirmed");
+  assert.deepEqual(confirmation.detail.before, { status: "DRAFT", version: 1, receivedBaseQuantity: "0" });
+  assert.deepEqual(confirmation.detail.after, { status: "CONFIRMED", version: 2, receivedBaseQuantity: "12" });
+  const [exception] = await receiptAudit(f.db, id, "goods_receipt.over_received");
+  assert.equal(exception.reason, over[0].overReceiptReason);
+  assert.equal(exception.detail.source, "PURCHASING_RECEIVING");
+  assert.equal(exception.detail.evidence.count, 1);
+  assert.deepEqual(exception.detail.evidence.sample, [{ purchaseOrderLineId: poRow.lineB, outstandingBaseQuantity: 10, receivedBaseQuantity: 12, overReceivedBaseQuantity: 2 }]);
 });
 
 integrationTest("TASK-032 C4 Inventory 第二個 detail 失敗（停用 Bin、停用倉）同 Bin 唔屬倉都對照成公開錯誤，GR 保持 Draft、零 Movement／Balance（TASK-028 移入）", async () => {
@@ -637,6 +653,7 @@ integrationTest("TASK-032 C5 Inventory 結果少一行或多一行、Audit 失�
     await assertUntouched(f, id, poRow, before);
   }
 
+  const failedBefore = (await receiptAudit(f.db, id, "goods_receipt.confirmed", "FAILED")).length;
   const record = PurchasingAuditService.prototype.record;
   PurchasingAuditService.prototype.record = async function (tx, entry) {
     if (entry.action === "goods_receipt.confirmed") throw new Error("Synthetic confirm audit failure");
@@ -646,6 +663,11 @@ integrationTest("TASK-032 C5 Inventory 結果少一行或多一行、Audit 失�
     assert.equal((await f.confirm(id, 1, twoLines(f, poRow))).status, 500);
   } finally { PurchasingAuditService.prototype.record = record; }
   await assertUntouched(f, id, poRow, before);
+  assert.deepEqual(await receiptAudit(f.db, id, "goods_receipt.confirmed"), []);
+  assert.deepEqual(await receiptAudit(f.db, id, "goods_receipt.over_received"), []);
+  const failures = await receiptAudit(f.db, id, "goods_receipt.confirmed", "FAILED");
+  assert.equal(failures.length, failedBefore + 1);
+  assert.deepEqual(failures.at(-1).detail, { code: "DATABASE_TRANSACTION_FAILED" });
 
   // Binary logging requires the fixture administrator for trigger DDL. The HTTP application keeps its own DB account.
   assert.ok(process.env.DB_ADMIN_USER, "DB_ADMIN_USER is required for the rollback trigger fixture");
@@ -659,7 +681,40 @@ integrationTest("TASK-032 C5 Inventory 結果少一行或多一行、Audit 失�
     assert.equal((await f.confirm(id, 1, twoLines(f, poRow))).status, 500);
   } finally { await ddl.query("DROP TRIGGER test_gr_confirm_progress_failure"); }
   await assertUntouched(f, id, poRow, before);
-  assert.equal((await f.confirm(id, 1, twoLines(f, poRow))).status, 200);
+
+  const failedAfter = await receiptAudit(f.db, id, "goods_receipt.confirmed", "FAILED");
+  const eventId = randomUUID();
+  // Commit once, then lose the acknowledgement of this particular GR command.
+  const pool = f.db.pool, getConnection = pool.getConnection;
+  let lost = false;
+  pool.getConnection = async function () {
+    const connection = await getConnection.call(this);
+    const execute = connection.execute.bind(connection), commit = connection.commit.bind(connection);
+    let matching = false;
+    connection.execute = async (sql, params) => {
+      const result = await execute(sql, params);
+      if (String(sql.sql ?? sql).includes("UPDATE purchasing_operation_requests SET result_type") && params[0] === "GR" && Number(params[1]) === id) matching = true;
+      return result;
+    };
+    connection.commit = async () => {
+      const result = await commit();
+      if (!matching || lost) return result;
+      lost = true;
+      throw Object.assign(new Error("Synthetic lost GR commit acknowledgement"), { code: "PROTOCOL_CONNECTION_LOST" });
+    };
+    return connection;
+  };
+  try {
+    const unknown = await f.confirm(id, 1, twoLines(f, poRow), { eventId });
+    assert.equal(unknown.body.error?.code, "TRANSACTION_OUTCOME_UNKNOWN", JSON.stringify(unknown.body));
+    assert.equal(lost, true);
+  } finally { pool.getConnection = getConnection; }
+  assert.deepEqual(await receiptAudit(f.db, id, "goods_receipt.confirmed", "FAILED"), failedAfter);
+  assert.equal(await f.audits(id), 1);
+  const replay = await f.confirm(id, 1, twoLines(f, poRow), { eventId });
+  assert.equal(replay.status, 200, JSON.stringify(replay.body));
+  assert.equal(replay.body.data.replayed, true);
+  assert.equal(await f.audits(id), 1);
 });
 
 integrationTest("TASK-032 C6 Blocked Supplier：冇原因拒絕；有原因但唔係 QUARANTINED 拒絕；兩者都齊就確認（§3.6）", async () => {
@@ -676,6 +731,11 @@ integrationTest("TASK-032 C6 Blocked Supplier：冇原因拒絕；有原因但�
     assert.equal((await f.confirm(id, 1, lines, reason)).status, 200);
     const stored = await f.header(id);
     assert.deepEqual([stored.supplier_status_at_confirm, stored.supplier_exception_reason], ["blocked", "供應商已封鎖，本批先隔離"]);
+    const [exception] = await receiptAudit(f.db, id, "goods_receipt.supplier_exception");
+    assert.equal(exception.reason, reason.supplierExceptionReason);
+    assert.deepEqual(exception.detail.evidence.sample, [{ supplierId: f.supplier, supplierStatus: "blocked" }]);
+    const rejected = await receiptAudit(f.db, id, "goods_receipt.confirmed", "REJECTED");
+    assert.deepEqual(rejected.map((row) => row.detail.code), ["SUPPLIER_EXCEPTION_REASON_REQUIRED", "BLOCKED_SUPPLIER_QUARANTINE_REQUIRED"]);
   } finally { await f.db.query("UPDATE suppliers SET status = 'active' WHERE id = ?", [f.supplier]); }
 });
 
@@ -703,6 +763,11 @@ integrationTest("TASK-032 C9 PO 確認後 SKU 追蹤方式改變：冇原因拒�
     const done = await f.confirm(id, 1, lines);
     assert.equal(done.status, 200, JSON.stringify(done.body));
     assert.equal(Number((await f.header(id)).has_sku_exception), 1);
+    const [exception] = await receiptAudit(f.db, id, "goods_receipt.sku_exception");
+    assert.equal(exception.reason, lines[0].skuExceptionReason);
+    assert.deepEqual(exception.detail.evidence.sample, [{ purchaseOrderLineId: poRow.lineA, skuId: f.skuA }]);
+    const [rejected] = await receiptAudit(f.db, id, "goods_receipt.confirmed", "REJECTED");
+    assert.equal(rejected.detail.code, "SKU_COMMITMENT_REASON_REQUIRED");
   } finally { await f.db.query("UPDATE item_skus SET tracking_policy = 'none' WHERE id = ?", [f.skuA]); }
 });
 
@@ -721,6 +786,13 @@ integrationTest("TASK-032 C10 剩餘效期不足：冇放行權限拒絕、有�
   assert.equal(Number((await f.header(id)).has_expiry_override), 1);
   const [[row]] = await f.db.query("SELECT minimum_life_days_applied, actual_remaining_life_days, expiry_override_by FROM goods_receipt_details WHERE goods_receipt_id = ?", [id]);
   assert.deepEqual([Number(row.minimum_life_days_applied), Number(row.actual_remaining_life_days), Number(row.expiry_override_by)], [30, 10, f.overrider.id]);
+  const [exception] = await receiptAudit(f.db, id, "goods_receipt.expiry_overridden");
+  assert.equal(exception.reason, "短效期貨品經主管放行");
+  const [sample] = exception.detail.evidence.sample;
+  assert.ok(sample.goodsReceiptDetailId > 0);
+  assert.deepEqual([sample.minimumLifeDays, sample.remainingLifeDays], [30, 10]);
+  const rejected = await receiptAudit(f.db, id, "goods_receipt.confirmed", "REJECTED");
+  assert.deepEqual(rejected.map((entry) => entry.detail.code), ["EXPIRY_OVERRIDE_DENIED", "MINIMUM_RECEIPT_LIFE_FAILED"]);
 });
 
 integrationTest("TASK-033 C8 按原 eventId 查確認結果：本人回 COMPLETED 及摘要；其他用戶、冇原命令權限、唔存在都係 404；格式錯 400（§2.7、§5.4）", async () => {

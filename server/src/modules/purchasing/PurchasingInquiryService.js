@@ -246,7 +246,8 @@ export class PurchasingInquiryService {
         row.status, row.currency_code, storedAmount(row.total_amount, Number(row.currency_decimal_places_snapshot))].map(guardSpreadsheetCell));
       const csv = stringify([EXPORT_COLUMNS, ...records], { bom: true, record_delimiter: "windows" });
       await this.audit.record(tx, {
-        ...context, actor, action: "purchasing.exported", targetLabel: "purchase-orders", detail: { rowCount: rows.length }, nowMs: this.time.nowMs()
+        ...context, actor, action: "purchasing.exported", targetLabel: "purchase-orders", detail: { rowCount: rows.length },
+        before: null, after: { rowCount: rows.length }, nowMs: this.time.nowMs()
       });
       return csv;
     });

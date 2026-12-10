@@ -135,7 +135,7 @@ integrationTest("採購報表 CSV 沿用列表篩選及排序、輸出交易快�
     const [audit] = await tx.query(`SELECT target_type, target_id, outcome, detail FROM purchasing_audit_logs
       WHERE action = 'purchasing.exported' AND actor_user_id = ? ORDER BY id`, [f.viewer.id]);
     assert.deepEqual(audit.map(row => [row.target_type, row.target_id, row.outcome, row.detail]),
-      [["EXPORT", null, "SUCCEEDED", { rowCount: 2 }], ["EXPORT", null, "SUCCEEDED", { rowCount: 0 }]]);
+      [2, 0].map(rowCount => ["EXPORT", null, "SUCCEEDED", { rowCount, before: null, after: { rowCount }, source: "PURCHASING_REPORT" }]));
   });
 });
 

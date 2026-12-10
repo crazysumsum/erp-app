@@ -80,7 +80,9 @@ export class PurchaseOrderLifecycleService {
     if (status !== po.status) {
       await appendStatusHistory(tx, { purchaseOrderId: id, fromStatus: po.status, toStatus: status, action: KINDS[kind].history, reason, version, eventId: request.eventId, actor, nowMs });
     }
-    return { summary: { id, number: po.po_number, status, version }, audit: { action: KINDS[kind].audit, reason, detail } };
+    return { summary: { id, number: po.po_number, status, version }, audit: {
+      action: KINDS[kind].audit, reason, detail, before: { status: po.status, version: Number(po.version) }, after: { status, version }
+    } };
   }
 
   /** 每行關閉當刻嘅 max(ordered - net, 0)；client 唔可以送數量。揀咗冇 outstanding 嘅 Line 就拒絕，唔靜靜 no-op。 */
