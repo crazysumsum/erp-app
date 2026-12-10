@@ -287,11 +287,17 @@ export class CustomerBankService {
       }
       if (result.affectedRows !== 1) throw versionConflict(current.version);
       const projected = await this.#project(connection, input.customerId, input.bankAccountId);
+      const previous = toMaskedCustomerBank(current, maskCustomerBankAccount);
+      const changedFields = Object.keys(value).filter(field => previous[field] !== projected[field]);
+      if (sealed) changedFields.push("accountNumber");
       await this.audit.record(connection, {
         occurredAt: now, actorUserId: input.actorId, actorUsername: actor.username,
         action: "bank.update", targetType: "bank", targetId: projected.id,
         customerId: Number(input.customerId), targetLabel: customer.customer_code, reason: operationReason,
-        detail: { after: { maskedAccountNumber: projected.maskedAccountNumber, isDefault: projected.isDefault } },
+        detail: { after: {
+          maskedAccountNumber: projected.maskedAccountNumber, isDefault: projected.isDefault,
+          changedFields
+        } },
         requestId: input.requestId, ip: input.ip
       });
       return projected;

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "decision": "PM 8addfdc7 and 586d10d4 approved the Customer VIEW-006 and AUDIT-004/007 combination under Sam's functional CI delegation. Independent TL 6924fd07 reviewed exact b6e0ddc3. Update only the existing functional regression/support blobs for lifecycle status and scoped, masked audit history, retain case counts and common routing.",
+  "purpose": "Extend the existing Customer bank ownership/version test to verify the bank.update audit exposes changed field names and the masked account only.",
+  "data": "The existing private synthetic Customer and account fixture; change bank name, purpose and the synthetic account number once, then read the matching audit row.",
+  "concurrency": "The existing serial MySQL integration runner and existing case fixture.",
+  "repetitions": "One execution of the unchanged existing case registration. No new registrations, jobs or triggers.",
+  "thresholds": "Audit names exactly bankName, purposeCode and accountNumber; exact masked account and default flag; audit serialization contains neither full account. Retain ownership, version and workflow assertions.",
+  "trigger": "Existing functional CI and coverage gates.",
+  "cost": "One additional scoped audit SELECT and fixed assertions in an existing case; hosted increment unmeasured.",
+  "files": [
+    {
+      "path": "server/test/integration/customerBank.integration.test.js",
+      "mode": "100644",
+      "blob": "ed6c8c21d4ec6e34acd63f5a089be69a34eca81a",
+      "kind": "functional",
+      "cases": [
+        "Customer bank update/default/deactivate enforce ownership and optimistic versions"
+      ]
+    },
+    {
+      "path": "server/src/modules/customer/CustomerBankService.js",
+      "mode": "100644",
+      "blob": "511414375f3f0958697430521a001540c75d862e",
+      "kind": "support"
+    }
+  ]
+}

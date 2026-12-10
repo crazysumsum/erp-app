@@ -118,7 +118,7 @@ async function fixture(t) {
 }
 
 integrationTest("Customer Viewer history is scoped, ordered, masked and excludes access events", async (t) => {
-  const { db, user, customer, attachment, event, call } = await fixture(t);
+  const { db, now, user, customer, attachment, event, call } = await fixture(t);
   const actor = await user("view", ["customer.view"]);
   const bankViewer = await user("bank-view", ["customer.view", "customer.bank.view"]);
   const customerId = await customer("one");
@@ -127,11 +127,12 @@ integrationTest("Customer Viewer history is scoped, ordered, masked and excludes
   const sensitive = await attachment(customerId, actor.id, "bank_sensitive");
   const fullAccount = "900000123456";
   await event({ customerId: otherId, action: "customer.create", actor, reason: "Other customer's history" });
-  await event({ customerId, action: "bank.update", actor, targetType: "bank",
-    detail: { after: { maskedAccountNumber: "••••3456", accountNumber: fullAccount } } });
-  await event({ customerId, action: "customer.update", actor, detail: { before: { legalName: "Original" }, after: { legalName: "Revised" } } });
-  await event({ customerId, action: "attachment.update", actor, targetType: "attachment", targetId: general });
-  await event({ customerId, action: "attachment.upload", actor, targetType: "attachment", targetId: sensitive });
+  await event({ customerId, action: "bank.update", actor, targetType: "bank", occurredAt: now - 3,
+    detail: { after: { maskedAccountNumber: "••••3456", accountNumber: fullAccount, changedFields: ["accountNumber", fullAccount] } } });
+  await event({ customerId, action: "customer.update", actor: bankViewer, occurredAt: now - 2,
+    detail: { before: { legalName: "Original" }, after: { legalName: "Revised" } } });
+  await event({ customerId, action: "attachment.update", actor, targetType: "attachment", targetId: general, occurredAt: now - 1 });
+  await event({ customerId, action: "attachment.upload", actor, targetType: "attachment", targetId: sensitive, occurredAt: now });
   for (const action of ["attachment.view", "attachment.download", "bank.reveal", "bank.key_rotated", "bank.reindexed", "export.create", "export.download", "import.result_download"]) {
     await event({ customerId, action, actor });
   }
@@ -142,7 +143,7 @@ integrationTest("Customer Viewer history is scoped, ordered, masked and excludes
   assert.match(publicResult.cache, /no-store/u);
   assert.deepEqual(publicResult.body.data.items.map(row => row.action), ["attachment.update", "customer.update", "bank.update"]);
   assert.equal(publicResult.body.data.total, 3);
-  assert.deepEqual(publicResult.body.data.items[2].detail, { after: { maskedAccountNumber: "••••3456" } });
+  assert.deepEqual(publicResult.body.data.items[2].detail, { after: { maskedAccountNumber: "••••3456", changedFields: ["accountNumber"] } });
   assert.equal(JSON.stringify(publicResult.body).includes(fullAccount), false);
   assert.equal(publicResult.body.data.items.some(row => Object.hasOwn(row, "ip")), false);
 
@@ -153,6 +154,29 @@ integrationTest("Customer Viewer history is scoped, ordered, masked and excludes
   assert.deepEqual(filtered.body.data.items.map(row => row.detail), [{ before: { legalName: "Original" }, after: { legalName: "Revised" } }]);
   const privileged = await call(bankViewer, route);
   assert.deepEqual(privileged.body.data.items.map(row => row.action), ["attachment.upload", "attachment.update", "customer.update", "bank.update"]);
+
+  const scenarios = [
+    [{ actor: bankViewer.name }, ["customer.update"]],
+    [{ targetType: "bank" }, ["bank.update"]],
+    [{ from: now - 2 }, ["attachment.update", "customer.update"]],
+    [{ to: now - 2 }, ["customer.update", "bank.update"]],
+    [{ actor: actor.name, targetType: "attachment", from: now - 1, to: now }, ["attachment.update"]],
+    [{ targetType: "attachment", from: now, to: now }, []]
+  ];
+  for (const [filters, actions] of scenarios) {
+    const query = new URLSearchParams(filters);
+    const result = await call(actor, route + "?" + query);
+    assert.equal(result.status, 200, String(query));
+    assert.deepEqual(result.body.data.items.map(row => row.action), actions);
+    assert.equal(result.body.data.total, actions.length);
+  }
+  const bankScope = await call(bankViewer, route + "?targetType=attachment&from=" + (now - 1) + "&to=" + now);
+  assert.equal(bankScope.status, 200);
+  assert.deepEqual(bankScope.body.data.items.map(row => row.action), ["attachment.upload", "attachment.update"]);
+  assert.equal(bankScope.body.data.total, 2);
+  for (const query of ["targetType=unlisted", "from=" + now + "&to=" + (now - 1)]) {
+    assert.equal((await call(actor, route + "?" + query)).status, 400);
+  }
   await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [bankViewer.roleId]);
   const revoked = await call(bankViewer, route);
   assert.equal(revoked.status, 403);

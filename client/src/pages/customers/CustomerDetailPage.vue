@@ -145,7 +145,7 @@ watch(() => route.params.id, () => { editing.value = false; submitting.value = f
           <q-btn v-if="withdrawalRequest && !editing" outline dense color="primary" label="撤回啟用審批" aria-label="撤回啟用審批" :loading="withdrawing" @click="withdrawApproval" />
         </div>
         <q-banner v-if="editError" class="bg-negative text-white q-mb-md" role="alert">{{ editError }}<template v-if="stale" #action><q-btn flat label="載入最新資料" @click="reloadLatest" /></template></q-banner>
-        <q-banner v-if="customer.status === 'draft'" dense class="bg-amber-1 q-mb-md">不可建立新交易</q-banner>
+        <q-banner v-if="customer.status !== 'active'" dense class="bg-amber-1 q-mb-md" role="status">不可建立新交易</q-banner>
         <CustomerCompletenessBanner v-if="!editing" :completeness="completeness" />
         <q-tabs v-if="!editing" v-model="tab" align="left" dense active-color="primary"><q-tab name="overview" label="概覽" /><q-tab name="addresses" :label="`地址 (${customer.addresses.length})`" /><q-tab name="contacts" :label="`聯絡人 (${customer.contacts.length})`" /><q-tab name="identifiers" :label="`識別資料 (${customer.identifiers.length})`" /><q-tab name="credit" label="信用政策" /><q-tab name="banks" label="銀行帳戶" /><q-tab name="attachments" label="附件" /><q-tab name="history" label="變更歷程" /></q-tabs>
         <q-tab-panels v-if="!editing" v-model="tab" animated><q-tab-panel name="overview"><q-list bordered separator>
