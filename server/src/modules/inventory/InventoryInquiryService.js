@@ -72,15 +72,35 @@ const RESERVATION_VIEW = `
       FROM reservation_base
   )`;
 
-const STOCK_FROM = `
-  FROM inventory_stock_balances b
-  JOIN inventory_warehouses w ON w.id = b.warehouse_id
-  JOIN inventory_bins bn ON bn.id = b.bin_id AND bn.warehouse_id = b.warehouse_id
+const STOCK_DIMENSION_JOINS = `
   JOIN item_skus s ON s.id = b.sku_id
   JOIN item_sku_uoms su ON su.sku_id = s.id AND su.is_base = 1
   JOIN item_uoms u ON u.id = su.uom_id
   LEFT JOIN inventory_lots l ON l.id = b.lot_id AND l.sku_id = b.sku_id
   LEFT JOIN inventory_stock_controls c ON c.warehouse_id = b.warehouse_id AND c.sku_id = b.sku_id`;
+
+const STOCK_FROM = `
+  FROM inventory_stock_balances b
+  JOIN inventory_warehouses w ON w.id = b.warehouse_id
+  JOIN inventory_bins bn ON bn.id = b.bin_id AND bn.warehouse_id = b.warehouse_id
+  ${STOCK_DIMENSION_JOINS}`;
+
+const ACTIVE_TRANSIT_LINES = `
+  FROM inventory_transfer_lines tl
+  JOIN inventory_transfers t ON t.id = tl.transfer_id
+  WHERE t.status = 'IN_TRANSIT' AND tl.in_transit_quantity > 0`;
+
+// Transit belongs to the destination warehouse before it has a physical bin.
+const STOCK_AGGREGATE_FROM = `
+  FROM (
+    SELECT b.warehouse_id, b.bin_id, b.sku_id, b.lot_id, b.stock_status, b.on_hand_quantity
+      FROM inventory_stock_balances b
+      JOIN inventory_bins bn ON bn.id = b.bin_id AND bn.warehouse_id = b.warehouse_id
+    UNION ALL
+    SELECT t.destination_warehouse_id, NULL, tl.sku_id, tl.lot_id, tl.dispatch_stock_status, 0
+      ${ACTIVE_TRANSIT_LINES}
+  ) b
+  ${STOCK_DIMENSION_JOINS}`;
 
 const STOCK_SELECT = `
   SELECT b.*, w.warehouse_code, w.warehouse_name, bn.bin_code, bn.bin_name,
@@ -742,9 +762,10 @@ export class InventoryInquiryService {
     const { page, pageSize, sortColumn, direction, offset } = pageInput(input, STOCK_AGGREGATE_SORTS, "skuCode");
     const { filters, params, search } = stockFilters(input, currentDate);
     const warehouseId = positiveId(input.warehouseId, "warehouseId", { optional: true });
+    if (input.availability === "NO_STOCK") filters.push("b.bin_id IS NOT NULL");
     const clause = whereClause(filters);
     const [[count]] = await this.database.query(
-      `SELECT COUNT(DISTINCT b.sku_id) AS total${STOCK_FROM}${clause}`,
+      `SELECT COUNT(DISTINCT b.sku_id) AS total${STOCK_AGGREGATE_FROM}${clause}`,
       params
     );
     const rank = search ? `, CASE WHEN s.sku_code = ? OR EXISTS (
@@ -752,6 +773,7 @@ export class InventoryInquiryService {
        WHERE barcode.sku_id = s.id AND barcode.normalized_barcode = ?
     ) THEN 0 ELSE 1 END AS search_rank` : "";
     const reservedWarehouse = warehouseId === null ? "" : " AND c2.warehouse_id = ?";
+    const transitWarehouse = warehouseId === null ? "" : " AND t.destination_warehouse_id = ?";
     const order = `${search ? "search_rank ASC, " : ""}${sortColumn} ${direction}, b.sku_id ${direction}`;
     const [rows] = await this.database.query(
       `SELECT b.sku_id, s.sku_code, s.sku_name, su.uom_id AS base_uom_id, u.code AS base_uom_code,
@@ -764,12 +786,15 @@ export class InventoryInquiryService {
                  FROM inventory_stock_controls c2
                 WHERE c2.sku_id = b.sku_id${reservedWarehouse}) AS reserved_quantity,
               COALESCE(SUM(CASE WHEN b.stock_status = 'QUARANTINED' THEN b.on_hand_quantity ELSE 0 END), 0) AS quarantined_quantity,
-              COALESCE(SUM(CASE WHEN b.stock_status = 'DAMAGED' THEN b.on_hand_quantity ELSE 0 END), 0) AS damaged_quantity
+              COALESCE(SUM(CASE WHEN b.stock_status = 'DAMAGED' THEN b.on_hand_quantity ELSE 0 END), 0) AS damaged_quantity,
+              (SELECT COALESCE(SUM(tl.in_transit_quantity), 0)
+                 ${ACTIVE_TRANSIT_LINES}
+                  AND tl.sku_id = b.sku_id${transitWarehouse}) AS in_transit_quantity
               ${rank}
-         ${STOCK_FROM}${clause}
+         ${STOCK_AGGREGATE_FROM}${clause}
         GROUP BY b.sku_id, s.sku_code, s.sku_name, su.uom_id, u.code
         ORDER BY ${order} LIMIT ? OFFSET ?`,
-      [currentDate, ...(warehouseId === null ? [] : [warehouseId]),
+      [currentDate, ...(warehouseId === null ? [] : [warehouseId, warehouseId]),
         ...(search ? [search, normalizedBarcode(search)] : []), ...params, pageSize, offset]
     );
     return {
@@ -777,8 +802,7 @@ export class InventoryInquiryService {
         const summary = stockSummaryProjection({
           ...row,
           atp: Math.max(Number(row.eligible_on_hand) - Number(row.reserved_quantity), 0),
-          uncovered_reserved: Math.max(Number(row.reserved_quantity) - Number(row.eligible_on_hand), 0),
-          in_transit_quantity: 0
+          uncovered_reserved: Math.max(Number(row.reserved_quantity) - Number(row.eligible_on_hand), 0)
         });
         return {
           sku: { skuId: positiveId(row.sku_id, "skuId"), code: row.sku_code, name: row.sku_name },
@@ -816,8 +840,9 @@ export class InventoryInquiryService {
     const cutoff = addDays(currentDate, minimumRemainingDays);
     const warehouseControl = warehouseId === null ? "" : " AND c.warehouse_id = ?";
     const warehouseBalance = warehouseId === null ? "" : " AND b.warehouse_id = ?";
-    const params = [cutoff, skuId, ...(warehouseId === null ? [] : [warehouseId]), skuId,
-      ...(warehouseId === null ? [] : [warehouseId])];
+    const transitWarehouse = warehouseId === null ? "" : " AND t.destination_warehouse_id = ?";
+    const scope = warehouseId === null ? [skuId] : [skuId, warehouseId];
+    const params = [cutoff, ...scope, ...scope, ...scope];
     const [[row]] = await this.database.query(
       `SELECT COALESCE(SUM(b.on_hand_quantity), 0) AS total_on_hand,
               COALESCE(SUM(CASE WHEN b.stock_status = 'AVAILABLE' THEN b.on_hand_quantity ELSE 0 END), 0) AS available_on_hand,
@@ -827,7 +852,10 @@ export class InventoryInquiryService {
               (SELECT COALESCE(SUM(c.reserved_quantity), 0) FROM inventory_stock_controls c
                 WHERE c.sku_id = ?${warehouseControl}) AS reserved_quantity,
               COALESCE(SUM(CASE WHEN b.stock_status = 'QUARANTINED' THEN b.on_hand_quantity ELSE 0 END), 0) AS quarantined_quantity,
-              COALESCE(SUM(CASE WHEN b.stock_status = 'DAMAGED' THEN b.on_hand_quantity ELSE 0 END), 0) AS damaged_quantity
+              COALESCE(SUM(CASE WHEN b.stock_status = 'DAMAGED' THEN b.on_hand_quantity ELSE 0 END), 0) AS damaged_quantity,
+              (SELECT COALESCE(SUM(tl.in_transit_quantity), 0)
+                 ${ACTIVE_TRANSIT_LINES}
+                  AND tl.sku_id = ?${transitWarehouse}) AS in_transit_quantity
          FROM inventory_stock_balances b
          LEFT JOIN inventory_lots l ON l.id = b.lot_id
         WHERE b.sku_id = ?${warehouseBalance}`,
@@ -842,9 +870,7 @@ export class InventoryInquiryService {
       eligible_on_hand: availability.eligibleOnHand,
       reserved_quantity: availability.reserved,
       atp: availability.atp,
-      uncovered_reserved: availability.uncoveredReserved,
-      // ponytail: replace with active transfer-line aggregation when migration 0062 introduces that current-state table.
-      in_transit_quantity: 0
+      uncovered_reserved: availability.uncoveredReserved
     });
   }
 
