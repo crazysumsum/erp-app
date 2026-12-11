@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import test from "node:test";
+import { createOrder as createAnotherDraft, setup as confirmationFixture, stock } from "../sales/phase2/fixtures.js";
 import { migrationFixture, enterSalesFixtureRequests } from "../sales/phase1/fixtures.js";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
@@ -98,4 +99,78 @@ integrationTest("Sales lists find a quotation and order by the customer's Chines
       assert.deepEqual(data.items.map(item => item.id), expected, resource);
     }
   }
+});
+
+integrationTest("Sales Must list shows a real backorder and applies the channel and backorder filters independently", async t => {
+  const f = await confirmationFixture(t);
+  const { salesOrder: other } = await createAnotherDraft(f, f.database);
+  await stock(f, 10);
+  const confirmation = f.service();
+  const orderIds = [f.request.id, other.id];
+  const channels = ["CUTOVER_A", "CUTOVER_B"];
+  for (const [index, id] of orderIds.entries()) {
+    const intent = await confirmation.startConfirmation({
+      claims: f.claims, id, input: { eventId: randomUUID(), version: 1 }
+    });
+    await confirmation.completeConfirmation({ claims: f.claims, eventId: intent.eventId, leaseOwner: intent.leaseOwner });
+    // The channel keys are fixture facts. The reservations and backorder go through real confirmation.
+    const [[order]] = await f.db.query("SELECT sales_order_number FROM sales_orders WHERE id=?", [id]);
+    const externalOrderId = randomUUID();
+    const keyId = await f.insert("sales_external_order_keys", {
+      channel_code: channels[index], external_order_id: externalOrderId,
+      external_order_id_hash: createHash("sha256").update(externalOrderId).digest(), source_type: "CSV",
+      payload_hash: "a".repeat(64), status: "SUCCEEDED", sales_order_id: id,
+      sales_order_number: order.sales_order_number, is_order_archived: 0, claimed_at: f.now, updated_at: f.now
+    });
+    await f.db.execute(
+      "UPDATE sales_orders SET source_type='CSV',external_order_key_id=?,channel_code_snapshot=?,external_order_id_snapshot=? WHERE id=?",
+      [keyId, channels[index], externalOrderId, id]
+    );
+  }
+  const service = inquiry(f);
+  const list = input => service.list({ claims: f.claims, input: { customerId: f.customerId, ...input } });
+  const unfiltered = await list({});
+  assert.equal(unfiltered.total, 2);
+  const [[{ code: baseUomCode }]] = await f.db.query(
+    "SELECT u.code FROM item_sku_uoms b JOIN item_uoms u ON u.id=b.uom_id WHERE b.id=?", [f.skuUomId]
+  );
+  for (const [id, reservedBaseQuantity, backorderedBaseQuantity] of [[orderIds[0], "10", "0"], [other.id, "0", "1"]]) {
+    const row = unfiltered.items.find(item => item.id === id);
+    const { baseUomCode: code, reservedBaseQuantity: reserved, backorderedBaseQuantity: backordered } = row.quantities;
+    assert.deepEqual([code, reserved, backordered], [baseUomCode, reservedBaseQuantity, backorderedBaseQuantity]);
+  }
+  const flagged = unfiltered.items.find(row => row.id === other.id);
+  assert.deepEqual({ hasBackorder: flagged.hasBackorder, backorderLineCount: flagged.backorderLineCount },
+    { hasBackorder: true, backorderLineCount: 1 });
+  assert.deepEqual(unfiltered.items.map(row => row.id).sort((a, b) => a - b), orderIds);
+  for (const [filters, id] of [
+    [{ channelCode: channels[0] }, orderIds[0]], [{ channelCode: channels[1] }, orderIds[1]],
+    [{ hasBackorder: false }, orderIds[0]], [{ hasBackorder: true }, orderIds[1]]
+  ]) {
+    assert.deepEqual((await list(filters)).items.map(row => row.id), [id]);
+  }
+  const outstanding = await service.listOutstanding({
+    claims: f.claims, input: { customerId: f.customerId, hasBackorder: true }
+  });
+  assert.equal(outstanding.total, 1);
+  assert.equal(outstanding.items[0].quantities.reservedBaseQuantity, "0");
+  assert.equal(outstanding.items[0].quantities.backorderedBaseQuantity, "1");
+  assert.deepEqual(flagged.quantities, outstanding.items[0].quantities);
+
+  const code = "mix-" + randomUUID().slice(0, 8);
+  const stamps = { created_at: f.now, updated_at: f.now };
+  const uomId = await f.insert("item_uoms", { code, name: code, status: "active", ...stamps });
+  const skuId = await f.insert("item_skus", {
+    item_id: f.itemId, sku_code: code, sku_name: code, status: "active", sellable: 1, ...stamps
+  });
+  const skuUomId = await f.insert("item_sku_uoms", {
+    sku_id: skuId, uom_id: uomId, to_base_factor: 1, is_base: 1, is_default_sale: 1, ...stamps
+  });
+  const input = orderInput(f);
+  input.lines.push({ skuId, skuUomId, quantity: "1", unitSellingPrice: "1.0000" });
+  const { salesOrder: mixed } = await new SalesOrderService({ database: f.database, time: f.time, logger: f.logger })
+    .create({ claims: f.claims, input });
+  const mixedResult = await list({ number: mixed.number });
+  assert.equal(mixedResult.items[0].id, mixed.id);
+  assert.equal(mixedResult.items[0].quantities, null);
 });

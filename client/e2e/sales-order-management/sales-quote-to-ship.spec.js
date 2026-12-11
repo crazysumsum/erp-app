@@ -307,7 +307,12 @@ test("A quoted order ships stock sourced solely from a costed adjustment", async
   await page.getByLabel("有效至 *", { exact: true }).fill(formatDateForFile(new Date(fixture.now + 7 * 86400000), "Asia/Hong_Kong"));
   await page.getByRole("button", { name: "儲存報價 Draft", exact: true }).click();
   const saved = page.getByRole("status").filter({ hasText: /報價 QT-.*已儲存/u });
-  await expect(saved).toContainText(`${fixture.currency} 36.9000`);
+  const places = Intl.supportedValuesOf("currency").includes(fixture.currency)
+    ? new Intl.NumberFormat("en", { style: "currency", currency: fixture.currency }).resolvedOptions().maximumFractionDigits
+    : 4;
+  const expectedTotal = `${fixture.currency} ${(36.9).toFixed(places)}`;
+  await expect(saved).toBeVisible();
+  expect((await saved.textContent()).split("；總額 ").at(-1)).toBe(expectedTotal);
   const quotationNumber = (await saved.textContent()).match(/QT-\d{6}-\d{6}/u)[0];
 
   await page.goto(origin + "/sales/quotations");
@@ -324,7 +329,7 @@ test("A quoted order ships stock sourced solely from a costed adjustment", async
   await expect(heading).toHaveText(/^SO-\d{6}-\d{6}$/u);
   const orderNumber = await heading.textContent();
   await expect(page.getByText("報價轉單", { exact: true })).toBeVisible();
-  await expect(page.getByText(`${fixture.currency} 36.9000`, { exact: true })).toBeVisible();
+  await expect(page.getByText(expectedTotal, { exact: true })).toBeVisible();
   const [[before]] = await db.query("SELECT COUNT(*) AS n FROM inventory_reservations WHERE warehouse_id=?", [fixture.warehouseId]);
   expect(Number(before.n)).toBe(0);
 

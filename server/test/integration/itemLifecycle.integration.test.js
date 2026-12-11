@@ -209,16 +209,22 @@ test("啟用 Item：Draft Item＋Draft SKU，帶 skuIds 一齊啟用，Item 同 
   });
 
   const { url } = await application.start();
-  const { status, body } = await post(`${url}/api/v1/items/${fixture.itemId}/activate`, token, {
-    skuIds: [fixture.skuId],
-    reason: "整合測試：直接啟用",
-    version: 1
-  });
+  const activateUrl = `${url}/api/v1/items/${fixture.itemId}/activate`;
+  const command = { skuIds: [fixture.skuId], reason: "整合測試：直接啟用", version: 1 };
+  const { status, body } = await post(activateUrl, token, command);
 
   assert.equal(status, 200, JSON.stringify(body));
   assert.equal(body.data.status, "active");
   assert.equal(body.data.version, 2);
   assert.equal(body.data.skus[0].status, "active");
+
+  const duplicate = await post(activateUrl, token, command);
+  assert.equal(duplicate.status, 409, JSON.stringify(duplicate.body));
+  assert.equal(duplicate.body.error.code, "VERSION_CONFLICT");
+  const [[item]] = await db.query("SELECT status, version FROM items WHERE id = ?", [fixture.itemId]);
+  const [[sku]] = await db.query("SELECT status, version FROM item_skus WHERE id = ?", [fixture.skuId]);
+  assert.deepEqual([item.status, Number(item.version), sku.status, Number(sku.version)],
+    ["active", 2, "active", 2]);
 
   const [itemAudit] = await db.query(
     "SELECT detail FROM item_audit_logs WHERE target_type='item' AND target_id=? AND action='item.activate'",
@@ -234,6 +240,53 @@ test("啟用 Item：Draft Item＋Draft SKU，帶 skuIds 一齊啟用，Item 同 
   );
   assert.equal(skuAudit.length, 1);
   assert.equal(skuAudit[0].detail.cascadedFromItem, undefined, "直接啟用唔係 cascade，冇呢個 flag");
+});
+
+test("FR-045 可銷售 SKU 缺少建議零售價或價格為零不得啟用，不可銷售 SKU 可留空", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token, actorId } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSkus(db, catalog);
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const { url } = await application.start();
+  const activate = () => post(`${url}/api/v1/items/${fixture.itemId}/activate`, token, {
+    skuIds: [fixture.skuId], reason: "驗證建議零售價的啟用條件", version: 1
+  });
+  const snapshot = async () => {
+    const [[item]] = await db.query("SELECT status, version FROM items WHERE id = ?", [fixture.itemId]);
+    const [[sku]] = await db.query(
+      "SELECT status, version, sellable, suggested_price_amount FROM item_skus WHERE id = ?", [fixture.skuId]
+    );
+    const [audit] = await db.query(
+      "SELECT action FROM item_audit_logs WHERE actor_user_id = ? ORDER BY id", [actorId]
+    );
+    return { item, sku, audit: audit.map(row => row.action) };
+  };
+
+  for (const [amount, code] of [[null, "SUGGESTED_PRICE_REQUIRED"], ["0.0000", "SUGGESTED_PRICE_MUST_BE_POSITIVE"]]) {
+    await db.execute("UPDATE item_skus SET suggested_price_amount = ? WHERE id = ?", [amount, fixture.skuId]);
+    const before = await snapshot();
+    const rejected = await activate();
+    assert.equal(rejected.status, 422, JSON.stringify(rejected.body));
+    assert.equal(rejected.body.error.code, "ITEM_NOT_ACTIVATABLE");
+    assert.deepEqual(rejected.body.error.details.issues.map(({ field, code }) => ({ field, code })),
+      [{ field: "suggestedPriceAmount", code }]);
+    assert.deepEqual(await snapshot(), before);
+  }
+
+  await db.execute("UPDATE item_skus SET sellable = 0, suggested_price_amount = NULL WHERE id = ?", [fixture.skuId]);
+  const approved = await activate();
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.deepEqual(await snapshot(), {
+    item: { status: "active", version: 2 },
+    sku: { status: "active", version: 2, sellable: 0, suggested_price_amount: null },
+    audit: ["item.activate", "sku.activate"]
+  });
 });
 
 test("啟用 Item：Draft Item 冇帶任何 skuIds：400 ITEM_ACTIVATION_REQUIRES_SKU，乜都冇寫", { skip }, async (t) => {

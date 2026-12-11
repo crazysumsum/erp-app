@@ -139,4 +139,30 @@ integrationTest("TC-012 Customer HTTP create, replay, list, update and operation
   assert.equal(operation.status, 200, JSON.stringify(operation.body));
   assert.equal(operation.body.data.resourceId, customerId);
   assert.equal(operation.body.data.status, "succeeded");
+
+  // Legacy incomplete Drafts can exist even though the current create form requires identity fields.
+  for (const missing of ["customerCode", "legalName", "defaultCurrencyCode"]) {
+    const code = missing === "customerCode" ? "" : `INCOMPLETE-${missing}-${suffix}`;
+    const legalName = missing === "legalName" ? "" : `Incomplete ${missing} ${suffix}`;
+    const currency = missing === "defaultCurrencyCode" ? null : "HKD";
+    const [legacy] = await db.execute(`INSERT INTO customers
+      (customer_code, customer_code_key, legal_name, legal_name_key, default_currency_code, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, [code, code.toLowerCase(), legalName, legalName.toLowerCase(), currency, nowMs, nowMs]);
+    try {
+      const rejected = await request(`${url}/api/v1/customers/${legacy.insertId}/activate`, {
+        method: "POST", token, key: randomUUID(), body: { version: 1 }
+      });
+      assert.equal(rejected.status, 400, missing);
+      assert.equal(rejected.body.error.code, "CUSTOMER_ACTIVATION_INCOMPLETE", missing);
+      const [[draft]] = await db.execute("SELECT status, version FROM customers WHERE id = ?", [legacy.insertId]);
+      assert.deepEqual([draft.status, Number(draft.version)], ["draft", 1], missing);
+      const [[audits]] = await db.execute("SELECT COUNT(*) AS total FROM customer_audit_logs WHERE customer_id = ?", [legacy.insertId]);
+      assert.equal(Number(audits.total), 0, missing);
+    } finally {
+      await db.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [legacy.insertId]);
+      await db.execute("DELETE FROM customer_operation_requests WHERE actor_user_id = ? AND resource_id = ? AND resource_type IN ('customer','customer_activation_approval')", [userId, legacy.insertId]);
+      await db.execute("DELETE FROM customer_activation_requests WHERE customer_id = ?", [legacy.insertId]);
+      await db.execute("DELETE FROM customers WHERE id = ?", [legacy.insertId]);
+    }
+  }
 });

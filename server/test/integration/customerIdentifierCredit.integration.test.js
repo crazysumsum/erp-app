@@ -44,7 +44,7 @@ integrationTest("TC-021..025 real MySQL and HTTP preserve Identifier uniqueness 
       await db.execute("DELETE FROM customer_audit_logs WHERE customer_id IN (?, ?)", customerIds);
       await db.execute("DELETE FROM customers WHERE id IN (?, ?)", customerIds);
     }
-    await db.execute("DELETE FROM currencies WHERE code = 'TXX'");
+    await db.execute("DELETE FROM currencies WHERE code IN ('TXX','QXZ')");
     if (userId) {
       await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
       await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
@@ -67,6 +67,7 @@ integrationTest("TC-021..025 real MySQL and HTTP preserve Identifier uniqueness 
   userId = Number(user.insertId);
   await db.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [userId, roleId]);
   await db.execute("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at, created_by, updated_by) VALUES ('TXX', 'Inactive Test Currency', 2, 'INACTIVE', 1, ?, ?, ?, ?)", [nowMs, nowMs, userId, userId]);
+  await db.execute("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES ('QXZ', 'Synthetic Credit Currency', 2, 'ACTIVE', 1, ?, ?)", [nowMs, nowMs]);
   for (const label of ["A", "B"]) {
     const code = `T8-${label}-${suffix}`;
     const [customer] = await db.execute("INSERT INTO customers (customer_code, customer_code_key, legal_name, legal_name_key, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [code, code.toLowerCase(), code, code.toLowerCase(), nowMs, nowMs, userId, userId]);
@@ -112,17 +113,53 @@ integrationTest("TC-021..025 real MySQL and HTTP preserve Identifier uniqueness 
   assert.equal(invalidCurrency.status, 400, JSON.stringify(invalidCurrency.body));
   assert.equal(invalidCurrency.body.error.code, "CREDIT_POLICY_INVALID");
 
+  const creditUrl = `${url}/api/v1/customers/${winner.customerId}/credit-policy`;
+  const change = { creditLimit: "10.0000", creditCurrencyCode: "QXZ", creditStatus: "normal",
+    creditNotes: `${marker}-updated`, reason: "new currency and lower risk", version: 2 };
+  const missingReason = await request(`${creditUrl}/save`, {
+    method: "POST", token, key: randomUUID(), body: { ...change, reason: "" }
+  });
+  assert.equal(missingReason.status, 400);
+  const [[management]] = await db.query("SELECT id FROM permissions WHERE name='customer.mgmt'");
+  await db.execute("DELETE FROM role_permissions WHERE role_id=? AND permission_id=?", [roleId, management.id]);
+  try {
+    const viewer = await jwt.issue({ roles: [roleName], permissions: ["customer.view"] },
+      { subject: String(userId), version: tokenVersion, authTime: Math.floor(nowMs / 1000) });
+    const denied = await request(`${creditUrl}/save`, { method: "POST", token: viewer, key: randomUUID(), body: change });
+    assert.equal(denied.status, 403);
+    const [[unchanged]] = await db.execute("SELECT credit_notes, version FROM customer_credit_profiles WHERE customer_id=?", [winner.customerId]);
+    assert.deepEqual([unchanged.credit_notes, Number(unchanged.version)], [marker, 2]);
+  } finally {
+    await db.execute("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)", [roleId, management.id]);
+  }
+  const changed = await request(`${creditUrl}/save`, { method: "POST", token, key: randomUUID(), body: change });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  const [[stored]] = await db.execute("SELECT credit_notes, version FROM customer_credit_profiles WHERE customer_id=?", [winner.customerId]);
+  assert.deepEqual([stored.credit_notes, Number(stored.version)], [change.creditNotes, 3]);
+  const [[audit]] = await db.execute(
+    "SELECT reason, detail FROM customer_audit_logs WHERE customer_id=? AND action='customer.credit.update' ORDER BY id DESC LIMIT 1",
+    [winner.customerId]
+  );
+  assert.equal(audit.reason, change.reason);
+  assert.deepEqual(audit.detail, {
+    before: { configured: true, creditLimit: "0.0000", currencyCode: "HKD", creditStatus: "on_hold", policyVersion: 2 },
+    after: { configured: true, creditLimit: "10.0000", currencyCode: "QXZ", creditStatus: "normal", policyVersion: 3 }
+  });
+
   const clears = await Promise.all([
-    request(`${url}/api/v1/customers/${winner.customerId}/credit-policy/clear`, { method: "POST", token, key: randomUUID(), body: { version: 2, reason: "clear policy", password: PASSWORD } }),
-    request(`${url}/api/v1/customers/${winner.customerId}/credit-policy/clear`, { method: "POST", token, key: randomUUID(), body: { version: 2, reason: "clear policy", password: PASSWORD } })
+    request(`${url}/api/v1/customers/${winner.customerId}/credit-policy/clear`, { method: "POST", token, key: randomUUID(), body: { version: 3, reason: "clear policy", password: PASSWORD } }),
+    request(`${url}/api/v1/customers/${winner.customerId}/credit-policy/clear`, { method: "POST", token, key: randomUUID(), body: { version: 3, reason: "clear policy", password: PASSWORD } })
   ]);
   assert.deepEqual(clears.map((result) => result.status).sort(), [200, 409]);
   assert.equal(clears.find((result) => result.status === 409).body.error.code, "VERSION_CONFLICT");
   const cleared = await request(`${url}/api/v1/customers/${winner.customerId}/credit-policy`, { token });
   assert.deepEqual(cleared.body.data, { configured: false, creditLimit: null, currencyCode: null, status: "not_configured", policyVersion: null });
 
+  const [clearedRows] = await db.execute("SELECT credit_notes FROM customer_credit_profiles WHERE customer_id = ?", [winner.customerId]);
+  assert.deepEqual(clearedRows, []);
+
   const [[auditCounts]] = await db.query("SELECT COUNT(*) AS total, SUM(action LIKE 'customer.identifier.%') AS identifiers, SUM(action LIKE 'customer.credit.%') AS credit FROM customer_audit_logs WHERE customer_id IN (?, ?)", customerIds);
-  assert.deepEqual({ total: Number(auditCounts.total), identifiers: Number(auditCounts.identifiers), credit: Number(auditCounts.credit) }, { total: 6, identifiers: 3, credit: 3 });
+  assert.deepEqual({ total: Number(auditCounts.total), identifiers: Number(auditCounts.identifiers), credit: Number(auditCounts.credit) }, { total: 7, identifiers: 3, credit: 4 });
   const [[leaks]] = await db.query("SELECT COUNT(*) AS count FROM customer_audit_logs WHERE customer_id IN (?, ?) AND CAST(detail AS CHAR) LIKE ?", [...customerIds, `%${marker}%`]);
   assert.equal(Number(leaks.count), 0);
 });

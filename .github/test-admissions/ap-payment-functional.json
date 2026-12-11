@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Functional cases follow Sam's extension 「延續到上線」 in AGENTS.md (#395). CI administrator codex-erp-app-ci-01 confirmed the A3 workload and single receipt ownership in 7e1e5fd7 and requested exact preparation in 4899a69b. Codex TL independently checked the approved A3 delta at 6d7a8563c616eec5cd307200981b7542e68ac303 (agentmsg 1fb3c9b3). PM 8d6f4e43 and TL f16363f3 authorized the AP currency fixture correction after reproduced #422 DEF-036. Existing cases and functional scope are unchanged. Source a970b8346f15ef2137ea733c4c774ed585bb6f96. CI bfcfa70e verified the active owner and that the file is not a capacity entry. AP aging CSV is in Sam’s approved go-live SCOPE §8, directed by PM c3dfeaa4 and 3595e235. The added functional case reuses the existing shared HTTP/MySQL fixture. Trusted receipt registration belongs to the CI administrator.",
+  "decision": "Functional cases follow Sam's extension 「延續到上線」 in AGENTS.md (#395). CI administrator codex-erp-app-ci-01 confirmed the A3 workload and single receipt ownership in 7e1e5fd7 and requested exact preparation in 4899a69b. Codex TL independently checked the approved A3 delta at 6d7a8563c616eec5cd307200981b7542e68ac303 (agentmsg 1fb3c9b3). PM 8d6f4e43 and TL f16363f3 authorized the AP currency fixture correction after reproduced #422 DEF-036. Existing cases and functional scope are unchanged. Source a970b8346f15ef2137ea733c4c774ed585bb6f96. CI bfcfa70e verified the active owner and that the file is not a capacity entry. AP aging CSV is in Sam’s approved go-live SCOPE §8, directed by PM c3dfeaa4 and 3595e235. The added functional case reuses the existing shared HTTP/MySQL fixture. Trusted receipt registration belongs to the CI administrator. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain.",
   "purpose": "Verify AP payment idempotency and void history, eligibility and debt rechecks, atomic allocation and currency boundaries, a shared-invoice race, permissions and amount precision, payment-method evidence, and a consistent detail snapshot. Verify filtered AP aging CSV, its read permission, content and file headers, spreadsheet formula protection and the header-only empty result.",
   "data": "Seven cases on one shared HTTP/MySQL application, three synthetic identities, eight suppliers and twelve invoices. The large-amount assertion uses two invoice rows to verify decimal aggregation. The eighth case adds two synthetic suppliers, three invoices and one synthetic currency to the same private database. It reuses the existing three identities.",
   "concurrency": "Serial cases and existing workers. One two-request race for the same invoice and one controlled reader/writer interleaving.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/apPayments.integration.test.js",
       "mode": "100644",
-      "blob": "3348d289f3f71d7299cb291add490b0d9202872e",
+      "blob": "00a41332000bd282607a590b417577f54121da5f",
       "kind": "functional",
       "cases": [
         "AP records payment against an archived supplier, replays commands, and retains void history",

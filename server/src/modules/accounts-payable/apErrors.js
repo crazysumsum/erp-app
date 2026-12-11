@@ -66,13 +66,13 @@ const MESSAGES = Object.freeze({
   TRANSACTION_OUTCOME_UNKNOWN: "未能確認操作結果，請用同一操作編號重送，不要更換操作編號"
 });
 
-/** 錯誤只帶欄位路徑或目前版本，不帶用戶送來的值。 */
-export function apError(code, { field, currentVersion } = {}) {
+/** 對外附帶的資料限欄位、版本或經授權的既有發票參照。 */
+export function apError(code, { field, currentVersion, existingInvoice } = {}) {
   if (!Object.hasOwn(AP_ERROR_STATUS, code)) throw new TypeError(`Unknown AP error code: ${code}`);
   return new ApplicationError(code, {
     code,
     statusCode: AP_ERROR_STATUS[code],
     publicMessage: MESSAGES[code] ?? "應付資料不正確，請檢查輸入",
-    publicDetails: field ? { field } : currentVersion ? { currentVersion } : undefined
+    publicDetails: field ? { field } : currentVersion ? { currentVersion } : existingInvoice ? { existingInvoice } : undefined
   });
 }

@@ -501,6 +501,49 @@ test("D-ITEM-AUDIT 改 UOM 換算會記錄前後值及保留關鍵變更標記",
   });
 });
 
+test("FR-059 新增和移除包裝換算會記錄 SKU 單位稽核前後值", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSku(db, catalog);
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const { url } = await application.start();
+  const skuUrl = `${url}/api/v1/skus/${fixture.skuId}/update`;
+  const base = baseSkuPayload(fixture, catalog);
+  const added = await post(skuUrl, token, {
+    ...base,
+    reason: "新增包裝換算",
+    uoms: [...base.uoms, { uomId: catalog.uomIdB, toBaseFactor: 12 }]
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  assert.ok(added.body.data.uoms.some(uom => uom.uomId === catalog.uomIdB && uom.toBaseFactor === 12));
+
+  const removed = await post(skuUrl, token, {
+    ...base,
+    barcodes: [{ ...base.barcodes[0], id: added.body.data.barcodes[0].id }],
+    version: 2,
+    reason: "移除包裝換算"
+  });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.deepEqual(removed.body.data.uoms.map(uom => uom.uomId), [catalog.uomId]);
+
+  const [audits] = await db.query(
+    "SELECT reason, detail FROM item_audit_logs WHERE target_type='sku' AND target_id=? AND action='sku.update' ORDER BY id",
+    [fixture.skuId]
+  );
+  const each = `${catalog.uomCode}×1(Base/預設銷售)`;
+  const box = `${catalog.uomCodeB}×12`;
+  assert.deepEqual(audits.map(row => ({ reason: row.reason, uoms: row.detail.uoms })), [
+    { reason: "新增包裝換算", uoms: { before: [each], after: [each, box] } },
+    { reason: "移除包裝換算", uoms: { before: [each, box], after: [each] } }
+  ]);
+});
+
 test("TC-007 更新 SKU：淨係改 RRP，唔使填 reason，audit 保存前後 amount／HKD／tax_not_applicable", { skip }, async (t) => {
   const application = await startApplication();
   const { db, token } = await withManager(t, application);

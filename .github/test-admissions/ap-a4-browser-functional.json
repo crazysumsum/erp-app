@@ -1,22 +1,23 @@
 {
   "version": 1,
-  "decision": "Sam extended the per-case functional suspension to production go-live in AGENTS.md (PR #395). The CI administrator requested exact preparation for A4 in agentmsg 63e2ccc2 and received the browser scope in ffc862f3. Exact non-author review and CI administrator registration precede the ordinary PR. AP Credit Memo integration on main 51316c5e follows the same Sam #395 functional decision and PM d4ddb65a. CI administrator codex-erp-app-ci-01 confirmed this existing owner in f16ef314 for program candidate 867bef55958e1dadd381ca6cd029d967101142d8.",
+  "decision": "Sam extended the per-case functional suspension to production go-live in AGENTS.md (PR #395). The CI administrator requested exact preparation for A4 in agentmsg 63e2ccc2 and received the browser scope in ffc862f3. Exact non-author review and CI administrator registration precede the ordinary PR. AP Credit Memo integration on main 51316c5e follows the same Sam #395 functional decision and PM d4ddb65a. CI administrator codex-erp-app-ci-01 confirmed this existing owner in f16ef314 for program candidate 867bef55958e1dadd381ca6cd029d967101142d8. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain.",
   "purpose": "Verify the accounts-payable browser path from confirmed receipt through supplier invoice, payment, allocation and cleared aging. Check supplier permissions, currency selection, validation, original-event recovery after refresh, account isolation, and browser and API errors. The credit note case verifies draft validation, operation replay, confirmation, applying, reversing and voiding credits.",
-  "data": "One private migrated MySQL schema and one localhost application. Three synthetic identities including a disabled bootstrap account, one supplier, one additional test currency, one SKU and UOM link, and one purchase order with one confirmed goods receipt line for HKD 325. The scenario also creates a no-PO draft and tests rejected payment data and one original-event replay. The separate credit scenario uses one synthetic supplier, two invoices and two original invoice lines. Both cases receive independently migrated disposable schemas.",
-  "concurrency": "One Playwright worker, two functional cases executed serially, zero retries. Each case sends its own bounded intentional fault-injection and recovery requests.",
-  "repetitions": "1 per local invocation at each verification timezone.",
-  "thresholds": "The browser case passes, one committed payment exists after retry, allocation clears outstanding aging, and the browser records no unexpected AP API or console errors. Routine coverage floors stay the same. The credit scenario verifies exact invoice and credit balances, replay, and no unexpected AP API or browser errors.",
-  "trigger": "Explicit local functional validation using the dedicated Playwright config. Existing routine CI workflows, browser commands, discovery and worker counts are unchanged.",
-  "cost": "The two local cases took 22.6 seconds in UTC and 23.8 seconds in Asia/Hong_Kong, including per-case schema setup. This adds no routine CI browser workload.",
+  "data": "One private migrated MySQL schema and one localhost application. Three synthetic identities including a disabled bootstrap account, one supplier, one additional test currency, one SKU and UOM link, and one purchase order with one confirmed goods receipt line for HKD 325. The scenario also creates a no-PO draft and tests rejected payment data and one original-event replay. The separate credit scenario uses one synthetic supplier, two invoices and two original invoice lines. Both cases receive independently migrated disposable schemas. The third case uses one synthetic supplier and small invoice draft forms, including the existing duplicate-invoice link.",
+  "concurrency": "One Playwright worker, three functional cases executed serially, zero retries.",
+  "repetitions": "Three named cases, once per selected related-browser job, or once per explicit local invocation.",
+  "thresholds": "The browser case passes, one committed payment exists after retry, allocation clears outstanding aging, and the browser records no unexpected AP API or console errors. Routine coverage floors stay the same. The credit scenario verifies exact invoice and credit balances, replay, and no unexpected AP API or browser errors. Exactly three cases pass in selected CI. The existing invoice opens and both draft forms preserve their values on duplicate rejection.",
+  "trigger": "Use the existing related-browser AP selection or the dedicated local Playwright config. No new workflow, selector, schedule or worker.",
+  "cost": "The prior two local cases took 22.6 seconds in UTC and 23.8 seconds in Asia/Hong_Kong. Hosted incremental time for the third case is unmeasured.",
   "files": [
     {
       "path": "client/e2e/accounts-payable/ap-flow.spec.js",
       "mode": "100644",
-      "blob": "1c25571bd96028c5e1368c223ef01657b15d6ed9",
+      "blob": "ab7dabab44622aa14aa924205e76a64d18abd5e9",
       "kind": "functional",
       "cases": [
         "AP credit note browser flow applies and reverses invoice credits",
-        "AP browser flow confirms a receipt-backed invoice, pays it and clears aging"
+        "AP browser flow confirms a receipt-backed invoice, pays it and clears aging",
+        "AP duplicate invoice links open the existing invoice and preserve both forms"
       ]
     },
     {

@@ -85,12 +85,18 @@ async function insertLines(tx, id, lines, offset = 0) {
   }
 }
 
-async function writeInvoice(work) {
+async function writeInvoice(tx, { supplierId, key, actor }, work) {
   try {
     return await work();
   } catch (error) {
-    if (isDuplicate(error)) throw apError("AP_DUPLICATE_SUPPLIER_INVOICE");
-    throw error;
+    if (!isDuplicate(error)) throw error;
+    let existingInvoice;
+    if (key && actor.permissions.includes("ap.view")) {
+      const [[invoice]] = await tx.execute(
+        "SELECT id, invoice_number, status FROM ap_invoices WHERE supplier_id = ? AND active_supplier_invoice_key = ?", [supplierId, key]);
+      if (invoice) existingInvoice = { id: Number(invoice.id), invoiceNumber: invoice.invoice_number, status: invoice.status };
+    }
+    throw apError("AP_DUPLICATE_SUPPLIER_INVOICE", { existingInvoice });
   }
 }
 
@@ -126,7 +132,7 @@ export class ApInvoiceService {
         validateExpensePrecision(fields.expenses, party.currency_decimal_places);
         const lines = [...adjusted.lines, ...fields.expenses];
         const total = invoiceTotal(lines, party.currency_decimal_places);
-        const [result] = await writeInvoice(() => tx.query("INSERT INTO ap_invoices SET ?", [{
+        const [result] = await writeInvoice(tx, { supplierId: party.supplier_id, key: fields.invoiceNumber.key, actor }, () => tx.query("INSERT INTO ap_invoices SET ?", [{
           ...party, ...initialDueDate(receipts, fields),
           supplier_invoice_number: fields.invoiceNumber.number, active_supplier_invoice_key: fields.invoiceNumber.key,
           invoice_date: fields.invoiceDate, no_po_reason: source.noPoReason ?? "",
@@ -180,7 +186,7 @@ export class ApInvoiceService {
         changes.total_amount = total;
         changes.outstanding_amount = total;
       }
-      await writeInvoice(() => tx.query("UPDATE ap_invoices SET ? WHERE id = ?", [
+      await writeInvoice(tx, { supplierId: invoice.supplier_id, key: fields.invoiceNumber?.key, actor: command.actor }, () => tx.query("UPDATE ap_invoices SET ? WHERE id = ?", [
         { ...changes, version: version + 1, updated_at: command.nowMs }, id
       ]));
       return this.#result(id, null, "DRAFT", version + 1, changes.total_amount ?? invoice.total_amount,

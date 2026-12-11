@@ -478,3 +478,82 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await expect(page.getByText("沒有未付的應付發票。", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("AP duplicate invoice links open the existing invoice and preserve both forms", async ({ page }) => {
+  const errors = [];
+  const supplierNumber = `DUPLICATE-${tag}`;
+  const supplierCode = `AP-DUP-${tag}`, supplierName = "Duplicate Invoice Supplier";
+  const now = app.services.require("time").nowMs();
+  await db.query("INSERT INTO suppliers SET ?", [{ supplier_code: supplierCode, supplier_code_key: supplierCode.toLowerCase(),
+    supplier_name: supplierName, supplier_name_key: supplierName.toLowerCase(), default_currency_code: "HKD",
+    status: "active", created_at: now, updated_at: now }]);
+  const documentNumber = /^APV-\d{4}-\d{6}$/u;
+  const errorsFrom = (tab) => {
+    tab.on("pageerror", (error) => errors.push(error.message));
+    tab.on("console", (message) => {
+      if (["warning", "error"].includes(message.type()) && !message.text().startsWith("Failed to load resource")) errors.push(message.text());
+    });
+    tab.on("requestfailed", (request) => {
+      if (request.failure()?.errorText !== "net::ERR_ABORTED") errors.push(request.url());
+    });
+    tab.on("response", (response) => {
+      if (!new URL(response.url()).pathname.startsWith("/api/v1/") || response.ok()) return;
+      const path = new URL(response.url()).pathname;
+      if (response.status() === 409 && response.request().method() === "POST" && /^\/api\/v1\/ap-invoices(?:\/\d+\/update)?$/u.test(path)) return;
+      errors.push(`${response.status()} ${path}`);
+    });
+  };
+
+  await login(page, peer, true);
+  errorsFrom(page);
+  const invoiceNumberField = page.getByLabel("供應商發票號碼", { exact: true });
+  const newButton = page.getByRole("button", { name: "建立應付發票草稿" });
+  async function fillNew(number) {
+    await page.goto("/ap/invoices/new");
+    await page.getByLabel("無採購單發票").check();
+    await page.getByLabel("供應商", { exact: true }).fill(supplierCode);
+    await expect(page.getByRole("option", { name: `${supplierCode} — ${supplierName}` })).toBeVisible();
+    await page.getByRole("option", { name: `${supplierCode} — ${supplierName}` }).click();
+    await page.getByLabel("無採購單原因").fill("Browser conflict fixture");
+    await invoiceNumberField.fill(number);
+    await page.getByLabel("到期日", { exact: true }).fill(today);
+    await page.getByLabel("供應商發票總額", { exact: true }).fill("1.00");
+    await page.getByRole("button", { name: "新增費用行" }).click();
+    await page.getByLabel("費用 1 說明").fill("Freight");
+    await page.getByLabel("費用 1 金額").fill("1.00");
+  }
+
+  await fillNew(supplierNumber);
+  await newButton.click();
+  await page.waitForURL(/\/ap\/invoices\/\d+$/u);
+  const existingPath = new URL(page.url()).pathname;
+  await page.getByRole("button", { name: "確認發票", exact: true }).click();
+  await page.getByRole("dialog", { name: "確認發票" }).getByRole("button", { name: "確認發票" }).click();
+  await expect(page.getByRole("heading", { name: documentNumber })).toBeVisible();
+
+  async function checkLink(testNumber) {
+    const alert = page.getByRole("alert").filter({ hasText: "同一供應商已有使用此號碼的有效應付發票" });
+    const link = alert.getByRole("link", { name: "查看已有發票", exact: true });
+    await expect(link).toHaveAttribute("href", existingPath);
+    const [existing] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+    errorsFrom(existing);
+    await expect(existing.getByRole("heading", { name: documentNumber })).toBeVisible();
+    await expect(existing.getByText(supplierNumber, { exact: true })).toBeVisible();
+    await existing.close();
+    await expect(invoiceNumberField).toHaveValue(testNumber);
+  }
+
+  const conflictingNumber = supplierNumber.toLowerCase();
+  await fillNew(conflictingNumber);
+  await newButton.click();
+  await checkLink(conflictingNumber);
+  const anotherNumber = `EDIT-${tag}`;
+  await invoiceNumberField.fill(anotherNumber);
+  await newButton.click();
+  await expect(page.getByText(anotherNumber, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "編輯草稿" }).click();
+  await invoiceNumberField.fill(conflictingNumber);
+  await page.getByRole("button", { name: "儲存草稿" }).click();
+  await checkLink(conflictingNumber);
+  expect(errors).toEqual([]);
+});

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam extended ordinary functional admission until production go-live in AGENTS.md (PR #395). PM d4ddb65a authorized the AP Credit Memo integration and functional verification. CI administrator codex-erp-app-ci-01 confirmed new scope ownership in f16ef314. The unchanged migration scope was reviewed in e90452ba at f44b9b0d. Program candidate 867bef55958e1dadd381ca6cd029d967101142d8.",
+  "decision": "Sam extended ordinary functional admission until production go-live in AGENTS.md (PR #395). PM d4ddb65a authorized the AP Credit Memo integration and functional verification. CI administrator codex-erp-app-ci-01 confirmed new scope ownership in f16ef314. The unchanged migration scope was reviewed in e90452ba at f44b9b0d. Program candidate 867bef55958e1dadd381ca6cd029d967101142d8. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain.",
   "purpose": "Verify exact supplier credit limits, transactional effects of credit application and reversal, invoice void protection, permissions, cash allocation compatibility, and event replay after a rolled-back draft write.",
   "data": "Two in-memory cases and four integration cases using one synthetic HTTP/MySQL application, two AP identities, one supplier per integration case, at most two invoices and three invoice lines per case, and one controlled draft write failure. The two migration files define the required disposable schema.",
   "concurrency": "Existing functional workers. AP cases within a file execute serially; one deterministic failure injection and same-event recovery.",
@@ -22,7 +22,7 @@
     {
       "path": "server/test/integration/apCreditNotes.integration.test.js",
       "mode": "100644",
-      "blob": "cb4e3a3c94b87554ae8eab17b6d02449665982bf",
+      "blob": "3d5f1f68dcebcc4a59b1cc8e924798faf83beb21",
       "kind": "functional",
       "cases": [
         "AP credits apply the original cap and reverse only their own invoice effects",

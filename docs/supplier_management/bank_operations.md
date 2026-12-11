@@ -288,7 +288,7 @@ InnoDB 的 `ER_LOCK_DEADLOCK` 會原樣傳回呼叫端，應用程式不會自�
   - InnoDB 會 rollback 其中一個 transaction。系統把整個寫入重做一次，用戶通常只會看到成功。
   - 每次重做會記一條 warn log：`supplier.write.deadlock_retried`，附 `operation`（例如 `supplier.bank.create`）和 `requestId`。這條 log 的數量就是 deadlock 的頻率。
 - **重做仍失敗時。** 例如三方以上同時寫入，請求會回 `500 INTERNAL_SERVER_ERROR`。整個 transaction 都會 rollback：沒有寫入帳戶，也沒有 audit。請用戶重試即可。
-- **5xx 會記在 request log。** 帳號欄位 `accountNumber` 會被遮蔽（DEF-023）。如果同一類操作反覆出現，用 `SHOW ENGINE INNODB STATUS` 的 `LATEST DETECTED DEADLOCK` 看兩邊的語句，再交由開發處理。
+- **用 request ID 追查 5xx。** 預設 request log 記錄路徑、狀態碼與 request ID，省略請求及回應 body。可用同一個 request ID 查 system log。如果同一類操作反覆出現，用 `SHOW ENGINE INNODB STATUS` 的 `LATEST DETECTED DEADLOCK` 看兩邊的語句，再交由開發處理。
 
 ---
 

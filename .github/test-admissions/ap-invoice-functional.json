@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam extended the functional per-case suspension to production go-live in AGENTS.md (PR #395). CI administrator codex-erp-app-ci-01 requested the A2 scope, pinned cases and a new baseline review in agentmsg 092bc44d. Final exact review and digest registration remain with the CI administrator. BT-L8: Sam's approval relayed by PM on 2026-11-30, agentmsg 2b25d1a5. Existing functional CI discovery and independent review are retained. PM 40246ac9 approved the four exact functional additions and combined queue position after independent TL 1aaf6951. Preserve the existing AP cases, shared fixture and CI. PM a8015ec3 and 0dfeee45 approved the AP/AR remaining exact scope after #526; TL 4008d1d3 passed the source. AP-c adds one synthetic test-only Audit trigger in its owned scratch schema to verify confirmation, number allocation and event rollback, then drops it before the unchanged cent reconciliation. All original AP registrations remain.",
+  "decision": "Sam extended the functional per-case suspension to production go-live in AGENTS.md (PR #395). CI administrator codex-erp-app-ci-01 requested the A2 scope, pinned cases and a new baseline review in agentmsg 092bc44d. Final exact review and digest registration remain with the CI administrator. BT-L8: Sam's approval relayed by PM on 2026-11-30, agentmsg 2b25d1a5. Existing functional CI discovery and independent review are retained. PM 40246ac9 approved the four exact functional additions and combined queue position after independent TL 1aaf6951. Preserve the existing AP cases, shared fixture and CI. PM a8015ec3 and 0dfeee45 approved the AP/AR remaining exact scope after #526; TL 4008d1d3 passed the source. AP-c adds one synthetic test-only Audit trigger in its owned scratch schema to verify confirmation, number allocation and event rollback, then drops it before the unchanged cent reconciliation. All original AP registrations remain. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain.",
   "purpose": "Check supplier invoice numbers, purchase receipt amounts and due dates, reservation release after void, no-PO supplier rules, receipt price override permissions and audit history, and future date rejection before number issuance, and expense currency precision on creation, editing, and confirmation of legacy drafts. Guard idempotent invoicing and revocation; prove a rejected edit or foreign line leaves state unchanged; reconcile the cent allocations; enforce supplier invoice number uniqueness with one racing pair and availability after void.",
   "data": "Three unit cases and five integration cases. The integration file shares one scratch MySQL schema and one HTTP application with three synthetic users, six suppliers, four purchase orders and confirmed receipts, one SKU, two UOMs, one payment term and one added JPY currency. BT-L8 uses one supplier and creates two expense drafts. The four cases share the existing isolated MySQL and HTTP fixture. Each uses one synthetic supplier, up to two receipts, and at most two original invoice receipt lines; the settlement case uses one credit, one payment and two cent allocations.",
   "concurrency": "Serial cases and existing CI workers. One pair of simultaneous requests checks that a released receipt can be reserved only once. BT-L8 runs serial requests with no additional worker. One pair of simultaneous draft requests for the same normalized supplier number in AP-d, with the existing serial runner and no new worker.",
@@ -23,7 +23,7 @@
     {
       "path": "server/test/integration/apInvoices.integration.test.js",
       "mode": "100644",
-      "blob": "593d48caaa61fdb171d6166c8bff8b9793397ab7",
+      "blob": "29a7876b0a34e50f3a040c089485c082b8398625",
       "kind": "functional",
       "cases": [
         "AP reserves full receipts, uses PO payment-term snapshots and reopens sources after void",
@@ -34,7 +34,9 @@
         "AP-a replays draft creation and confirmation once and refuses changed or revoked confirmation",
         "AP-b keeps issued invoices and source lines unchanged when update or a foreign credit line is refused",
         "AP-c reconciles two receipts, a supplier credit and two cent allocations exactly",
-        "AP-d admits only one concurrent normalized supplier number and reuses that number after void"
+        "AP-d admits only one concurrent normalized supplier number and reuses that number after void",
+        "AP shows duplicate invoice references only with view access and audits financial rejections",
+        "AP invoice and payment permissions do not grant each other's financial commands"
       ]
     },
     {

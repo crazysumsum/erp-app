@@ -29,7 +29,7 @@ const loggingConfig = {
       //
       // 位元組才是真正的界線。只數筆數的話，「10000 筆」對佔多少記憶體沒有
       // 任何約束——10000 筆各帶一個 100kb 的 body（jsonBodyLimit 的預設值，
-      // 5xx 時強制記錄）實測是 1.28GB heap，而且筆數剛好卡在上限，一筆都不會
+      // 啟用完整記錄時）實測是 1.28GB heap，而且筆數剛好卡在上限，一筆都不會
       // 被丟棄。8MB 約等於 5000 筆典型的請求日誌，吸收爆發綽綽有餘。
       //
       // 兩個 logger 的 maxQueuedBytes 加上 maxQueuedEntries 的固定開銷，總和
@@ -50,7 +50,7 @@ const loggingConfig = {
       maxEntryBytes: 262144,
 
       // 日誌檔與目錄的權限。預設只有擁有者可讀寫，因為日誌會保留 30 天，
-      // 且在錯誤或 route 明確 opt-in 時含有完整 request／response body。
+      // 啟用 body 記錄後可能含有完整 request／response body。
       // 若有以其他帳號執行的 log shipper 需要讀取，可放寬為 0o640 並同群組。
       // 啟動時也會把既有的同前綴日誌檔一併收緊。
       fileMode: 0o600,
@@ -60,34 +60,21 @@ const loggingConfig = {
       // Request middleware 產生 info 級別日誌，因此通常設定為 info。
       minimumLevel: "info",
 
-      // 成功請求是否記錄 request／response body。
+      // 是否記錄 request／response body。
       // "none"：不記錄（預設）。業務 body 裝的是身分證號、薪資、銀行帳號這類
       //   個資，而 redactedFields 是黑名單、只擋得住列舉得出的欄位名。
       // "full"：完整記錄，敏感欄位仍依 redactedFields 遮蔽。
       // 個別 API 可在 Handler 的 static api.logging.bodyCapture 覆蓋此預設值。
       bodyCapture: "none",
 
-      // 回應狀態碼大於或等於此值時，一律完整記錄 body 以便重現問題，
-      // 不受上面的 bodyCapture 或 route 設定影響。設為 null 可完全停用。
-      //
-      // 500 而不是 400，因為 4xx 與 5xx 的除錯需求不對稱：4xx 是客戶端送錯了，
-      // 錯在哪驗證錯誤訊息本身就說了，body 幫不上什麼忙；5xx 是伺服器壞了，
-      // 那才是沒有 body 就重現不了的情況。
-      //
-      // 個資風險則幾乎全在 4xx——那正是使用者填了東西然後被拒的路徑，而
-      // redactedFields 是黑名單，只擋得住列舉得出的欄位名。設成 400 等於讓
-      // 每一次驗證失敗都把使用者填的內容完整落盤，保留 30 天。
-      //
-      // 需要 4xx 的 body 來查問題時，改成 400 是一個明確的、暫時的決定。
-      bodyCaptureErrorStatus: 500,
+      // 預設停用依狀態碼記錄 body，5xx 仍保留 requestId、路徑與狀態碼。
+      // 明確設為數值（例如 500）後，達到門檻才會覆寫 route 的 bodyCapture。
+      bodyCaptureErrorStatus: null,
 
       // 需要遮蔽的敏感欄位名稱，不分英文字母大小寫比對。
       redactedFields: [
         "password",
         "newPassword",
-        // system logger 一直有 secret，request logger 卻漏了。而 request log
-        // 在狀態碼 >= 400 時一律完整記錄 body，任何名為 secret 的欄位會明文
-        // 落進保留 30 天的檔案。
         "secret",
         "token",
         "accessToken",
@@ -136,7 +123,7 @@ const loggingConfig = {
       maxEntryBytes: 262144,
 
       // 日誌檔與目錄的權限。預設只有擁有者可讀寫，因為日誌會保留 30 天，
-      // 且在錯誤或 route 明確 opt-in 時含有完整 request／response body。
+      // 其中可能包含內部錯誤資訊。
       // 若有以其他帳號執行的 log shipper 需要讀取，可放寬為 0o640 並同群組。
       // 啟動時也會把既有的同前綴日誌檔一併收緊。
       fileMode: 0o600,

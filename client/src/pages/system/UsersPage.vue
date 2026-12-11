@@ -53,7 +53,7 @@ function fetchUsers({ page, rowsPerPage, sortBy, descending, filter }) {
 }
 
 function formatTime(epochMs) {
-  return new Date(epochMs).toLocaleString();
+  return new Date(epochMs).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" });
 }
 
 // 角色目錄：新增用戶嘅角色多選、配置角色對話框嘅勾選清單都用同一份。喺頁面
@@ -183,6 +183,7 @@ async function submitRolesAssignment() {
       rolesDialogUser.value = fresh;
       const freshIds = fresh.roles.map((role) => role.id);
       expectedRoleIds.value = freshIds;
+      selectedRoleIds.value = [...freshIds];
       rolesDialogError.value = "其他人已變更此用戶的角色。畫面已更新，請重新選擇。";
     }
     throw error;

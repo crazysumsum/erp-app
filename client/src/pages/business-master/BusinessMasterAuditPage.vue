@@ -96,7 +96,7 @@ async function fetchAudit({ page, rowsPerPage }) {
 }
 
 watch([entityType, entityKey, action, actorUserId, from, to], () => dataTableRef.value?.reload());
-function formatTime(value) { return new Date(value).toLocaleString("zh-HK"); }
+function formatTime(value) { return new Date(value).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" }); }
 </script>
 
 <template>

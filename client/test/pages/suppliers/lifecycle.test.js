@@ -111,7 +111,7 @@ describe("Supplier lifecycle actions", () => {
     await body.find("form").trigger("submit");
     await flushPromises();
     expect(supplierService.activate).toHaveBeenCalledWith(7, { version: 2, approverUserId: 41, requestNote: "please check" });
-    expect(notifySuccess).toHaveBeenCalledWith("供應商 SUP-007 已提交審批");
+    expect(notifySuccess).toHaveBeenCalledWith("供應商 SUP-007 已提交審批（待審批）。等待審批人處理，可在詳情查看進度。");
     expect(wrapper.emitted("updated")).toBeTruthy();
   });
 
@@ -190,6 +190,7 @@ describe("Supplier lifecycle actions", () => {
     await body.find("form").trigger("submit");
     await flushPromises();
     expect(supplierService.activate).toHaveBeenCalledWith(7, { version: 2 });
+    expect(notifySuccess).toHaveBeenCalledWith("供應商 SUP-007 已啟用。可用於新採購單。");
   });
 
   it("TC-124 (UI-004): Draft activation needs confirmation but no password", async () => {

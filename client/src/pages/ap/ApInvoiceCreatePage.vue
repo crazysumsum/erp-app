@@ -35,7 +35,7 @@ const form = reactive({ currencyCode: "", supplierInvoiceNumber: "", invoiceDate
 const expenses = ref([]);
 const receipts = ref([]), selected = reactive(new Map()), invoiced = ref(new Map());
 const pageNumber = ref(1), total = ref(0), loadedFilters = ref({});
-const searched = ref(false), loading = ref(false), lookupError = ref(""), error = ref(""), alert = ref(null);
+const searched = ref(false), loading = ref(false), lookupError = ref(""), error = ref(null), alert = ref(null);
 const pageSize = 20;
 const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 const selectedParty = computed(() => selected.values().next().value);
@@ -44,7 +44,7 @@ const busy = computed(() => command.isBusy(key.value));
 const locked = computed(() => uncertain.value || busy.value);
 let controller;
 onBeforeUnmount(() => controller?.abort());
-watch(mode, () => { error.value = ""; });
+watch(mode, () => { error.value = null; });
 watch(expenseSupplier, (row) => { form.currencyCode = row?.defaultCurrencyCode ?? ""; });
 
 async function searchPurchaseOrders(query, signal) {
@@ -111,8 +111,8 @@ function toggle(row, on) {
   else selected.delete(id);
 }
 
-async function showError(message) {
-  error.value = message;
+async function showError(message, existingInvoice) {
+  error.value = { message, existingInvoice };
   await nextTick();
   alert.value?.focus();
 }
@@ -121,7 +121,7 @@ async function submit() {
   const pending = command.pending(key.value);
   const fromReceipts = mode.value === "receipt";
   const supplierId = expenseSupplier.value?.id, currencyCode = form.currencyCode;
-  error.value = "";
+  error.value = null;
   if (!pending) {
     if (fromReceipts && !selected.size) return showError("請選至少一張同供應商、同幣別的已確認收貨。");
     if (!fromReceipts && !canSearchSuppliers.value) return showError("登記無採購單發票需要「查看供應商」權限。");
@@ -144,7 +144,8 @@ async function submit() {
     await router.push(`/ap/invoices/${result.id}`);
   } catch (failure) {
     if (command.isUncertain(key.value)) return;
-    await showError(failure.message || "建立應付發票失敗。");
+    await showError(failure.message || "建立應付發票失敗。",
+      failure.code === "AP_DUPLICATE_SUPPLIER_INVOICE" ? failure.details?.existingInvoice : undefined);
     if (failure.code === "AP_RECEIPT_ALREADY_INVOICED") await find(pageNumber.value);
   }
 }
@@ -219,7 +220,13 @@ async function submit() {
           </div>
         </fieldset>
         <ApExpenseRows v-model="expenses" :locked="locked" />
-        <div v-if="error" ref="alert" role="alert" tabindex="-1" class="text-negative q-mb-md">{{ error }}</div>
+        <div v-if="error" ref="alert" role="alert" tabindex="-1" class="text-negative q-mb-md">
+          {{ error.message }}
+          <template v-if="error.existingInvoice">
+            <RouterLink :to="`/ap/invoices/${error.existingInvoice.id}`" target="_blank" rel="noopener" class="text-negative">查看已有發票</RouterLink>
+            <span v-if="error.existingInvoice.invoiceNumber">（{{ error.existingInvoice.invoiceNumber }}）</span>
+          </template>
+        </div>
         <q-btn color="primary" type="submit" label="建立應付發票草稿" :loading="busy" :disable="locked" />
       </form>
     </div>

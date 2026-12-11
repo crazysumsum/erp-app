@@ -14,7 +14,7 @@ import { useSessionStore } from "@/stores/session.js";
 import ap from "@/services/ap.js";
 
 const route = useRoute(), session = useSessionStore(), command = useCommandEvent();
-const dialog = ref(null), invoice = ref(null), error = ref(""), loadError = ref(""), loading = ref(false), editing = ref(false);
+const dialog = ref(null), invoice = ref(null), error = ref(null), loadError = ref(""), loading = ref(false), editing = ref(false);
 const id = computed(() => String(route.params.id));
 const scope = computed(() => `${session.user?.id}:ap-invoice:${id.value}:`);
 const actions = computed(() => invoice.value?.allowedActions ?? []);
@@ -50,7 +50,7 @@ async function load() {
   }
 }
 
-watch(scope, () => { invoice.value = null; error.value = ""; editing.value = false; void load(); }, { immediate: true });
+watch(scope, () => { invoice.value = null; error.value = null; editing.value = false; void load(); }, { immediate: true });
 
 function edit() {
   const value = invoice.value;
@@ -58,13 +58,13 @@ function edit() {
     dueDate: value.dueDate, dueDateReason: "", notes: value.notes });
   expenses.value = value.lines.filter((line) => line.lineType === "EXPENSE").map((line) => ({ ...line, key: `saved-${line.id}` }));
   receiptEdits.value = receiptLines.value.map((line) => ({ ...line }));
-  editing.value = true; error.value = "";
+  editing.value = true; error.value = null;
 }
 
 async function run(action, payload) {
   const oldScope = scope.value;
   const key = oldScope + action;
-  error.value = "";
+  error.value = null;
   try {
     const result = await command.run(payload, (body) => sendAction[action](id.value, body), key, { action });
     if (oldScope !== scope.value) return;
@@ -73,7 +73,10 @@ async function run(action, payload) {
     await load();
   } catch (failure) {
     if (oldScope !== scope.value || command.isUncertain(key)) return;
-    error.value = failure.message || "應付發票操作失敗。";
+    error.value = {
+      message: failure.message || "應付發票操作失敗。",
+      existingInvoice: failure.code === "AP_DUPLICATE_SUPPLIER_INVOICE" ? failure.details?.existingInvoice : undefined
+    };
     if (["VERSION_CONFLICT", "AP_STATE_CONFLICT", "CONCURRENT_OPERATION", "AP_INVOICE_HAS_ALLOCATIONS"].includes(failure.code)) {
       editing.value = false;
       await load();
@@ -82,15 +85,15 @@ async function run(action, payload) {
 }
 
 async function save() {
-  if (form.supplierTotalAmount && !amountInputValid(form.supplierTotalAmount, 4, true)) { error.value = "請核對供應商發票總額格式。"; return; }
-  if (changedDueDate.value && !form.dueDateReason.trim()) { error.value = "更改到期日須填原因。"; return; }
+  if (form.supplierTotalAmount && !amountInputValid(form.supplierTotalAmount, 4, true)) { error.value = { message: "請核對供應商發票總額格式。" }; return; }
+  if (changedDueDate.value && !form.dueDateReason.trim()) { error.value = { message: "更改到期日須填原因。" }; return; }
   if (expenses.value.some((row) => !row.description.trim() || !amountInputValid(row.lineAmount, 4))) {
-    error.value = "每個費用行須有說明和正數金額。"; return;
+    error.value = { message: "每個費用行須有說明和正數金額。" }; return;
   }
   let receiptOverrides;
   if (mayOverride.value && receiptEdits.value.length) {
     if (receiptEdits.value.some((row) => !amountInputValid(row.lineAmount, 4, true))) {
-      error.value = "請核對發票行金額。"; return;
+      error.value = { message: "請核對發票行金額。" }; return;
     }
     const changed = receiptEdits.value.filter((row, index) => {
       const previous = receiptLines.value[index];
@@ -98,7 +101,7 @@ async function save() {
         (toUnits(row.lineAmount) !== toUnits(row.poLineAmount) && row.amountOverrideReason.trim() !== previous.amountOverrideReason);
     });
     if (changed.some((row) => !row.amountOverrideReason.trim())) {
-      error.value = "每項改價或恢復採購金額均須填寫原因。"; return;
+      error.value = { message: "每項改價或恢復採購金額均須填寫原因。" }; return;
     }
     receiptOverrides = changed
       .map((row) => ({ goodsReceiptLineId: row.goodsReceiptLineId, lineAmount: row.lineAmount, reason: row.amountOverrideReason.trim() }));
@@ -137,7 +140,13 @@ async function ask(action) {
         {{ actionLabels[uncertain.meta.action] }}的結果尚未確認。
         <template #action><q-btn flat label="重試原操作" :loading="busy" @click="run(uncertain.meta.action, uncertain.payload)" /></template>
       </q-banner>
-      <q-banner v-if="error" role="alert" class="bg-negative text-white q-mb-md">{{ error }}</q-banner>
+      <q-banner v-if="error" role="alert" class="bg-negative text-white q-mb-md">
+        {{ error.message }}
+        <template v-if="error.existingInvoice">
+          <RouterLink :to="`/ap/invoices/${error.existingInvoice.id}`" target="_blank" rel="noopener" class="text-white">查看已有發票</RouterLink>
+          <span v-if="error.existingInvoice.invoiceNumber">（{{ error.existingInvoice.invoiceNumber }}）</span>
+        </template>
+      </q-banner>
       <p v-if="loading" role="status">載入應付發票中…</p>
       <q-banner v-else-if="loadError" role="alert" class="bg-negative text-white">{{ loadError }}<template #action><q-btn flat label="重試" @click="load" /></template></q-banner>
       <template v-else-if="invoice">

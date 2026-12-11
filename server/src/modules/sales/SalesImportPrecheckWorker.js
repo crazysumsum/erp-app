@@ -9,7 +9,7 @@ import {loadPermissionNamesForUser} from "../authorization/directoryLookups.js";
 import {parseSalesCsv} from "./salesCsv.js";
 import {precheckSalesOrders,sourceOrderPayloadHash,salesSourceHash} from "./salesImportPrecheck.js";
 import {salesError} from "./salesErrors.js";
-import {SalesAuditService} from "./SalesAuditService.js";
+import {SalesAuditService,SALES_IMPORT_SYSTEM_ACTOR} from "./SalesAuditService.js";
 import defaults from "../../../config/sales.js";
 
 const json=value=>typeof value==="string"?JSON.parse(value):value;
@@ -78,7 +78,7 @@ export class SalesImportPrecheckWorker {
      COALESCE(SUM(status='RECEIVED'),0) AS pending,COALESCE(SUM(JSON_LENGTH(safe_payload,'$.warnings')>0),0) AS warning_count FROM sales_intake_orders WHERE import_job_id=?`,[job.id]);
     await tx.execute("UPDATE sales_import_jobs SET valid_count=?,invalid_count=?,duplicate_count=?,warning_count=?,status=?,version=version+1,updated_at=? WHERE id=?",[Number(counts.valid_count),Number(counts.invalid_count),Number(counts.duplicate_count),Number(counts.warning_count),Number(counts.pending)?"VALIDATING":"READY",nowMs,job.id]);
     if(!Number(counts.pending))await this.audit.record(tx,{actor:await this.#actor(tx,job.created_by),action:"sales_import.prechecked",targetId:Number(job.id),targetNumber:job.batch_number,eventId:randomUUID(),nowMs,
-     details:{version:Number(job.version)+1,rowCount:Number(job.total_row_count),sourceOrderCount:Number(job.source_order_count),validCount:Number(counts.valid_count),invalidCount:Number(counts.invalid_count),duplicateCount:Number(counts.duplicate_count)}});
+     details:{systemActor:SALES_IMPORT_SYSTEM_ACTOR,version:Number(job.version)+1,rowCount:Number(job.total_row_count),sourceOrderCount:Number(job.source_order_count),validCount:Number(counts.valid_count),invalidCount:Number(counts.invalid_count),duplicateCount:Number(counts.duplicate_count)}});
     return results.length;
    });
    return {processed:1,classified};

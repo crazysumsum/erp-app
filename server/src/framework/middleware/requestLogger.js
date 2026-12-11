@@ -31,9 +31,8 @@ function isFileDownload(responseContentType, body) {
 /**
  * 決定這次請求要不要完整記錄 body。
  *
- * 優先序：檔案傳輸永不記錄，其次是錯誤狀態碼強制記錄，最後才看 route 或
- * 全域設定。錯誤覆寫刻意排在 route 設定之前——出錯時重現問題的價值高於
- * 節省日誌，這是專案明確選擇的取捨。
+ * 檔案傳輸一律省略。明確設定狀態碼門檻且達標時記錄 body；
+ * 其餘請求使用 route 或全域的 bodyCapture。預設停用狀態碼門檻。
  */
 function shouldCaptureBody({ mode, statusCode, errorStatus }) {
   if (errorStatus !== null && statusCode >= errorStatus) {

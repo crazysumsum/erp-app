@@ -1,6 +1,7 @@
 import { stringify } from "csv-stringify/sync";
 import { permissionStaleError } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
+import { exportAuditFilters } from "./PurchasingAuditService.js";
 import { PurchasingOperationService } from "./PurchasingOperationService.js";
 import { ItemLookupService } from "../item/ItemLookupService.js";
 import { guardSpreadsheetCell } from "../supplier/import/supplierCsvSchema.js";
@@ -159,6 +160,8 @@ function toPurchaseOrderLine(row, receiving, places) {
   };
 }
 
+const toAuditSummary = (entry) => ({ action: entry.action, actorLabel: entry.actor_label,
+  occurredAt: Number(entry.occurred_at), outcome: entry.outcome, reason: entry.reason });
 const toApprovalSummary = (row) => ({ id: Number(row.id), status: row.status, purchaseOrderVersion: Number(row.purchase_order_version), requestedByLabel: row.requested_by_label,
   approverLabel: row.approver_label, requestNote: row.request_note, decisionReason: row.decision_reason, requestedAt: Number(row.requested_at), decidedAt: nullableId(row.decided_at) });
 const toStatusHistory = (row) => ({ sequenceNo: Number(row.sequence_no), fromStatus: row.from_status, toStatus: row.to_status, action: row.action, reason: row.reason,
@@ -235,6 +238,7 @@ export class PurchasingInquiryService {
 
   async exportPurchaseOrdersCsv({ claims, input = {}, context = {} }) {
     const query = listQuery(input);
+    if ([...query.q].length > 190) throw invalid("q");
     return this.database.withTransaction(async (tx) => {
       const actor = await this.#actor(tx, claims);
       const { where, values } = listWhere(query, query.q ? await this.#search(tx, query.q) : null);
@@ -246,7 +250,7 @@ export class PurchasingInquiryService {
         row.status, row.currency_code, storedAmount(row.total_amount, Number(row.currency_decimal_places_snapshot))].map(guardSpreadsheetCell));
       const csv = stringify([EXPORT_COLUMNS, ...records], { bom: true, record_delimiter: "windows" });
       await this.audit.record(tx, {
-        ...context, actor, action: "purchasing.exported", targetLabel: "purchase-orders", detail: { rowCount: rows.length },
+        ...context, actor, action: "purchasing.exported", targetLabel: "purchase-orders", detail: { rowCount: rows.length, filters: exportAuditFilters(query, input) },
         before: null, after: { rowCount: rows.length }, nowMs: this.time.nowMs()
       });
       return csv;
@@ -285,12 +289,27 @@ export class PurchasingInquiryService {
         FROM purchase_order_status_history WHERE purchase_order_id = ? ORDER BY sequence_no`, [id]);
       const [auditRows] = await tx.query(`SELECT action, actor_label, occurred_at, outcome, reason FROM purchasing_audit_logs
         WHERE purchase_order_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 20`, [id]);
-      const auditSummary = auditRows.map((entry) => ({
-        action: entry.action, actorLabel: entry.actor_label, occurredAt: Number(entry.occurred_at), outcome: entry.outcome, reason: entry.reason
-      }));
+      const auditSummary = auditRows.map(toAuditSummary);
       return { ...toPurchaseOrderDetail(row, lines, permissions, { approvals, pending, snapshot: stored?.approval_snapshot, history, actorId }), auditSummary };
     });
     return { ...detail, currentMasterDifferences: await this.#differences(detail) };
+  }
+
+  async auditLogs({ claims, id, input = {} }) {
+    positiveId(id, "id");
+    const page = positiveId(input.page ?? 1, "page"), pageSize = positiveId(input.pageSize ?? 20, "pageSize");
+    if (pageSize > 100) throw invalid("pageSize");
+    const offset = (page - 1) * pageSize;
+    if (!Number.isSafeInteger(offset)) throw invalid("page");
+    return this.database.withTransaction(async (tx) => {
+      await this.#actor(tx, claims);
+      const [[order]] = await tx.query("SELECT id FROM purchase_orders WHERE id = ?", [id]);
+      if (!order) throw purchasingError("PURCHASE_ORDER_NOT_FOUND");
+      const [[{ total }]] = await tx.query("SELECT COUNT(*) AS total FROM purchasing_audit_logs WHERE purchase_order_id = ?", [id]);
+      const [rows] = await tx.query("SELECT id, action, actor_label, occurred_at, outcome, reason FROM purchasing_audit_logs " +
+        "WHERE purchase_order_id = ? ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?", [id, pageSize, offset]);
+      return { items: rows.map(entry => ({ id: Number(entry.id), ...toAuditSummary(entry) })), total: Number(total), page, pageSize };
+    });
   }
 
   /** §5.4（TASK-033）：COMMIT 結果不明時按原 eventId 查本人結果；權限按原命令，喺 PurchasingOperationService.lookup 驗。 */

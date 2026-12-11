@@ -79,7 +79,7 @@ function reload() {
 }
 
 function formatTime(epochMs) {
-  return new Date(epochMs).toLocaleString();
+  return new Date(epochMs).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" });
 }
 
 function actionLabel(action) {

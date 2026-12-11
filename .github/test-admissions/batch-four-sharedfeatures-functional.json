@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "decision": "PM 6046c64f approved the Shared Features source with TL 7a260314. PM f16e9f0a retains the User Management native browser case as local-only under its dedicated config. It runs with one worker when directly selected, with no added CI trigger.",
+  "purpose": "Retain the approved functional regression and its exact support inputs.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "concurrency": "Keep existing functional workers and local browser configuration.",
+  "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
+  "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
+  "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured.",
+  "files": [
+    {
+      "path": "client/e2e/user-management-native/account.spec.js",
+      "mode": "100644",
+      "blob": "5e6668bf4bb3c3d2e81b88c9933ba077005c2547",
+      "kind": "functional",
+      "cases": [
+        "RQ-09 forced password change, sign-in and reloading two conflicting assignments"
+      ]
+    },
+    {
+      "path": "client/e2e/user-management-native/playwright.config.js",
+      "mode": "100644",
+      "blob": "de9468fe32cbec3971bc85ba0754a491a5446fb8",
+      "kind": "functional",
+      "cases": [
+        "RQ-09 forced password change, sign-in and reloading two conflicting assignments"
+      ]
+    },
+    {
+      "path": "client/src/pages/ProfilePage.vue",
+      "mode": "100644",
+      "blob": "efd264271cbfd96550aa2fde3b86fa68c9f2a966",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/business-master/BusinessMasterAuditPage.vue",
+      "mode": "100644",
+      "blob": "4815bc471f620550d6711bc0ac7b64953faad3a2",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/business-master/CurrenciesPage.vue",
+      "mode": "100644",
+      "blob": "2cdb2433cd0f40454e2b82b0b759b08fa18961b0",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/business-master/PaymentTermsPage.vue",
+      "mode": "100644",
+      "blob": "f3de376e991e8fcd4d396100af9fa76ed70270a8",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/device/DeviceApprovalsPage.vue",
+      "mode": "100644",
+      "blob": "756354f19751a8655ffcf3a8ea02656c453ad630",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/inventory/StocktakeAuditPage.vue",
+      "mode": "100644",
+      "blob": "87ccde2159b457975d61691db2812475d399833c",
+      "kind": "support"
+    },
+    {
+      "path": "client/test/pages/profile.test.js",
+      "mode": "100644",
+      "blob": "c6c9f05d3940bad918fb70e3415dcb8e807b3367",
+      "kind": "functional",
+      "cases": [
+        "表單預先填入 session 現有嘅 displayName 同 email，帳號欄唯讀",
+        "提交會打 updateOwnProfile()，成功之後更新 session.user 並提示",
+        "顯示 session.user.roles 嘅角色清單",
+        "冇任何角色就顯示「沒有任何角色」",
+        "我的設備表格叫 deviceService.listMine() 並顯示裝置"
+      ]
+    },
+    {
+      "path": "docs/business_master/01_requirement_spec.md",
+      "mode": "100644",
+      "blob": "eebde50d906dd6912959ea19618459b5a3bdfac9",
+      "kind": "support"
+    },
+    {
+      "path": "docs/supplier_management/bank_operations.md",
+      "mode": "100644",
+      "blob": "8b56150e1886ee6bdae4df868605b4ae5d7b5661",
+      "kind": "support"
+    },
+    {
+      "path": "framework_readme.md",
+      "mode": "100644",
+      "blob": "0167e7c22986420a2dc86b0d3b7cc9ef5629e62f",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/framework/middleware/requestLogger.js",
+      "mode": "100644",
+      "blob": "b856c7d929261c80065df48d246478acaac47917",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/bodyLoggingPolicy.test.js",
+      "mode": "100644",
+      "blob": "515692e2477546800c6e2d8d62a085b031638eff",
+      "kind": "functional",
+      "cases": [
+        "default routes keep successful bodies out of the request log",
+        "a route that opts in records full bodies end to end",
+        "a validation failure does not spill the submitted body into the log",
+        "a server error preserves request metadata without recording business bodies",
+        "lowering the threshold to 400 is available to anyone who needs it",
+        "the shipped default disables status-triggered body capture"
+      ]
+    },
+    {
+      "path": "server/test/business-master/mysql.integration.test.js",
+      "mode": "100644",
+      "blob": "876335118ab54bc82d2bed70532c1e8f473946f1",
+      "kind": "functional",
+      "cases": [
+        "TC-001 real MySQL migration has exact HKD and no Payment Term seed",
+        "TC-015 real MySQL readiness recognizes information_schema aliases",
+        "TC-003 real MySQL prefix search treats wildcard characters literally",
+        "TC-004 real MySQL concurrent CAS has one winner and one atomic audit",
+        "TC-014 unique conflict and audit failure leave no partial Payment Term",
+        "TC-011 provider locks and revalidates current Active state"
+      ]
+    }
+  ]
+}

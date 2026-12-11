@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM agentmsg a6519964, b1658fb6 and 3c85dba4, under Sam's 2026-12-07 delegation for routine functional CI. Approves the existing TC-021 outcome assertions and four existing integration assertions for recovered audit behavior. TL F-1 preserves the legacy parameter positions. PM eeace78c assigns the existing salesConfirmation integration pin and TC-021 assertion to its current D-01 receipt. These other four pins retain their previously reviewed classifications and case lists.",
+  "decision": "PM agentmsg a6519964, b1658fb6 and 3c85dba4, under Sam's 2026-12-07 delegation for routine functional CI. Approves the existing TC-021 outcome assertions and four existing integration assertions for recovered audit behavior. TL F-1 preserves the legacy parameter positions. PM eeace78c assigns the existing salesConfirmation integration pin and TC-021 assertion to its current D-01 receipt. These other four pins retain their previously reviewed classifications and case lists. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped.",
   "purpose": "Check correct terminal audit outcomes and durable audit for leased Sales confirmation recovery.",
   "data": "Same two in-memory INSERT calls and existing Sales confirmation and recovery integration fixtures. No new cases, fixture rows or seed workloads.",
   "concurrency": "Existing workers, shards and concurrency remain.",
@@ -32,7 +32,7 @@
     {
       "path": "server/src/modules/sales/SalesAuditService.js",
       "mode": "100644",
-      "blob": "52b1770debea43c35404e6f316b8b7b210c3efbb",
+      "blob": "6df035d465c941a9502a5713005fe1ffcc476043",
       "kind": "support"
     },
     {

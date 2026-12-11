@@ -37,6 +37,12 @@ function monitor(page,expected=[]){const errors=[],network=[];let offline=false;
 async function authenticate(page,token=operatorToken){await page.goto(origin+"/login");await page.evaluate(async value=>{const {setToken}=await import("/src/framework/auth/tokenStorage.js");setToken(value,900,3600);},token);}
 async function choose(page,label,search,text){await page.getByRole("combobox",{name:label,exact:true}).fill(search);await page.getByRole("option").filter({hasText:text}).first().click();await expect(page.getByRole("listbox")).toBeHidden();}
 async function command(page,method,...args){return page.evaluate(async({method,args})=>{const {default:sales}=await import("/src/services/sales.js");return sales[method](...args);},{method,args});}
+function expectedCurrencyAmount(value, code) {
+ const places = Intl.supportedValuesOf("currency").includes(code)
+  ? new Intl.NumberFormat("en", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits
+  : 4;
+ return Number(value).toFixed(places);
+}
 function orderInput(){return {eventId:randomUUID(),customerId:f.customerId,currencyCode:f.currency,fulfillmentWarehouseId:f.warehouseId,orderDate:formatDateForFile(new Date(f.now),"Asia/Hong_Kong"),lines:[{skuId:f.skuId,skuUomId:f.skuUomId,quantity:"2.000000",unitSellingPrice:"3.3333"}]};}
 function editable(order){return {customerId:order.customerId,currencyCode:order.currencyCode,paymentTermId:order.paymentTermId,fulfillmentWarehouseId:order.fulfillmentWarehouseId,orderDate:order.orderDate,requestedDeliveryDate:order.requestedDeliveryDate,customerPoReference:order.customerPoReference,notes:order.notes,lines:order.lines.map(line=>({id:line.id,skuId:line.skuId,skuUomId:line.skuUomId,quantity:line.quantity,unitSellingPrice:line.unitSellingPrice,lineNote:line.lineNote}))};}
 async function seedOrder(page){await page.goto(origin+"/sales/orders");return (await command(page,"createOrder",orderInput())).salesOrder;}
@@ -45,7 +51,7 @@ async function fillOrder(page){await choose(page,"客戶 *",customerCode,custome
 test("TC-019 Manual Draft create validates input and focuses duplicate SKU/UOM",async({page})=>{
  const check=monitor(page);let writes=0;page.on("request",request=>{if(new URL(request.url()).pathname==="/api/v1/sales-orders/create")writes++;});await authenticate(page);await page.goto(origin+"/sales/orders/new");await fillOrder(page);await page.getByLabel("數量 1 *",{exact:true}).fill("0");await page.getByRole("button",{name:"儲存 Draft 銷售訂單",exact:true}).click();await expect(page.getByText("數量必須大於零，最多六位小數",{exact:true})).toBeVisible();await page.getByLabel("數量 1 *",{exact:true}).fill("2.000000");
  await choose(page,"搜尋 SKU",skuCode,skuCode);await page.getByRole("combobox",{name:"搜尋 SKU",exact:true}).press("Enter");await expect(page.getByTestId("sales-order-line")).toHaveCount(1);await expect(page.getByLabel("數量 1 *",{exact:true})).toBeFocused();expect(writes).toBe(0);
- await page.getByRole("button",{name:"儲存 Draft 銷售訂單",exact:true}).click();await expect(page).toHaveURL(/\/sales\/orders\/\d+$/u);await expect(page.getByRole("heading",{level:1})).toHaveText(/^SO-/u);await expect(page.getByText(`${f.currency} 6.6666`,{exact:true})).toBeVisible();await expect(page.getByRole("link",{name:"編輯草稿",exact:true})).toBeVisible();check.verify();
+ await page.getByRole("button",{name:"儲存 Draft 銷售訂單",exact:true}).click();await expect(page).toHaveURL(/\/sales\/orders\/\d+$/u);await expect(page.getByRole("heading",{level:1})).toHaveText(/^SO-/u);await expect(page.getByText(`${f.currency} ${expectedCurrencyAmount("6.6666", f.currency)}`,{exact:true})).toBeVisible();await expect(page.getByRole("link",{name:"編輯草稿",exact:true})).toBeVisible();check.verify();
 });
 test("TC-019 Manual edit preserves stale inputs and replays one immutable uncertain intent",async({page,context})=>{
  const check=monitor(page,[[409,"/api/v1/sales-orders/"]]);await authenticate(page);const order=await seedOrder(page);await page.goto(origin+`/sales/orders/${order.id}/edit`);await expect(page.getByLabel("數量 1 *",{exact:true})).toHaveValue("2.000000");
@@ -57,17 +63,66 @@ test("TC-019 Manual edit preserves stale inputs and replays one immutable uncert
 test("TC-019 Barcode, zero price and current master validation remain operable",async({page})=>{
  const check=monitor(page,[[409,"/api/v1/sales-orders/create"]]);await authenticate(page);await page.goto(origin+"/sales/orders/new");await choose(page,"客戶 *",customerCode,customerCode);await choose(page,"履約倉庫 *",warehouseCode,warehouseCode);await page.getByLabel("條碼（精確搜尋）",{exact:true}).fill("8712345678901");await page.getByRole("button",{name:"搜尋條碼",exact:true}).click();await expect(page.getByRole("button",{name:"新增明細",exact:true})).toBeEnabled();await page.getByRole("button",{name:"新增明細",exact:true}).click();await page.getByLabel("售價 1 *",{exact:true}).fill("0.0000");await expect(page.getByText("注意：此明細單價為 0 元，請確認是否正確。",{exact:true})).toBeVisible();
  try{await f.db.execute("UPDATE item_skus SET status='inactive' WHERE id=?",[f.skuId]);await page.getByRole("button",{name:"儲存 Draft 銷售訂單",exact:true}).click();await expect(page.getByRole("alert").first()).toBeVisible();await expect(page.getByLabel("售價 1 *",{exact:true})).toHaveValue("0.0000");}finally{await f.db.execute("UPDATE item_skus SET status='active' WHERE id=?",[f.skuId]);}
- await page.getByRole("button",{name:"儲存 Draft 銷售訂單",exact:true}).click();await expect(page).toHaveURL(/\/sales\/orders\/\d+$/u);await expect(page.getByText(`${f.currency} 0.0000`,{exact:true})).toBeVisible();check.verify();
+ await page.getByRole("button",{name:"儲存 Draft 銷售訂單",exact:true}).click();await expect(page).toHaveURL(/\/sales\/orders\/\d+$/u);await expect(page.getByText(`${f.currency} ${expectedCurrencyAmount("0.0000", f.currency)}`,{exact:true})).toBeVisible();check.verify();
 });
 test("TC-019 Issued quotation converts an edited complete Draft SO and links both directions",async({page})=>{
  const check=monitor(page);await authenticate(page);await page.goto(origin+"/sales/quotations");const input=orderInput(),{eventId:_event,fulfillmentWarehouseId:_warehouse,orderDate,...fields}=input;
  const created=await command(page,"createQuotation",{...fields,eventId:randomUUID(),quotationDate:orderDate,validUntil:formatDateForFile(new Date(f.now+30*86400000),"Asia/Hong_Kong")});const issued=await command(page,"issueQuotation",created.quotation.id,{eventId:randomUUID(),version:1});
- await page.goto(origin+`/sales/quotations/${issued.quotation.id}/edit?convert=1`);await choose(page,"履約倉庫 *",warehouseCode,warehouseCode);await page.getByLabel("數量 1 *",{exact:true}).fill("3.000000");await page.getByRole("button",{name:"建立 Draft 銷售訂單",exact:true}).click();await expect(page.getByRole("status")).toContainText("已建立 SO-");await page.getByRole("link",{name:"查看銷售訂單",exact:true}).click();await expect(page.getByText("報價轉單",{exact:true})).toBeVisible();await expect(page.getByRole("cell",{name:/^3 \S+$/u})).toBeVisible();await expect(page.getByText(`${f.currency} 9.9999`,{exact:true})).toBeVisible();await page.getByRole("link",{name:"返回來源報價",exact:true}).click();await expect(page.getByText("已轉單",{exact:true})).toBeVisible();await expect(page.getByRole("link",{name:/^SO-/u})).toBeVisible();check.verify();
+ await page.goto(origin+`/sales/quotations/${issued.quotation.id}/edit?convert=1`);await choose(page,"履約倉庫 *",warehouseCode,warehouseCode);await page.getByLabel("數量 1 *",{exact:true}).fill("3.000000");await page.getByRole("button",{name:"建立 Draft 銷售訂單",exact:true}).click();await expect(page.getByRole("status")).toContainText("已建立 SO-");await page.getByRole("link",{name:"查看銷售訂單",exact:true}).click();await expect(page.getByText("報價轉單",{exact:true})).toBeVisible();await expect(page.getByRole("cell",{name:/^3 \S+$/u})).toBeVisible();await expect(page.getByText(`${f.currency} ${expectedCurrencyAmount("9.9999", f.currency)}`,{exact:true})).toBeVisible();await page.getByRole("link",{name:"返回來源報價",exact:true}).click();await expect(page.getByText("已轉單",{exact:true})).toBeVisible();await expect(page.getByRole("link",{name:/^SO-/u})).toBeVisible();check.verify();
 });
 test("TC-019 Quotation read actions, validation and browser print reflect server state",async({page})=>{
- const check=monitor(page);await authenticate(page);await page.goto(origin+"/sales/quotations");const input=orderInput(),{eventId:_event,fulfillmentWarehouseId:_warehouse,orderDate,...fields}=input;const created=await command(page,"createQuotation",{...fields,eventId:randomUUID(),quotationDate:orderDate,validUntil:formatDateForFile(new Date(f.now+30*86400000),"Asia/Hong_Kong")});
- await page.goto(origin+`/sales/quotations/${created.quotation.id}`);await page.getByRole("button",{name:"發出報價",exact:true}).click();await page.getByRole("button",{name:"確認發出",exact:true}).click();await page.getByRole("link",{name:"列印",exact:true}).click();await expect(page.getByRole("table")).toBeVisible();await expect(page.getByRole("article")).toContainText("6.6666");await page.emulateMedia({media:"print"});await expect(page.locator(".q-header")).toBeHidden();await page.emulateMedia({media:"screen"});
- await page.goto(origin+`/sales/quotations/${created.quotation.id}`);await page.getByRole("button",{name:"取消報價",exact:true}).click();await page.getByLabel("取消原因 *",{exact:true}).fill("no");await page.getByRole("button",{name:"確認取消",exact:true}).click();await expect(page.getByText("最少五個字元",{exact:true})).toBeVisible();await page.getByLabel("取消原因 *",{exact:true}).fill("合成取消原因");await page.getByRole("button",{name:"確認取消",exact:true}).click();await expect(page.getByText("已取消",{exact:true})).toBeVisible();check.verify();
+  const check = monitor(page);
+  const code = "print-" + randomUUID().slice(0, 8);
+  const secondSku = await f.insert("item_skus", {
+    item_id: f.itemId, sku_code: code, sku_name: code, status: "active", sellable: 1, created_at: f.now, updated_at: f.now
+  });
+  const [[{ uom_id }]] = await f.db.query("SELECT uom_id FROM item_sku_uoms WHERE id=?", [f.skuUomId]);
+  const secondUom = await f.insert("item_sku_uoms", {
+    sku_id: secondSku, uom_id, to_base_factor: 1, is_base: 1, is_default_sale: 1, created_at: f.now, updated_at: f.now
+  });
+  if (!(await f.db.query("SELECT 1 FROM currencies WHERE code='JPY'"))[0].length) {
+    await f.insert("currencies", { code: "JPY", name: "Japanese Yen", decimal_places: 0,
+      status: "ACTIVE", version: 1, created_at: f.now, updated_at: f.now }, "code");
+  }
+  await authenticate(page);
+  await page.goto(origin + "/sales/quotations");
+  for (const [currencyCode, price, lineAmount, total, rawTotal] of [
+    ["HKD", "0.0049", "0.00", "0.01", "0.0098"],
+    ["JPY", "0.4999", "0", "1", "0.9998"]
+  ]) {
+    const { quotation } = await command(page, "createQuotation", {
+      eventId: randomUUID(), customerId: f.customerId, currencyCode,
+      quotationDate: orderInput().orderDate, validUntil: formatDateForFile(new Date(f.now + 30 * 86400000), "Asia/Hong_Kong"),
+      lines: [[f.skuId, f.skuUomId], [secondSku, secondUom]].map(([skuId, skuUomId]) =>
+        ({ skuId, skuUomId, quantity: "1", unitSellingPrice: price }))
+    });
+    expect(quotation.totalAmount).toBe(rawTotal);
+    const detail = origin + "/sales/quotations/" + quotation.id;
+    await page.goto(detail + "/edit");
+    const lineAmounts = page.getByTestId("quotation-line").getByText(`明細金額 ${lineAmount}`, { exact: true });
+    await expect(lineAmounts).toHaveCount(2);
+    await expect(page.getByRole("status").filter({ hasText: "預計總額" })).toContainText(`${currencyCode} 預計總額 ${total}；`);
+    await page.goto(detail);
+    await expect(page.getByText(`${currencyCode} ${total}`, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "發出報價", exact: true }).click();
+    await page.getByRole("button", { name: "確認發出", exact: true }).click();
+    await page.getByRole("link", { name: "列印", exact: true }).click();
+    await expect(page.getByRole("table")).toBeVisible();
+    await expect(page.locator("tbody tr td:last-child")).toHaveText([lineAmount, lineAmount]);
+    await expect(page.getByRole("article").getByText(`總額：${currencyCode} ${total}`, { exact: true })).toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator(".q-header")).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+    await page.goto(detail);
+    await page.getByRole("button", { name: "取消報價", exact: true }).click();
+    await page.getByLabel("取消原因 *", { exact: true }).fill("no");
+    await page.getByRole("button", { name: "確認取消", exact: true }).click();
+    await expect(page.getByText("最少五個字元", { exact: true })).toBeVisible();
+    await page.getByLabel("取消原因 *", { exact: true }).fill("合成取消原因");
+    await page.getByRole("button", { name: "確認取消", exact: true }).click();
+    await expect(page.getByText("已取消", { exact: true })).toBeVisible();
+  }
+  check.verify();
 });
 test("TC-019 Active list retains exact filters and server pagination across refresh",async({page})=>{
  const check=monitor(page);await authenticate(page);const order=await seedOrder(page);await page.goto(origin+`/sales/orders?customerId=${f.customerId}&page=2`);await expect(page.getByRole("status").filter({hasText:"沒有符合條件"})).toBeVisible();await page.getByLabel("訂單編號（精確）",{exact:true}).fill(order.number);await page.getByRole("button",{name:"搜尋",exact:true}).click();await expect(page.getByRole("link",{name:`查看 ${order.number}`,exact:true})).toBeVisible();await page.reload();await expect(page.getByLabel("訂單編號（精確）",{exact:true})).toHaveValue(order.number);await page.getByRole("link",{name:`查看 ${order.number}`,exact:true}).click();await expect(page.getByRole("heading",{level:1})).toHaveText(order.number);check.verify();
@@ -80,4 +135,93 @@ test("TC-019 Viewer reads snapshots/current masters and cannot open Draft writes
 test("TC-019 Mobile form/detail, dirty route guard and explicit missing Active result",async({page})=>{
  const check=monitor(page,[[404,"/api/v1/sales-orders/"]]);await authenticate(page);await page.goto(origin+"/sales/orders/new");await fillOrder(page);await page.setViewportSize({width:375,height:812});await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.getByRole("button",{name:"開關側邊欄",exact:true}).click();page.once("dialog",dialog=>dialog.dismiss());await page.getByRole("link",{name:"銷售訂單",exact:true}).click();await page.locator(".q-drawer__backdrop").click({position:{x:340,y:100}});await expect(page.locator(".q-drawer__backdrop")).toBeHidden();await expect(page).toHaveURL(/\/sales\/orders\/new$/u);await expect(page.getByLabel("數量 1 *",{exact:true})).toHaveValue("2.000000");await page.getByRole("button",{name:"儲存 Draft 銷售訂單",exact:true}).click();await expect(page).toHaveURL(/\/sales\/orders\/\d+$/u);await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.getByRole("link",{name:"返回訂單列表",exact:true}).click();await page.getByLabel("訂單編號（精確）",{exact:true}).fill("SO-190001-999999");await page.getByRole("button",{name:"搜尋",exact:true}).click();await expect(page.getByRole("status").filter({hasText:"沒有符合條件的未封存銷售訂單"})).toBeVisible();await page.goto(origin+"/sales/orders/9007199254740991");await expect(page.locator(".q-drawer__backdrop")).toBeHidden();await expect(page.getByRole("alert")).toBeVisible();await expect(page.getByRole("button",{name:"重試",exact:true})).toBeVisible();check.verify();
+});
+
+test("Sales Must Draft customer changes refill currency and stale saves preserve the newer version", async ({ page }) => {
+  const check = monitor(page, [[409, "/api/v1/sales-orders/"]]);
+  const code = "must-order-" + randomUUID().slice(0, 8);
+  const customerId = await f.insert("customers", {
+    customer_code: code, customer_code_key: code, legal_name: code, legal_name_key: code,
+    default_currency_code: "HKD", status: "active", version: 1, created_at: f.now, updated_at: f.now
+  });
+  f.beforeParents.push(() => f.db.execute("DELETE FROM sales_orders WHERE customer_id=?", [customerId]));
+
+  await authenticate(page);
+  await page.goto(origin + "/sales/orders/new");
+  const currency = page.getByLabel("貨幣 *", { exact: true });
+  const price = page.getByLabel("售價 1 *", { exact: true });
+  await choose(page, "客戶 *", customerCode, customerCode);
+  await expect(currency).toHaveValue(f.currency);
+  await choose(page, "履約倉庫 *", warehouseCode, warehouseCode);
+  await choose(page, "搜尋 SKU", skuCode, skuCode);
+  await page.getByRole("button", { name: "新增明細", exact: true }).click();
+  await expect(price).toHaveValue("");
+  await page.getByRole("button", { name: "刪除明細 1", exact: true }).click();
+  await choose(page, "客戶 *", code, code);
+  await expect(currency).toHaveValue("HKD");
+  await choose(page, "搜尋 SKU", skuCode, skuCode);
+  await page.getByRole("button", { name: "新增明細", exact: true }).click();
+  await expect(price).toHaveValue("3.3333");
+  await page.getByRole("button", { name: "儲存 Draft 銷售訂單", exact: true }).click();
+  await expect(page).toHaveURL(/\/sales\/orders\/\d+$/u);
+  const id = Number(new URL(page.url()).pathname.split("/").at(-1));
+  const saved = await command(page, "getOrder", id);
+  expect([saved.customerId, saved.currencyCode, saved.lines[0].unitSellingPrice]).toEqual([customerId, "HKD", "3.3333"]);
+
+  await page.getByRole("link", { name: "編輯草稿", exact: true }).click();
+  await expect(price).toHaveValue("3.3333");
+  await command(page, "updateOrder", id, { ...editable(saved), eventId: randomUUID(), version: saved.version, notes: "Other editor" });
+  await price.fill("0");
+  await page.getByRole("button", { name: "儲存 Draft 銷售訂單", exact: true }).click();
+  await expect(page.getByText("版本已更改；你的輸入仍保留，請載入最新資料後再修改。", { exact: true })).toBeVisible();
+  await expect(price).toHaveValue("0");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "載入最新資料", exact: true }).click();
+  await expect(page.getByLabel("備註", { exact: true })).toHaveValue("Other editor");
+  await expect(price).toHaveValue("3.3333");
+  check.verify();
+});
+
+test("Sales Must quotation applies customer terms, currency-specific suggestions and the live total", async ({ page }) => {
+  const check = monitor(page);
+  const code = "must-quote-" + randomUUID().slice(0, 8);
+  const termId = await f.insert("payment_terms", {
+    code, code_key: code, name: "Sales Must Net Terms", calculation_type: "NET_DAYS",
+    due_days: 30, status: "ACTIVE", version: 1, created_at: f.now, updated_at: f.now
+  });
+  await f.insert("customers", {
+    customer_code: code, customer_code_key: code, legal_name: code, legal_name_key: code,
+    default_currency_code: "HKD", default_payment_term_id: termId, status: "active", version: 1,
+    created_at: f.now, updated_at: f.now
+  });
+
+  await authenticate(page);
+  await page.goto(origin + "/sales/quotations/new");
+  await choose(page, "客戶 *", code, code);
+  const currency = page.getByLabel("貨幣 *", { exact: true });
+  const price = page.getByLabel("售價 1 *", { exact: true });
+  await expect(currency).toHaveValue("HKD");
+  await expect(page.getByText("客戶預設條款", { exact: true })).toBeVisible();
+  await choose(page, "搜尋 SKU", skuCode, skuCode);
+  await page.getByRole("button", { name: "新增明細", exact: true }).click();
+  await expect(price).toHaveValue("3.3333");
+  await page.getByRole("button", { name: "刪除明細 1", exact: true }).click();
+
+  await choose(page, "客戶 *", customerCode, customerCode);
+  await expect(currency).toHaveValue(f.currency);
+  await choose(page, "搜尋 SKU", skuCode, skuCode);
+  await page.getByRole("button", { name: "新增明細", exact: true }).click();
+  await expect(price).toHaveValue("");
+  await price.fill("1.2345");
+  const quantity = page.getByLabel("數量 1 *", { exact: true });
+  await quantity.fill("1.5");
+  await expect(page.getByRole("status").filter({ hasText: "預計總額" })).toContainText(`${f.currency} 預計總額 ${expectedCurrencyAmount("1.8518", f.currency)}；`);
+  await expect(page.getByTestId("quotation-line").getByText(`明細金額 ${expectedCurrencyAmount("1.8518", f.currency)}`, { exact: true })).toBeVisible();
+  await quantity.fill("2");
+  await expect(page.getByRole("status").filter({ hasText: "預計總額" })).toContainText(`${f.currency} 預計總額 ${expectedCurrencyAmount("2.4690", f.currency)}；`);
+  await page.getByRole("button", { name: "儲存報價 Draft", exact: true }).click();
+  const saved = page.getByRole("status").filter({ hasText: /報價 QT-.*已儲存/u });
+  await expect(saved).toBeVisible();
+  expect((await saved.textContent()).split("；總額 ").at(-1)).toBe(`${f.currency} ${expectedCurrencyAmount("2.4690", f.currency)}`);
+  check.verify();
 });

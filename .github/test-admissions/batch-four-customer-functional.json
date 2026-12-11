@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "decision": "PM 6046c64f approved the Customer source with TL 7bf309b3. Preserve the 23 existing conditional browser registrations and the synthetic functional fixtures.",
+  "purpose": "Retain the approved functional regression and its exact support inputs.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "concurrency": "Keep existing functional workers and local browser configuration.",
+  "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
+  "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
+  "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/customers/CustomerStatusActions.vue",
+      "mode": "100644",
+      "blob": "9a7074b76a50db08e5ea5dd8ff17b8f77f3fbd85",
+      "kind": "support"
+    },
+    {
+      "path": "client/test/pages/customers/imports.test.js",
+      "mode": "100644",
+      "blob": "693d8aef725b06c24ef5fa4bf5e8051290094f30",
+      "kind": "functional",
+      "cases": [
+        "is permission-gated and exposes the four-step template/upload/precheck/confirm workflow",
+        "shows skipped results and structured row diagnostics"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerAttachment.integration.test.js",
+      "mode": "100644",
+      "blob": "6db9a610d2fcc53c20487927929ad6a9b70e6999",
+      "kind": "functional",
+      "cases": [
+        "Customer attachment upload is encrypted, durable, replay-safe and operation-complete"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerIdentifierCredit.integration.test.js",
+      "mode": "100644",
+      "blob": "ad574517f4d06d81d191d975dddf4ad179a8dc9c",
+      "kind": "functional",
+      "cases": [
+        "TC-021..025 real MySQL and HTTP preserve Identifier uniqueness and Credit semantics"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerParty.integration.test.js",
+      "mode": "100644",
+      "blob": "2619731af0566c4177497e389749b28eacb0980b",
+      "kind": "functional",
+      "cases": [
+        "TC-018..020 real MySQL serializes default switching and hides cross-owner children"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerRoot.integration.test.js",
+      "mode": "100644",
+      "blob": "27c369ae1ed06b64e3e7f9b0d330754ffa6e402a",
+      "kind": "functional",
+      "cases": [
+        "TC-012 Customer HTTP create, replay, list, update and operation result are durable"
+      ]
+    }
+  ]
+}

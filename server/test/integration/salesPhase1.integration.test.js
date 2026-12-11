@@ -6,6 +6,8 @@ import { createApplication } from "../../src/framework/application/createApplica
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
 import { formatDateForFile } from "../../src/services/time/timeFormat.js";
 import { SalesAuditService } from "../../src/modules/sales/SalesAuditService.js";
+import { SalesOrderLifecycleService } from "../../src/modules/sales/SalesOrderLifecycleService.js";
+import { SalesLookupService } from "../../src/modules/sales/SalesLookupService.js";
 import { SalesOrderService } from "../../src/modules/sales/SalesOrderService.js";
 import { SalesQuotationService } from "../../src/modules/sales/SalesQuotationService.js";
 import { getActiveTransactionIsolation } from "../../src/services/mysqldatabase/MySqlDatabaseService.js";
@@ -430,4 +432,257 @@ integrationTest("TC-016/017/018 Manual Draft SO HTTP contracts preserve exact de
  const id=created.data.data.salesOrder.id;assert.equal((await request(`/api/v1/sales-orders/${id}/update`,{...orderInput(f),version:1})).status,200);const stale=await request(`/api/v1/sales-orders/${id}/update`,{...orderInput(f),version:1});assert.equal(stale.status,409);assert.deepEqual(stale.data.error.details,{currentVersion:2});
  for(const patch of [{sourceType:"CHANNEL"},{shippingAddress:"spoof"},{lines:[{...input.lines[0],unitSellingPrice:1}]}])assert.equal((await request("/api/v1/sales-orders/create",{...orderInput(f),...patch})).status,400);
  await f.db.execute("UPDATE users SET status='inactive' WHERE id=?",[f.userId]);assert.equal((await request("/api/v1/sales-orders/create",input)).status,403);
+});
+
+integrationTest("Sales Must Draft validation rejects unsupported fields and preserves the 100-line business boundary", async t => {
+  const f = await setup(t);
+  const service = manualOrderService(f);
+  const baseline = orderInput(f);
+  const original = baseline.lines[0];
+  const create = patch => service.create({ claims: f.claims, input: { ...baseline, eventId: randomUUID(), ...patch } });
+  const count = async () => (await f.db.query("SELECT COUNT(*) AS n FROM sales_orders WHERE customer_id=?", [f.customerId]))[0][0].n;
+  await f.db.execute("UPDATE customers SET status='blocked' WHERE id=?", [f.customerId]);
+  await assert.rejects(() => create({}), { code: "CUSTOMER_NOT_SALEABLE" });
+  await f.db.execute("UPDATE customers SET status='active' WHERE id=?", [f.customerId]);
+
+  for (const field of ["discountRate", "discountAmount", "taxCode", "taxRate", "taxAmount"]) {
+    await assert.rejects(() => create({ [field]: "1" }), { code: "SALES_INPUT_INVALID" }, field);
+  }
+  for (const field of ["currencyCode", "fulfillmentWarehouseId"]) {
+    await assert.rejects(() => create({ lines: [{ ...original, [field]: field === "currencyCode" ? "USD" : f.warehouseId + 1 }] }),
+      { code: "SALES_INPUT_INVALID" }, field);
+  }
+  const invalid = [
+    [{ lines: [] }, "SALES_INPUT_INVALID"],
+    [{ requestedDeliveryDate: "2000-01-01" }, "SALES_DATE_INVALID"],
+    [{ lines: [{ ...original, quantity: "0" }] }, "SALES_QUANTITY_INVALID"],
+    [{ lines: [{ ...original, quantity: "0.5" }] }, "SALES_UOM_CONVERSION_INVALID"],
+    [{ lines: [{ ...original, unitSellingPrice: "-0.01" }] }, "SALES_PRICE_INVALID"]
+  ];
+  for (const [patch, code] of invalid) await assert.rejects(() => create(patch), { code });
+  assert.equal(await count(), 0);
+
+  const [[uom]] = await f.db.query("SELECT uom_id FROM item_sku_uoms WHERE id=?", [f.skuUomId]);
+  const lines = [original];
+  for (let index = 1; index <= 100; index++) {
+    const code = `must-${f.customerId}-${index}`;
+    const skuId = await f.insert("item_skus", {
+      item_id: f.itemId, sku_code: code, sku_name: code, status: "active", sellable: 1,
+      created_at: f.now, updated_at: f.now
+    });
+    const skuUomId = await f.insert("item_sku_uoms", {
+      sku_id: skuId, uom_id: uom.uom_id, to_base_factor: 1, is_base: 1, is_default_sale: 1,
+      created_at: f.now, updated_at: f.now
+    });
+    lines.push({ ...original, skuId, skuUomId });
+  }
+  await assert.rejects(() => create({ lines }), { code: "SALES_INPUT_INVALID", publicDetails: { field: "lines" } });
+  assert.equal(await count(), 0);
+
+  const created = await create({
+    requestedDeliveryDate: baseline.orderDate, customerPoReference: "PO-Must", notes: "Must draft",
+    lines: lines.slice(0, 100)
+  });
+  assert.equal(created.salesOrder.lineCount, 100);
+  assert.equal(created.salesOrder.requestedDeliveryDate, baseline.orderDate);
+  assert.equal(created.salesOrder.customerPoReference, "PO-Must");
+  assert.equal(created.salesOrder.notes, "Must draft");
+  const retained = created.salesOrder.lines[0];
+  const revised = await service.update({ claims: f.claims, id: created.salesOrder.id, input: {
+    ...baseline, eventId: randomUUID(), version: created.salesOrder.version, requestedDeliveryDate: null,
+    lines: [{ ...original, id: retained.id, quantity: "1", unitSellingPrice: "0" }, lines.at(-1)]
+  } });
+  assert.equal(revised.salesOrder.requestedDeliveryDate, null);
+  assert.equal(revised.salesOrder.fulfillmentWarehouseId, f.warehouseId);
+  assert.deepEqual(revised.salesOrder.lines.map(line => [line.skuId, line.quantity, line.unitSellingPrice]),
+    [[original.skuId, "1.000000", "0.0000"], [lines.at(-1).skuId, "2.000000", "3.3333"]]);
+  await assert.rejects(() => service.update({ claims: f.claims, id: created.salesOrder.id, input: {
+    ...baseline, eventId: randomUUID(), version: created.salesOrder.version
+  } }), { code: "VERSION_CONFLICT", publicDetails: { currentVersion: revised.salesOrder.version } });
+  assert.ok(revised.warnings.some(warning => warning.code === "ZERO_PRICE"));
+  const [[audit]] = await f.db.query(
+    "SELECT actor_user_id,occurred_at,details FROM sales_audit_logs WHERE target_id=? AND action='sales_order.updated'",
+    [created.salesOrder.id]
+  );
+  assert.equal(audit.actor_user_id, f.userId);
+  assert.ok(audit.occurred_at > 0);
+  assert.equal(audit.details.version, revised.salesOrder.version);
+});
+
+integrationTest("Sales Must order numbers remain unique through concurrent Draft creates, edits and cancellation", async t => {
+  const f = await setup(t);
+  const service = manualOrderService(f);
+  const create = () => service.create({ claims: f.claims, input: orderInput(f) });
+  const [first, second] = (await Promise.all([create(), create()])).map(result => result.salesOrder);
+  for (const order of [first, second]) assert.match(order.number, /^SO-\d{6}-\d{6}$/u);
+  assert.notEqual(first.number, second.number);
+  const patch = { ...orderInput(f), version: first.version };
+  await assert.rejects(() => service.update({
+    claims: f.claims, id: first.id, input: { ...patch, salesOrderNumber: second.number }
+  }), { code: "SALES_INPUT_INVALID" });
+  const changed = await service.update({ claims: f.claims, id: first.id, input: { ...patch, notes: "Updated Draft" } });
+  assert.equal(changed.salesOrder.number, first.number);
+  const lifecycle = new SalesOrderLifecycleService(f);
+  const cancelled = await lifecycle.cancel({ claims: f.claims, id: first.id, input: {
+    eventId: randomUUID(), version: changed.salesOrder.version, reason: "Synthetic number boundary"
+  } });
+  assert.equal(cancelled.salesOrder.number, first.number);
+  const next = (await create()).salesOrder;
+  assert.ok(![first.number, second.number].includes(next.number));
+});
+
+integrationTest("Sales Must lookup finds the SKU by name and excludes each unsaleable or ineffective state", async t => {
+  const f = await setup(t);
+  const service = new SalesLookupService(f);
+  const name = "Must SKU " + randomUUID().slice(0, 8);
+  await f.db.execute("UPDATE item_skus SET sku_name=? WHERE id=?", [name, f.skuId]);
+  const find = currencyCode => service.list({ claims: f.claims, kind: "skus", input: { q: name, currencyCode } });
+  const [same, other] = await Promise.all([find("HKD"), find("USD")]);
+  assert.deepEqual(same.items.map(row => row.skuId), [f.skuId]);
+  assert.equal(same.items[0].suggestedPrice.amount, "3.3333");
+  assert.equal(same.items[0].priceCurrencyMatches, true);
+  assert.equal(other.items[0].priceCurrencyMatches, false);
+  for (const [sellable, effectiveFrom, effectiveTo] of [[0, null, null], [1, f.now + 86400000, null], [1, null, f.now - 86400000]]) {
+    await f.db.execute("UPDATE item_skus SET sellable=?,effective_from=?,effective_to=? WHERE id=?",
+      [sellable, effectiveFrom, effectiveTo, f.skuId]);
+    assert.equal((await find("HKD")).total, 0);
+    await assert.rejects(() => manualOrderService(f).create({ claims: f.claims, input: orderInput(f) }),
+      { code: "SKU_NOT_SALEABLE" });
+    await assert.rejects(() => f.quotation.create({ claims: f.claims, input: f.input() }), { code: "SKU_NOT_SALEABLE" });
+  }
+});
+
+integrationTest("Sales Must quotation validates dates, order lines and optional text at the write boundary", async t => {
+  const f = await setup(t);
+  const baseline = f.input();
+  const original = baseline.lines[0];
+  const create = patch => f.quotation.create({ claims: f.claims, input: { ...baseline, eventId: randomUUID(), ...patch } });
+  for (const patch of [{ quotationDate: undefined }, { validUntil: undefined }, { validUntil: "2000-01-01" }]) {
+    await assert.rejects(() => create(patch), { code: "SALES_DATE_INVALID" });
+  }
+  await assert.rejects(() => create({ lines: [] }), { code: "SALES_INPUT_INVALID" });
+  await assert.rejects(() => create({ lines: [{ ...original, quantity: "0" }] }), { code: "SALES_QUANTITY_INVALID" });
+  await assert.rejects(() => create({ lines: [{ ...original, unitSellingPrice: "-1" }] }), { code: "SALES_PRICE_INVALID" });
+  await assert.rejects(() => create({ shippingAddress: "Unexpected address" }), { code: "SALES_INPUT_INVALID" });
+  assert.equal((await f.db.query("SELECT COUNT(*) AS n FROM sales_quotations WHERE customer_id=?", [f.customerId]))[0][0].n, 0);
+
+  const { quotation } = await create({
+    validUntil: baseline.quotationDate, externalReference: "QT-REF", notes: "Quotation note",
+    lines: [{ ...original, lineNote: "Line note" }]
+  });
+  assert.equal(quotation.quotationDate, baseline.quotationDate);
+  assert.equal(quotation.validUntil, baseline.quotationDate);
+  assert.equal(quotation.externalReference, "QT-REF");
+  assert.equal(quotation.notes, "Quotation note");
+  assert.equal(quotation.lines[0].lineNote, "Line note");
+});
+
+integrationTest("Sales Must quotation modification, cancellation and expiry leave audit history and zero reservations", async t => {
+  const f = await setup(t);
+  const baseline = f.input();
+  const create = patch => f.quotation.create({ claims: f.claims, input: { ...baseline, eventId: randomUUID(), ...patch } });
+  const issue = quotation => f.quotation.issue({
+    claims: f.claims, id: quotation.id, input: { eventId: randomUUID(), version: quotation.version }
+  });
+  const cancel = quotation => f.quotation.cancel({
+    claims: f.claims, id: quotation.id,
+    input: { eventId: randomUUID(), version: quotation.version, reason: "Customer no longer needs the quotation" }
+  });
+  const noReservation = async () => {
+    const [[count]] = await f.db.query("SELECT COUNT(*) AS n FROM inventory_reservations WHERE sku_id=?", [f.skuId]);
+    assert.equal(count.n, 0);
+  };
+  const { quotation: draft } = await create({});
+  await noReservation();
+  const { quotation: updated } = await f.quotation.update({
+    claims: f.claims, id: draft.id, input: { ...baseline, eventId: randomUUID(), version: draft.version, notes: "Updated Draft" }
+  });
+  assert.equal(updated.status, "DRAFT");
+  assert.equal(updated.notes, "Updated Draft");
+  await f.db.execute("UPDATE customers SET status='blocked' WHERE id=?", [f.customerId]);
+  await assert.rejects(() => issue(updated), { code: "CUSTOMER_NOT_SALEABLE" });
+  await f.db.execute("UPDATE customers SET status='active' WHERE id=?", [f.customerId]);
+  const { quotation: cancelled } = await cancel(updated);
+  assert.equal(cancelled.status, "CANCELLED");
+  await noReservation();
+
+  const { quotation: toExpire } = await create({ validUntil: baseline.quotationDate });
+  const { quotation: issued } = await issue(toExpire);
+  assert.equal(issued.status, "ISSUED");
+  await noReservation();
+  const future = f.now + 2 * 86400000;
+  const expiry = new SalesQuotationService({ ...f, time: { nowMs: () => future, at: milliseconds => new Date(milliseconds) } });
+  assert.equal((await expiry.expire()).expired, 1);
+  const [[expired]] = await f.db.query("SELECT status,version FROM sales_quotations WHERE id=?", [issued.id]);
+  assert.deepEqual(expired, { status: "EXPIRED", version: issued.version + 1 });
+  await noReservation();
+
+  const [history] = await f.db.query(
+    `SELECT action,actor_user_id,actor_label,occurred_at,reason,details FROM sales_audit_logs
+     WHERE target_type='QUOTATION' AND target_id IN (?,?) AND action IN
+       ('sales_quotation.updated','sales_quotation.cancelled','sales_quotation.expired') ORDER BY id`, [draft.id, issued.id]
+  );
+  assert.deepEqual(history.map(entry => entry.action), ["sales_quotation.updated", "sales_quotation.cancelled", "sales_quotation.expired"]);
+  assert.ok(history.every(entry => entry.occurred_at > 0));
+  assert.equal(history[0].actor_user_id, f.userId);
+  assert.equal(history[0].details.version, updated.version);
+  assert.equal(history[1].actor_user_id, f.userId);
+  assert.equal(history[1].reason, "Customer no longer needs the quotation");
+  assert.deepEqual(history[1].details, { fromStatus: "DRAFT", toStatus: "CANCELLED", version: cancelled.version });
+  assert.equal(history[2].actor_user_id, null);
+  assert.equal(history[2].actor_label, "sales.quotationExpire");
+  assert.deepEqual(history[2].details, { fromStatus: "ISSUED", toStatus: "EXPIRED", version: expired.version });
+});
+
+integrationTest("Sales Must quotation conversion rejects ineligible states and leaves an editable linked Draft", async t => {
+  const f = await setup(t);
+  const baseline = f.input();
+  const { quotation: draft } = await f.quotation.create({ claims: f.claims, input: baseline });
+  const convert = quotation => {
+    const { eventId, ...order } = orderInput(f, baseline);
+    return f.quotation.convert({ claims: f.claims, id: quotation.id, input: { eventId, version: quotation.version, order } });
+  };
+  await assert.rejects(() => convert(draft), { code: "QUOTATION_STATE_CONFLICT" });
+  const { quotation: cancelled } = await f.quotation.cancel({
+    claims: f.claims, id: draft.id, input: { eventId: randomUUID(), version: draft.version, reason: "Synthetic cancellation" }
+  });
+  await assert.rejects(() => convert(cancelled), { code: "QUOTATION_STATE_CONFLICT" });
+  assert.equal((await f.db.query("SELECT COUNT(*) AS n FROM sales_orders WHERE customer_id=?", [f.customerId]))[0][0].n, 0);
+
+  const original = baseline.lines[0];
+  const [[uom]] = await f.db.query("SELECT uom_id FROM item_sku_uoms WHERE id=?", [f.skuUomId]);
+  const code = "Quote-alt-" + randomUUID().slice(0, 8);
+  const warehouseId = await f.insert("inventory_warehouses", {
+    warehouse_code: code, normalized_code: code, warehouse_name: code, status: "ACTIVE", created_at: f.now, updated_at: f.now
+  });
+  const skuId = await f.insert("item_skus", {
+    item_id: f.itemId, sku_code: code, sku_name: code, status: "active", sellable: 1, created_at: f.now, updated_at: f.now
+  });
+  const skuUomId = await f.insert("item_sku_uoms", {
+    sku_id: skuId, uom_id: uom.uom_id, to_base_factor: 1, is_base: 1, is_default_sale: 1, created_at: f.now, updated_at: f.now
+  });
+  const { quotation } = await f.quotation.create({ claims: f.claims, input: { ...baseline, eventId: randomUUID() } });
+  const { quotation: issued } = await f.quotation.issue({
+    claims: f.claims, id: quotation.id, input: { eventId: randomUUID(), version: quotation.version }
+  });
+  const converted = (await convert(issued)).salesOrder;
+  assert.equal(converted.status, "DRAFT");
+  const service = manualOrderService(f);
+  const newDate = formatDateForFile(new Date(f.now + 86400000), "Asia/Hong_Kong");
+  const { salesOrder: edited } = await service.update({ claims: f.claims, id: converted.id, input: {
+    ...orderInput(f), version: converted.version, orderDate: newDate, fulfillmentWarehouseId: warehouseId,
+    lines: [{ ...original, quantity: "1", unitSellingPrice: "1.25" }, { ...original, skuId, skuUomId }]
+  } });
+  assert.deepEqual([edited.sourceQuotationId, edited.fulfillmentWarehouseId, edited.orderDate, edited.lineCount],
+    [quotation.id, warehouseId, newDate, 2]);
+  assert.deepEqual(edited.lines.map(line => [line.skuId, line.quantity, line.unitSellingPrice]),
+    [[original.skuId, "1.000000", "1.2500"], [skuId, "2.000000", "3.3333"]]);
+  const { salesOrder: removed } = await service.update({ claims: f.claims, id: edited.id, input: {
+    ...orderInput(f), version: edited.version, orderDate: newDate, fulfillmentWarehouseId: warehouseId,
+    lines: [{ ...original, skuId, skuUomId }]
+  } });
+  assert.deepEqual(removed.lines.map(line => line.skuId), [skuId]);
+  assert.equal(removed.sourceQuotationId, quotation.id);
+  const [[link]] = await f.db.query("SELECT sales_order_id FROM sales_quotation_conversions WHERE quotation_id=?", [quotation.id]);
+  assert.equal(link.sales_order_id, removed.id);
 });

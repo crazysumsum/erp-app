@@ -171,6 +171,35 @@ integrationTest("List 同 Detail 經 HTTP：view 讀到過咗 response schema �
   assert.equal((await get("")).status, 401);
 });
 
+integrationTest("NFR-002 PO audit pages preserve order, total, permissions and safe fields", async (t) => {
+  const { db, url, body, created, token, viewToken } = await setup(t), input = body();
+  const base = url + "/api/v1/purchase-orders";
+  const result = await request(base + "/create", { token, key: input.eventId, body: input });
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const po = result.body.data;
+  const at = Date.now() + 1000;
+  await db.query("INSERT INTO purchasing_audit_logs (occurred_at, actor_label, action, outcome, target_type, purchase_order_id, reason, detail, ip) VALUES ?",
+    [Array.from({ length: 24 }, (_, index) => [at, "Audit actor", "purchase_order.updated", "SUCCEEDED", "PO", po.id,
+      "Synthetic audit " + index, '{"privateMarker":"not public"}', "203.0.113.9"])]);
+  const [stored] = await db.query("SELECT id FROM purchasing_audit_logs WHERE purchase_order_id = ? ORDER BY occurred_at DESC, id DESC", [po.id]);
+  const audit = (query = "", auth = viewToken, id = po.id) => request(base + "/" + id + "/audit-logs" + query, { method: "GET", token: auth });
+  const first = await audit();
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.deepEqual(first.body.data, { total: 25, page: 1, pageSize: 20,
+    items: stored.slice(0, 20).map(({ id }, index) => ({ id: Number(id), action: "purchase_order.updated", outcome: "SUCCEEDED",
+      actorLabel: "Audit actor", occurredAt: at, reason: "Synthetic audit " + (23 - index) })) });
+  const second = await audit("?page=2");
+  assert.equal(second.status, 200);
+  assert.deepEqual([second.body.data.total, second.body.data.page, second.body.data.items.map(({ id }) => id)],
+    [25, 2, stored.slice(20).map(({ id }) => Number(id))]);
+  assert.equal((await audit("?pageSize=100")).body.data.items.length, 25);
+  assert.equal((await audit("?pageSize=101")).status, 400);
+  assert.equal((await audit("", token)).status, 403);
+  assert.equal((await audit("", viewToken, Number.MAX_SAFE_INTEGER)).status, 404);
+  await db.query("DELETE FROM role_permissions WHERE role_id = ?", [created.viewRole]);
+  assert.deepEqual((await audit()).body.error.code, "PERMISSION_STALE");
+});
+
 integrationTest("Outstanding query lists only receivable orders and uses line delivery dates for overdue", async (t) => {
   const { db, url, body, created, token, viewToken } = await setup(t);
   const base = `${url}/api/v1/purchase-orders`;

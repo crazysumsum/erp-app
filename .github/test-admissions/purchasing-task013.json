@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam's explicit decision of 2026-11-03 in Claude Code session f804490c on the TASK-013 CI admission proposal: \"我作為project owner 批準你幫我發digest\", a one-time project-owner authorization for the agent to publish this receipt's digest; recorded in docs/purchasing_receiving_management/implementation/P1_task013_services.md. Adds one new file only; receipt purchasing-task012 stays valid with all its pins unchanged",
+  "decision": "Sam's explicit decision of 2026-11-03 in Claude Code session f804490c on the TASK-013 CI admission proposal: \"我作為project owner 批準你幫我發digest\", a one-time project-owner authorization for the agent to publish this receipt's digest; recorded in docs/purchasing_receiving_management/implementation/P1_task013_services.md. Adds one new file only; receipt purchasing-task012 stays valid with all its pins unchanged PM 6046c64f and 9821b945 approved the Purchasing source. Preserve the dedicated P1 Purchasing spec's one exact named registration and existing functional discovery.",
   "purpose": "Purchasing PO/GR monthly numbers are unique, padded, reset monthly, stop at 999999 and are never reused after commit, including when a transaction snapshot predates another commit; a domain event replays the same request and rejects a different payload, command or actor; audit writes only allowlisted fields and a failed audit rolls the business transaction back",
   "data": "A few rows per case through the real MySqlDatabaseService.withTransaction(), rolled back, on months in 2098 and 2099; the concurrency case commits and leaves one purchasing_document_sequences row per run in a random month after 2100 (the table refuses DELETE). Two cases need no database. No fixture files",
   "concurrency": "One case runs two interleaved transactions for correctness; all others one transaction",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/purchasingServices.integration.test.js",
       "mode": "100644",
-      "blob": "78e93fbc43ee7dfd69b8660fe5a36a1b297e806a",
+      "blob": "25145c70965841d3ec9e93cbbabefdd950445bb2",
       "kind": "functional",
       "cases": [
         "payload hash 唔理 key 次序、唔包 password，但包 command 同 decimal 原字串",

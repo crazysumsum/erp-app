@@ -23,7 +23,7 @@ describe("TC-019 Manual Draft SO form", () => {
  it("sends only editable strings and owned IDs, preserving server source and quantities", async () => {
   const save=vi.fn().mockResolvedValue({salesOrder:order});await mountForm({document:order,onSave:save});await submit();
   expect(save).toHaveBeenCalledOnce();expect(save.mock.calls[0][0]).toEqual({eventId:expect.any(String),version:2,customerId:2,currencyCode:"HKD",paymentTermId:4,fulfillmentWarehouseId:6,orderDate:"2026-10-06",requestedDeliveryDate:null,customerPoReference:"",notes:"",lines:[{id:11,skuId:3,skuUomId:5,quantity:"2.000000",unitSellingPrice:"3.3333",lineNote:""}]});
-  expect(wrapper.text()).toContain("6.6666");expect(wrapper.text()).not.toMatch(/Shipping Address|Discount|Tax/);
+  expect(wrapper.text()).toContain("上次儲存總額 HKD 6.67");expect(wrapper.text()).not.toMatch(/Shipping Address|Discount|Tax/);
  });
  it("takes Customer defaults, shows credit hold and clears prices on currency change", async () => {
   await mountForm({onSave:vi.fn()});select("客戶 *").vm.$emit("update:modelValue",customer);await flushPromises();expect(input("貨幣 *").element.value).toBe("HKD");expect(select("付款條款（選填）").props("modelValue")).toBe(4);expect(wrapper.text()).toContain("Draft 可儲存");

@@ -6,7 +6,8 @@ import "../../../server/test-support/testEnv.js";
 import { createApplication } from "../../../server/src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../../server/src/framework/configuration/applicationConfiguration.js";
 import { migrateArShipmentFixture } from "../../../server/test/ar/arShipmentFixture.js";
-import { shipmentTwoLineFixture } from "../../../server/test/fulfillment/p1CancellationFixture.js";
+import { shipmentDraftFixture, shipmentTwoLineFixture } from "../../../server/test/fulfillment/p1CancellationFixture.js";
+import { ShipmentConfirmationService } from "../../../server/src/modules/fulfillment/ShipmentConfirmationService.js";
 
 const clientOrigin = `http://127.0.0.1:${process.env.AR_TEST_CLIENT_PORT}`;
 const creditsPath = "/ar/credit-notes";
@@ -101,7 +102,7 @@ test.beforeAll(async () => {
     });
     return { id, number };
   }
-  data = { app, db, now, today, url, operator, viewer, regularInvoice, regularCurrency,
+  data = { app, db, schema: fixture.f, now, today, url, operator, viewer, regularInvoice, regularCurrency,
     origin: await openingInvoice("ORIGIN", "100.0000", "65.0000", "35.0000"),
     target: await openingInvoice("TARGET", "60.0000", "0.0000", "60.0000"),
     cancelSource: await openingInvoice("CANCEL", "30.0000", "0.0000", "30.0000") };
@@ -359,6 +360,27 @@ test("AP and AR invoice pages and A4 render financial text without interpreting 
   expect(await note.textContent()).toBe(financialNotes);
   await expect(page.locator("[data-finance-proof]")).toHaveCount(0);
 
+  const source = await shipmentDraftFixture({ after: (callback) => cleanup.push(callback) }, { schema: data.schema });
+  await source.s.insert("customer_address_purposes", {
+    address_id: source.s.addressId, customer_id: source.s.customerId, purpose_code: "billing",
+    is_default: 1, created_at: source.s.now, updated_at: source.s.now
+  });
+  await db.execute("UPDATE sales_order_lines SET unit_selling_price = 0, line_amount = 0 WHERE id = ?", [source.s.lineId]);
+  const shipment = (await source.create(source.body())).outcome;
+  const shipping = new ShipmentConfirmationService(source.options);
+  const shipped = await source.execute(async () =>
+    shipping.completeConfirmation(await shipping.startConfirmation(shipment.id, { eventId: randomUUID(), version: shipment.version })));
+  assert.equal(shipped.outcome, "SHIPPED");
+  const zeroDraft = await postSetup(url, data.operator, "/api/v1/ar-invoices", { shipmentIds: [Number(shipment.id)], dueDate: today });
+  expect(zeroDraft.totalAmount).toBe("0.0000");
+  await signIn(page, data.operator);
+  await page.goto(`/ar/invoices/${zeroDraft.id}`);
+  await page.getByRole("button", { name: "確認發票", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: "確認發票" });
+  await expect(confirmation.getByText(/這張發票有 1 行單價為零。請核對後再確認。/u)).toBeVisible();
+  await confirmation.getByRole("button", { name: "確認發票", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /^INV-\d{4}-\d{6}$/u })).toBeVisible();
+
   await page.goto("/ar/invoices/" + data.regularInvoice.id);
   await expect(heading(page, data.regularInvoice.number)).toBeVisible();
   await expect(note).toBeVisible();
@@ -374,5 +396,63 @@ test("AP and AR invoice pages and A4 render financial text without interpreting 
   await expect(printed.locator("[data-finance-proof]")).toHaveCount(0);
   const pdf = await page.pdf({ format: "A4", preferCSSPageSize: true });
   expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+  expectBrowserClean(observed);
+});
+
+test("AR invoice confirmation recovers its event after a lost reply and preserves partial-pack pricing", async ({ page }) => {
+  const source = await shipmentDraftFixture({ after: (callback) => cleanup.push(callback) }, { schema: data.schema });
+  await source.s.insert("customer_address_purposes", {
+    address_id: source.s.addressId, customer_id: source.s.customerId, purpose_code: "billing",
+    is_default: 1, created_at: source.s.now, updated_at: source.s.now
+  });
+  await data.db.execute(`UPDATE sales_order_lines SET uom_code_snapshot = 'BOX', to_base_factor_snapshot = 5,
+    ordered_quantity = 1, unit_selling_price = 10, line_amount = 10 WHERE id = ?`, [source.s.lineId]);
+  const shipment = (await source.create(source.body())).outcome;
+  const shipping = new ShipmentConfirmationService(source.options);
+  const shipped = await source.execute(async () =>
+    shipping.completeConfirmation(await shipping.startConfirmation(shipment.id, { eventId: randomUUID(), version: shipment.version })));
+  assert.equal(shipped.outcome, "SHIPPED");
+  const draft = await postSetup(data.url, data.operator, "/api/v1/ar-invoices", { shipmentIds: [Number(shipment.id)], dueDate: data.today });
+  assert.equal(draft.totalAmount, "6.0000");
+
+  const observed = observe(page);
+  await signIn(page, data.operator);
+  await page.goto(`/ar/invoices/${draft.id}`);
+  const [[{ baseUom }]] = await data.db.execute("SELECT base_uom_code_snapshot AS baseUom FROM shipment_lines WHERE shipment_id = ?", [shipment.id]);
+  await expect(page.getByRole("cell", { name: `3 ${baseUom}（單價 10.0000 為每 BOX）`, exact: true })).toBeVisible();
+  const path = `/api/v1/ar-invoices/${draft.id}/confirm`, endpoint = "**" + path;
+  let committed, eventId;
+  await page.route(endpoint, async (route) => {
+    const request = route.request();
+    eventId = request.postDataJSON().eventId;
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    committed = (await response.json()).data;
+    await route.abort("failed");
+  });
+  await clickAndConfirm(page, "確認發票");
+  await expect(page.getByTestId("ar-invoice-uncertain")).toBeVisible();
+  await page.unroute(endpoint);
+  const retry = page.getByRole("button", { name: "重試確認結果" });
+  await expect(retry).toBeVisible();
+  const replayed = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === path && response.request().method() === "POST");
+  await retry.click();
+  const response = await replayed;
+  expect(response.status()).toBe(200);
+  expect(response.request().postDataJSON().eventId).toBe(eventId);
+  expect(response.request().headers()["idempotency-key"]).toBe(eventId);
+  const recovered = (await response.json()).data;
+  expect([recovered.id, recovered.number, recovered.version]).toEqual([draft.id, committed.number, committed.version]);
+  await expect(heading(page, committed.number)).toBeVisible();
+  await expect(page.getByTestId("ar-invoice-uncertain")).toHaveCount(0);
+  await page.reload();
+  await expect(heading(page, committed.number)).toBeVisible();
+  const [[counts]] = await data.db.execute(`SELECT
+    (SELECT COUNT(*) FROM ar_operation_requests WHERE event_id = ?) AS requests,
+    (SELECT COUNT(*) FROM ar_audit_logs WHERE action = 'invoice.confirmed' AND target_id = ?) AS audits`, [eventId, draft.id]);
+  expect([Number(counts.requests), Number(counts.audits)]).toEqual([1, 1]);
+  expect(observed.failed.splice(0)).toEqual([["net::ERR_FAILED", path]]);
+  observed.console = observed.console.filter((message) => message !== "Failed to load resource: net::ERR_FAILED");
   expectBrowserClean(observed);
 });

@@ -32,7 +32,7 @@ const statusText = {
 };
 const columns = [
   { name: "kind", label: "記錄", field: row => labels[row.kind], align: "left" },
-  { name: "occurredAt", label: "時間", field: row => new Date(row.occurredAt).toLocaleString("zh-HK"), align: "left" },
+  { name: "occurredAt", label: "時間", field: row => new Date(row.occurredAt).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" }), align: "left" },
   { name: "actorLabel", label: "操作者", field: "actorLabel", align: "left" },
   { name: "target", label: "盤點單", field: "target", align: "left" },
   { name: "requestId", label: "請求識別", field: row => row.requestId || "—", align: "left" },

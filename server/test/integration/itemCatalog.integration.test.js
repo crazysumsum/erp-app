@@ -501,6 +501,7 @@ test("未登入或持有無關權限時，Catalog 寫入端點回 401／403", { 
   const issueToken = tokenIssuer(application);
 
   const unrelatedRole = await seedRole(db, { permissionNames: ["user.mgmt"] });
+  const itemName = `it-disallowed-item-${randomUUID().slice(0, 8)}`;
   const actor = await seedUser(db, {
     username: `it-unrelated-${randomUUID().slice(0, 8)}`,
     password: "unused-password-3!",
@@ -508,6 +509,7 @@ test("未登入或持有無關權限時，Catalog 寫入端點回 401／403", { 
   });
 
   t.after(async () => {
+    await db.execute("DELETE FROM items WHERE name = ? AND created_by = ?", [itemName, actor.userId]);
     await cleanupUser(db, actor.userId);
     await unrelatedRole.cleanup();
     await application.shutdown("integration_test_complete");
@@ -541,6 +543,30 @@ test("未登入或持有無關權限時，Catalog 寫入端點回 401／403", { 
     const body = await response.json();
     assert.equal(response.status, 403, JSON.stringify(body));
   }
+
+  // Reset the role to a real purchasing-only role before issuing a fresh token.
+  await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [unrelatedRole.roleId]);
+  const [grant] = await db.execute(
+    "INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = 'purchasing.mgmt'",
+    [unrelatedRole.roleId]
+  );
+  assert.equal(grant.affectedRows, 1);
+  const purchaser = await issueToken(actor.userId, {
+    roles: [unrelatedRole.roleName], permissions: ["purchasing.mgmt"]
+  });
+  const denied = await fetch(`${url}/api/v1/items/create`, authed(purchaser, {
+    item: { name: itemName },
+    skus: [{ skuCode: itemName, skuName: itemName }],
+    activate: false
+  }));
+  assert.equal(denied.status, 403, JSON.stringify(await denied.json()));
+  const [items] = await db.query("SELECT id FROM items WHERE name = ?", [itemName]);
+  assert.deepEqual(items, []);
+  const [audits] = await db.query(
+    "SELECT id FROM item_audit_logs WHERE actor_user_id = ? AND action IN ('item.create', 'sku.create')",
+    [actor.userId]
+  );
+  assert.deepEqual(audits, []);
 });
 
 test("token 宣稱的權限與資料庫現況不符時，Catalog 端點回 403 PERMISSION_STALE", { skip }, async (t) => {

@@ -313,7 +313,7 @@ export class CustomerAttachmentService {
       await this.audit.record(connection, {
         occurredAt: now, actorUserId: input.actorId, actorUsername: actor.username, action: "attachment.update",
         targetType: "attachment", targetId: Number(row.id), customerId: Number(input.customerId), targetLabel: "",
-        reason: value.reason, detail: { before: { displayName: row.display_name, documentType: row.document_type, sortOrder: Number(row.sort_order), notes: row.notes }, after: { displayName: value.displayName, documentType: value.documentType, sortOrder: value.sortOrder, notes: value.notes } }, requestId: input.requestId, ip: input.ip
+        reason: value.reason, detail: { before: { displayName: row.display_name, documentType: row.document_type, sortOrder: Number(row.sort_order), notes: row.notes, sensitivity: row.sensitivity }, after: { displayName: value.displayName, documentType: value.documentType, sortOrder: value.sortOrder, notes: value.notes } }, requestId: input.requestId, ip: input.ip
       });
       return projection({ ...row, display_name: value.displayName, document_type: value.documentType, sort_order: value.sortOrder, notes: value.notes, version: value.version + 1, updated_at: now });
     });
@@ -337,7 +337,7 @@ export class CustomerAttachmentService {
       await this.audit.record(connection, {
         occurredAt: now, actorUserId: input.actorId, actorUsername: actor.username, action: "attachment.deactivate",
         targetType: "attachment", targetId: Number(row.id), customerId: Number(input.customerId), targetLabel: "",
-        reason, detail: { before: { status: row.status }, after: { status: "inactive" } }, requestId: input.requestId, ip: input.ip
+        reason, detail: { before: { status: row.status, sensitivity: row.sensitivity }, after: { status: "inactive" } }, requestId: input.requestId, ip: input.ip
       });
       return projection({ ...row, status: "inactive", version: version + 1, updated_at: now });
     });

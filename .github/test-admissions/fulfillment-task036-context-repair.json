@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PROSPECTIVE CONDITIONAL REFERENCE ONLY, NOT AN APPROVAL. The prior call_94d7de governance/package decision and receipt5a1 do not approve these four changed blobs or additional unit invocations. This exact private receipt takes effect only after Sam explicitly approves the complete new four-file package in PM chat01a0e71b-fccb-7c81-b9fe-ed817cc58e1f, naming its final SHA256, combined patch9bead95a998b5c050267fa7d640a0851945f624881a32270dbe55459146bbd1f, manifest131e1d2321e2ce0f8983f5bde46cf0178a18a14bc97076e81df2786753c03424, exact pins, additional logical unit workload and publication/CI scope. Independent administrator must verify the actual answer before final-candidate admission/registration. No self-approval or execution is granted by this file.",
+  "decision": "PROSPECTIVE CONDITIONAL REFERENCE ONLY, NOT AN APPROVAL. The prior call_94d7de governance/package decision and receipt5a1 do not approve these four changed blobs or additional unit invocations. This exact private receipt takes effect only after Sam explicitly approves the complete new four-file package in PM chat01a0e71b-fccb-7c81-b9fe-ed817cc58e1f, naming its final SHA256, combined patch9bead95a998b5c050267fa7d640a0851945f624881a32270dbe55459146bbd1f, manifest131e1d2321e2ce0f8983f5bde46cf0178a18a14bc97076e81df2786753c03424, exact pins, additional logical unit workload and publication/CI scope. Independent administrator must verify the actual answer before final-candidate admission/registration. No self-approval or execution is granted by this file. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped.",
   "purpose": "Repair the existing TC030 independent logical-request fixture boundary; establish per-invocation production Import worker context only after live Scheduler principal and exact-signal checks; preserve actual DB identity for existing TC038 result-write observation. Existing unit registration adds explicit fresh-store/foreign-store restoration/missing-context rejection assertions. Retain production actor/lease/event-admission guards and all native recovery assertions. Original CI43358697232 remains FAILURE; TC038 bottom-level cause is not retrospectively proven.",
   "data": "All existing whole-file native cases and datasets remain byte-for-byte except the TC030 update wrapper. That case remains one update plus one cancel, quantity7 and finalcancelled7/version3. Existing TC038 parent and datasets are unchanged: two modes/forks, three sources per mode, batchSize3, original result/temp-file, idempotency, audit and recovery facts. Unit: same one literal registration; one added valid invocation under one synthetic foreign store (foreign signal/auth/transaction markers), plus one missing-context rejection; two observed invocation stores. Real unit SQL/transactions/HTTP/DB rows0. Existing138 TASK036 pins, all unrelated approvals/limits and catalog exclusions are preserved.",
   "concurrency": "Unchanged existing eight independent MySQL CI shards, serial test-file execution/worker configuration. TC030 preserves its intended one cancel and one independently scoped interposed update, with no new business command or connection-pool setting. TC038 retains two sequential owned child modes and original real SIGKILL/parent cleanup; no extra fork, source, batch or observer pool. Unit remains one serial worker with two sequential valid invocations and three rejection invocations; no parallel workload.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/salesLifecycle.integration.test.js",
       "mode": "100644",
-      "blob": "d8bb79cabc97aaa908b8f25b40fd2b5096156181",
+      "blob": "6430bee46f444d1f2912a58ebb55c366ce47ed0a",
       "kind": "functional",
       "cases": [
         "TC-028 withdraw releases partial/full/zero commitments, re-fetches current Draft masters and replays once",
@@ -28,7 +28,9 @@
         "TC-029 inactive current Customer/SKU do not invent a new withdrawal restriction; Draft names refresh before release",
         "TC-021 cancel and withdrawal never deadlock with a new Order in the same Warehouse",
         "TC-030 cancel holding its Order's Sales locks never blocks another Order's ${label} insert behind the Warehouse lock",
-        "TC-030 HD013 lifecycle RC cancels the current saved Draft rather than the earlier actor-read snapshot"
+        "TC-030 HD013 lifecycle RC cancels the current saved Draft rather than the earlier actor-read snapshot",
+        "Sales Must cancellation rejects a missing reason and releases reservations once on replay",
+        "Sales Must closing a truly partially shipped order preserves snapshots and links one traced release"
       ]
     },
     {

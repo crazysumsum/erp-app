@@ -57,7 +57,39 @@ test("TC-022 real confirmation200 keeps zero price and exact Inventory commitmen
 });
 test("TC-021 real partial ATP reports Backorder without negative stock",async({page})=>{
  const check=monitor(page);await authenticate(page);const order=await seedOrder(page,"10.000000");await stock(3);await openConfirm(page,order.id);await page.getByRole("button",{name:"提交確認",exact:true}).click();
- await expect(page.getByRole("status").filter({hasText:"訂單已確認"})).toContainText("部分商品欠貨。");await expect(page.getByText("已預留數量 3",{exact:true})).toBeVisible();await expect(page.getByText("欠貨數量 7",{exact:true})).toBeVisible();await assertCommit(order.id,"CONFIRMED");check.verify();
+ await expect(page.getByRole("status").filter({hasText:"訂單已確認"})).toContainText("部分商品欠貨。");await expect(page.getByText("已預留數量 3",{exact:true})).toBeVisible();await expect(page.getByText("欠貨數量 7",{exact:true})).toBeVisible();await assertCommit(order.id,"CONFIRMED");
+ const [[{ code: baseUomCode }]] = await f.db.query(
+  "SELECT u.code FROM item_sku_uoms b JOIN item_uoms u ON u.id=b.uom_id WHERE b.id=?", [f.skuUomId]
+ );
+ const code = "mix-" + randomUUID().slice(0, 8);
+ const stamps = { created_at: f.now, updated_at: f.now };
+ const uomId = await f.insert("item_uoms", { code, name: code, status: "active", ...stamps });
+ const skuId = await f.insert("item_skus", {
+  item_id: f.itemId, sku_code: code, sku_name: code, status: "active", sellable: 1, ...stamps
+ });
+ const skuUomId = await f.insert("item_sku_uoms", {
+  sku_id: skuId, uom_id: uomId, to_base_factor: 1, is_base: 1, is_default_sale: 1, ...stamps
+ });
+ const input = orderInput();
+ input.lines.push({ skuId, skuUomId, quantity: "1", unitSellingPrice: "1.0000" });
+ const { salesOrder: mixed } = await command(page, "createOrder", input);
+
+ const url = origin + "/sales/orders?customerId=" + f.customerId;
+ await page.goto(url);
+ const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: "查看 " + order.number, exact: true }) });
+ const summary = row.getByRole("cell", { name: "3／7 " + baseUomCode, exact: true });
+ await expect(page.getByRole("columnheader", { name: "已預留／欠貨", exact: true })).toBeVisible();
+ await expect(summary).toBeVisible();
+ await expect(row.getByText("有欠貨（1 行）", { exact: true })).toBeVisible();
+ const mixedRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "查看 " + mixed.number, exact: true }) });
+ await expect(mixedRow.getByRole("cell", { name: "多種單位，見明細", exact: true })).toBeVisible();
+ await page.setViewportSize({ width: 375, height: 812 });
+ await summary.scrollIntoViewIfNeeded();
+ await expect(summary).toBeInViewport();
+ await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+ await page.reload();
+ await expect(summary).toBeVisible();
+ check.verify();
 });
 test("TC-022 true held Warehouse makes202; refresh preserves the UUID and polls committed terminal",async({page})=>{
  const check=monitor(page);let posts=0;page.on("request",request=>{if(new URL(request.url()).pathname.endsWith("/confirm"))posts++;});await authenticate(page);const order=await seedOrder(page);await openConfirm(page,order.id);

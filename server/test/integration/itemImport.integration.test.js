@@ -588,6 +588,12 @@ test("結果 CSV：skuCode 開頭係 =／+／-／@ 會加單引號，防試算�
 
 // --- T29：Confirm／Execution 全流程 ------------------------------------------
 
+function assertExecutionCounts(job, expectedSuccess, expectedFailure) {
+  const { totalCount, successCount, failureCount, skippedCount } = job;
+  assert.deepEqual([successCount, failureCount, skippedCount], [expectedSuccess, expectedFailure, 0]);
+  assert.equal(totalCount, successCount + failureCount + skippedCount);
+}
+
 test("TC-009 Confirm＋execution 全流程：create-only job 完成後真係建咗一個 Item＋SKU，結果 CSV 下載得到", { skip }, async (t) => {
   const application = await startApplication();
   const { db, token, actorId, actorUsername } = await withManager(t, application);
@@ -638,6 +644,7 @@ test("TC-009 Confirm＋execution 全流程：create-only job 完成後真係建�
   assert.equal(afterExecution.body.data.job.status, "completed");
   assert.equal(afterExecution.body.data.job.successCount, 1);
   assert.equal(afterExecution.body.data.job.failureCount, 0);
+  assertExecutionCounts(afterExecution.body.data.job, 1, 0);
 
   const [createdSkus] = await db.query(
     "SELECT s.id, s.item_id, s.sku_code, s.status, s.suggested_price_amount, i.status AS item_status FROM item_skus s JOIN items i ON i.id = s.item_id WHERE s.sku_code = ?",
@@ -710,6 +717,10 @@ test("TC-009 Confirm＋execution 全流程：create-only job 完成後真係建�
   const resultText = await resultResponse.text();
   assert.match(resultText, new RegExp(skuCode));
   assert.match(resultText, /applied/);
+  const [resultRow] = parse(resultText, { bom: true, columns: true });
+  assert.deepEqual(Object.keys(resultRow), ["rowNumber", "skuCode", "operation", "status", "errors", "warnings"]);
+  assert.deepEqual([resultRow.skuCode, resultRow.operation, resultRow.status], [skuCode, "create", "applied"]);
+  assert.ok(!resultText.includes(token) && !resultText.includes(PASSWORD), "result CSV must not include credentials");
 });
 
 test("FR-055 同一匯入工作的兩個同時確認只可入列一次並執行一筆", { skip }, async (t) => {
@@ -823,6 +834,7 @@ test("執行中 SKU Code race：preflight 之後、execution 之前俾第三者�
   assert.equal(afterExecution.body.data.job.status, "failed");
   assert.equal(afterExecution.body.data.job.successCount, 0);
   assert.equal(afterExecution.body.data.job.failureCount, 1);
+  assertExecutionCounts(afterExecution.body.data.job, 0, 1);
   assert.match(afterExecution.body.data.job.errorSummary, /第 1 列/);
 
   const [[rowAfterExecution]] = await db.query(
@@ -875,6 +887,12 @@ test("Upsert 更新一粒真嘅 SKU：confirm＋execution 之後 SKU 欄位同 v
     password: PASSWORD
   });
   await worker.runExecution();
+  const afterExecution = await get(`${url}/api/v1/item-imports/${jobId}`, token);
+  assert.equal(afterExecution.status, 200);
+  assert.equal(afterExecution.body.data.job.status, "completed");
+  assertExecutionCounts(afterExecution.body.data.job, 1, 0);
+  const [updatedRow] = afterExecution.body.data.rows.items;
+  assert.deepEqual([updatedRow.operation, updatedRow.status, updatedRow.matchSkuId], ["update", "applied", sku.skuId]);
 
   const [[skuRow]] = await db.query(
     "SELECT sku_name, suggested_price_amount, version FROM item_skus WHERE id = ?",

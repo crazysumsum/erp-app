@@ -30,6 +30,10 @@ integrationTest("帳單地址缺失保留草稿，確認取號保存當時名稱
   const path = `/api/v1/ar-invoices/${draft.id}`;
   const print = (token = f.viewer.token, url = path) => f.send(`${url}/print`, { token });
   const confirm = (version = 1) => f.invoicePost(`/${draft.id}/confirm`, { version });
+  const printAudit = async () => (await f.db.execute(`SELECT occurred_at, actor_user_id, actor_label, action, outcome, target_type, target_id,
+    customer_id, request_id, correlation_id, ip, detail FROM ar_audit_logs
+    WHERE action = 'invoice.print_opened' AND target_id = ? ORDER BY id`, [draft.id]))[0];
+
   assert.deepEqual(failure(await print(null)).slice(0, 1), [401]);
   assert.deepEqual(failure(await print(f.outsider.token)).slice(0, 1), [403]);
   assert.deepEqual(failure(await print()), [409, "AR_INVOICE_NOT_PRINTABLE", undefined]);
@@ -37,6 +41,7 @@ integrationTest("帳單地址缺失保留草稿，確認取號保存當時名稱
   const unchanged = f.ok(await f.send(path, { token: f.viewer.token }));
   assert.deepEqual([unchanged.status, unchanged.version, unchanged.number, unchanged.hasBillingAddressSnapshot], ["DRAFT", 1, null, false]);
   assert.equal(await f.count("ar_document_sequences WHERE document_type='INVOICE'"), 0);
+  assert.deepEqual(await printAudit(), []);
 
   const now = Date.now();
   const [address] = await f.db.query("INSERT INTO customer_addresses SET ?", [{
@@ -52,7 +57,29 @@ integrationTest("帳單地址缺失保留草稿，確認取號保存當時名稱
 
   const confirmed = f.ok(await confirm());
   assert.match(confirmed.number, /^INV-\d{4}-000001$/u);
-  const document = f.ok(await print());
+  const firstResponse = await fetch(new URL(path + "/print", f.url), { headers: { Authorization: "Bearer " + f.viewer.token } });
+  assert.match(firstResponse.headers.get("cache-control"), /\bno-store\b/u);
+  const firstPrint = { status: firstResponse.status, body: await firstResponse.json() };
+  const document = f.ok(firstPrint);
+  const [audit] = await printAudit();
+  assert.ok(Number(audit.occurred_at) > 0);
+  assert.deepEqual([Number(audit.actor_user_id), audit.actor_label, audit.action, audit.outcome, audit.target_type, Number(audit.target_id),
+    Number(audit.customer_id), audit.request_id, audit.correlation_id, audit.detail],
+  [f.viewer.id, f.viewer.username, "invoice.print_opened", "SUCCEEDED", "INVOICE", draft.id, Number(party.id),
+    firstPrint.body.meta.requestId, firstPrint.body.meta.requestId, null]);
+  assert.ok(audit.ip);
+  const beforeFailure = await f.invoiceRow(draft.id);
+  await f.db.query(`CREATE TRIGGER test_ar_print_audit_failure BEFORE INSERT ON ar_audit_logs
+    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Synthetic print audit error'`);
+  try {
+    const blocked = await print();
+    assert.equal(blocked.status, 500);
+    assert.equal(blocked.body.data, undefined);
+    assert.deepEqual(await printAudit(), [audit]);
+    assert.deepEqual(await f.invoiceRow(draft.id), beforeFailure);
+  } finally {
+    await f.db.query("DROP TRIGGER test_ar_print_audit_failure");
+  }
   assert.deepEqual([document.customerName, document.billingAddress, document.issuerName, document.issuerHeader, document.paymentInstructions],
     ["At Issue Ltd", ["Accounts", "42 Bill Road", "Room 5", "Kowloon 00000", "HK"], company.name, company.header, company.paymentInstructions]);
   assert.equal(document.totalAmount, draft.totalAmount);
@@ -66,7 +93,9 @@ integrationTest("帳單地址缺失保留草稿，確認取號保存當時名稱
   const detail = f.ok(await f.send(path, { token: f.viewer.token }));
   assert.equal(detail.hasBillingAddressSnapshot, true);
   assert.equal(Object.hasOwn(detail, "billingAddress"), false);
-  assert.deepEqual(f.ok(await print()), document);
+  const reprint = await print();
+  assert.deepEqual(f.ok(reprint), document);
+  assert.deepEqual((await printAudit()).map(({ request_id }) => request_id), [firstPrint.body.meta.requestId, reprint.body.meta.requestId]);
   const printWithCompany = (config) => getArInvoicePrint({ database: f.db, company: normalizeInvoiceCompanyConfig(config), id: draft.id });
   await assert.rejects(printWithCompany(undefined), { code: "AR_INVOICE_PRINT_COMPANY_NAME_MISSING", statusCode: 409 });
   await assert.rejects(printWithCompany({ name: company.name }), { code: "AR_INVOICE_PRINT_PAYMENT_MISSING", statusCode: 409 });
@@ -76,6 +105,7 @@ integrationTest("帳單地址缺失保留草稿，確認取號保存當時名稱
   f.ok(await f.invoicePost(`/${draft.id}/void`, { version: confirmed.version, reason: "QA voided invoice" }));
   assert.deepEqual(failure(await print()), [409, "AR_INVOICE_NOT_PRINTABLE", undefined]);
   const [[saved]] = await f.db.query("SELECT billing_address_snapshot FROM ar_invoices WHERE id=?", [draft.id]);
+  assert.equal((await printAudit()).length, 2);
   assert.equal(saved.billing_address_snapshot, "Accounts\n42 Bill Road\nRoom 5\nKowloon 00000\nHK");
   const legacy = f.ok(await f.invoicePost("", { shipmentIds: f.shipmentIds, dueDate: f.day(20) }));
   f.ok(await f.invoicePost(`/${legacy.id}/confirm`, { version: 1 }));

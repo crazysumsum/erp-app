@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM R7-F02 e03e2a4e and Claude TL repeated status key decision 11dd7cdb. Sam's functional-only suspension through production go-live applies (AGENTS.md, PR #395). Registration belongs to the CI administrator.",
+  "decision": "PM R7-F02 e03e2a4e and Claude TL repeated status key decision 11dd7cdb. Sam's functional-only suspension through production go-live applies (AGENTS.md, PR #395). Registration belongs to the CI administrator. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain.",
   "purpose": "Keep partially reversed goods receipts selectable in AP invoice creation and preserve repeated status query keys.",
   "data": "One Vitest page case with three synthetic receipt rows and a stubbed fetch response. No database or real traffic.",
   "concurrency": "One case with existing routine client workers.",
@@ -21,7 +21,7 @@
     {
       "path": "client/src/pages/ap/ApInvoiceCreatePage.vue",
       "mode": "100644",
-      "blob": "e28f60df3975b5917c329a829ad0676e60a129db",
+      "blob": "73bfc8a8f197300803553d49aa9af0bbd3d2e79c",
       "kind": "support"
     }
   ]

@@ -255,6 +255,68 @@ test.describe.serial("Item Management executable UAT", () => {
     await expect(alert).toBeFocused();
   });
 
+  test("FR-020 generating new Variant combinations writes nothing until saving the Item draft", async () => {
+    const name = `${marker}-new-variant`;
+    const codes = [`M-${marker.slice(-8)}-R`, `M-${marker.slice(-8)}-B`];
+    const labels = [existingOptionLabel, newOptionLabel];
+    const isCreate = request => request.method() === "POST" && /\/api\/v1\/(items|skus)\/create$/u.test(request.url());
+    const writes = [];
+    const trackCreate = request => { if (isCreate(request)) writes.push(request); };
+    page.on("request", trackCreate);
+    try {
+      async function openAndGenerate() {
+        await page.goto("/items/new");
+        await page.getByLabel("商品名稱 *").fill(name);
+        await page.getByRole("button", { name: "多規格（Variant）" }).click();
+        await page.getByLabel(variantAttributeName, { exact: true }).check();
+        for (const label of labels) await page.getByLabel(label, { exact: true }).check();
+        await page.getByRole("button", { name: "產生組合" }).click();
+        for (const [index, label] of labels.entries()) {
+          const row = page.getByRole("row").filter({ hasText: label });
+          await expect(row).toBeVisible();
+          await row.getByRole("textbox").first().fill(codes[index]);
+        }
+      }
+
+      const readDraft = async () => {
+        const [rows] = await database.execute(
+          `SELECT i.status, i.product_type, s.sku_code, s.status AS sku_status, o.label AS option_label
+             FROM items i
+             LEFT JOIN item_skus s ON s.item_id = i.id
+             LEFT JOIN item_sku_attribute_values v ON v.sku_id = s.id AND v.attribute_id = ?
+             LEFT JOIN item_attribute_options o ON o.id = v.option_id
+            WHERE i.name = ? AND i.created_by = ?
+            ORDER BY s.sku_code`,
+          [variantAttributeId, name, userId]
+        );
+        return rows;
+      };
+
+      await openAndGenerate();
+      expect(await readDraft()).toEqual([]);
+      page.once("dialog", dialog => dialog.accept());
+      await page.getByRole("link", { name: "商品與 SKU" }).click();
+      await expect(page).toHaveURL(/\/items(?:\?|$)/u);
+      expect(writes).toHaveLength(0);
+      expect(await readDraft()).toEqual([]);
+
+      await openAndGenerate();
+      expect(writes).toHaveLength(0);
+      const saved = page.waitForResponse(response => isCreate(response.request()));
+      await page.getByRole("button", { name: "儲存草稿" }).click();
+      expect((await saved).status()).toBe(201);
+      await expect(page).toHaveURL(/\/items(?:\?|$)/u);
+      expect(writes).toHaveLength(1);
+      expect(await readDraft()).toEqual([
+        { status: "draft", product_type: "variant", sku_code: codes[1], sku_status: "draft", option_label: labels[1] },
+        { status: "draft", product_type: "variant", sku_code: codes[0], sku_status: "draft", option_label: labels[0] }
+      ]);
+    } finally {
+      page.off("request", trackCreate);
+      await database.execute("DELETE FROM items WHERE name = ? AND created_by = ?", [name, userId]);
+    }
+  });
+
   test("UAT-004 existing Variant Item can add one unique SKU and reject duplicates", async () => {
     async function selectVariantAndUom() {
       await page.getByLabel(variantAttributeName, { exact: true }).check();
@@ -418,7 +480,19 @@ test.describe.serial("Item Management executable UAT", () => {
     await expect(page.getByText("Automated UAT cleanup")).toBeVisible();
   });
 
-  test("UAT-011 item.mgmt-only role can reach every Item surface and no User Management surface", async () => {
+  test("UAT-011 item.mgmt-only role can reach every Item surface and no User Management surface", async ({ browser, baseURL }) => {
+    const anonymous = await browser.newContext({ baseURL });
+    try {
+      const visitor = await anonymous.newPage();
+      for (const path of ["/items", "/items/audit"]) {
+        await visitor.goto(path);
+        await expect(visitor).toHaveURL(/\/login(?:[?#]|$)/u);
+        await expect(visitor.getByRole("button", { name: "登入" })).toBeVisible();
+      }
+    } finally {
+      await anonymous.close();
+    }
+
     for (const label of ["商品與 SKU", "分類", "品牌", "計量單位", "商品屬性", "匯入／匯出", "商品變更紀錄"]) {
       await expect(page.getByRole("link", { name: label })).toBeVisible();
     }

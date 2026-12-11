@@ -30,13 +30,14 @@ integrationTest("TC-059 real MySQL Customer precheck persists evidence without c
     [`customer-import-${suffix}`, "unused", "Customer Import Test", nowMs, nowMs]
   );
   const actor = { id: Number(user.insertId), username: `customer-import-${suffix}` };
-  const operationId = randomUUID(); let jobId = null;
+  const operationId = randomUUID(); let jobId = null; let existingCustomerId = null;
   t.after(async () => {
     if (jobId) {
       await connection.execute("DELETE FROM customer_audit_logs WHERE target_type = 'import' AND target_id = ?", [jobId]);
       await connection.execute("DELETE FROM customer_import_jobs WHERE id = ?", [jobId]);
     }
     await connection.execute("DELETE FROM customer_operation_requests WHERE id = ?", [operationId]);
+    if (existingCustomerId) await connection.execute("DELETE FROM customers WHERE id = ?", [existingCustomerId]);
     await connection.execute("DELETE FROM users WHERE id = ?", [actor.id]);
     await connection.end(); await rm(storageRoot, { recursive: true, force: true });
   });
@@ -67,7 +68,18 @@ integrationTest("TC-059 real MySQL Customer precheck persists evidence without c
   });
   const unique = randomUUID().slice(0, 8); const values = Object.fromEntries(CUSTOMER_IMPORT_COLUMN_NAMES.map((name) => [name, ""]));
   Object.assign(values, { customerCode: `TC059-${unique}`, legalName: `TC059 Customer ${unique}`, defaultCurrencyCode: "HKD" });
-  const content = Buffer.from(`\uFEFF${CUSTOMER_IMPORT_COLUMN_NAMES.join(",")}\r\n${CUSTOMER_IMPORT_COLUMN_NAMES.map((name) => values[name]).join(",")}\r\n`);
+
+  const tradingName = `TC059 shared trade name ${unique}`;
+  const [existing] = await connection.execute(`INSERT INTO customers
+    (customer_code, customer_code_key, legal_name, legal_name_key, trading_name, trading_name_key, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [
+    `TC059-EXISTING-${unique}`, `tc059-existing-${unique}`, `Existing TC059 ${unique}`, `existing tc059 ${unique}`,
+    tradingName, tradingName.toLowerCase(), nowMs, nowMs
+  ]);
+  existingCustomerId = existing.insertId;
+  const warningValues = { ...values, customerCode: `TC059-WARN-${unique}`, legalName: `TC059 warning ${unique}`, tradingName };
+  const csvRows = [values, warningValues].map(row => CUSTOMER_IMPORT_COLUMN_NAMES.map(name => row[name]).join(","));
+  const content = Buffer.from(`\uFEFF${CUSTOMER_IMPORT_COLUMN_NAMES.join(",")}\r\n${csvRows.join("\r\n")}\r\n`);
   const digest = createHash("sha256").update(content).digest("hex");
   const [[before]] = await connection.query("SELECT COUNT(*) AS count FROM customers");
   const uploaded = await service.createFromUpload({
@@ -85,8 +97,15 @@ integrationTest("TC-059 real MySQL Customer precheck persists evidence without c
   const summary = await service.recordPrecheck({ jobId, leaseOwner: "tc-059", ...result });
   const [[after]] = await connection.query("SELECT COUNT(*) AS count FROM customers");
   assert.equal(Number(after.count), Number(before.count));
-  assert.equal(summary.totalCount, 1);
-  assert.ok(["ready", "ready_with_errors"].includes(summary.status));
+  assert.equal(summary.status, "ready");
+  assert.deepEqual([summary.totalCount, summary.validCount, summary.warningCount, summary.invalidCount], [2, 1, 1, 0]);
+  const { rows } = await service.get({ actorId: actor.id, id: jobId, rowStatus: "warning" });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].rowNumber, 2);
+  assert.deepEqual(rows[0].errors, []);
+  assert.deepEqual(rows[0].warnings, [{
+    field: "tradingName", code: "IMPORT_TRADING_NAME_DUPLICATE", message: "tradingName 與現有 Customer 相同"
+  }]);
   const [[persisted]] = await connection.query("SELECT status, normalized_payload FROM customer_import_rows WHERE job_id = ? AND `row_number` = 1", [jobId]);
   assert.ok(persisted);
   assert.doesNotMatch(JSON.stringify(persisted.normalized_payload), /bank|attachment|secret/iu);

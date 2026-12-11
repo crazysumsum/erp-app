@@ -41,9 +41,11 @@ test("TC-037 generic operation persists Import identity and accepts only narrow 
  },{eventAdmissionId:eventId});
 });
 test("TC-037 import audit uses bounded action-specific facts, excludes source payload and preserves required failure",async()=>{
- const service=new SalesAuditService(),request={actor,action:"sales_import.prechecked",targetId:2,targetNumber:"SI-261008-000001",eventId:randomUUID(),nowMs:1,details:{version:1,rowCount:100000,sourceOrderCount:10000,validCount:9999,invalidCount:1,duplicateCount:0}};let calls=0;
+ const service=new SalesAuditService(),request={actor,action:"sales_import.prechecked",targetId:2,targetNumber:"SI-261008-000001",eventId:randomUUID(),nowMs:1,details:{version:1,rowCount:100000,sourceOrderCount:10000,validCount:9999,invalidCount:1,duplicateCount:0,systemActor:"sales.importWorker"}};let calls=0;
  const tx={async execute(sql,params){calls++;assert.equal(params[4],"IMPORT_JOB");throw Error("required audit failed");}};
- await assert.rejects(()=>service.record(tx,{...request,details:{...request.details,payload:"private"}}),TypeError);assert.equal(calls,0);await assert.rejects(()=>service.record(tx,request),/required audit failed/u);assert.equal(calls,1);
+ await assert.rejects(()=>service.record(tx,{...request,details:{...request.details,payload:"private"}}),TypeError);assert.equal(calls,0);
+ await assert.rejects(()=>service.record(tx,{...request,details:{...request.details,systemActor:"other.worker"}}),TypeError);
+ assert.equal(calls,0);await assert.rejects(()=>service.record(tx,request),/required audit failed/u);assert.equal(calls,1);
 });
 test("TC-037 CSV cells neutralize standard and whitespace-prefixed formula triggers without changing normal IDs",()=>{
  for(const value of ["=1+1","+CMD","-1","@SUM(A1)","\ttext","\rtext","  =1","\n@SUM(A1)"])assert.equal(safeSalesCsvCell(value),"'"+value);

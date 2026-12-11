@@ -40,6 +40,9 @@ export default {
     return httpClient.getBlob(`/api/v1/purchase-orders/export?${params}`, { signal });
   },
   getPurchaseOrder(id, { signal } = {}) { return httpClient.get(`/api/v1/purchase-orders/${id}`, { signal }); },
+  listPurchaseOrderAudit(id, { page } = {}) {
+    return httpClient.get(`/api/v1/purchase-orders/${id}/audit-logs`, { params: { page } });
+  },
   createPurchaseOrder(payload) { return write("/api/v1/purchase-orders/create", payload); },
   updatePurchaseOrder(id, payload) { return write(`/api/v1/purchase-orders/${id}/update`, payload); },
   submitPurchaseOrder(id, payload) { return write(`/api/v1/purchase-orders/${id}/submit`, payload); },

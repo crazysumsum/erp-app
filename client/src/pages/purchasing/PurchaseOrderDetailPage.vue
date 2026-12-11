@@ -2,7 +2,7 @@
 export const page = { name: "purchase-order-detail", path: "/purchasing/purchase-orders/:id", title: "採購單詳情", requires: { permissions: ["purchasing.view"] } };
 </script>
 <script setup>
-import { computed, onBeforeUnmount, reactive, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -55,6 +55,37 @@ const AUDIT_ACTIONS = {
   "purchase_order.confirmation_withdrawn": "撤回確認", "purchase_order.cancelled": "取消採購單",
   "purchase_order.remaining_closed": "結清餘量", "purchasing.operation_conflict": "操作衝突"
 };
+const emptyAudit = () => ({ items: [], page: 0, hasMore: false, loading: false, error: false });
+const audit = ref(emptyAudit());
+const auditEntries = computed(() => audit.value.page ? audit.value.items : document.value?.auditSummary ?? []);
+const canLoadOlderAudit = computed(() => audit.value.page ? audit.value.hasMore : auditEntries.value.length === 20);
+watch(document, () => { audit.value = emptyAudit(); });
+
+async function loadOlderAudit() {
+  const state = audit.value, id = poId.value, gen = generation;
+  if (state.loading) return;
+  state.loading = true;
+  state.error = false;
+  const current = () => audit.value === state && gen === generation;
+  const appendPage = async () => {
+    const { items, total, page, pageSize } = await purchasing.listPurchaseOrderAudit(id, { page: state.page + 1 });
+    if (!current()) return;
+    const seen = new Set(state.items.map(entry => entry.id));
+    state.items.push(...items.filter(entry => !seen.has(entry.id)));
+    state.page = page;
+    state.hasMore = page * pageSize < total;
+  };
+  try {
+    // The existing detail summary has no IDs; obtain the first identified page before appending.
+    if (state.page === 0) await appendPage();
+    if (current() && state.hasMore) await appendPage();
+  } catch {
+    if (current()) state.error = true;
+  } finally {
+    state.loading = false;
+  }
+}
+
 const AUDIT_OUTCOMES = { SUCCEEDED: "成功", REJECTED: "未成功", FAILED: "失敗" };
 const DECISIONS = ["approve", "reject"];
 const LIFECYCLE = {
@@ -300,16 +331,19 @@ async function askCopy() {
         <q-card v-if="document.auditSummary" tag="section" flat bordered class="q-mt-md" aria-labelledby="po-audit-summary">
           <q-card-section>
             <h2 id="po-audit-summary" class="text-h6 q-ma-none q-mb-sm">稽核摘要</h2>
-            <p v-if="!document.auditSummary.length" class="q-mb-none">尚無稽核紀錄。</p>
+            <p v-if="!auditEntries.length" class="q-mb-none">尚無稽核紀錄。</p>
             <template v-else>
-              <p class="text-caption q-mb-sm">顯示最近 20 筆紀錄。</p>
+              <p class="text-caption q-mb-sm" role="status">已顯示 {{ auditEntries.length }} 筆稽核紀錄。</p>
               <ol class="q-pl-md q-mb-none break-word">
-                <li v-for="(entry, index) in document.auditSummary" :key="index" class="q-mb-sm">
+                <li v-for="(entry, index) in auditEntries" :key="entry.id ?? index" class="q-mb-sm">
                   <strong>{{ AUDIT_ACTIONS[entry.action] ?? "採購操作" }}・{{ AUDIT_OUTCOMES[entry.outcome] ?? "未知結果" }}</strong>
                   <div>{{ entry.actorLabel }}・<time :datetime="new Date(entry.occurredAt).toISOString()">{{ timestamp(entry.occurredAt) }}</time></div>
                   <div v-if="entry.reason">原因：{{ entry.reason }}</div>
                 </li>
               </ol>
+              <p v-if="audit.error" class="text-negative q-mt-sm" role="alert">未能載入較早紀錄，請重試。</p>
+              <q-btn v-if="canLoadOlderAudit" flat label="載入較早紀錄" class="q-mt-sm"
+                :loading="audit.loading" @click="loadOlderAudit" />
             </template>
           </q-card-section>
         </q-card>

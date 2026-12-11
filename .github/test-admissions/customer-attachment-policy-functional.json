@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam extended the functional per-case admission suspension to go-live (AGENTS.md, cc7ca3dc and e42addf9). TL decisions 5f679b18 and 8d79bf59 define this F-13 scope and the affected functional cases; ordinary CI, administrator registration and non-author review apply. TL 066ad21f approved the attachment audit scope. PM 5ba00b13 approved its seven functional scenarios, and PM aea4d05a plus a6f6b1c4 approved the five approval scenarios under Sam's delegated functional test authority. PM 5724a7bd approved one routine Customer attachment deletion retention unit case on 2026-12-07 under Sam's pre-go-live policy, following TL 8da6d5ff.",
+  "decision": "Sam extended the functional per-case admission suspension to go-live (AGENTS.md, cc7ca3dc and e42addf9). TL decisions 5f679b18 and 8d79bf59 define this F-13 scope and the affected functional cases; ordinary CI, administrator registration and non-author review apply. TL 066ad21f approved the attachment audit scope. PM 5ba00b13 approved its seven functional scenarios, and PM aea4d05a plus a6f6b1c4 approved the five approval scenarios under Sam's delegated functional test authority. PM 5724a7bd approved one routine Customer attachment deletion retention unit case on 2026-12-07 under Sam's pre-go-live policy, following TL 8da6d5ff. PM 6046c64f approved the Customer source with TL 7bf309b3. Preserve the 23 existing conditional browser registrations and the synthetic functional fixtures.",
   "purpose": "Verify complete attachment management permission groups and preserve database permission freshness checks. Verify Customer attachment audit responses and Customer approval role boundaries. Verify attachment deletion returns the existing public refusal code before any write or storage deletion when retention is required.",
   "data": "Two small registry unit cases, the existing TC-055/056 route metadata assertions, and two HTTP cases with synthetic actors and two Customer records in existing MySQL. The HTTP cases use seven requests and a small synthetic file, with isolated temporary roots. Attachment read cases use one synthetic customer, two attachment types, at most two actors and a payload smaller than one kilobyte. Approval cases use a small in-memory directory and one request or draft. One registered case with three serial in-memory fixtures: active status alone, historical activation alone, and one reference row returned from the existing default lookup.",
   "concurrency": "One request at a time within each case, using existing functional runner settings. Existing server worker configuration; cases execute sequentially. None; fake connection and fake storage with no network, database or file I/O.",
@@ -51,7 +51,7 @@
     {
       "path": "server/src/modules/customer/CustomerAttachmentService.js",
       "mode": "100644",
-      "blob": "703779d50479ba9af610823eb74bd35d964d384f",
+      "blob": "e36cce902c28896eab792e4e11a7e1db3b90cf8d",
       "kind": "support"
     },
     {

@@ -181,6 +181,11 @@ test("GET /item-exports/skus：按 categoryId 篩選匯出，固定 HKD／tax_no
   const records = parse(result.text, { bom: true, columns: true });
   const record = records.find((row) => row.skuCode === skuCode);
   assert.ok(record, "匯出結果要包含啱啱建立嘅 SKU");
+  assert.deepEqual(Object.keys(record), [
+    "skuCode", "skuName", "itemName", "categoryName", "brandName", "status", "primaryBarcode",
+    "baseUomCode", "suggestedPriceAmount", "currency", "taxBasis", "purchasable", "sellable", "updatedAt"
+  ]);
+  assert.ok(!result.text.includes(token), "SKU export must not include its access token");
   assert.equal(record.suggestedPriceAmount, "168.5000");
   assert.equal(record.currency, "HKD");
   assert.equal(record.taxBasis, "tax_not_applicable");

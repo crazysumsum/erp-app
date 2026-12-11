@@ -13,7 +13,7 @@ const catalogs = {
   territories: [{ id: 15, name: "香港地區" }, { id: 25, name: "澳門地區" }]
 };
 
-async function installApi(page, { sessionUser = user, customerStatus = "draft", getDetailStatus = () => customerStatus, listRows, businessFields = false, approvalComparison, catalogItems = catalogs } = {}) {
+async function installApi(page, { sessionUser = user, customerStatus = "draft", getDetailStatus = () => customerStatus, listRows, businessFields = false, approvalComparison, requireCreationApproval = false, catalogItems = catalogs } = {}) {
   const calls = [];
   let historyFailed = false;
   let createdCustomer = null;
@@ -102,8 +102,11 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
     ] });
     if (request.method() === "POST" && path === "/api/v1/customers/duplicates/check") return ok({ code: [], legalName: [], tradingName: [] });
     if (request.method() === "POST" && path === "/api/v1/customers/create") {
+      if (requireCreationApproval && body.activate && !body.approverUserId) {
+        return route.fulfill({ status: 400, headers, body: JSON.stringify({ success: false, error: { code: "APPROVER_REQUIRED", message: "目前設定要求指定審批人" } }) });
+      }
       createdCustomer = {
-        ...customer, ...body, id: 41, code: body.customerCode, status: body.activate ? "active" : "draft", version: 1,
+        ...customer, ...body, id: 41, code: body.customerCode, status: body.activate ? (requireCreationApproval ? "pending_approval" : "active") : "draft", version: 1,
         addresses: [], contacts: [], identifiers: [], credit: state.credit
       };
       return ok({ customer: createdCustomer, operation: { id: "op-41" } });
@@ -525,7 +528,8 @@ test("@technical stale approval shows the diff and cannot be approved", async ({
 });
 
 test("@technical activation collects an eligible approver when policy requires approval", async ({ page }) => {
-  const problems = collectConsole(page, { ignore: ["status of 400"] }); const calls = await installApi(page);
+  const problems = collectConsole(page, { ignore: ["status of 400"] });
+  const calls = await installApi(page, { requireCreationApproval: true });
   await page.goto("/customers/7");
   await page.getByRole("button", { name: "啟用" }).click();
   await page.getByRole("button", { name: "確認啟用" }).click();
@@ -536,6 +540,23 @@ test("@technical activation collects an eligible approver when policy requires a
   await page.getByRole("button", { name: "確認提交審批" }).click();
   await expect(page.getByRole("button", { name: "啟用" })).toBeVisible();
   expect(calls.filter((call) => call.path.endsWith("/activate")).at(-1)?.body).toMatchObject({ version: 2, approverUserId: 10, requestNote: "請覆核客戶啟用" });
+  await expect(page.getByText("客戶 CUS-007 已提交審批，狀態：待審批。等待審批人處理，可在客戶詳情查看審批進度。", { exact: true })).toBeVisible();
+
+  await page.goto("/customers/new");
+  await page.getByLabel("客戶代碼 *").fill("CUS-042");
+  await page.getByLabel("法定名稱 *").fill("Pending Customer");
+  await page.getByLabel("預設貨幣（選填）", { exact: true }).click();
+  await page.getByRole("option", { name: "HKD — Hong Kong Dollar", exact: true }).click();
+  await page.getByRole("button", { name: "啟用或提交審批" }).click();
+  await page.getByLabel("審批人 *").click();
+  await page.getByRole("option", { name: /Other Approver/ }).click();
+  await page.getByRole("button", { name: "確認提交審批" }).click();
+  const result = page.getByRole("status").filter({ hasText: "客戶 CUS-042 已建立；狀態：待審批" });
+  await expect(result).toContainText("等待審批人處理，可在客戶詳情查看審批進度。");
+  await expect(result.getByRole("link", { name: "查看客戶詳情" })).toHaveAttribute("href", "/customers/41");
+  expect(calls.filter((call) => call.path === "/api/v1/customers/create").at(-1)?.body).toMatchObject({
+    customerCode: "CUS-042", activate: true, approverUserId: 10
+  });
   expect(problems).toEqual([]);
 });
 

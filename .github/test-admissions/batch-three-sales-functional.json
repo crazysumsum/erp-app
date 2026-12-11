@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions.",
+  "decision": "PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped.",
   "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
   "data": "Existing zero-price UI confirmation fixtures, with changed copy and matching assertions. No new synthetic cases, data volume, concurrency or repetitions.",
   "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
@@ -12,7 +12,7 @@
     {
       "path": "client/test/components/sales/salesOrderLineEditor.test.js",
       "mode": "100644",
-      "blob": "0adeb4a8ef2ac3d2e847854e9cd8ae09fdcdb7db",
+      "blob": "c9f74e4cfb7b0b8ec65775ca6a247a7ea183b4e8",
       "kind": "functional",
       "cases": [
         "focuses existing SKU/UOM even at the 100-line limit",

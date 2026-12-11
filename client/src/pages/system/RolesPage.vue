@@ -169,6 +169,7 @@ async function submitPermissionsAssignment() {
       if (fresh) {
         permissionsDialogRole.value = fresh;
         expectedPermissionIds.value = permissionIdsOf(fresh);
+        selectedPermissionIds.value = [...expectedPermissionIds.value];
       }
       permissionsDialogError.value = "其他人已變更此角色的權限。畫面已更新，請重新選擇。";
     }

@@ -281,7 +281,7 @@ async function confirmImpact(reason) {
   }
 }
 
-function formatTime(value) { return new Date(value).toLocaleString("zh-HK"); }
+function formatTime(value) { return new Date(value).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" }); }
 function sameRule() {
   return ruleTarget.value?.calculationType === ruleForm.value.calculationType &&
     ruleTarget.value?.dueDays === ruleForm.value.dueDays;

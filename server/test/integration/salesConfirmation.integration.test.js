@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { SalesOrderService, readSalesOrderDetail, lockSalesOrderLines } from "../../src/modules/sales/SalesOrderService.js";
+import { SalesInquiryService } from "../../src/modules/sales/SalesInquiryService.js";
 import { SalesQuotationService } from "../../src/modules/sales/SalesQuotationService.js";
 import { InventoryReservationService } from "../../src/modules/inventory/InventoryReservationService.js";
 import { formatDateForFile } from "../../src/services/time/timeFormat.js";
@@ -341,4 +342,120 @@ integrationTest("TC-021 DEF-016 100-line confirmation never blocks an unrelated 
  assert.equal(probe.state.inserted,true,"new Order insert must not wait on unrelated100-line confirmation");
  const order=await readSalesOrderDetail(f.db,id);assert.equal(order.status,"CONFIRMED");assert.equal(order.lines.length,100);assert.equal(order.lines[0].reservedBaseQuantity,"1");assert.equal(order.backorderLineCount,99);
  assert.equal((await probe.state.draft).salesOrder.status,"DRAFT");
+});
+
+integrationTest("Sales Must confirmation guards Draft eligibility and keeps Inventory as the commitment owner", async t => {
+  const f = await setup(t);
+  await stock(f, 4);
+  const service = f.service();
+  const order = new SalesOrderService(f);
+
+  const facts = async () => {
+    const [stock] = await f.db.query(
+      "SELECT id,bin_id,lot_id,on_hand_quantity,allocated_quantity FROM inventory_stock_balances WHERE warehouse_id=?",
+      [f.warehouseId]
+    );
+    const [lots] = await f.db.query("SELECT * FROM inventory_lots WHERE sku_id=? ORDER BY id", [f.skuId]);
+    const [bins] = await f.db.query("SELECT * FROM inventory_bins WHERE warehouse_id=? ORDER BY id", [f.warehouseId]);
+    return { stock, lots, bins };
+  };
+  const before = await facts();
+  const intent = await service.startConfirmation(f.request);
+  const confirmed = await service.completeConfirmation({
+    claims: f.claims, eventId: intent.eventId, leaseOwner: intent.leaseOwner
+  });
+  assert.equal(confirmed.salesOrder.status, "CONFIRMED");
+  assert.deepEqual(await facts(), before);
+
+  const [[commitment]] = await f.db.query(
+    `SELECT r.outstanding_quantity AS owned, c.reserved_quantity AS control,
+       m.outstanding_base_quantity AS mapping, l.reserved_outstanding_base_quantity AS projection
+     FROM sales_order_lines l JOIN sales_order_line_reservations m ON m.sales_order_line_id=l.id
+     JOIN inventory_reservations r ON r.id=m.inventory_reservation_id
+     JOIN inventory_stock_controls c ON c.warehouse_id=r.warehouse_id AND c.sku_id=r.sku_id
+     WHERE l.sales_order_id=?`, [f.request.id]
+  );
+  assert.deepEqual(commitment, { owned: 4, control: 4, mapping: 4, projection: 4 });
+
+  const eventId = randomUUID();
+  await assert.rejects(() => service.startConfirmation({
+    ...f.request, input: { eventId, version: confirmed.salesOrder.version }
+  }), { code: "SALES_STATE_CONFLICT" });
+  assert.equal((await f.db.query("SELECT COUNT(*) AS n FROM sales_operation_requests WHERE event_id=?", [eventId]))[0][0].n, 0);
+
+  const input = {
+    eventId: randomUUID(), customerId: f.customerId, currencyCode: f.currency,
+    fulfillmentWarehouseId: f.warehouseId, orderDate: f.time.fileDate(),
+    lines: [{ skuId: f.skuId, skuUomId: f.skuUomId, quantity: "1", unitSellingPrice: "0" }]
+  };
+  await assert.rejects(() => order.create({ claims: f.claims, input: { ...input, lines: [] } }), { code: "SALES_INPUT_INVALID" });
+  for (const field of ["reservedBaseQuantity", "backorderedBaseQuantity", "fulfilledBaseQuantity"]) {
+    await assert.rejects(() => order.create({
+      claims: f.claims, input: { ...input, lines: [{ ...input.lines[0], [field]: "1" }] }
+    }), { code: "SALES_INPUT_INVALID" });
+  }
+  assert.equal((await f.db.query("SELECT COUNT(*) AS n FROM sales_orders WHERE customer_id=?", [f.customerId]))[0][0].n, 1);
+  assert.deepEqual(await facts(), before);
+});
+
+integrationTest("Sales Must confirmation snapshots keep the chosen payment term, warehouse, UOM and price", async t => {
+  const f = await setup(t);
+  const inquiry = new SalesInquiryService(f);
+  const order = new SalesOrderService(f);
+  const noTerm = await inquiry.get({ claims: f.claims, id: f.request.id });
+  assert.equal(noTerm.paymentTermId, null);
+  assert.equal(noTerm.paymentTermName, "");
+
+  const termCode = "TERM-" + randomUUID().slice(0, 8);
+  const termId = await f.insert("payment_terms", {
+    code: termCode, code_key: termCode.toLowerCase(), name: "Original term", calculation_type: "NET_DAYS",
+    due_days: 30, status: "ACTIVE", version: 1, created_at: f.now, updated_at: f.now
+  });
+  await f.db.execute("UPDATE customers SET default_payment_term_id=? WHERE id=?", [termId, f.customerId]);
+  f.beforeParents.push(() => f.db.execute("UPDATE customers SET default_payment_term_id=NULL WHERE id=?", [f.customerId]));
+  const draft = await order.update({
+    claims: f.claims, id: f.request.id, input: {
+      eventId: randomUUID(), version: noTerm.version, customerId: f.customerId, currencyCode: f.currency,
+      fulfillmentWarehouseId: f.warehouseId, orderDate: f.time.fileDate(),
+      lines: [{ skuId: f.skuId, skuUomId: f.skuUomId, quantity: "10", unitSellingPrice: "1.1250" }]
+    }
+  });
+  assert.equal(draft.salesOrder.paymentTermId, termId);
+  assert.equal(draft.salesOrder.paymentTermName, "Original term");
+
+  await f.db.execute("UPDATE customers SET legal_name='Customer at confirmation' WHERE id=?", [f.customerId]);
+  await f.db.execute("UPDATE item_skus SET sku_name='SKU at confirmation' WHERE id=?", [f.skuId]);
+  await f.db.execute("UPDATE item_uoms SET name='UOM at confirmation' WHERE id=(SELECT uom_id FROM item_sku_uoms WHERE id=?)", [f.skuUomId]);
+  await f.db.execute("UPDATE payment_terms SET name='Terms at confirmation' WHERE id=?", [termId]);
+  await f.db.execute("UPDATE inventory_warehouses SET warehouse_name='Warehouse at confirmation' WHERE id=?", [f.warehouseId]);
+  await stock(f, 10);
+
+  const service = f.service();
+  const intent = await service.startConfirmation({
+    ...f.request, input: { ...f.request.input, version: draft.salesOrder.version }
+  });
+  const confirmed = await service.completeConfirmation({
+    claims: f.claims, eventId: intent.eventId, leaseOwner: intent.leaseOwner
+  });
+  const snapshot = ({ customerName, currencyCode, paymentTermName, warehouseName, lines: [line] }) => ({
+    customerName, currencyCode, paymentTermName, warehouseName, skuName: line.skuName,
+    uomName: line.uomName, unitSellingPrice: line.unitSellingPrice
+  });
+  const expected = {
+    customerName: "Customer at confirmation", currencyCode: f.currency, paymentTermName: "Terms at confirmation",
+    warehouseName: "Warehouse at confirmation", skuName: "SKU at confirmation", uomName: "UOM at confirmation",
+    unitSellingPrice: "1.1250"
+  };
+  assert.equal(confirmed.salesOrder.status, "CONFIRMED");
+  assert.deepEqual(snapshot(confirmed.salesOrder), expected);
+
+  await f.db.execute("UPDATE customers SET legal_name='Current customer' WHERE id=?", [f.customerId]);
+  await f.db.execute("UPDATE item_skus SET sku_name='Current SKU' WHERE id=?", [f.skuId]);
+  await f.db.execute("UPDATE item_uoms SET name='Current UOM' WHERE id=(SELECT uom_id FROM item_sku_uoms WHERE id=?)", [f.skuUomId]);
+  await f.db.execute("UPDATE payment_terms SET name='Current terms' WHERE id=?", [termId]);
+  await f.db.execute("UPDATE inventory_warehouses SET warehouse_name='Current warehouse' WHERE id=?", [f.warehouseId]);
+  const historical = await inquiry.get({ claims: f.claims, id: f.request.id });
+  assert.equal(historical.currentMaster.customer.customerName, "Current customer");
+  assert.equal(historical.currentMaster.skus[0].skuName, "Current SKU");
+  assert.deepEqual(snapshot(historical), expected);
 });

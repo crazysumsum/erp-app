@@ -46,9 +46,9 @@ export function readHandler(name, side, list = false) {
   };
 }
 
-export function writeHandler(name, side, action) {
+export function writeHandler(name, side, action, WriteHandler = BaseRequestHandler) {
   const create = action === "create";
-  return class extends BaseRequestHandler {
+  return class extends WriteHandler {
     static handlerName = name;
     static api = {
       method: "POST", path: create ? side.base : `${side.base}/:id/${action}`,

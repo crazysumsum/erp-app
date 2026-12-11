@@ -22,16 +22,19 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
   const people = [];
   const passwordHash = await hashPassword(PASSWORD);
   const currencies = [];
-  const fixture = { customerId: null };
+  const fixture = { customerId: null, activeCatalogs: [], snapshotRows: [] };
   t.after(async () => {
     try {
       if (fixture.customerId) {
         await db.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [fixture.customerId]);
         await db.execute("DELETE FROM customer_activation_requests WHERE customer_id = ?", [fixture.customerId]);
+        for (const [table, id] of fixture.snapshotRows.reverse()) await db.query("DELETE FROM ?? WHERE id = ?", [table, id]);
         await db.execute("DELETE FROM sales_quotations WHERE customer_id = ?", [fixture.customerId]);
         await db.execute("DELETE FROM customers WHERE id = ?", [fixture.customerId]);
       }
       if (fixture.categoryId) await db.execute("DELETE FROM customer_categories WHERE id = ?", [fixture.categoryId]);
+      for (const [table, id] of fixture.activeCatalogs) await db.query("DELETE FROM ?? WHERE id = ?", [table, id]);
+      if (fixture.termId) await db.execute("DELETE FROM payment_terms WHERE id = ?", [fixture.termId]);
       for (const code of currencies) await db.execute("DELETE FROM currencies WHERE code = ?", [code]);
       for (const person of people) {
         await db.execute("DELETE FROM customer_operation_requests WHERE actor_user_id = ?", [person.id]);
@@ -45,6 +48,12 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
       await app.shutdown("customer_uat_remediation_test_complete");
     }
   });
+
+  async function insertSnapshotFixture(table, values) {
+    const [row] = await db.query("INSERT INTO ?? SET ?", [table, { ...values, created_at: now, updated_at: now }]);
+    fixture.snapshotRows.push([table, row.insertId]);
+    return row.insertId;
+  }
 
   async function person(label, permissions) {
     const role = `cust-uat-${label}-${tag}`;
@@ -170,6 +179,27 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
     const open = await submit(approver.id);
     const pending = await customerState();
     const decision = { actorId: approver.id, claimedRoles: [approver.role], claimedPermissions: ["customer.view", "customer.approval"], id: open.id, version: open.version, reason: "synthetic decision" };
+
+    const selfReviewer = await person("self-reviewer", ["customer.view", "customer.approval"]);
+    await db.execute("UPDATE customer_activation_requests SET requested_by=?,assigned_approver_id=? WHERE id=?", [selfReviewer.id, selfReviewer.id, open.id]);
+    const self = await call(selfReviewer.token, `/api/v1/customer-approvals/${open.id}/approve`, {
+      version: open.version, reason: decision.reason, password: PASSWORD
+    });
+    assert.equal(self.status, 409);
+    assert.equal(self.json.error.code, "APPROVER_MUST_DIFFER");
+    await db.execute("UPDATE customer_activation_requests SET requested_by=?,assigned_approver_id=? WHERE id=?", [requester.id, approver.id, open.id]);
+    await db.execute("UPDATE users SET status='disabled' WHERE id=?", [approver.id]);
+    try {
+      const disabled = await call(approver.token, `/api/v1/customer-approvals/${open.id}/approve`, {
+        version: open.version, reason: decision.reason, password: PASSWORD
+      });
+      assert.ok([401, 403].includes(disabled.status), JSON.stringify(disabled.json));
+    } finally {
+      await db.execute("UPDATE users SET status='active' WHERE id=?", [approver.id]);
+    }
+    const [[stillPending]] = await db.execute("SELECT status, version, decided_at FROM customer_activation_requests WHERE id=?", [open.id]);
+    assert.deepEqual([stillPending.status, Number(stillPending.version), stillPending.decided_at], ["pending", open.version, null]);
+
     const result = await Promise.allSettled([
       approvals.approve({ ...decision, idempotencyKey: `accept-${tag}`, requestId: `accept-${tag}` }),
       approvals.reject({ ...decision, idempotencyKey: `reject-${tag}`, requestId: `reject-${tag}` })
@@ -218,6 +248,56 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
        quotation_date, valid_until, line_count, total_amount, created_at, updated_at, last_business_updated_at)
       VALUES (?, 'DRAFT', ?, ?, ?, ?, '2026-01-01', '2026-01-02', 1, 0, ?, ?, ?)`,
     [code, customerId, code, code, active, now, now, now]);
+    const customerSnapshot = { customer_id: customerId, customer_code_snapshot: code, customer_name_snapshot: code };
+    const warehouseId = await insertSnapshotFixture("inventory_warehouses", {
+      warehouse_code: code, normalized_code: code.toUpperCase(), warehouse_name: code
+    });
+    const warehouseSnapshot = { warehouse_code_snapshot: code, warehouse_name_snapshot: code };
+    const date = "2026-01-01";
+    const salesOrderId = await insertSnapshotFixture("sales_orders", {
+      ...customerSnapshot, ...warehouseSnapshot, sales_order_number: code, status: "CONFIRMED", source_type: "MANUAL",
+      currency_code: active, fulfillment_warehouse_id: warehouseId, order_date: date,
+      line_count: 1, total_amount: "10.0000", last_business_updated_at: now
+    });
+    const fulfillmentId = await insertSnapshotFixture("fulfillments", {
+      ...customerSnapshot, ...warehouseSnapshot, fulfillment_number: code, sales_order_id: salesOrderId,
+      sales_order_number_snapshot: code, warehouse_id: warehouseId, status: "PICKED", line_count: 1,
+      last_business_updated_at: now
+    });
+    const addressId = await insertSnapshotFixture("customer_addresses", {
+      customer_id: customerId, label: "Synthetic shipping", address_line1: "Synthetic shipping address"
+    });
+    const shipmentId = await insertSnapshotFixture("shipments", {
+      shipment_number: code, fulfillment_id: fulfillmentId, sales_order_id: salesOrderId,
+      customer_id: customerId, warehouse_id: warehouseId, shipping_address_id: addressId, shipping_address_version: 1,
+      status: "DRAFT", line_count: 1, last_business_updated_at: now
+    });
+    await db.execute("UPDATE shipments SET status = 'SHIPPING', version = version + 1 WHERE id = ?", [shipmentId]);
+    await db.execute(`UPDATE shipments SET status = 'SHIPPED', version = version + 1, shipped_at = ?,
+      customer_code_snapshot = ?, customer_name_snapshot = ? WHERE id = ?`, [now, code, code, shipmentId]);
+    const returnId = await insertSnapshotFixture("customer_returns", {
+      ...customerSnapshot, shipment_id: shipmentId, return_date: date, reason: "synthetic return",
+      created_by_label: code
+    });
+    const arSnapshot = { ...customerSnapshot, currency_code: active, currency_decimal_places: 2, created_by_label: code };
+    const invoiceId = await insertSnapshotFixture("ar_invoices", {
+      ...arSnapshot, invoice_date: date, due_date: date, total_amount: "10.0000", outstanding_amount: "10.0000"
+    });
+    const creditNoteId = await insertSnapshotFixture("ar_credit_notes", {
+      ...arSnapshot, invoice_id: invoiceId, customer_return_id: returnId, credit_date: date,
+      reason: "synthetic credit", total_amount: "1.0000", available_amount: "1.0000"
+    });
+    const receiptId = await insertSnapshotFixture("ar_receipts", {
+      ...arSnapshot, receipt_date: date, amount: "1.0000", available_amount: "1.0000", payment_method: "CASH"
+    });
+    async function assertStoredHistoricalNames() {
+      for (const [table, id] of [["customer_returns", returnId], ["ar_credit_notes", creditNoteId], ["ar_receipts", receiptId]]) {
+        const [[row]] = await db.query("SELECT customer_name_snapshot FROM ?? WHERE id = ? AND customer_id = ?", [table, id, customerId]);
+        assert.equal(row?.customer_name_snapshot, code, table);
+      }
+    }
+    await assertStoredHistoricalNames();
+
     const [category] = await db.execute(`INSERT INTO customer_categories
       (code, code_key, name, status, version, created_at, updated_at)
       VALUES (?, ?, 'Synthetic inactive category', 'inactive', 1, ?, ?)`, [code, code.toLowerCase(), now, now]);
@@ -237,8 +317,45 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
     assert.equal(renamed.status, 200, JSON.stringify(renamed.json));
     const [[quote]] = await db.execute("SELECT customer_name_snapshot FROM sales_quotations WHERE quotation_number = ?", [code]);
     assert.equal(quote.customer_name_snapshot, code);
+    await assertStoredHistoricalNames();
     const [[audit]] = await db.execute("SELECT reason, detail FROM customer_audit_logs WHERE customer_id = ? AND action = 'customer.update'", [customerId]);
     assert.deepEqual([audit.reason, audit.detail.before.legalName, audit.detail.after.legalName], [reason, code, update.legalName]);
+
+    const catalogIds = [];
+    for (const table of ["customer_categories", "customer_industries", "customer_territories"]) {
+      const [entry] = await db.query(
+        "INSERT INTO ?? (code, code_key, name, status, version, created_at, updated_at) VALUES (?, ?, ?, 'active', 1, ?, ?)",
+        [table, `A-${code}`, `a-${code.toLowerCase()}`, `Synthetic ${table}`, now, now]
+      );
+      fixture.activeCatalogs.push([table, entry.insertId]);
+      catalogIds.push(entry.insertId);
+    }
+    const [term] = await db.execute(`INSERT INTO payment_terms
+      (code, code_key, name, calculation_type, status, version, created_at, updated_at)
+      VALUES (?, ?, 'Synthetic active term', 'IMMEDIATE', 'ACTIVE', 1, ?, ?)`, [code, code, now, now]);
+    fixture.termId = term.insertId;
+    const changes = {
+      defaultCurrencyCode: "HKD", defaultPaymentTermId: term.insertId, accountManagerUserId: otherManager.id,
+      categoryId: catalogIds[0], industryId: catalogIds[1], territoryId: catalogIds[2]
+    };
+    const defaultsReason = "synthetic business defaults update";
+    const saved = await call(requestToken, `${detail}/update`, {
+      ...update, ...changes, reason: defaultsReason, version: renamed.json.data.customer.version
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    const readback = await call(requestToken, detail);
+    assert.equal(readback.status, 200);
+    for (const [name, value] of Object.entries(changes)) assert.equal(readback.json.data[name], value, name);
+    const [[defaultsAudit]] = await db.execute(
+      "SELECT reason, detail, request_id FROM customer_audit_logs WHERE customer_id=? AND action='customer.update' ORDER BY id DESC LIMIT 1", [customerId]
+    );
+    assert.equal(defaultsAudit.reason, defaultsReason);
+    assert.ok(defaultsAudit.request_id);
+    assert.equal(defaultsAudit.detail.before.defaultCurrencyCode, active);
+    for (const [name, value] of Object.entries(changes)) {
+      if (name !== "defaultCurrencyCode") assert.equal(defaultsAudit.detail.before[name], null, name);
+      assert.equal(defaultsAudit.detail.after[name], value, name);
+    }
   });
 
   await t.test("FR-096 Customer audit storage and Viewer history omit unsupported sensitive fields", async () => {

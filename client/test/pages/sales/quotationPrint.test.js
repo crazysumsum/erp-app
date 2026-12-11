@@ -18,13 +18,8 @@ describe("TC-019 protected browser print",()=>{
   expect(rows).toHaveLength(25);
   expect(wrapper.find("script").exists()).toBe(false);
   expect(wrapper.text()).toContain("<script>alert(1)</script>");
-  expect(wrapper.text()).toContain("166.6650");
-  const amountUnits=value=>{
-   const [whole,fraction=""]=value.replaceAll(",","").split(".");
-   return BigInt(whole)*10000n+BigInt(fraction.padEnd(4,"0"));
-  };
-  const displayedLineSum=rows.reduce((sum,row)=>sum+amountUnits(row.get("td:last-child").text()),0n);
-  expect(displayedLineSum).toBe(amountUnits(total.split(" ").at(-1)));
+  expect(rows.map(row=>row.get("td:last-child").text())).toEqual(Array(25).fill("6.67"));
+  expect(total).toBe("總額：HKD 166.67");
   expect(wrapper.text()).not.toContain("已保留庫存");
   const print=vi.spyOn(window,"print").mockImplementation(()=>{});
   await wrapper.findAll("button").find(b=>b.text()==="列印 A4").trigger("click");

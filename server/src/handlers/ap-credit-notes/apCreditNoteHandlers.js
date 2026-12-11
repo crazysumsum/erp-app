@@ -1,4 +1,5 @@
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
+import { ApWriteHandler } from "../accounts-payable/_apWriteHandler.js";
 import {
   ALLOCATION_PARAMS, AP_CREDIT_POLICY, AP_VIEW_POLICY, CREDIT_COMMAND_RESPONSE, CREDIT_DETAIL_RESPONSE,
   CREDIT_LIST_QUERY, CREDIT_LIST_RESPONSE, EMPTY, ID_PARAMS, apCommand, apCreditInquiry, apCreditService
@@ -14,7 +15,8 @@ const command = (path, description, params = ID_PARAMS) => ({
   requestSchema: { params, query: EMPTY, body: {} }, responseSchema: { 200: CREDIT_COMMAND_RESPONSE }
 });
 
-class CreditCommandHandler extends BaseRequestHandler {
+class CreditCommandHandler extends ApWriteHandler {
+  static auditTargetType = "CREDIT_NOTE";
   constructor(services = {}) { super(services); this.credits = apCreditService(services); }
   target(req) { return { ...apCommand(req), creditNoteId: Number(req.input.params.id) }; }
 }
@@ -36,42 +38,49 @@ export class GetApCreditNoteHandler extends BaseRequestHandler {
 }
 
 export class CreateApCreditNoteHandler extends CreditCommandHandler {
+  static rejectedAction = "creditNote.created";
   static handlerName = "createApCreditNote";
   static api = command("", "Create an AP credit note draft", EMPTY);
   async execute(req) { return this.response(await this.credits.create(apCommand(req))); }
 }
 
 export class UpdateApCreditNoteHandler extends CreditCommandHandler {
+  static rejectedAction = "creditNote.updated";
   static handlerName = "updateApCreditNote";
   static api = command("/:id/update", "Update an AP credit note draft");
   async execute(req) { return this.response(await this.credits.update(this.target(req))); }
 }
 
 export class ConfirmApCreditNoteHandler extends CreditCommandHandler {
+  static rejectedAction = "creditNote.confirmed";
   static handlerName = "confirmApCreditNote";
   static api = command("/:id/confirm", "Confirm and number an AP credit note");
   async execute(req) { return this.response(await this.credits.confirm(this.target(req))); }
 }
 
 export class CancelApCreditNoteHandler extends CreditCommandHandler {
+  static rejectedAction = "creditNote.cancelled";
   static handlerName = "cancelApCreditNote";
   static api = command("/:id/cancel", "Cancel an AP credit note draft");
   async execute(req) { return this.response(await this.credits.cancel(this.target(req))); }
 }
 
 export class VoidApCreditNoteHandler extends CreditCommandHandler {
+  static rejectedAction = "creditNote.voided";
   static handlerName = "voidApCreditNote";
   static api = command("/:id/void", "Void a confirmed AP credit note");
   async execute(req) { return this.response(await this.credits.void(this.target(req))); }
 }
 
 export class AllocateApCreditNoteHandler extends CreditCommandHandler {
+  static rejectedAction = "creditNote.allocated";
   static handlerName = "allocateApCreditNote";
   static api = command("/:id/allocations", "Apply AP credit to a confirmed invoice");
   async execute(req) { return this.response(await this.credits.allocate(this.target(req))); }
 }
 
 export class UnapplyApCreditNoteHandler extends CreditCommandHandler {
+  static rejectedAction = "creditNote.unapplied";
   static handlerName = "unapplyApCreditNote";
   static api = command("/:id/allocations/:allocationId/unapply", "Unapply credit allocated to a different invoice", ALLOCATION_PARAMS);
   async execute(req) {

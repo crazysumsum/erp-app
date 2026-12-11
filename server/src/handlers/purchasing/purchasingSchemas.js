@@ -166,6 +166,8 @@ const { page, pageSize, sortBy, descending, supplierId, buyerId, skuId, expected
 const validateOutstanding = queryValidator.compile({ query: { type: "object", additionalProperties: false,
   properties: { page, pageSize, sortBy, descending, supplierId, buyerId, skuId, expectedDeliveryDateFrom, expectedDeliveryDateTo, overdue: { type: "boolean" } }
 } }, "Outstanding Purchase Order list query");
+const validatePurchaseOrderAudit = queryValidator.compile({ query: { type: "object", additionalProperties: false,
+  properties: { page, pageSize } } }, "Purchase Order audit query");
 const validateMyApprovals = queryValidator.compile({ query: { type: "object", additionalProperties: false,
   properties: { page: ID, pageSize: { type: "integer", minimum: 1, maximum: 100 }, q: { type: "string", maxLength: 190 }, supplierId: ID } } }, "My Purchase Order approvals query");
 
@@ -173,6 +175,12 @@ export function myApprovalsRequest(req) {
   const request = { query: structuredClone(req.input.query) };
   validated(validateMyApprovals, request, "query");
   return { claims: req.auth.claims, input: request.input.query };
+}
+
+export function purchaseOrderAuditRequest(req) {
+  const request = { query: structuredClone(req.input.query) };
+  validated(validatePurchaseOrderAudit, request, "query");
+  return { claims: req.auth.claims, id: Number(req.input.params.id), input: request.input.query };
 }
 
 export function purchaseOrderListRequest(req, { outstandingOnly = false, exportOnly = false } = {}) {
@@ -188,6 +196,11 @@ const TEXT = { type: "string" }, TIME = { type: "integer", minimum: 0 }, NULLABL
 const NULLABLE_TEXT = { type: ["string", "null"] }, NULLABLE_DATE = { type: ["string", "null"] };
 const AMOUNT = { type: "string", pattern: "^\\d+(?:\\.\\d{1,4})?$" }, BASE_QUANTITY = { type: "string", pattern: "^\\d+$" };
 const ACTIONS = { type: "array", uniqueItems: true, items: { enum: ["edit", "submit", "copy", "approve", "reject", "withdraw", "withdrawConfirmation", "cancel", "closeRemaining"] } };
+const AUDIT_ENTRY = { action: TEXT, actorLabel: TEXT, occurredAt: TIME, outcome: TEXT, reason: TEXT };
+export const PURCHASE_ORDER_AUDIT_RESPONSE = object({
+  items: { type: "array", maxItems: 100, items: object({ id: ID, ...AUDIT_ENTRY }) },
+  total: { type: "integer", minimum: 0 }, page: ID, pageSize
+});
 const HEADER = {
   id: ID, number: { type: "string", pattern: "^PO-\\d{6}-\\d{6}$" }, status: { enum: STATUSES }, version: ID, supplierId: ID, supplierCode: TEXT, supplierName: TEXT,
   currencyCode: TEXT, orderDate: TEXT, expectedDeliveryDate: NULLABLE_DATE, buyerId: OPTIONAL_ID, buyerLabel: TEXT, supplierReference: TEXT, totalAmount: AMOUNT,
@@ -241,7 +254,7 @@ export const PURCHASE_ORDER_DETAIL_RESPONSE = Object.freeze({
   ...object(PURCHASE_ORDER_DETAIL_FIELDS),
   properties: {
     ...PURCHASE_ORDER_DETAIL_FIELDS,
-    auditSummary: { type: "array", maxItems: 20, items: object({ action: TEXT, actorLabel: TEXT, occurredAt: TIME, outcome: TEXT, reason: TEXT }) }
+    auditSummary: { type: "array", maxItems: 20, items: object(AUDIT_ENTRY) }
   }
 });
 
