@@ -140,7 +140,7 @@ test("L342 overlapping HTTP requests retain their own identities and only the sh
         longEntered.resolve();
         await releaseLong.promise;
       } else {
-        await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+        await new Promise(resolve => { signal.addEventListener("abort", resolve, { once: true }); });
       }
       const current = context.require();
       observations.set(name, { actor: current.auth.claims.sub, id: current.requestId,
