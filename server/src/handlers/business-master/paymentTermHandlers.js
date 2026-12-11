@@ -24,7 +24,7 @@ export class ListPaymentTermsHandler extends PaymentTermHandler {
 
 export class CreatePaymentTermHandler extends PaymentTermHandler {
   static handlerName = "createBusinessMasterPaymentTerm";
-  static api = { method: "POST", path: "/api/v1/business-master/payment-terms", authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: EMPTY, query: EMPTY, body: { type: "object", required: ["code", "name", "description", "calculationType", "dueDays"], additionalProperties: false, properties: { code: TERM_CODE_INPUT, name: TERM_NAME_INPUT, description: TERM_DESCRIPTION_INPUT, calculationType: TYPE, dueDays: DAYS } } }, responseSchema: { 201: PAYMENT_TERM } };
+  static api = { method: "POST", path: "/api/v1/business-master/payment-terms", authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: EMPTY, query: EMPTY, body: { type: "object", required: ["code", "name", "description", "calculationType", "dueDays"], additionalProperties: false, properties: { code: TERM_CODE_INPUT, name: TERM_NAME_INPUT, description: TERM_DESCRIPTION_INPUT, calculationType: TYPE, dueDays: DAYS } } }, responseSchema: { 201: PAYMENT_TERM } };
   async execute(req) { return this.response(await this.admin.createPaymentTerm({ ...actorInput(req), ...req.input.body }), { statusCode: 201 }); }
 }
 
@@ -36,13 +36,13 @@ export class GetPaymentTermHandler extends PaymentTermHandler {
 
 export class UpdatePaymentTermHandler extends PaymentTermHandler {
   static handlerName = "updateBusinessMasterPaymentTerm";
-  static api = { method: "PATCH", path: "/api/v1/business-master/payment-terms/:id", authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: TERM_ID_PARAMS, query: EMPTY, body: { type: "object", required: ["name", "description", "version"], additionalProperties: false, properties: { name: TERM_NAME_INPUT, description: TERM_DESCRIPTION_INPUT, version: VERSION } } }, responseSchema: { 200: PAYMENT_TERM } };
+  static api = { method: "PATCH", path: "/api/v1/business-master/payment-terms/:id", authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: TERM_ID_PARAMS, query: EMPTY, body: { type: "object", required: ["name", "description", "version"], additionalProperties: false, properties: { name: TERM_NAME_INPUT, description: TERM_DESCRIPTION_INPUT, version: VERSION } } }, responseSchema: { 200: PAYMENT_TERM } };
   async execute(req) { return this.response(await this.admin.updatePaymentTerm({ ...actorInput(req), id: Number(req.input.params.id), ...req.input.body })); }
 }
 
 export class PreviewPaymentTermImpactHandler extends PaymentTermHandler {
   static handlerName = "previewBusinessMasterPaymentTermImpact";
-  static api = { method: "POST", path: "/api/v1/business-master/payment-terms/:id/impact-preview", authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: TERM_ID_PARAMS, query: EMPTY, body: { type: "object", required: ["operation", "version", "proposedChange"], additionalProperties: false, properties: { operation: { type: "string", enum: ["DEACTIVATE", "CHANGE_RULE"] }, version: VERSION, proposedChange: { type: "object", additionalProperties: false, properties: { calculationType: TYPE, dueDays: DAYS } } } } }, responseSchema: { 200: IMPACT_RESPONSE } };
+  static api = { method: "POST", path: "/api/v1/business-master/payment-terms/:id/impact-preview", authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: TERM_ID_PARAMS, query: EMPTY, body: { type: "object", required: ["operation", "version", "proposedChange"], additionalProperties: false, properties: { operation: { type: "string", enum: ["DEACTIVATE", "CHANGE_RULE"] }, version: VERSION, proposedChange: { type: "object", additionalProperties: false, properties: { calculationType: TYPE, dueDays: DAYS } } } } }, responseSchema: { 200: IMPACT_RESPONSE } };
   async execute(req) {
     const { operation, version, proposedChange } = req.input.body;
     const change = operation === "DEACTIVATE" ? { status: "INACTIVE" } : { calculationType: proposedChange.calculationType, dueDays: proposedChange.dueDays };
@@ -51,7 +51,7 @@ export class PreviewPaymentTermImpactHandler extends PaymentTermHandler {
 }
 
 function statusApi(path, tokenRequired) {
-  return { method: "POST", path, authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: TERM_ID_PARAMS, query: EMPTY, body: { type: "object", required: ["version", "reason", ...(tokenRequired ? ["impactToken"] : [])], additionalProperties: false, properties: { version: VERSION, reason: REASON, ...(tokenRequired ? { impactToken: TOKEN } : {}) } } }, responseSchema: { 200: PAYMENT_TERM } };
+  return { method: "POST", path, authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: TERM_ID_PARAMS, query: EMPTY, body: { type: "object", required: ["version", "reason", ...(tokenRequired ? ["impactToken"] : [])], additionalProperties: false, properties: { version: VERSION, reason: REASON, ...(tokenRequired ? { impactToken: TOKEN } : {}) } } }, responseSchema: { 200: PAYMENT_TERM } };
 }
 
 export class ActivatePaymentTermHandler extends PaymentTermHandler {
@@ -68,7 +68,7 @@ export class DeactivatePaymentTermHandler extends PaymentTermHandler {
 
 export class ChangePaymentTermRuleHandler extends PaymentTermHandler {
   static handlerName = "changeBusinessMasterPaymentTermRule";
-  static api = { method: "POST", path: "/api/v1/business-master/payment-terms/:id/change-rule", authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: TERM_ID_PARAMS, query: EMPTY, body: { type: "object", required: ["calculationType", "dueDays", "version", "reason", "impactToken"], additionalProperties: false, properties: { calculationType: TYPE, dueDays: DAYS, version: VERSION, reason: REASON, impactToken: TOKEN } } }, responseSchema: { 200: PAYMENT_TERM } };
+  static api = { method: "POST", path: "/api/v1/business-master/payment-terms/:id/change-rule", authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: TERM_ID_PARAMS, query: EMPTY, body: { type: "object", required: ["calculationType", "dueDays", "version", "reason", "impactToken"], additionalProperties: false, properties: { calculationType: TYPE, dueDays: DAYS, version: VERSION, reason: REASON, impactToken: TOKEN } } }, responseSchema: { 200: PAYMENT_TERM } };
   async execute(req) { return this.response(await this.admin.changePaymentTermRule({ ...actorInput(req), id: Number(req.input.params.id), ...req.input.body })); }
 }
 
