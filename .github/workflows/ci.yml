@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
       - name: Verify approved policy and test inputs before execution
         env:
           CI_TEST_ADMISSION_POLICIES: ${{ vars.CI_TEST_ADMISSION_POLICIES }}
@@ -67,7 +67,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
       - name: Verify scope and aggregate-check rules
         run: node --test .github/scripts/sales-import-capacity.test.mjs .github/scripts/coverage-shards-rules.test.mjs .github/scripts/related-browser.test.mjs
       - name: Select approved post-UAT capacity or defer all cases
@@ -88,7 +88,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
 
       - name: Install locked dependencies
@@ -108,7 +108,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
 
       - name: Install locked dependencies
@@ -144,7 +144,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
 
       - name: Install locked dependencies
@@ -233,7 +233,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
 
       - name: Install locked dependencies
@@ -390,7 +390,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
       - name: Install locked dependencies
         run: npm ci
@@ -431,7 +431,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
       - name: Install locked dependencies
         run: npm ci
@@ -450,7 +450,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
       - name: Install locked dependencies
         run: npm ci
@@ -505,7 +505,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
       - name: Install locked dependencies
         run: npm ci
@@ -547,7 +547,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
       - name: Install locked dependencies
         run: npm ci
@@ -575,7 +575,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
       - name: Require successful test admission
         env:
           ADMISSION_RESULT: ${{ needs.admission.result }}
@@ -607,7 +607,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: npm
 
       - name: Install locked dependencies
