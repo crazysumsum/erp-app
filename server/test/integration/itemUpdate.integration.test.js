@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import mysql from "mysql2/promise";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
@@ -362,11 +363,21 @@ test("FR-062 Item／SKU 更新的稽核寫入失敗，資料、版本及稽核�
   const catalog = await seedCatalog(db);
   const fixture = await seedItemWithSku(db, catalog);
   const triggerName = `item_update_audit_failure_${randomUUID().replaceAll("-", "")}`;
+  let ddl = null;
   t.after(async () => {
-    await db.query(`DROP TRIGGER IF EXISTS \`${triggerName}\``);
-    await fixture.cleanup();
-    await catalog.cleanup();
-    await application.shutdown("integration_test_complete");
+    try {
+      if (ddl) {
+        try {
+          await ddl.query(`DROP TRIGGER IF EXISTS \`${triggerName}\``);
+        } finally {
+          await ddl.end();
+        }
+      }
+    } finally {
+      await fixture.cleanup();
+      await catalog.cleanup();
+      await application.shutdown("integration_test_complete");
+    }
   });
 
   const { url } = await application.start();
@@ -375,7 +386,18 @@ test("FR-062 Item／SKU 更新的稽核寫入失敗，資料、版本及稽核�
     "SELECT sku_name, suggested_price_amount, version FROM item_skus WHERE id = ?",
     [fixture.skuId]
   );
-  await db.query(`CREATE TRIGGER \`${triggerName}\`
+  // Binary logging requires fixture admin privileges for trigger DDL only.
+  assert.ok(process.env.DB_ADMIN_USER, "DB_ADMIN_USER is required for the audit failure trigger fixture");
+  assert.ok(process.env.DB_NAME, "DB_NAME is required for the audit failure trigger fixture");
+  ddl = await mysql.createConnection({
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT || 3306),
+    socketPath: process.env.DB_SOCKET_PATH,
+    database: process.env.DB_NAME,
+    user: process.env.DB_ADMIN_USER,
+    password: process.env.DB_ADMIN_PASSWORD
+  });
+  await ddl.query(`CREATE TRIGGER \`${triggerName}\`
     BEFORE INSERT ON item_audit_logs FOR EACH ROW
     BEGIN
       IF NEW.actor_user_id = ${Number(actorId)} AND NEW.action IN ('item.update', 'sku.update') THEN
