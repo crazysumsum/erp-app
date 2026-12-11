@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "decision": "PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions.",
+  "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
+  "data": "Existing zero-price UI confirmation fixtures, with changed copy and matching assertions. No new synthetic cases, data volume, concurrency or repetitions.",
+  "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
+  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
+  "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
+  "trigger": "Current admitted PR and main functional discovery only. The standalone Supplier FR-010 and BM-c browser specs remain developer-local without a CI selector change.",
+  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured.",
+  "files": [
+    {
+      "path": "client/test/components/sales/salesOrderLineEditor.test.js",
+      "mode": "100644",
+      "blob": "0adeb4a8ef2ac3d2e847854e9cd8ae09fdcdb7db",
+      "kind": "functional",
+      "cases": [
+        "focuses existing SKU/UOM even at the 100-line limit",
+        "blocks a new 101st line and supports removing the original line",
+        "uses exact barcode lookup and currency-compatible suggested price",
+        "shows a zero-price warning and a lookup failure with retry",
+        "rounds each line with exact decimals and reports invalid preview as unavailable"
+      ]
+    }
+  ]
+}

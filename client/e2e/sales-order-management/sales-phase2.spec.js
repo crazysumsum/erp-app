@@ -51,7 +51,7 @@ test.beforeEach(async()=>{await stock(100);});
 
 test("TC-022 real confirmation200 keeps zero price and exact Inventory commitment",async({page})=>{
  const check=monitor(page);await authenticate(page);const order=await seedOrder(page,undefined,"0.0000");await openConfirm(page,order.id);
- await expect(page.getByRole("dialog")).toContainText(customerCode);await expect(page.getByRole("dialog")).toContainText(warehouseCode);await expect(page.getByRole("dialog")).toContainText("零售價");
+ await expect(page.getByRole("dialog")).toContainText(customerCode);await expect(page.getByRole("dialog")).toContainText(warehouseCode);await expect(page.getByRole("dialog").getByText("注意：有明細的單價為 0 元，請確認是否正確。",{exact:true})).toBeVisible();
  await page.getByRole("button",{name:"提交確認",exact:true}).click();await expect(page.getByRole("status").filter({hasText:"訂單已確認"})).toBeVisible();await expect(page.getByRole("button",{name:"確認訂單",exact:true})).toHaveCount(0);await expect(page.getByText("已預留數量 2",{exact:true})).toBeVisible();await assertCommit(order.id,"CONFIRMED");
  const [[row]]=await f.db.query("SELECT COUNT(*) AS n FROM sales_order_line_reservations r JOIN sales_order_lines l ON l.id=r.sales_order_line_id WHERE l.sales_order_id=?",[order.id]);expect(Number(row.n)).toBe(1);check.verify();
 });

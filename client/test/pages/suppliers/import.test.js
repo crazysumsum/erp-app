@@ -64,6 +64,15 @@ describe("supplier import page (T46)", () => {
     ({ wrapper } = await mountPage());
     expect([page.path, page.requires.permissions]).toEqual(["/suppliers/imports", ["supplier.mgmt"]]);
     expect(text()).toContain("下載範本");
+    const guide = wrapper.get('[aria-labelledby="supplier-import-template-guide"]');
+    expect(guide.get("h2").text()).toBe("CSV 範本 v1");
+    expect(guide.text()).toContain("保留全部欄名");
+    expect(guide.text()).toContain("已啟用的幣別代碼");
+    expect(guide.text()).toContain("兩者都填時須指向同一供應商");
+    expect(guide.text()).toContain("含銀行欄位的檔案會被拒絕");
+    expect(guide.get("samp").text().split(",")).toEqual([
+      "", "SUP-EXAMPLE-001", "示例供應有限公司", "", "HKD", ...Array(25).fill("")
+    ]);
     expect(text()).toContain("上載 CSV");
     expect(text()).toContain("待確認（有錯誤列）");
   });

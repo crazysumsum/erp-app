@@ -3,7 +3,7 @@ import {computed,nextTick,onBeforeUnmount,reactive,ref,toRaw,watch} from "vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import {confirm} from "@/framework/ui/confirm.js";
 import {useSessionStore} from "@/stores/session.js";
-import fulfillment,{fulfillmentFailure} from "@/services/fulfillment.js";
+import fulfillment,{fulfillmentFailure,fulfillmentReadFailure} from "@/services/fulfillment.js";
 import {stockLocationLabel} from "./fulfillmentPresentation.js";
 import {loadPickScope} from "./fulfillmentPickModel.js";
 import {recommendedPreviewSelections,buildAllocationPreviewRequest,buildAssessedAllocationIntent,validateAllocationIntent} from "./fulfillmentAllocationModel.js";
@@ -42,7 +42,7 @@ async function load(){
  controller?.abort();previewLocations.clear();invalidate();optionsSnapshot.value=null;controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";
  try{const id=props.document.id,version=props.document.version,mode=action.value,candidateResult=await fulfillment[mode==="allocate"?"getCandidates":"getReallocationCandidates"](id,{version,page:1,signal}),releases=mode==="reallocate"?(await loadPickScope(fulfillment.getFulfillment,id,version,signal)).allocations:[];if(signal.aborted)return;
   scope.value={document:structuredClone(toRaw(props.document)),candidateResult,action:mode,releases};for(const id of Object.keys(selections))delete selections[id];Object.assign(selections,recommendedPreviewSelections(candidateResult));selected.value=candidateResult.demands[0].claimId;page.value=1;
- }catch(e){if(!signal.aborted)error.value=fulfillmentFailure(e).message;}finally{if(!signal.aborted)loading.value=false;}
+ }catch(e){if(!signal.aborted)error.value=fulfillmentReadFailure(e).message;}finally{if(!signal.aborted)loading.value=false;}
 }
 function request(){return buildAllocationPreviewRequest(scope.value,selections,reasons,selected.value,page.value);}
 async function assess(){
@@ -50,7 +50,7 @@ async function assess(){
  try{const body=request(),signature=JSON.stringify(body),result=await fulfillment.previewAllocation(props.document.id,body,{signal});if(signal.aborted||signature!==JSON.stringify(request()))return;if(result.fulfillmentId!==props.document.id||result.version!==props.document.version||result.selectedClaim?.claimId!==selected.value||result.selectedClaim.page!==page.value)throw {status:503,code:"FULFILLMENT_DEPENDENCY_UNAVAILABLE"};preview.value=result;optionsSnapshot.value=result.selectedClaim;
   for (const option of result.selectedClaim.options) previewLocations.set(String(option.inventoryBalanceId), option);
   assessedRequest.value=body;}
- catch(e){if(!signal.aborted)error.value=e instanceof Error&&!e.code?e.message:fulfillmentFailure(e).message;}finally{if(!signal.aborted)checking.value=false;}
+ catch(e){if(!signal.aborted)error.value=e instanceof Error&&!e.code?e.message:fulfillmentReadFailure(e).message;}finally{if(!signal.aborted)checking.value=false;}
 }
 function chooseClaim(){invalidate();optionsSnapshot.value=null;page.value=1;}
 function setQuantity(option,value){const rows=selections[selected.value]??(selections[selected.value]=[]),old=rows.find(row=>row.inventoryBalanceId===Number(option.inventoryBalanceId));if(old){old.baseQuantity=value;old.expectedBalanceVersion=option.expectedBalanceVersion;}else rows.push({inventoryBalanceId:Number(option.inventoryBalanceId),expectedBalanceVersion:option.expectedBalanceVersion,baseQuantity:value});}

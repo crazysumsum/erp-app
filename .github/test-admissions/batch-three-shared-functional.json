@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "decision": "PM 92315f20, 557b000d and 22eb3324 approved the bounded Shared Features server workload. BM-c is retained as a standalone local functional reproduction only, with no routine selector or workflow wiring. Its exact local case runs once when manually selected, in one browser worker without retry. Independent TL 1b617a68 required three lint-only fixes: explicit Node process imports in the two local-only browser files, and a block-bodied Promise executor in the existing timeout test. Registrations, assertions and routing remain unchanged. Final blobs come from reviewed Shared Features author follow-up beda62eb.",
+  "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
+  "data": "Eight server functions in existing Node discovery, including two new integration files and one existing timeout test. Small synthetic users, permissions, catalogue records and controlled transaction faults. The separate local BM-c browser example uses one private schema, one actor, four currencies and one named journey over four viewport widths.",
+  "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
+  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
+  "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
+  "trigger": "Current admitted PR and main functional discovery only. The standalone Supplier FR-010 and BM-c browser specs remain developer-local without a CI selector change.",
+  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured.",
+  "files": [
+    {
+      "path": "client/e2e/business-master-native/catalogue.spec.js",
+      "mode": "100644",
+      "blob": "31d0482d5c661ad0a038a5f62b8f92c1c2121d50",
+      "kind": "functional",
+      "cases": [
+        "BM-c catalogue keyboard workflow, recoverable error and credential redaction on four viewport widths"
+      ]
+    },
+    {
+      "path": "client/e2e/business-master-native/playwright.config.js",
+      "mode": "100644",
+      "blob": "e394ae68d9568d3c051bba6447625efb91ce9573",
+      "kind": "functional",
+      "cases": [
+        "BM-c catalogue keyboard workflow, recoverable error and credential redaction on four viewport widths"
+      ]
+    },
+    {
+      "path": "server/test/business-master/standardB-recovery.integration.test.js",
+      "mode": "100644",
+      "blob": "8b10f8f29cb6ce16bc3f90bc3bce24246c7a3550",
+      "kind": "functional",
+      "cases": [
+        "BM-b failure to insert an audit row rolls back the catalogue command and preserves its response request ID",
+        "NFR-004 a failed historical payment term read preserves the supplier reference and recovers the inactive term on retry",
+        "FW-b the MySQL idempotency store isolates the same key by authenticated user and route",
+        "FW-a a registered job resumes on the next real timer tick after a failure in the same runtime"
+      ]
+    },
+    {
+      "path": "server/test/integration/userAcceptanceRecovery.integration.test.js",
+      "mode": "100644",
+      "blob": "dc8cb81b0ef6a59e0c2dc1491772b6f69d33c706",
+      "kind": "functional",
+      "cases": [
+        "UM-a all three password paths enforce the length and case boundaries with a 72-hour temporary password and the first-login route exceptions",
+        "UM-b audit failure rolls back a user edit and a retained audit keeps the deleted operator name without credentials",
+        "UM-c partially applied UM migrations converge and audited break-glass restores a usable sole administrator"
+      ]
+    },
+    {
+      "path": "server/test/requestTimeout.test.js",
+      "mode": "100644",
+      "blob": "3db1d8ee42e2b0ae36a80ab1f5242f6ebf61b889",
+      "kind": "functional",
+      "cases": [
+        "request timeout returns the standard 504 response and aborts req.requestTimeout.signal",
+        "a timeout during a streamed response aborts the connection instead of throwing",
+        "L342 overlapping HTTP requests retain their own identities and only the short deadline aborts"
+      ]
+    }
+  ]
+}

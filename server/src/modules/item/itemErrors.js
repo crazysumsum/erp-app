@@ -51,6 +51,15 @@ function conflict(message, { code, publicMessage, details } = {}) {
   });
 }
 
+export function catalogDependencyInactive(type, id) {
+  const label = { category: "分類", brand: "品牌", uom: "單位" }[type];
+  return conflict(`Item catalogue dependency ${type} ${id} is not active`, {
+    code: "ITEM_CATALOG_DEPENDENCY_INACTIVE",
+    publicMessage: `依賴的${label} #${id} 未啟用，請確認主檔狀態`,
+    details: { type, id }
+  });
+}
+
 export function skuCodeInvalid(reason) {
   return invalid(`SKU code is invalid: ${reason}`, {
     code: "SKU_CODE_INVALID",

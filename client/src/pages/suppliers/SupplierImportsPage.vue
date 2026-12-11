@@ -246,6 +246,23 @@ onUnmounted(stopPolling);
         <q-btn color="primary" unelevated icon="upload" label="上載 CSV" @click="showUpload = true" />
       </template>
     </PageHeader>
+    <section class="q-px-md q-pb-md" aria-labelledby="supplier-import-template-guide">
+      <h2 id="supplier-import-template-guide" class="text-subtitle1 text-weight-medium q-mt-none q-mb-xs">CSV 範本 v1</h2>
+      <p class="q-mb-xs">保留全部欄名，每列填寫一個供應商。下載檔中的欄位說明列及範例列會在預檢時略過。</p>
+      <ul class="q-mt-xs q-mb-sm q-pl-lg">
+        <li>新增必填 <code>supplierCode</code>（供應商代碼）、<code>supplierName</code>（名稱）及 <code>defaultCurrencyCode</code>（已啟用的幣別代碼）。</li>
+        <li>「只新增」時留空 <code>supplierId</code>。「新增或更新」可用 <code>supplierId</code> 或 <code>supplierCode</code> 配對，兩者都填時須指向同一供應商。</li>
+        <li>更新只套用有填值的一般資料欄位。選填的 <code>paymentTermCode</code> 須為已啟用的付款條件代碼。</li>
+        <li>
+          新增時可選填地址、聯絡人及識別資料。地址須同填 <code>addressLabel</code>、<code>addressPurpose</code>。
+          聯絡人須同填 <code>contactName</code>、<code>contactPurpose</code>。識別資料須同填
+          <code>identifierType</code>、<code>issuerCountryCode</code>、<code>identifierValue</code>。
+        </li>
+        <li>含銀行欄位的檔案會被拒絕。</li>
+      </ul>
+      <p class="q-mb-none">新增資料列範例（其餘欄位留空）</p>
+      <samp class="supplier-import-example">,SUP-EXAMPLE-001,示例供應有限公司,,HKD,,,,,,,,,,,,,,,,,,,,,,,,,</samp>
+    </section>
     <div class="q-px-md q-pb-md row q-gutter-sm items-center">
       <q-select v-model="statusFilter" dense outlined emit-value map-options :options="statusOptions" label="狀態" style="width: 220px"
         @update:model-value="table?.reload()" />
@@ -348,3 +365,9 @@ onUnmounted(stopPolling);
     </q-dialog>
   </div>
 </template>
+
+<style scoped>
+.supplier-import-example {
+  overflow-wrap: anywhere;
+}
+</style>

@@ -141,7 +141,7 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
   <p>{{ document?.customerCode }} — {{ document?.customerName }}</p><p>{{ document?.warehouseCode }} — {{ document?.warehouseName }}</p>
   <p>明細：{{ document?.lineCount }} 行；{{ document?.currencyCode }} {{ formatMoney(document?.totalAmount) }}</p>
   <p>確認時會重新核對客戶、商品資料及庫存，庫存不足的數量會列為欠貨。</p>
-  <q-banner v-if="document?.lines.some(line=>/^0(?:\.0+)?$/u.test(line.unitSellingPrice))" class="bg-warning text-dark q-mb-sm">注意：包含零售價明細。</q-banner>
+  <q-banner v-if="document?.lines.some(line=>/^0(?:\.0+)?$/u.test(line.unitSellingPrice))" class="bg-warning text-dark q-mb-sm">注意：有明細的單價為 0 元，請確認是否正確。</q-banner>
   <q-banner v-if="masterChanged" class="bg-warning text-dark q-mb-sm">草稿儲存後資料已有變更，確認時會使用最新有效資料。</q-banner>
   <q-skeleton v-if="creditLoading" type="text" aria-label="讀取信用狀態" />
   <q-banner v-else-if="credit?.status==='on_hold'" role="alert" class="bg-negative text-white">客戶信用已暫停，無法確認訂單。</q-banner>

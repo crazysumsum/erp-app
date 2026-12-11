@@ -6,14 +6,14 @@ import {computed,nextTick,onBeforeUnmount,ref,watch} from "vue";
 import {useRoute} from "vue-router";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
-import fulfillment,{fulfillmentDocumentId,fulfillmentFailure} from "@/services/fulfillment.js";
+import fulfillment,{fulfillmentDocumentId,fulfillmentReadFailure} from "@/services/fulfillment.js";
 import {useSessionStore} from "@/stores/session.js";
 import {statusLabels,timestamp} from "@/components/fulfillment/fulfillmentPresentation.js";
 const route=useRoute(),session=useSessionStore(),document=ref(null),loading=ref(false),printing=ref(false),error=ref(""),summary=ref(null);let controller;
 const warning=computed(()=>document.value?.status==="REVERSED"?"已沖銷 — 僅供歷史參考，不可作揀貨指示":document.value?.status==="CANCELLED"?"已取消 — 沒有當前揀貨工作，不可作揀貨指示":document.value&&!document.value.isPickingInstruction?"作業已完成 — 僅供歷史參考，請勿重複揀貨":"");
 async function load(){controller?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";document.value=null;
  try{const id=fulfillmentDocumentId(route.params.id),value=await fulfillment.getPickList(id,{signal});if(!signal.aborted){document.value=value;return true;}}
- catch(e){if(!signal.aborted){const failure=fulfillmentFailure(e);error.value=e instanceof TypeError?"履約單識別碼不正確，請返回列表重新選取":failure.action==="recover"?"暫時無法載入揀貨單，請重新載入":failure.message;}}
+ catch(e){if(!signal.aborted){error.value=e instanceof TypeError?"履約單識別碼不正確，請返回列表重新選取":fulfillmentReadFailure(e).message;}}
  finally{if(!signal.aborted){loading.value=false;if(error.value){await nextTick();summary.value?.focus();}}}return false;
 }
 watch([()=>route.params.id,()=>session.user?.id,()=>session.permissions.join('|')],load,{immediate:true});onBeforeUnmount(()=>controller?.abort());

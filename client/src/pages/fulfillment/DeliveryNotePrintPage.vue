@@ -6,14 +6,14 @@ import {computed,nextTick,onBeforeUnmount,ref,watch} from "vue";
 import {useRoute} from "vue-router";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import appConfig from "@config/app.js";
-import shipment,{shipmentDocumentId,shipmentFailure} from "@/services/shipment.js";
+import shipment,{shipmentDocumentId,shipmentReadFailure} from "@/services/shipment.js";
 import {timestamp} from "@/components/fulfillment/fulfillmentPresentation.js";
 import {useSessionStore} from "@/stores/session.js";
 const route=useRoute(),session=useSessionStore(),document=ref(null),loading=ref(false),printing=ref(false),error=ref(""),summary=ref(null);let controller;
 const packing=computed(()=>route.query.view==='packing'),title=computed(()=>packing.value?'裝箱單':'送貨單');
 async function load(){controller?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;document.value=null;error.value="";
  try{if(route.query.view!==undefined&&route.query.view!=='packing')throw new TypeError();const value=await shipment.getDeliveryNote(shipmentDocumentId(route.params.id),{signal});if(!signal.aborted){document.value=value;return true;}}
- catch(cause){if(!signal.aborted)error.value=cause instanceof TypeError?"文件識別碼或類型不正確，請返回出貨單重新選取。":shipmentFailure(cause).message;}
+ catch(cause){if(!signal.aborted)error.value=cause instanceof TypeError?"文件識別碼或類型不正確，請返回出貨單重新選取。":shipmentReadFailure(cause).message;}
  finally{if(!signal.aborted){loading.value=false;if(error.value){await nextTick();summary.value?.focus();}}}return false;}
 watch([()=>route.params.id,()=>route.query.view,()=>session.user?.id,()=>session.permissions.join('|')],load,{immediate:true});onBeforeUnmount(()=>controller?.abort());
 async function print(){if(printing.value)return;const id=String(route.params.id),view=route.query.view,actor=session.user?.id;printing.value=true;try{if(await load()){await nextTick();if(String(route.params.id)===id&&route.query.view===view&&session.user?.id===actor&&document.value?.id===id)window.print();}}finally{printing.value=false;}}

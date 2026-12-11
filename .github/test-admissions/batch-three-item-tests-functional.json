@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "decision": "PM d8cf6b60 and 557b000d approved the Item functional supplement in four existing integration files. Use the existing small synthetic fixture and routine server-only discovery.",
+  "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
+  "data": "Four named regressions in the four existing integration files, using the existing isolated test patterns, synthetic item attributes and existing reference/write guards.",
+  "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
+  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
+  "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
+  "trigger": "Current admitted PR and main functional discovery only. The standalone Supplier FR-010 and BM-c browser specs remain developer-local without a CI selector change.",
+  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured.",
+  "files": [
+    {
+      "path": "server/test/integration/itemHighRisk.integration.test.js",
+      "mode": "100644",
+      "blob": "cfcb4d3610da12f191fc90d020500f69e7ba40f9",
+      "kind": "functional",
+      "cases": [
+        "刪除 Item：Draft Item 連同其 Draft SKU、UOM 一齊消失，audit 記低",
+        "刪除 Item：非草稿狀態：409 ITEM_DELETE_REQUIRES_DRAFT，乜都冇刪",
+        "刪除 Item：version 唔啱：409 VERSION_CONFLICT",
+        "刪除 Item：密碼錯：403 PASSWORD_INVALID",
+        "複製 Item：新 Item 係 Draft，UOM 複製埋，Barcode 完全冇複製",
+        "複製 Item：skus 陣列帶錯嘅 sourceSkuId：400 SKU_CHILD_MISMATCH",
+        "複製 Item：新 Code 撞咗現有 SKU：409 SKU_CODE_TAKEN",
+        "複製 Item：SKU Code 空白、控制字元或超過 190 字元一律 400 SKU_CODE_INVALID",
+        "刪除 SKU：Draft SKU，Item 仲有第二個 SKU，成功刪除",
+        "刪除 SKU：係 Item 最後一個 SKU：409 SKU_IS_LAST_IN_ITEM",
+        "刪除 SKU：非草稿狀態：409 SKU_DELETE_REQUIRES_DRAFT",
+        "SKU Code 特批修改：成功改名，version 遞增，audit 記低 before/after",
+        "SKU Code 特批修改：空白、控制字元或超過 190 字元一律 400 SKU_CODE_INVALID，原值不變",
+        "SKU Code 特批修改：新 Code 撞咗另一個 SKU：409 SKU_CODE_TAKEN",
+        "SKU Code 特批修改：密碼錯：403 PASSWORD_INVALID",
+        "SKU Code 特批修改：冇帶設備簽章 header：400 DEVICE_SIGNATURE_REQUIRED",
+        "條碼釋放：成功移除指定條碼，其他條碼唔受影響，audit 記低原值",
+        "條碼釋放：barcodeId 唔屬呢個 SKU：404 BARCODE_NOT_FOUND",
+        "條碼釋放：version 唔啱：409 VERSION_CONFLICT，條碼冇被刪"
+      ]
+    },
+    {
+      "path": "server/test/integration/itemReferenceGuards.integration.test.js",
+      "mode": "100644",
+      "blob": "3db96b5914c7949523b9bdbdfafb3f42d117e9c9",
+      "kind": "functional",
+      "cases": [
+        "TC-004/TC-005 TASK-043 C: real Supplier relations and events reject Draft deletion with public types and atomic rollback",
+        "event=${event}",
+        "TC-004 TASK-043 C: Supplier mapping ownership and IDs survive safe edits while incompatible changes roll back",
+        "TASK-043: Draft Item and SKU deletion report real Inventory references and leave the aggregate untouched",
+        "TASK-043: unreferenced Draft SKU and Item deletion still succeed and record only successful audits",
+        "TASK-043: real Sales quotation UOM references block removal and Draft deletion without rebuilding retained mappings",
+        "TASK-043: live Sales quotations/orders block archive, cancelled/completed snapshots remain readable after archive",
+        "TC-005 TASK-043 C: soft Supplier relations and history survive single and bulk archive and remain readable",
+        "TC-004/TC-005 TASK-043 C: native Supplier FK fallback returns public types or unknown without partial deletion",
+        "${target}: hidden=${hideFallback}",
+        "TC-004 TASK-043 C: Supplier-create and UOM-removal races retain the native FK winner in both commit orders",
+        "supplier first=${supplierFirst}",
+        "TC-004 TASK-043 C: a new GR event fails closed without the real source adapter and leaves all histories unchanged",
+        "TASK-043: archive sees a newly committed reference after its authorization read",
+        "TASK-043: raced FK failures map to public 409, including unknown fallback, with complete rollback",
+        "${target}: fallback hidden=${hideFallback}",
+        "TASK-043: consumer-held Item locks serialize factor changes until committed references can be checked",
+        "TASK-043: barcode-bound UOM removal is rejected with the actual dependency and full rollback",
+        "TASK-043: single Item/SKU and bulk archive share live-stock guards and atomic audit rollback",
+        "TASK-043: reserved quantity blocks archive but zero balance/control and retained lot history do not",
+        "TASK-043: real Draft/in-transit Transfer obligations block archive but completed history remains readable",
+        "TASK-043: Inventory profile and UOM resolution read current locked values after an earlier RR snapshot",
+        "FR-023 銷售查找及庫存收貨均不可使用草稿 SKU",
+        "TASK-043: the real Inventory receipt consumer posts the locked Item conversion and rolls back its caller transaction",
+        "TASK-043: Item-first factor update makes an earlier-snapshot Inventory consumer observe the committed conversion"
+      ]
+    }
+  ]
+}

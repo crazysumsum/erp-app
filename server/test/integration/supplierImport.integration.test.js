@@ -1616,3 +1616,39 @@ integrationTest("TC-091 (IMP-006): TASK-049 (SUP-CAP-05): one mixed file end to 
     [other.id, marker]);
   assert.equal(Number(rowWithMarker.n), 0, "a cancelled job keeps no CSV content");
 });
+
+integrationTest("FR-077: re-uploading identical bytes with a new key and confirming never creates a second Supplier", async () => {
+  const owner = await makeUser("same-file", ["supplier.mgmt"], { withPassword: true });
+  const supplierCode = `REPLAY-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const content = csv([{ supplierCode, supplierName: supplierCode, defaultCurrencyCode: "HKD",
+    contactName: "Replay Fixture", contactPurpose: "orders" }]);
+
+  const first = await httpUpload(owner, content);
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal((await precheck(first.job.id)).status, "ready");
+  const confirm = async (id) => confirmJob(owner, id, { version: Number((await job(id)).version), activationMode: "draft" });
+  const confirmed = await confirm(first.job.id);
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const firstRun = await execute(first.job.id);
+  assert.deepEqual([firstRun.status, firstRun.applied], ["completed", 1]);
+  const original = await supplierByCode(supplierCode);
+  assert.ok(original);
+  const supplierState = () => h.db.query(
+    `SELECT id, version,
+       (SELECT COUNT(*) FROM supplier_contacts WHERE supplier_id = suppliers.id) AS contacts,
+       (SELECT COUNT(*) FROM supplier_audit_logs WHERE supplier_id = suppliers.id) AS audits
+     FROM suppliers WHERE supplier_code_key = ? ORDER BY id`, [supplierCode.toLowerCase()]);
+  const [before] = await supplierState();
+  assert.deepEqual(before.map((entry) => [Number(entry.id), Number(entry.version), Number(entry.contacts)]), [[Number(original.id), 1, 1]]);
+
+  const second = await httpUpload(owner, content);
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  assert.notEqual(second.job.id, first.job.id);
+  assert.equal((await precheck(second.job.id)).status, "ready_with_errors");
+  const repeated = await confirm(second.job.id);
+  assert.equal(repeated.status, 200, JSON.stringify(repeated.body));
+  const secondRun = await execute(second.job.id);
+  assert.deepEqual([secondRun.status, secondRun.applied], ["completed_with_errors", 0]);
+  assert.deepEqual(await rowOutcomes(second.job.id), [[1, "skipped", "SUPPLIER_CODE_TAKEN"]]);
+  assert.deepEqual((await supplierState())[0], before);
+});

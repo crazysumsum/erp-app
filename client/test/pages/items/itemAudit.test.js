@@ -23,6 +23,7 @@ const ROWS = [
     targetId: 7,
     targetLabel: "SKU-BLUE",
     reason: "更正名稱",
+    requestId: "req-item-audit-1",
     detail: { skuName: { before: "藍色", after: "海軍藍" } }
   }
 ];
@@ -56,6 +57,8 @@ describe("pages/items/ItemAuditPage.vue", () => {
     );
     expect(wrapper.text()).toContain("sku/SKU-BLUE");
     expect(wrapper.text()).toContain("更正名稱");
+    expect(wrapper.text()).toContain("請求編號");
+    expect(wrapper.text()).toContain("req-item-audit-1");
     expect(wrapper.text()).toContain("skuName：藍色 → 海軍藍");
   });
 

@@ -14,6 +14,7 @@ import { defaultConfigurationSource } from "../../src/framework/configuration/ap
 import { createTestDevice } from "../../test-support/testDevice.js";
 import { hasActiveGoodsReceiptInvoiceInTransaction } from "../../src/modules/accounts-payable/hasActiveGoodsReceiptInvoiceInTransaction.js";
 import { InventoryPostingService } from "../../src/modules/inventory/InventoryPostingService.js";
+import { ItemAdminService } from "../../src/modules/item/ItemAdminService.js";
 import { issuePurchaseReversalContext } from "../../src/modules/inventory/InventoryPurchaseContext.js";
 import { PurchasingAuditService } from "../../src/modules/purchasing/PurchasingAuditService.js";
 import { readSupplierInvoiceSourcesInTransaction } from "../../src/modules/purchasing/readSupplierInvoiceSourcesInTransaction.js";
@@ -536,6 +537,64 @@ integrationTest("收貨沖銷部分與全部過帳可重送，已開票或退回
     error => error.cause?.sqlState === "45000");
 });
 
+async function assertConfirmedReceiptProtectsItem(f, orderId, receiptIds) {
+  const [sku] = await rowsFor(f, "SELECT item_id, status, version FROM item_skus WHERE id = ?", f.skuA);
+  const [item] = await rowsFor(f, "SELECT status, version FROM items WHERE id = ?", sku.item_id);
+  const services = f.application.services;
+  const itemAdmin = new ItemAdminService({ database: f.db, logger: services.require("logging").logger, time: services.require("time") });
+  const command = { actorId: f.receiver.id, claimedRoles: [f.receiver.name], claimedPermissions: ["purchasing.view", "receiving.operation"],
+    reason: "合成收貨單主檔刪除驗證" };
+  const targets = [
+    { type: "SKU", remove: () => itemAdmin.deleteSku({ ...command, id: f.skuA, version: Number(sku.version) }) },
+    { type: "ITEM", remove: () => itemAdmin.deleteItem({ ...command, id: Number(sku.item_id), version: Number(item.version) }) }
+  ];
+  const deleteEffects = async () => ({
+    items: await rowsFor(f, "SELECT * FROM items WHERE id = ?", sku.item_id),
+    skus: await rowsFor(f, "SELECT * FROM item_skus WHERE item_id = ? ORDER BY id", sku.item_id),
+    uoms: await rowsFor(f, "SELECT u.* FROM item_sku_uoms u JOIN item_skus s ON s.id = u.sku_id WHERE s.item_id = ? ORDER BY u.id", sku.item_id),
+    audits: await rowsFor(f, "SELECT * FROM item_audit_logs WHERE actor_user_id = ? AND action IN ('sku.delete', 'item.delete') ORDER BY id", f.receiver.id)
+  });
+  const history = async () => {
+    const documents = [];
+    for (const path of [poEndpoint(orderId), ...receiptIds.map(id => grEndpoint(id))]) {
+      const response = await f.read(path, f.viewer.token);
+      assert.equal(response.status, 200, path);
+      documents.push(response.body.data);
+    }
+    return documents;
+  };
+
+  const before = await deleteEffects(), beforeHistory = await history(), beforeStock = await f.stock();
+  assert.deepEqual(beforeHistory.map(doc => doc.status), ["FULLY_RECEIVED", "CONFIRMED", "CONFIRMED"]);
+  for (const { type, remove } of targets) {
+    await assert.rejects(remove, { statusCode: 409, publicCode: type + "_DELETE_REQUIRES_DRAFT" });
+  }
+  assert.deepEqual(await deleteEffects(), before);
+
+  // A real receipt requires active masters. Emulate a draft reference only here to reach the second guard.
+  // The product has no active-to-draft transition.
+  try {
+    await f.db.query("UPDATE items SET status = 'draft' WHERE id = ?", [sku.item_id]);
+    await f.db.query("UPDATE item_skus SET status = 'draft' WHERE id = ?", [f.skuA]);
+    const draft = await deleteEffects();
+    for (const { type, remove } of targets) {
+      await assert.rejects(remove, error => {
+        assert.deepEqual([error.statusCode, error.publicCode], [409, type + "_REFERENCED"]);
+        assert.ok(error.publicDetails.referenceTypes.includes("goods_receipt_details"));
+        assert.ok(error.publicDetails.referenceTypes.includes("purchase_order_lines"));
+        return true;
+      });
+      assert.deepEqual(await deleteEffects(), draft);
+    }
+  } finally {
+    await f.db.query("UPDATE item_skus SET status = ? WHERE id = ?", [sku.status, f.skuA]);
+    await f.db.query("UPDATE items SET status = ? WHERE id = ?", [item.status, sku.item_id]);
+  }
+  assert.deepEqual(await deleteEffects(), before);
+  assert.deepEqual(await history(), beforeHistory);
+  assert.deepEqual(await f.stock(), beforeStock);
+}
+
 integrationTest("TASK-032 C1 確認兩行：一次 Inventory 過帳、GR CONFIRMED、PO progress 及狀態、history、Audit；收齊後 FULLY_RECEIVED（AC-036、AC-040）", async () => {
   const f = await fixture();
   const poRow = await f.order(), id = await f.draft(poRow.id), [moves, onHand] = await f.stock();
@@ -563,6 +622,7 @@ integrationTest("TASK-032 C1 確認兩行：一次 Inventory 過帳、GR CONFIRM
   assert.equal(second.status, 200, JSON.stringify(second.body));
   assert.deepEqual(await f.progress(poRow.id), [[24, 24, 0, 0], [10, 10, 0, 0]]);
   assert.deepEqual([(await f.po(poRow.id)).status, Number((await f.po(poRow.id)).has_outstanding)], ["FULLY_RECEIVED", 0]);
+  await assertConfirmedReceiptProtectsItem(f, poRow.id, [id, rest]);
 });
 
 integrationTest("Goods receipt confirmation posts stock over HTTP with a 190-code-point Unicode role", async () => {

@@ -494,6 +494,71 @@ test("封存 Item：Inactive Item＋Inactive SKU，同交易一齊轉 archived�
   assert.equal(skuAfterRestore.status, "archived", "restore Item 不自動 restore SKU（DEC-024）");
 });
 
+test("FR-037 單筆及批量還原檢查主檔，拒絕時保持狀態、版本及稽核不變", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token, actorId } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const healthyCatalog = await seedCatalog(db);
+  const healthy = await seedItemWithSkus(db, healthyCatalog, {
+    itemStatus: "archived", skuStatuses: ["archived"]
+  });
+  const archived = await seedItemWithSkus(db, catalog, {
+    itemStatus: "archived", skuStatuses: ["archived"]
+  });
+  t.after(async () => {
+    await archived.cleanup();
+    await healthy.cleanup();
+    await catalog.cleanup();
+    await healthyCatalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  await db.execute("UPDATE item_categories SET status = 'inactive' WHERE id = ?", [catalog.categoryId]);
+  await db.execute("UPDATE item_brands SET status = 'inactive' WHERE id = ?", [catalog.brandId]);
+  await db.execute("UPDATE item_uoms SET status = 'inactive' WHERE id = ?", [catalog.uomId]);
+
+  const { url } = await application.start();
+  const itemRestore = `/items/${archived.itemId}/restore`;
+  const skuRestore = `/skus/${archived.skuId}/restore`;
+  const bulkPath = "/item-bulk/status/change";
+  const reason = "已停用依賴主檔";
+  const body = { version: 1, reason, password: PASSWORD };
+  const restore = (path, payload) => post(`${url}/api/v1${path}`, token, payload);
+  const assertInactive = (response, type, id) => {
+    assert.equal(response.status, 409, JSON.stringify(response.body));
+    const { error } = response.body;
+    assert.equal(error.details?.issues?.[0]?.code ?? error.code, "ITEM_CATALOG_DEPENDENCY_INACTIVE");
+    assert.match(error.details?.issues?.[0]?.message ?? error.message, new RegExp(`${type}.*${id}`, "u"));
+  };
+  assertInactive(await restore(itemRestore, body), "分類", catalog.categoryId);
+  await db.execute("UPDATE item_categories SET status = 'active' WHERE id = ?", [catalog.categoryId]);
+  assertInactive(await restore(bulkPath, {
+    action: "restore", targetType: "item", reason, password: PASSWORD,
+    targets: [{ id: healthy.itemId, version: 1 }, { id: archived.itemId, version: 1 }]
+  }), "品牌", catalog.brandId);
+  assertInactive(await restore(skuRestore, body), "單位", catalog.uomId);
+  assertInactive(await restore(bulkPath, {
+    action: "restore", targetType: "sku", reason, password: PASSWORD,
+    targets: [{ id: healthy.skuId, version: 1 }, { id: archived.skuId, version: 1 }]
+  }), "單位", catalog.uomId);
+
+  const [items] = await db.query("SELECT status, version FROM items WHERE id IN (?, ?)", [healthy.itemId, archived.itemId]);
+  const [skus] = await db.query("SELECT status, version FROM item_skus WHERE id IN (?, ?)", [healthy.skuId, archived.skuId]);
+  assert.deepEqual([...items, ...skus].map(row => [row.status, Number(row.version)]),
+    Array.from({ length: 4 }, () => ["archived", 1]));
+  const [[audit]] = await db.query("SELECT COUNT(*) AS total FROM item_audit_logs WHERE actor_user_id = ?", [actorId]);
+  assert.equal(Number(audit.total), 0);
+
+  await db.execute("UPDATE item_brands SET status = 'active' WHERE id = ?", [catalog.brandId]);
+  await db.execute("UPDATE item_uoms SET status = 'active' WHERE id = ?", [catalog.uomId]);
+  const restoredItem = await restore(itemRestore, body);
+  assert.equal(restoredItem.status, 200, JSON.stringify(restoredItem.body));
+  assert.deepEqual([restoredItem.body.data.status, restoredItem.body.data.version], ["inactive", 2]);
+  const restoredSku = await restore(skuRestore, body);
+  assert.equal(restoredSku.status, 200, JSON.stringify(restoredSku.body));
+  assert.deepEqual([restoredSku.body.data.status, restoredSku.body.data.version], ["inactive", 2]);
+});
+
 // --- POST /api/v1/skus/:id/activate、/deactivate ----------------------------
 
 test("啟用 SKU：父 Item 未 Active：409 STATUS_TRANSITION_INVALID", { skip }, async (t) => {

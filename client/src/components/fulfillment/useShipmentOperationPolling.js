@@ -1,14 +1,15 @@
 import {onScopeDispose,ref,toValue,watch} from "vue";
-import shipment,{shipmentDocumentId,shipmentOriginalReference,shipmentOperationReference,shipmentFailure} from "@/services/shipment.js";
+import shipment,{shipmentDocumentId,shipmentOriginalReference,shipmentOperationReference,shipmentFailure,missingOriginalShipmentOperation} from "@/services/shipment.js";
 import {ApiError} from "@/framework/http/ApiError.js";
 
 const unavailable=()=>{throw new ApiError({code:"FULFILLMENT_DEPENDENCY_UNAVAILABLE"});};
 export function useShipmentOperationPolling({reference,shipmentId,actorId,successStatus="SHIPPED"}){
  const action=successStatus==="REVERSED"?"沖銷":"確認";
  const waiting=()=>({message:`原${action}仍未完成，請保留操作識別碼並繼續查詢原結果。`,action:"recover",preserveInput:true});
+const missingOriginal=ref(false);
  const operation=ref(null),error=ref(null),loading=ref(false),polling=ref(false),resolvedReference=ref(null);
  let timer,sessionTimer,controller,generation=0,disposed=false,scope=null,knownCorrelation=null,knownOperation=null,deadline=0,reads=0;
- function stop(){generation++;clearTimeout(timer);clearTimeout(sessionTimer);controller?.abort();loading.value=false;polling.value=false;}
+ function stop(){missingOriginal.value=false;generation++;clearTimeout(timer);clearTimeout(sessionTimer);controller?.abort();loading.value=false;polling.value=false;}
  async function read(current){
   if(disposed||current!==generation||!scope)return;
   if(performance.now()>=deadline||reads>=30){stop();error.value=waiting();return;}
@@ -23,7 +24,7 @@ export function useShipmentOperationPolling({reference,shipmentId,actorId,succes
     stop();if(value.status==="FAILED"){const failure=shipmentFailure({status:409,code:value.publicErrorCode,details:value.publicErrorDetails});error.value=failure.action==="recover"?{message:`這次${action}未完成，請重新載入出貨單後核對。`,action:"reload",preserveInput:true}:failure;}return;
    }
    timer=setTimeout(()=>read(current),2000);
-  }catch(cause){if(current!==generation||active.signal.aborted)return;stop();error.value=cause?.status===404?waiting():shipmentFailure(cause);}
+  }catch(cause){if(current!==generation||active.signal.aborted)return;stop();missingOriginal.value=knownOperation===null&&knownCorrelation===null&&missingOriginalShipmentOperation(cause);error.value=cause?.status===404?waiting():shipmentFailure(cause,{checkingOriginal:true});}
   finally{if(current===generation)loading.value=false;}
  }
  async function synchronize(manual=false){
@@ -41,10 +42,10 @@ export function useShipmentOperationPolling({reference,shipmentId,actorId,succes
    if(!changed&&!manual||operation.value&&operation.value.status!=="IN_PROGRESS")return;
    stop();error.value=null;deadline=performance.now()+60000;reads=0;polling.value=true;const current=generation;
    sessionTimer=setTimeout(()=>{if(current===generation){stop();error.value=waiting();}},60000);return await read(current);
-  }catch(cause){stop();operation.value=null;resolvedReference.value=null;error.value=shipmentFailure(cause);}
+  }catch(cause){stop();operation.value=null;resolvedReference.value=null;error.value=shipmentFailure(cause,{checkingOriginal:true});}
  }
  const refresh=()=>synchronize(true);
  watch([()=>!!toValue(reference),()=>toValue(reference)?.eventId,()=>toValue(reference)?.correlationId,()=>toValue(reference)?.statusUrl,()=>toValue(shipmentId),()=>toValue(actorId)],()=>synchronize(),{immediate:true,flush:"sync"});
  onScopeDispose(()=>{disposed=true;stop();});
- return {operation,error,loading,polling,resolvedReference,refresh,stop};
+ return {operation,error,loading,polling,resolvedReference,missingOriginal,refresh,stop};
 }

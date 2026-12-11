@@ -31,6 +31,7 @@ const MOVEMENT = {
 async function installApi(page, options = {}) {
   const state = { calls: [], unexpected: [], aggregateFailure: options.aggregateFailure ?? false, aggregateEmpty: false };
   const permissions = options.permissions ?? ["inventory.view"];
+  const movement = options.movement ?? MOVEMENT;
   await page.addInitScript((userPermissions) => {
     localStorage.setItem("erp.token", "inventory-inquiry-token");
     localStorage.setItem("erp.token.deadline", String(Date.now() + 3_600_000));
@@ -56,8 +57,12 @@ async function installApi(page, options = {}) {
     if (path === "/api/v1/inventory/stocks/summary") return ok(SUMMARY);
     if (path === "/api/v1/inventory/stocks") return ok({ items: [BUCKET], total: 1, page: 1, pageSize: 20 });
     if (path === "/api/v1/inventory/lots") return ok({ items: [LOT], total: 1, page: 1, pageSize: 20 });
+    if (path === "/api/v1/goods-receipts/32" && options.receipt) return ok(options.receipt);
+    const shipmentMovement = options.shipmentMovements?.find(row => path === `/api/v1/inventory/movements/${row.movementId}`);
+    if (shipmentMovement) return ok({ movement: shipmentMovement, groupLegs: [shipmentMovement],
+      reversal: { reversalOfMovementId: null, reversedByMovementId: null } });
     if (path === "/api/v1/inventory/movements/21") return ok({
-      movement: MOVEMENT, groupLegs: [MOVEMENT, { ...MOVEMENT, movementId: 22, direction: "OUT" }],
+      movement, groupLegs: [movement, { ...movement, movementId: 22, direction: "OUT" }],
       reversal: { reversalOfMovementId: null, reversedByMovementId: 25 }
     });
     if (path === "/api/v1/inventory/movements/25") return ok({
@@ -65,7 +70,7 @@ async function installApi(page, options = {}) {
       groupLegs: [{ ...MOVEMENT, movementId: 25, movementType: "REVERSAL", direction: "OUT" }],
       reversal: { reversalOfMovementId: 21, reversedByMovementId: null }
     });
-    if (path === "/api/v1/inventory/movements") return ok({ items: [MOVEMENT], total: 1, page: 1, pageSize: 20 });
+    if (path === "/api/v1/inventory/movements") return ok({ items: [movement], total: 1, page: 1, pageSize: 20 });
     state.unexpected.push(`${request.method()} ${path}`);
     return fail(404, "NOT_FOUND", `Unhandled fixture: ${request.method()} ${path}`);
   });
@@ -127,7 +132,8 @@ test("TC-022 @technical Lot expiry and Movement source/group/reversal are explic
   await expect(page.getByRole("columnheader", { name: "可用" })).toBeVisible();
   await page.goto("/inventory/movements?sourceModule=RECEIVING");
   await page.getByRole("button", { name: "查看異動 21" }).click();
-  await expect(page.getByText("RECEIVING / GOODS_RECEIPT / GR-42 / 行 1 / 事件 posted-1")).toBeVisible();
+  const detail = page.getByRole("region", { name: "異動 21 詳情" });
+  await expect(detail.getByText("RECEIVING / GOODS_RECEIPT / GR-42 / 行 1 / 事件 posted-1")).toBeVisible();
   await expect(page.getByRole("heading", { name: "同組異動明細" })).toBeVisible();
   const reversal = page.getByRole("button", { name: "沖銷異動 25" });
   await reversal.focus();
@@ -136,6 +142,54 @@ test("TC-022 @technical Lot expiry and Movement source/group/reversal are explic
   await expect(page.getByRole("button", { name: "原異動 21" })).toBeVisible();
   expect(state.unexpected).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("FR-097 / FR-086 @technical movement source links require the corresponding source permission", async ({ page, browser, baseURL }) => {
+  const movement = { ...MOVEMENT, source: { ...MOVEMENT.source, module: "PURCHASING_RECEIVING", documentId: "32" } };
+  const receipt = { id: 32, number: "GR-FR097", status: "CONFIRMED", lines: [], reversals: [], allowedActions: [],
+    businessReceiptDate: "2026-12-11", totalReceivedBaseQuantity: "8", totalReversedBaseQuantity: "0" };
+  const shipmentMovements = ["ISSUE", "REVERSAL"].map((movementType, index) => ({
+    ...MOVEMENT, movementId: 26 + index, movementType,
+    source: { ...MOVEMENT.source, module: "FULFILLMENT", documentType: "SHIPMENT", documentId: "42" }
+  }));
+  const state = await installApi(page, {
+    permissions: ["inventory.view", "purchasing.view", "fulfillment.view"], movement, receipt, shipmentMovements
+  });
+  const errors = captureErrors(page);
+  await page.goto("/inventory/movements?movementId=21");
+  const link = page.getByRole("link", { name: "查看收貨單" });
+  await expect(link).toHaveAttribute("href", "/purchasing/goods-receipts/32");
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/purchasing\/goods-receipts\/32$/u);
+  await expect(page.getByRole("heading", { name: "GR-FR097" })).toBeVisible();
+  await page.goBack();
+  await expect(link).toBeVisible();
+  for (const { movementId } of shipmentMovements) {
+    await page.goto(`/inventory/movements?movementId=${movementId}`);
+    await expect(page.getByRole("link", { name: "查看出貨單" })).toHaveAttribute("href", "/shipments/42");
+    await expect(link).toHaveCount(0);
+  }
+  expect(errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+
+  const restricted = await browser.newContext({ baseURL });
+  try {
+    const denied = await restricted.newPage();
+    const deniedState = await installApi(denied, { movement, shipmentMovements });
+    const deniedErrors = captureErrors(denied);
+    await denied.goto("/inventory/movements?movementId=21");
+    await expect(denied.getByRole("region", { name: "異動 21 詳情" }))
+      .toContainText("PURCHASING_RECEIVING / GOODS_RECEIPT / 32");
+    await expect(denied.getByRole("link", { name: "查看收貨單" })).toHaveCount(0);
+    await denied.goto("/inventory/movements?movementId=26");
+    await expect(denied.getByRole("region", { name: "異動 26 詳情" })).toContainText("FULFILLMENT / SHIPMENT / 42");
+    await expect(denied.getByRole("link", { name: "查看出貨單" })).toHaveCount(0);
+    expect(deniedState.unexpected).toEqual([]);
+    expect(deniedErrors).toEqual([]);
+  } finally {
+    await restricted.close();
+  }
 });
 
 for (const width of [375, 768, 1024, 1440]) {

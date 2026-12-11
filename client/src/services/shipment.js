@@ -1,6 +1,7 @@
 import { httpClient } from "@/framework/http/HttpClient.js";
 import { ApiError } from "@/framework/http/ApiError.js";
 import { ERROR_CODE_MESSAGES } from "@/framework/http/errorMessages.js";
+import { fulfillmentDependencyFailure } from "@/components/fulfillment/fulfillmentDependencyFailure.js";
 import { stocktakeBinLockMessage } from "@/components/inventory/stocktakeBinLockMessage.js";
 
 export const service={name:"shipment"};
@@ -55,7 +56,29 @@ export function shipmentOperationReference(value){
  if(!value||!uuid(value.eventId)||!uuid(value.correlationId)||value.statusUrl!==`/api/v1/fulfillment-operations/by-event/${value.eventId}`)unavailable();
  return shipmentOriginalReference(value.eventId,value.correlationId);
 }
-export function shipmentFailure(error){
+export function missingOriginalShipmentOperation(error){
+ return error?.status===404&&error?.code==="FULFILLMENT_NOT_FOUND";
+}
+function pendingShipmentIntent(reference,intent,operation){
+ if(intent===null)return null;
+ if(intent?.eventId!==reference.eventId)invalid();
+ if(operation==="create"||operation==="update")draft(intent,operation==="update");
+ else if(operation==="reverse")reversalCommand(intent);
+ else command(intent,operation==="cancel");
+ return Object.freeze({...intent});
+}
+export function readPendingShipmentOperation(key,operation){
+ const raw=sessionStorage.getItem(key);
+ if(!raw)return null;
+ const saved=JSON.parse(raw),reference=shipmentOriginalReference(saved.eventId,saved.correlationId);
+ object(saved,["eventId","correlationId","statusUrl","intent"],["eventId","correlationId","statusUrl"]);
+ if(saved.statusUrl!==reference.statusUrl)invalid();
+ return {reference,intent:pendingShipmentIntent(reference,saved.intent??null,operation)};
+}
+export function savePendingShipmentOperation(key,reference,intent){
+ sessionStorage.setItem(key,JSON.stringify({...reference,...(intent&&{intent})}));
+}
+export function shipmentFailure(error,{checkingOriginal=false}={}){
  const status=error?.status,code=error?.code,preserveInput=true;
  if(["PASSWORD_REQUIRED","PASSWORD_INVALID"].includes(code))return {message:ERROR_CODE_MESSAGES[code],action:"password",preserveInput};
  if(status===401||status===403||["PERMISSION_STALE","FULFILLMENT_PERMISSION_DENIED"].includes(code))return {message:"登入或操作權限已變更，請重新登入或聯絡管理員。",action:"none",preserveInput};
@@ -68,9 +91,14 @@ export function shipmentFailure(error){
  if(["SHIPPING_ADDRESS_CHANGED","SHIPPING_ADDRESS_UNAVAILABLE"].includes(code))return {message:"送貨地址或聯絡資料已變更，輸入仍保留；請重新選擇有效資料並核對。",action:"address",preserveInput};
  if(code==="INVENTORY_COST_SOURCE_MISSING")return {message:"庫存缺少可用成本，無法確認出貨，請聯絡庫存負責人核對。（INVENTORY_COST_SOURCE_MISSING）",action:"reload",preserveInput};
  if(["ALLOCATION_CANDIDATE_CHANGED","ALLOCATION_INSUFFICIENT","RESERVATION_CLAIM_CONFLICT","FULFILLMENT_SOURCE_CONFLICT","FULFILLABLE_QUANTITY_CHANGED"].includes(code))return {message:"履約來源或分配資料已變更，輸入仍保留；請返回履約單核對可用操作。",action:"allocation",preserveInput};
- if(status===202||status>=500||["DATABASE_TRANSACTION_INDETERMINATE","FULFILLMENT_DEPENDENCY_UNAVAILABLE","TIMEOUT","NETWORK_ERROR","CONCURRENT_OPERATION"].includes(code))return {message:"暫時未能確認出貨結果，請保留原操作識別碼並查詢原結果，不要再次提交。",action:"recover",preserveInput};
+ if(!checkingOriginal&&status===503&&code==="FULFILLMENT_DEPENDENCY_UNAVAILABLE")return fulfillmentDependencyFailure(error);
+ if(status===202||status>=500||["DATABASE_TRANSACTION_INDETERMINATE","FULFILLMENT_DEPENDENCY_UNAVAILABLE","TIMEOUT","NETWORK_ERROR","CONCURRENT_OPERATION","IDEMPOTENCY_IN_PROGRESS","IDEMPOTENCY_RESULT_UNAVAILABLE"].includes(code))return {message:"暫時未能確認出貨結果，請保留原操作識別碼並查詢原結果，不要再次提交。",action:"recover",preserveInput};
  if(status===404)return {message:"找不到可用的出貨資料，請返回列表重新查詢。",action:"none",preserveInput};
  return {message:Object.hasOwn(ERROR_CODE_MESSAGES,code)?ERROR_CODE_MESSAGES[code]:"出貨操作未能完成，請保留輸入並重新核對。",action:error instanceof TypeError?"correct":status===409?"reload":"none",preserveInput};
+}
+export function shipmentReadFailure(error){
+ const failure=shipmentFailure(error);
+ return failure.action==="recover"||error?.status>=500?fulfillmentDependencyFailure(error,{readOnly:true}):failure;
 }
 export default {
  listShipments({signal,...query}={}){return httpClient.get("/api/v1/shipments",{params:normalizeShipmentQuery(query),signal}).then(result=>{if(!result||!Array.isArray(result.items)||result.items.length>100||!Number.isSafeInteger(result.total)||result.total<0||!Number.isSafeInteger(result.page)||result.page<1||!Number.isSafeInteger(result.pageSize)||result.pageSize<1||result.pageSize>100||typeof result.hasMore!=="boolean")unavailable();return result;});},

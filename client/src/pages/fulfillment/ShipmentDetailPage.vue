@@ -11,7 +11,7 @@ import ShipmentCancelPanel from "@/components/fulfillment/ShipmentCancelPanel.vu
 import ShipmentConfirmationPanel from "@/components/fulfillment/ShipmentConfirmationPanel.vue";
 import ShipmentReversalDialog from "@/components/fulfillment/ShipmentReversalDialog.vue";
 import {useSessionStore} from "@/stores/session.js";
-import shipment,{shipmentDocumentId,shipmentFailure} from "@/services/shipment.js";
+import shipment,{shipmentDocumentId,shipmentFailure,shipmentReadFailure} from "@/services/shipment.js";
 import {timestamp} from "@/components/fulfillment/fulfillmentPresentation.js";
 const route=useRoute(),session=useSessionStore(),document=ref(null),loading=ref(false),error=ref(""),summary=ref(null),tab=ref("lines"),query=ref({}),draftDirty=ref(false),commands=reactive({draft:false,confirm:false,cancel:false});let controller;
 const labels={DRAFT:"草稿",SHIPPING:"出貨處理中",SHIPPED:"已出貨",CANCELLED:"已取消",REVERSING:"沖銷處理中",REVERSED:"已沖銷"},operate=computed(()=>["fulfillment.view","fulfillment.operation"].every(value=>session.permissions.includes(value)));
@@ -20,7 +20,7 @@ const issueColumns=[{name:"movement",label:"庫存異動 ID",field:"inventoryMov
 const historyColumns=[{name:"seq",label:"順序",field:"sequence",align:"left"},{name:"action",label:"操作",field:"action",align:"left"},{name:"status",label:"結果狀態",field:row=>labels[row.toStatus],align:"left"},{name:"reason",label:"原因",field:"reason",align:"left"},{name:"actor",label:"操作人",field:"actorLabel",align:"left"},{name:"time",label:"時間（香港時間）",field:row=>timestamp(row.occurredAt),align:"left"}];
 async function load(clear=false){controller?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";if(clear)document.value=null;
  try{const value=await shipment.getShipment(shipmentDocumentId(route.params.id),{...query.value,signal});if(!signal.aborted)document.value=value.shipment;}
- catch(cause){if(!signal.aborted){error.value=shipmentFailure(cause).message;if([401,403,404].includes(cause?.status))document.value=null;}}
+ catch(cause){if(!signal.aborted){error.value=shipmentReadFailure(cause).message;if([401,403,404].includes(cause?.status))document.value=null;}}
  finally{if(!signal.aborted){loading.value=false;if(error.value){await nextTick();summary.value?.focus();}}}}
 function first(){query.value={};return load();}
 function childPage(key,value){const next={...query.value};if(value===null)delete next[key];else next[key]=value;query.value=next;return load();}

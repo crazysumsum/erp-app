@@ -151,7 +151,7 @@ export class ItemAuditLogService {
     );
     const [rows] = await this.database.query(
       `SELECT id, occurred_at, actor_user_id, actor_username, action, target_type,
-              target_id, target_label, reason, detail
+              target_id, target_label, reason, detail, request_id
          FROM item_audit_logs ${whereClause}
         ORDER BY occurred_at DESC, id DESC
         LIMIT ? OFFSET ?`,
@@ -177,6 +177,7 @@ export class ItemAuditLogService {
       targetId: row.target_id === null ? null : Number(row.target_id),
       targetLabel: row.target_label,
       reason: row.reason,
+      requestId: row.request_id,
       // mysql2 型別轉換器對 JSON 欄位會自己 parse 成物件，所以這裡讀到的
       // row.detail 已經是物件（或 null），不是字串——JSON.parse 一個物件會
       // 先被隱式轉成 "[object Object]" 字串再炸開，見 record() 反方向的

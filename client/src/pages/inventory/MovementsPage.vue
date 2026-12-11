@@ -50,6 +50,22 @@ const lotId = ref(text(initial.lotId));
 const actorId = ref(text(initial.actorId));
 const selectedId = ref(positive(initial.movementId));
 const detail = ref(null);
+const sourceLink = computed(() => {
+  const source = detail.value?.movement.source;
+  const id = source?.documentId;
+  if (typeof id !== "string" || !/^[1-9]\d*$/u.test(id) || !Number.isSafeInteger(Number(id))) return null;
+  // 收貨和出貨的沖銷來源均保留原單據 ID。
+  if (source.module === "PURCHASING_RECEIVING" &&
+    ["GOODS_RECEIPT", "GOODS_RECEIPT_REVERSAL"].includes(source.documentType) &&
+    can(session, { permissions: ["purchasing.view"] })) {
+    return { label: "查看收貨單", to: { name: "goods-receipt-detail", params: { id } } };
+  }
+  if (source.module === "FULFILLMENT" && source.documentType === "SHIPMENT" &&
+    can(session, { permissions: ["fulfillment.view"] })) {
+    return { label: "查看出貨單", to: { name: "shipment-detail", params: { id } } };
+  }
+  return null;
+});
 const detailLoading = ref(false);
 const detailError = ref("");
 const table = ref(null);
@@ -219,6 +235,7 @@ onUnmounted(() => { detailGeneration++; listController?.abort(); detailControlle
               <q-btn outline :to="stockLink(detail.movement)"
                 :label="`查看庫存 ${detail.movement.sku.code}${detail.movement.bin ? '／' + detail.movement.bin.code : ''}`" />
               <q-btn v-if="detail.movement.lot" outline :to="lotLink(detail.movement)" :label="`查詢批號 ${detail.movement.lot.number}`" />
+              <q-btn v-if="sourceLink" outline :label="sourceLink.label" :to="sourceLink.to" />
             </div>
             <div class="row q-gutter-sm q-mb-md">
               <q-btn v-if="detail.reversal.reversalOfMovementId" outline icon="undo" :label="`原異動 ${detail.reversal.reversalOfMovementId}`" @click="openDetail(detail.reversal.reversalOfMovementId)" />

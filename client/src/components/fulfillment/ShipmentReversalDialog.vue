@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import DataTable from "@/framework/ui/DataTable.vue";
-import shipment, { shipmentFailure, shipmentOperationReference, shipmentOriginalReference } from "@/services/shipment.js";
+import shipment, { shipmentFailure,shipmentReadFailure, shipmentOperationReference, shipmentOriginalReference, readPendingShipmentOperation, savePendingShipmentOperation } from "@/services/shipment.js";
 import { useSessionStore } from "@/stores/session.js";
 import { useShipmentOperationPolling } from "./useShipmentOperationPolling.js";
 
@@ -10,11 +10,12 @@ const emit = defineEmits(["settled"]);
 const session = useSessionStore();
 const dialog = ref(null), dialogError = ref(null), pageError = ref(null), titleId = useId();
 const preview = ref(null), loading = ref(false), busy = ref(false), reference = ref(null);
+const intent = ref(null), resendDialog = ref(false);
 const reason = ref(""), password = ref(""), controlled = ref(false), inBins = ref(false), error = ref(""), storageBlocked = ref(false);
 const permitted = computed(() => ["fulfillment.view", "fulfillment.reverse"].every(name => session.permissions.includes(name)));
 const allowed = computed(() => permitted.value && props.document.status === "SHIPPED" && props.document.allowedActions.includes("reverse"));
 const storageKey = `shipment.reverse:${session.user?.id}:${props.document.id}`;
-const { operation, error: pollError, loading: checking, polling, resolvedReference, refresh } = useShipmentOperationPolling({
+const { operation, error: pollError, loading: checking, polling, resolvedReference, missingOriginal, refresh, stop } = useShipmentOperationPolling({
   reference, shipmentId: () => props.document.id, actorId: () => session.user?.id, successStatus: "REVERSED"
 });
 const reasonValid = computed(() => {
@@ -31,7 +32,7 @@ let previewRequest, submitRequest, disposed = false;
 
 function saveReference(value) {
   try {
-    if (value) sessionStorage.setItem(storageKey, JSON.stringify(value));
+    if (value) savePendingShipmentOperation(storageKey, value, intent.value);
     else sessionStorage.removeItem(storageKey);
     return true;
   } catch {
@@ -45,15 +46,15 @@ watch(permitted, value => {
   if (!value) {
     password.value = "";
     reference.value = null;
+    intent.value = null;
     dialog.value?.close();
     return;
   }
   try {
-    const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
+    const saved = readPendingShipmentOperation(storageKey, "reverse");
     if (saved) {
-      const original = shipmentOriginalReference(saved.eventId, saved.correlationId);
-      if (saved.statusUrl !== original.statusUrl || Object.keys(saved).length !== 3) throw new TypeError();
-      reference.value = original;
+      intent.value = saved.intent;
+      reference.value = saved.reference;
     }
   } catch {
     storageBlocked.value = true;
@@ -65,7 +66,7 @@ watch(resolvedReference, value => { if (value) saveReference(value); });
 watch(() => operation.value?.status, status => {
   if (!["SUCCEEDED", "FAILED"].includes(status)) return;
   error.value = status === "FAILED" ? shipmentFailure({ status: 409, code: operation.value.publicErrorCode }).message : "";
-  if (saveReference(null)) reference.value = null;
+  if (saveReference(null)) { reference.value = null; intent.value = null; }
   emit("settled");
 });
 watch([error, pollError], async () => {
@@ -82,6 +83,7 @@ onBeforeUnmount(() => {
 });
 
 function closePreview() {
+  resendDialog.value = false;
   password.value = "";
   previewRequest?.abort();
   preview.value = null;
@@ -120,7 +122,7 @@ async function open(event) {
     preview.value = { version, lines, rows };
   } catch (cause) {
     if (!signal.aborted) {
-      error.value = shipmentFailure(cause).message;
+      error.value = shipmentReadFailure(cause).message;
       if (cause?.code === "VERSION_CONFLICT") { dialog.value.close(); emit("settled"); }
     }
   } finally {
@@ -137,13 +139,36 @@ async function submit() {
     emit("settled");
     return;
   }
+  await send({
+    eventId: crypto.randomUUID(), version: preview.value.version, reason: reason.value.trim(),
+    goodsUnderCompanyControl: true, goodsReturnedToOriginalBins: true
+  });
+}
+
+function openResend() {
+  if (!missingOriginal.value || !intent.value || !reference.value || !allowed.value || props.disabled ||
+      busy.value || storageBlocked.value || dialog.value.open) return;
+  password.value = "";
+  error.value = "";
+  resendDialog.value = true;
+  dialog.value.showModal();
+}
+
+async function resend() {
+  if (!resendDialog.value || !missingOriginal.value || !intent.value || !allowed.value || props.disabled ||
+      busy.value || storageBlocked.value || !password.value) return;
+  await send(intent.value);
+}
+
+async function send(body) {
   const currentPassword = password.value;
   password.value = "";
-  const original = shipmentOriginalReference(crypto.randomUUID());
+  const recovering = !!reference.value;
+  const original = shipmentOriginalReference(body.eventId);
+  intent.value = Object.freeze({...body});
   if (!saveReference(original)) return;
+  stop();
   const id = props.document.id;
-  const body = { eventId: original.eventId, version: preview.value.version, reason: reason.value.trim(),
-    goodsUnderCompanyControl: true, goodsReturnedToOriginalBins: true };
   submitRequest = new AbortController();
   busy.value = true;
   error.value = "";
@@ -153,9 +178,12 @@ async function submit() {
     dialog.value.close();
     if (result.outcome === "REVERSING") {
       reference.value = shipmentOperationReference(result);
+      if (recovering) void refresh();
       emit("settled");
     } else {
       saveReference(null);
+      reference.value = null;
+      intent.value = null;
       emit("settled");
     }
   } catch (cause) {
@@ -165,8 +193,15 @@ async function submit() {
     if (failure.action === "recover") {
       dialog.value.close();
       reference.value = original;
+      if (recovering) void refresh();
+    } else if (recovering && failure.action === "password") {
+      // Keep the original command and require a fresh by-event check before another submission.
+      dialog.value.close();
+      void refresh();
     } else {
       saveReference(null);
+      reference.value = null;
+      intent.value = null;
       if (cause?.code === "VERSION_CONFLICT" || cause?.code === "SHIPMENT_ALREADY_REVERSED" || (cause?.status === 403 && failure.action !== "password")) {
         dialog.value.close();
         emit("settled");
@@ -180,14 +215,14 @@ async function submit() {
 
 <template>
   <section v-if="permitted && (allowed || reference || error || storageBlocked)" aria-label="出貨沖銷" class="q-mt-lg">
-    <p v-if="(error || pollError) && !dialog?.open" ref="pageError" role="alert" tabindex="-1">{{ error || pollError.message }}</p>
+    <p v-if="(error || pollError) && !dialog?.open" ref="pageError" role="alert" tabindex="-1">{{ error || (missingOriginal && intent ? "查不到原沖銷操作。你可以用同一識別碼重新提交原內容。" : pollError.message) }}</p>
     <q-btn v-if="allowed && !reference && !storageBlocked" outline color="negative" label="沖銷出貨"
       :disable="disabled || busy" @click="open" />
     <q-banner v-if="reference" role="status" class="bg-warning text-dark">
       <p>原沖銷事件：{{ reference.eventId }}</p>
       <p v-if="resolvedReference?.correlationId">關聯識別碼：{{ resolvedReference.correlationId }}</p>
       <p>{{ polling ? "正在查詢原沖銷結果" : "結果尚待確認，請繼續查詢原事件" }}</p>
-      <template #action><q-btn flat label="重查原沖銷結果" :loading="checking" :disable="polling" @click="refresh" /></template>
+      <template #action><q-btn flat label="重查原沖銷結果" :loading="checking" :disable="polling || busy" @click="refresh" /><q-btn v-if="missingOriginal && intent" flat label="以原操作重新提交" :disable="disabled || busy || !allowed || storageBlocked" @click="openResend" /></template>
     </q-banner>
     <dialog ref="dialog" class="shipment-reversal-dialog q-pa-md" :aria-labelledby="titleId" :aria-busy="loading || busy"
       :class="$q.dark.isActive ? 'bg-dark text-white' : 'bg-white text-dark'" @close="closePreview" @cancel="busy && $event.preventDefault()">
@@ -209,7 +244,15 @@ async function submit() {
         <q-checkbox v-model="controlled" label="確認貨物仍由公司控制" :disable="busy" />
         <q-checkbox v-model="inBins" label="確認所有貨物已放回原庫位" :disable="busy" />
       </form>
+      <form v-if="resendDialog && intent" id="shipment-reversal-resend" @submit.prevent="resend">
+        <p>重新提交原沖銷操作 {{ intent.eventId }}。</p>
+        <p>原沖銷原因：{{ intent.reason }}</p>
+        <q-input v-model="password" outlined type="password" label="你的密碼" autocomplete="current-password"
+          maxlength="1024" required :disable="busy" />
+      </form>
       <div class="row q-mt-md q-gutter-sm justify-end">
+        <q-btn v-if="resendDialog" form="shipment-reversal-resend" type="submit" color="negative" label="重新提交原沖銷"
+          :loading="busy" :disable="!missingOriginal || !password || !allowed || storageBlocked || disabled" />
         <q-btn v-if="preview" form="shipment-reversal-form" type="submit" color="negative" label="確認沖銷整張出貨單"
           :loading="busy" :disable="!reasonValid || !password || !controlled || !inBins || storageBlocked || !allowed" />
         <form method="dialog"><q-btn type="submit" flat label="取消" autofocus :disable="busy" /></form>

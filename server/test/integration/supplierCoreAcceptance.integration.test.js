@@ -534,3 +534,87 @@ integrationTest("S1: a historical AP payment alone locks the Code and reports th
     await h.db.execute("DELETE FROM ap_payments WHERE id = ?", [payment.insertId]);
   }
 });
+
+integrationTest("FR-022: activating a Draft with approval on requires a different eligible approver", async () => {
+  const { mgmt, approver, settings } = h.users;
+  const viewer = await h.makeUser("approval-ineligible", ["supplier.view"]);
+  const settingsRoute = h.route("GET /api/v1/supplier-settings");
+  const changeSettingsRoute = h.route("POST /api/v1/supplier-settings/update");
+  const original = (await h.send(settings, settingsRoute)).json.data;
+  const changePolicy = async (requireActivationApproval, version) => {
+    const changed = await h.send(settings, changeSettingsRoute, { body: { requireActivationApproval, version, reason: REASON } });
+    assert.equal(changed.status, 200, changed.text);
+  };
+  await changePolicy(true, original.version);
+  try {
+    const t = tag();
+    const draft = await create({ supplierCode: `APR-${t}`, supplierName: `Approval required ${t}` });
+    assert.equal(draft.status, 201, draft.text);
+    const { id, version } = draft.json.data;
+    const requests = async () => (await h.db.query(
+      "SELECT requested_by, assigned_approver_id, status FROM supplier_activation_requests WHERE supplier_id = ?", [id]
+    ))[0];
+    for (const [approverUserId, error] of [
+      [undefined, "APPROVER_REQUIRED"],
+      [mgmt.userId, "APPROVER_MUST_DIFFER"],
+      [viewer.userId, "APPROVER_NOT_ELIGIBLE"]
+    ]) {
+      const refused = await lifecycle("activate", id, { version, approverUserId });
+      assert.deepEqual([refused.status, refused.code], [400, error], refused.text);
+      const stored = await row(id);
+      assert.deepEqual([stored.status, Number(stored.version), await requests(), await audits(id)], ["draft", version, [], ["supplier.create"]]);
+    }
+    const accepted = await lifecycle("activate", id, { version, approverUserId: approver.userId });
+    assert.equal(accepted.status, 200, accepted.text);
+    assert.equal((await row(id)).status, "pending_approval");
+    assert.deepEqual((await requests()).map((request) => [Number(request.requested_by), Number(request.assigned_approver_id), request.status]),
+      [[mgmt.userId, approver.userId, "pending"]]);
+  } finally {
+    const current = (await h.send(settings, settingsRoute)).json.data;
+    await changePolicy(original.requireActivationApproval, current.version);
+  }
+});
+
+integrationTest("FR-026: real Supplier edits revalidate format, lookup compatibility, status and identifier uniqueness", async () => {
+  const t = tag();
+  const active = await h.seedSupplier(`EDIT-${t}`, `Editable ${t}`, "active");
+  const archived = await h.seedSupplier(`OLD-${t}`, `Archived ${t}`, "archived");
+  const now = Date.now();
+  const [inserted] = await h.db.execute(
+    "INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at) VALUES (?, ?, ?, 'NET_DAYS', 30, 'INACTIVE', 1, ?, ?)",
+    [`EDIT-${t}`, `EDIT-${t}`, "Retired edit fixture", now, now]);
+  const termId = Number(inserted.insertId);
+  h.cleanup.push(["DELETE FROM payment_terms WHERE id = ?", [termId]]);
+  const update = h.route("POST /api/v1/suppliers/:id/update");
+  for (const [id, fields, status, code] of [
+    [active, { generalEmail: "invalid-email" }, 400, "EMAIL_INVALID"],
+    [active, { defaultPaymentTermId: termId }, 409, "PAYMENT_TERM_NOT_ACTIVE"],
+    [archived, {}, 409, "SUPPLIER_UPDATE_NOT_ALLOWED"]
+  ]) {
+    const before = await row(id);
+    const beforeAudit = await audits(id);
+    const reply = await h.send(h.users.mgmt, update, { ids: { id }, body: updateBody(Number(before.version), `Renamed ${t}`, fields) });
+    assert.deepEqual([reply.status, reply.code], [status, code], reply.text);
+    assert.deepEqual(await row(id), before);
+    assert.deepEqual(await audits(id), beforeAudit);
+  }
+
+  const createId = h.route("POST /api/v1/suppliers/:supplierId/identifiers/create");
+  const idFields = { identifierType: "business_registration", issuerCountryCode: "HK" };
+  const first = await h.send(h.users.mgmt, createId, { ids: { supplierId: active }, body: { ...idFields, identifierValue: `AB-${t}` } });
+  assert.ok(first.status < 300, first.text);
+  const other = await h.seedSupplier(`B-${t}`, `Other ${t}`, "active");
+  const second = await h.send(h.users.mgmt, createId, { ids: { supplierId: other }, body: { ...idFields, identifierValue: `CD-${t}` } });
+  assert.ok(second.status < 300, second.text);
+  const identifierId = first.json.data.id;
+  const identifiers = () => h.db.query("SELECT * FROM supplier_identifiers WHERE id IN (?, ?) ORDER BY id", [identifierId, second.json.data.id]);
+  const [before] = await identifiers();
+  const beforeAudit = await audits(active);
+  const duplicate = await h.send(h.users.mgmt, h.route("POST /api/v1/suppliers/:supplierId/identifiers/:identifierId/update"), {
+    ids: { supplierId: active, identifierId },
+    body: { ...idFields, identifierValue: `cd ${t.toLowerCase()}`, version: first.json.data.version, reason: REASON }
+  });
+  assert.deepEqual([duplicate.status, duplicate.code], [409, "SUPPLIER_IDENTIFIER_TAKEN"], duplicate.text);
+  assert.deepEqual((await identifiers())[0], before);
+  assert.deepEqual(await audits(active), beforeAudit);
+});

@@ -120,18 +120,20 @@ test("持有 item.view 可以讀 item audit，手動種的一列會出現在結�
   // 直接種一列稽核記錄，不透過任何寫入端點——這支端點只負責「讀」。
   const targetLabel = `manual-target-${randomUUID().slice(0, 8)}`;
   const occurredAt = Date.now();
+  const requestId = randomUUID();
   await db.execute(
     `INSERT INTO item_audit_logs
        (occurred_at, actor_user_id, actor_username, action, target_type, target_id,
         target_label, reason, detail, request_id, ip)
-     VALUES (?, ?, ?, 'category.delete', 'category', ?, ?, '整合測試種的資料', ?, '', '')`,
+     VALUES (?, ?, ?, 'category.delete', 'category', ?, ?, '整合測試種的資料', ?, ?, '')`,
     [
       occurredAt,
       actor.userId,
       actor.username,
       999999,
       targetLabel,
-      JSON.stringify({ note: "seeded" })
+      JSON.stringify({ note: "seeded" }),
+      requestId
     ]
   );
 
@@ -161,6 +163,7 @@ test("持有 item.view 可以讀 item audit，手動種的一列會出現在結�
   assert.equal(entry.actorUserId, actor.userId);
   assert.equal(entry.occurredAt, occurredAt);
   assert.equal(entry.reason, "整合測試種的資料");
+  assert.equal(entry.requestId, requestId);
   assert.deepEqual(entry.detail, { note: "seeded" });
 });
 

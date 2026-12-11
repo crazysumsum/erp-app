@@ -53,6 +53,22 @@ it("shows the visible stocktake and next action after Shipment confirmation is r
   expect(wrapper.get('[role="alert"]').text()).toContain("請聯絡庫存人員");
   expect(wrapper.get('[role="alert"]').text()).not.toContain("ST-201");
   expect(shipment.getOperation).not.toHaveBeenCalled();
+  shipment.confirm.mockRejectedValueOnce({code:"NETWORK_ERROR"});
+  shipment.getOperation.mockRejectedValue({status:404,code:"FULFILLMENT_NOT_FOUND"});
+  await button("提交確認出貨").trigger("click");
+  await flushPromises();
+  const original=shipment.confirm.mock.lastCall[1];
+  const key="shipment.confirm:1:9",saved=sessionStorage.getItem(key);
+  expect(JSON.parse(saved).intent).toEqual(original);
+  for(const code of ["IDEMPOTENCY_IN_PROGRESS","IDEMPOTENCY_RESULT_UNAVAILABLE"]){
+   shipment.confirm.mockRejectedValueOnce({status:409,code});
+   await button("以原操作重新提交").trigger("click");
+   await flushPromises();
+   expect(shipment.confirm.mock.lastCall[1]).toEqual(original);
+   expect(sessionStorage.getItem(key)).toBe(saved);
+   expect(button("查詢原確認結果")).toBeDefined();
+   expect(button("提交確認出貨")).toBeUndefined();
+  }
  } finally {
   wrapper.unmount();
   sessionStorage.clear();

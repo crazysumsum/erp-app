@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM f75418ea assigned the Sales UI B R4 copy alignment for the existing Phase 2 browser cases under the pre-go-live functional admission suspension. TL deddd609 accepted reusing the established RequestContext fixture for the TC-022 direct service calls.",
+  "decision": "PM f75418ea assigned the Sales UI B R4 copy alignment for the existing Phase 2 browser cases under the pre-go-live functional admission suspension. TL deddd609 accepted reusing the established RequestContext fixture for the TC-022 direct service calls. PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions.",
   "purpose": "Preserve the existing confirmation, lifecycle, and backorder browser assertions with current Traditional Chinese UI copy. Use the regular event admission path for the existing TC-022 direct confirmation calls.",
   "data": "Existing isolated Phase 2 synthetic MySQL fixture and case data are unchanged.",
   "concurrency": "Existing single Playwright worker.",
@@ -12,7 +12,7 @@
     {
       "path": "client/e2e/sales-order-management/sales-phase2.spec.js",
       "mode": "100644",
-      "blob": "939f15fbe91da3f7ef987e222ca641bcf430ace3",
+      "blob": "bdb9dde395977041be7b179be08b3113a83bc925",
       "kind": "functional",
       "cases": [
         "TC-022 real confirmation200 keeps zero price and exact Inventory commitment",

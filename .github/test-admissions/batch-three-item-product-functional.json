@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "decision": "PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds.",
+  "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
+  "data": "Existing synthetic inventory and reference fixtures, one import template with its header, field guide and example, and existing linked audit records. No additional worker or browser suite.",
+  "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
+  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
+  "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
+  "trigger": "Current admitted PR and main functional discovery only. The standalone Supplier FR-010 and BM-c browser specs remain developer-local without a CI selector change.",
+  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/pages/items/ItemAuditPage.vue",
+      "mode": "100644",
+      "blob": "10839dac85f85621b115c8fee72e1db547452c89",
+      "kind": "support"
+    },
+    {
+      "path": "client/test/pages/items/itemAudit.test.js",
+      "mode": "100644",
+      "blob": "627c4faf6dc75de24d0015da5b7f4b152b3c6a17",
+      "kind": "functional",
+      "cases": [
+        "初次載入 Item audit，並顯示完整對象、原因與前後變更",
+        "設定日期範圍時以當日首尾 epoch 重新查詢",
+        "選擇對象類型時把篩選帶到 API",
+        "陣列前後值會完整列出新增與移除項目",
+        "分類屬性指派按 added、removed、updated 語意顯示完整變更",
+        "舊版分類屬性 audit payload 的 ID 陣列不會令頁面失敗"
+      ]
+    },
+    {
+      "path": "server/src/handlers/item-audit/itemAuditSchemas.js",
+      "mode": "100644",
+      "blob": "9a7bdbb6714ddda30c4f14f84e75b25ec576dc50",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/item/ItemAdminService.js",
+      "mode": "100644",
+      "blob": "3dfe33e293f5c25b26aa3fcc0acb5bad6be3d148",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/item/ItemAuditLogService.js",
+      "mode": "100644",
+      "blob": "2dd327e6fd86dec54170176d0566c9c3116af86c",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/item/itemErrors.js",
+      "mode": "100644",
+      "blob": "68bc50fafc29b383f0f4a560231845d84092b3ef",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/itemAudit.integration.test.js",
+      "mode": "100644",
+      "blob": "0151fe882ddd4f3f6895fd4ccf607a5690e5c635",
+      "kind": "functional",
+      "cases": [
+        "持有 item.view 可以讀 item audit，手動種的一列會出現在結果裡",
+        "只有 item.mgmt 亦可以讀取 Item audit",
+        "token 宣稱的權限與資料庫現況不符時回 403 PERMISSION_STALE",
+        "pageSize、action 與 targetType 篩選會收窄結果",
+        "from／to 依時間範圍篩選，actor 依 actor_username 篩選"
+      ]
+    },
+    {
+      "path": "server/test/integration/itemLifecycle.integration.test.js",
+      "mode": "100644",
+      "blob": "bcfbb6a55893a3778c57d27012f5023e1f6b6225",
+      "kind": "functional",
+      "cases": [
+        "啟用 Item：Draft Item＋Draft SKU，帶 skuIds 一齊啟用，Item 同 SKU 一齊轉 active，各記一筆 audit",
+        "啟用 Item：Draft Item 冇帶任何 skuIds：400 ITEM_ACTIVATION_REQUIRES_SKU，乜都冇寫",
+        "啟用 Item：已經 active 嘅 Item 再啟用多一個 Inactive SKU，Item 本身唔轉、唔記 item.activate audit",
+        "啟用 Item：skuIds 帶另一個 Item 嘅 SKU id：404 SKU_NOT_FOUND",
+        "啟用 Item：已封存嘅 Item：409 STATUS_TRANSITION_INVALID",
+        "TC-005 停用 Item：Active Item＋兩個 Active SKU，同交易全部轉 inactive，SKU audit 記低 cascadedFromItem",
+        "停用 Item：version 唔啱：409 VERSION_CONFLICT，Item 同 SKU 完全冇轉",
+        "停產 Item：Active Item＋Active SKU，SKU 強制停止採購，sellable 保留現狀清貨",
+        "停產 Item：密碼錯：403 PASSWORD_INVALID，Item 同 SKU 完全冇轉",
+        "封存 Item：Inactive Item＋Inactive SKU，同交易一齊轉 archived；恢復後 Item 變 inactive 但 SKU 仍然 archived",
+        "FR-037 單筆及批量還原檢查主檔，拒絕時保持狀態、版本及稽核不變",
+        "啟用 SKU：父 Item 未 Active：409 STATUS_TRANSITION_INVALID",
+        "啟用 SKU：父 Item 已 Active，單獨啟用一個 Inactive SKU",
+        "停用 SKU：父 Item Active 情況下停用最後一個 Active SKU：409 LAST_ACTIVE_SKU",
+        "停用 SKU：仲有另一個 Active SKU，唔擋，成功停用",
+        "SKU 停產、封存、恢復：完整走一次，每步都有獨立 audit",
+        "SKU 狀態動作：淨係 item.view 冇 item.mgmt：403"
+      ]
+    }
+  ]
+}

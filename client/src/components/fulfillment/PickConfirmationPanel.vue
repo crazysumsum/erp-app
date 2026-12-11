@@ -4,7 +4,7 @@ import FormPanel from "@/framework/ui/FormPanel.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import {confirm} from "@/framework/ui/confirm.js";
 import {useSessionStore} from "@/stores/session.js";
-import fulfillment,{fulfillmentFailure} from "@/services/fulfillment.js";
+import fulfillment,{fulfillmentFailure,fulfillmentReadFailure} from "@/services/fulfillment.js";
 import {stockLocationLabel} from "./fulfillmentPresentation.js";
 import {loadPickScope,buildPickIntent,validatePickIntent,isDefinitivePickRejection} from "./fulfillmentPickModel.js";
 const props=defineProps({document:{type:Object,required:true}}),emit=defineEmits(["saved","reload"]),session=useSessionStore();
@@ -14,7 +14,7 @@ const operate=computed(()=>session.permissions.includes("fulfillment.operation")
 const draftKey=()=>`fulfillment.pickDraft:${session.user?.id}:${props.document.id}`,rejectedRows=computed(()=>rejectedDraft.value?.lines.flatMap(line=>line.allocations.map(row=>({...row,shortPickReason:line.shortPickReason}))).map((row,index)=>({...row,sequence:index+1}))??[]);
 function restore(){controller?.abort();scope.value=null;loading.value=false;busy.value=false;error.value="";pending.value=null;rejectedDraft.value=null;unreadable.value=false;stale.value=false;for(const key of Object.keys(amounts))delete amounts[key];for(const key of Object.keys(reasons))delete reasons[key];if(!operate.value)return;try{const raw=sessionStorage.getItem(storageKey()),draft=sessionStorage.getItem(draftKey());if(raw)pending.value=validatePickIntent(JSON.parse(raw));if(draft)rejectedDraft.value=validatePickIntent(JSON.parse(draft));}catch{unreadable.value=true;error.value="無法讀取已保存的原揀貨操作；請保留此頁並聯絡管理員";}}
 watch([()=>props.document.id,()=>session.user?.id,()=>session.permissions.join('|')],restore,{immediate:true});onBeforeUnmount(()=>controller?.abort());
-async function load(){controller?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";try{const result=await loadPickScope(fulfillment.getFulfillment,props.document.id,props.document.version,signal);if(signal.aborted)return;scope.value=result;stale.value=false;for(const row of result.allocations)amounts[row.id]??=row.availableBaseQuantity;}catch(e){if(!signal.aborted)error.value=e.code==="FULFILLMENT_PICK_SCOPE_INVALID"?e.message:fulfillmentFailure(e).message;}finally{if(!signal.aborted)loading.value=false;}}
+async function load(){controller?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";try{const result=await loadPickScope(fulfillment.getFulfillment,props.document.id,props.document.version,signal);if(signal.aborted)return;scope.value=result;stale.value=false;for(const row of result.allocations)amounts[row.id]??=row.availableBaseQuantity;}catch(e){if(!signal.aborted)error.value=e.code==="FULFILLMENT_PICK_SCOPE_INVALID"?e.message:fulfillmentReadFailure(e).message;}finally{if(!signal.aborted)loading.value=false;}}
 async function send(input){
  if(!operate.value||busy.value||unreadable.value)return;
  const actor=session.user.id,id=props.document.id,key=storageKey(),rejectedKey=draftKey(),wasUncertain=!!pending.value,body=structuredClone(toRaw(pending.value??input));busy.value=true;error.value="";
