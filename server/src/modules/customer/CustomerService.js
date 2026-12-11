@@ -281,6 +281,7 @@ export class CustomerService {
       throw new TypeError("Customer import row context is invalid");
     }
     const actorId = Number(actor.id);
+    const requestId = `import-${job.id}`;
     const payload = typeof row.normalized_payload === "string" ? JSON.parse(row.normalized_payload) : row.normalized_payload;
     const root = payload?.root ?? {};
     let customerId;
@@ -339,7 +340,7 @@ export class CustomerService {
       if (updated.affectedRows !== 1) throw versionConflict(before.version);
       if (before.legal_name_key !== customer.legalNameKey || before.default_currency_code !== customer.defaultCurrencyCode) {
         await this.approvals.invalidateForCriticalChange(connection, {
-          customer: before, actorId, actorUsername: actor.username, reason: "CSV 匯入更新", requestId: "", ip: ""
+          customer: before, actorId, actorUsername: actor.username, reason: "CSV 匯入更新", requestId, ip: ""
         });
       }
     } else {
@@ -352,7 +353,7 @@ export class CustomerService {
       occurredAt: nowMs, actorUserId: actorId, actorUsername: actor.username,
       action: before ? "customer.update" : "customer.create", targetType: "customer", targetId: customerId,
       customerId, targetLabel: current.customer_code, reason: before ? "CSV 匯入更新" : "",
-      detail: { before: before ? this.#auditSnapshot(before) : undefined, after: this.#auditSnapshot(current) }
+      detail: { before: before ? this.#auditSnapshot(before) : undefined, after: this.#auditSnapshot(current) }, requestId
     });
     if (job.activation_mode === "activate" && current.status !== "active") {
       if (current.status !== "draft") throw customerLifecycleConflict("CUSTOMER_IMPORT_ACTIVATION_CONFLICT", "匯入客戶目前不能啟用");
@@ -360,11 +361,11 @@ export class CustomerService {
       if (Number(job.approval_setting_value) === 1) {
         await this.approvals.submitInTransaction(connection, {
           actorId, claimedRoles: [], claimedPermissions: actor.permissions, customerId,
-          approverUserId: Number(job.approver_user_id), requestNote: "CSV 匯入啟用"
+          approverUserId: Number(job.approver_user_id), requestNote: "CSV 匯入啟用", requestId
         }, { actor, setting: { require_activation_approval: 1, version: Number(job.approval_setting_version) }, customer: current });
       } else {
         await this.#transitionLocked(connection, {
-          input: { actorId, id: customerId, version: Number(current.version), reason: "CSV 匯入啟用" },
+          input: { actorId, id: customerId, version: Number(current.version), reason: "CSV 匯入啟用", requestId },
           actor, before: current, status: "active", action: "customer.activate"
         });
       }

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { after } from "node:test";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
+import { RoleAdminService } from "../../src/modules/role/RoleAdminService.js";
 import { ADMIN, runRunner, scratchDatabase } from "./supplierScratchDatabase.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
@@ -47,7 +48,7 @@ async function setup() {
     const token = await application.services.require("jwt").issue({ roles: [name], permissions }, {
       subject: String(userId), version, authTime: Math.floor(now / 1000)
     });
-    return { userId, token };
+    return { userId, roleId, name, token };
   }
   const normal = await person("normal", ["ap.view", "ap.invoice.mgmt"]);
   const overrider = await person("price", ["ap.view", "ap.invoice.mgmt", "ap.invoice.price.override"]);
@@ -110,7 +111,7 @@ async function setup() {
     return { status: response.status, body: await response.json() };
   }
   const post = (path, fields, token) => request(base + path, { eventId: randomUUID(), ...fields }, token);
-  return { db, termId, post, supplier, receipt, overrider: overrider.token, viewer: viewer.token,
+  return { db, services: application.services, termId, post, request, person, supplier, receipt, overrider: overrider.token, viewer: viewer.token,
     read: (id) => request(`${base}/${id}`), linked: (ids) => request(`/api/v1/ap-invoiced-receipts?goodsReceiptIds=${ids.join(",")}`) };
 }
 
@@ -260,4 +261,133 @@ integrationTest("AP rejects future invoice dates before writing or issuing a num
   denied(await f.post(`/${draft.id}/confirm`, { version: 1 }), 409, "AP_DATE_IN_FUTURE");
   assert.equal(ok(await f.read(draft.id)).number, null);
   ok(await f.post(`/${draft.id}/cancel`, { version: 1 }));
+});
+
+// B 標準財務補證使用隔離庫。保留原 fixture 與所有原案例。
+integrationTest("AP-a replays draft creation and confirmation once and refuses changed or revoked confirmation", async () => {
+  const f = await fixture(), party = await f.supplier(), receipt = await f.receipt(party);
+  const actor = await f.person("replay", ["ap.view", "ap.invoice.mgmt"]);
+  const create = { eventId: randomUUID(), goodsReceiptIds: [receipt.id], supplierInvoiceNumber: "REPLAY",
+    invoiceDate, supplierTotalAmount: "62.50" };
+  const draft = ok(await f.post("", create, actor.token));
+  assert.equal(ok(await f.post("", create, actor.token)).id, draft.id);
+
+  const confirm = { eventId: randomUUID(), version: draft.version };
+  const doConfirm = (input) => f.post("/" + draft.id + "/confirm", input, actor.token);
+  const issued = ok(await doConfirm(confirm));
+  assert.match(issued.number, /^APV-\d{4}-\d{6}$/u);
+  const replay = ok(await doConfirm(confirm));
+  assert.deepEqual([replay.id, replay.number, replay.version], [issued.id, issued.number, issued.version]);
+  denied(await doConfirm({ ...confirm, version: confirm.version + 1 }), 409);
+  const admin = await f.person("replay_role_admin", ["role.mgmt"]);
+  const revocation = f.services.require("tokenRevocation");
+  const roleAdmin = new RoleAdminService({ database: f.db, tokenRevocation: revocation,
+    logger: f.services.require("logging").logger, time: f.services.require("time") });
+  const [assigned] = await f.db.query("SELECT p.id, p.name FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id WHERE rp.role_id = ?", [actor.roleId]);
+  const view = assigned.find(({ name }) => name === "ap.view");
+  const changed = await roleAdmin.assignPermissions({ actorId: admin.userId, claimedRoles: [admin.name], claimedPermissions: ["role.mgmt"],
+    id: actor.roleId, permissionIds: [Number(view.id)], expectedPermissionIds: assigned.map(({ id }) => Number(id)),
+    reason: "Revoke AP invoice permission" });
+  assert.deepEqual(changed.permissions, ["ap.view"]);
+  denied(await doConfirm(confirm), 401);
+
+  const subject = String(actor.userId);
+  const version = await revocation.currentVersion(subject);
+  const restricted = await f.services.require("jwt").issue({ roles: [actor.name], permissions: ["ap.view"] },
+    { subject, version, authTime: Math.floor(Date.now() / 1000) });
+  denied(await f.post("/" + draft.id + "/confirm", confirm, restricted), 403);
+
+  const [[counts]] = await f.db.query(
+    "SELECT (SELECT COUNT(*) FROM ap_invoices WHERE supplier_id = ?) AS invoices, " +
+    "(SELECT COUNT(*) FROM ap_operation_requests WHERE event_id IN (?, ?)) AS commands, " +
+    "(SELECT COUNT(*) FROM ap_audit_logs WHERE target_id = ? AND action = 'invoice.confirmed') AS confirmations",
+    [party.id, create.eventId, confirm.eventId, draft.id]);
+  assert.deepEqual([Number(counts.invoices), Number(counts.commands), Number(counts.confirmations)], [1, 2, 1]);
+  const saved = ok(await f.read(draft.id));
+  assert.deepEqual([saved.number, saved.version, saved.lines[0].goodsReceiptLineId], [issued.number, issued.version, receipt.line]);
+});
+
+integrationTest("AP-b keeps issued invoices and source lines unchanged when update or a foreign credit line is refused", async () => {
+  const f = await fixture(), party = await f.supplier();
+  const actor = await f.person("credit_guard", ["ap.view", "ap.credit.mgmt"]);
+  async function issue(receipt, number) {
+    const draft = ok(await f.post("", { goodsReceiptIds: [receipt.id], supplierInvoiceNumber: number, invoiceDate, supplierTotalAmount: "62.50" }));
+    return ok(await f.post("/" + draft.id + "/confirm", { version: draft.version }));
+  }
+
+  const origin = await issue(await f.receipt(party), "B-ORIGIN");
+  const other = await issue(await f.receipt(party), "B-OTHER");
+  const before = ok(await f.read(origin.id)), foreign = ok(await f.read(other.id));
+  const updateEvent = randomUUID(), creditEvent = randomUUID();
+  denied(await f.post("/" + origin.id + "/update", { eventId: updateEvent, version: origin.version,
+    supplierInvoiceNumber: "CHANGED", supplierTotalAmount: "1.00" }), 409, "AP_STATE_CONFLICT");
+  const attempted = await f.request("/api/v1/ap-credit-notes", { eventId: creditEvent, invoiceId: origin.id,
+    creditDate: invoiceDate, reason: "Incorrect source line", lines: [{ invoiceLineId: foreign.lines[0].id, amount: "0.01" }] }, actor.token);
+  denied(attempted, 400, "AP_INPUT_INVALID");
+  assert.equal(attempted.body.error.details.field, "lines.0.invoiceLineId");
+
+  const [[counts]] = await f.db.query(
+    "SELECT (SELECT COUNT(*) FROM ap_credit_notes WHERE invoice_id = ?) AS credits, " +
+    "(SELECT COUNT(*) FROM ap_operation_requests WHERE event_id IN (?, ?)) AS commands, " +
+    "(SELECT COUNT(*) FROM ap_audit_logs WHERE target_type = 'INVOICE' AND target_id = ? AND action = 'invoice.updated') AS updates",
+    [origin.id, updateEvent, creditEvent, origin.id]);
+  assert.deepEqual([Number(counts.credits), Number(counts.commands), Number(counts.updates)], [0, 0, 0]);
+  assert.deepEqual(ok(await f.read(origin.id)), before);
+  assert.deepEqual(ok(await f.read(other.id)), foreign);
+});
+
+integrationTest("AP-c reconciles two receipts, a supplier credit and two cent allocations exactly", async () => {
+  const f = await fixture(), party = await f.supplier();
+  const first = await f.receipt(party), second = await f.receipt(party);
+  const actor = await f.person("settlement", ["ap.view", "ap.credit.mgmt", "ap.payment.mgmt"]);
+  const execute = async (path, input) => ok(await f.request("/api/v1/" + path, { eventId: randomUUID(), ...input }, actor.token));
+  const draft = ok(await f.post("", { goodsReceiptIds: [first.id, second.id], supplierInvoiceNumber: "C-RECONCILE",
+    invoiceDate, supplierTotalAmount: "125.00" }));
+  const invoice = ok(await f.post("/" + draft.id + "/confirm", { version: draft.version }));
+  const original = ok(await f.read(invoice.id));
+  assert.deepEqual(original.lines.map(({ goodsReceiptLineId, lineAmount }) => [goodsReceiptLineId, lineAmount]),
+    [[first.line, "62.5000"], [second.line, "62.5000"]]);
+
+  const credit = await execute("ap-credit-notes", { invoiceId: invoice.id, creditDate: invoiceDate, reason: "Supplier correction",
+    lines: original.lines.map(({ id }) => ({ invoiceLineId: id, amount: "62.49" })) });
+  const credited = await execute("ap-credit-notes/" + credit.id + "/confirm", { version: credit.version });
+  assert.deepEqual([credited.appliedAmount, credited.availableAmount, ok(await f.read(invoice.id)).outstandingAmount],
+    ["124.9800", "0.0000", "0.0200"]);
+
+  const payment = await execute("ap-payments", { supplierId: party.id, currencyCode: "HKD", paymentDate: invoiceDate,
+    paymentMethod: "CASH", amount: "0.02" });
+  let current = await execute("ap-payments/" + payment.id + "/confirm", { version: payment.version });
+  for (const remaining of ["0.0100", "0.0000"]) {
+    current = await execute("ap-payments/" + payment.id + "/allocations", { version: current.version, allocations: [{ invoiceId: invoice.id, amount: "0.01" }] });
+    assert.equal(current.availableAmount, remaining);
+    assert.equal(ok(await f.read(invoice.id)).outstandingAmount, remaining);
+  }
+
+  const settled = ok(await f.read(invoice.id));
+  assert.deepEqual([settled.totalAmount, settled.allocatedAmount, settled.outstandingAmount], ["125.0000", "125.0000", "0.0000"]);
+  assert.deepEqual(settled.allocations.map(({ amount, status }) => [amount, status]), [["0.0100", "ACTIVE"], ["0.0100", "ACTIVE"]]);
+  assert.deepEqual(settled.creditAllocations.map(({ amount, status }) => [amount, status]), [["124.9800", "ACTIVE"]]);
+  const aging = ok(await f.request("/api/v1/ap-aging?supplierId=" + party.id + "&currencyCode=HKD"));
+  assert.deepEqual(aging.items, []);
+});
+
+integrationTest("AP-d admits only one concurrent normalized supplier number and reuses that number after void", async () => {
+  const f = await fixture(), party = await f.supplier();
+  const input = { supplierId: party.id, currencyCode: "HKD", invoiceDate, dueDate: "2026-12-24", supplierTotalAmount: "1.00",
+    noPoReason: "Freight expense", expenses: [{ description: "Freight", lineAmount: "1.00" }] };
+  const issueDraft = (supplierInvoiceNumber) => f.post("", { ...input, supplierInvoiceNumber });
+  const results = await Promise.all([issueDraft(" Paper-Same "), issueDraft("PAPER-SAME")]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
+  denied(results.find(({ status }) => status === 409), 409, "AP_DUPLICATE_SUPPLIER_INVOICE");
+  const winner = ok(results.find(({ status }) => status === 200));
+  const issued = ok(await f.post("/" + winner.id + "/confirm", { version: winner.version }));
+  const voided = ok(await f.post("/" + winner.id + "/void", { version: issued.version, reason: "Supplier corrected invoice" }));
+  assert.equal(voided.number, issued.number);
+  const replacement = ok(await issueDraft("paper-same"));
+  assert.notEqual(replacement.id, winner.id);
+  const reissued = ok(await f.post("/" + replacement.id + "/confirm", { version: replacement.version }));
+  assert.notEqual(reissued.number, issued.number);
+  const [[counts]] = await f.db.query("SELECT COUNT(*) AS invoices, SUM(status = 'CONFIRMED') AS active FROM ap_invoices WHERE supplier_id = ?",
+    [party.id]);
+  assert.deepEqual([Number(counts.invoices), Number(counts.active)], [2, 1]);
 });

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "decision": "PM 0bf56f8f approved the Customer FR-AUDIT-002 functional correction; PM 231fdd3e assigned the combined PR. Independent TL review b2fe68d9. Preserve all existing registrations and bind the approved import request ID correction.",
+  "purpose": "Preserve a stable import job request ID across recovery, worker-run writes, activation, approval submission and invalidation; preserve the original HTTP upload request ID.",
+  "data": "Reuse the original synthetic unit fixtures and the existing real MySQL import batch. The execution and precheck tests read audit rows within those existing fixtures.",
+  "concurrency": "Existing serial functional tests per shard with unchanged transaction, lease and replay checks.",
+  "repetitions": "Retain the previously registered cases. No additional execution or repetition.",
+  "thresholds": "Exact import-<jobId> attribution for background audit rows, original HTTP request ID for upload, and existing functional assertions and coverage gates.",
+  "trigger": "Existing functional server discovery on admitted PRs and main functional runs.",
+  "cost": "No new test file or case for Customer. Existing MySQL cases each add a single bounded audit query; incremental GitHub runner time is unmeasured.",
+  "files": [
+    {
+      "path": "server/src/modules/customer/CustomerImportService.js",
+      "mode": "100644",
+      "blob": "fc8d33be90bfd8ca7ec9f61417969be90c5ac8f8",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/customerImportService.test.js",
+      "mode": "100644",
+      "blob": "659c0e676ebf68088e3634311018e834b1395b90",
+      "kind": "functional",
+      "cases": [
+        "Customer import file recovery finalizes durable files or records explicit storage errors"
+      ]
+    },
+    {
+      "path": "server/test/customerLifecycle.test.js",
+      "mode": "100644",
+      "blob": "1aaa42886a9f84673cbb61fd15682a12cd5f5ae5",
+      "kind": "functional",
+      "cases": [
+        "TC-060 import create applies children, credit and the confirmed approval snapshot in one transaction",
+        "TC-060 import update preserves omitted fields and uses the precheck Customer version"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerImportExecution.integration.test.js",
+      "mode": "100644",
+      "blob": "65c1c1cede4d60ae00f1faa8158a1364fa8f3c60",
+      "kind": "functional",
+      "cases": [
+        "TC-060..063 import execution atomically resumes commit-unknown and publishes a safe result"
+      ]
+    }
+  ]
+}

@@ -36,11 +36,15 @@ async function runCleanups(cleanups) {
   return errors;
 }
 
+function createReceiptTestApplication() {
+  const source = defaultConfigurationSource();
+  return createApplication({ configurationSource: { ...source, application: { ...source.application, port: 0 },
+    requestLimiter: { ...source.requestLimiter, maxRequestsPerIpPerWindow: 100_000 } } });
+}
+
 async function setup() {
   const cleanups = [];
-  const source = defaultConfigurationSource();
-  const application = await createApplication({ configurationSource: { ...source, application: { ...source.application, port: 0 },
-    requestLimiter: { ...source.requestLimiter, maxRequestsPerIpPerWindow: 100_000 } } });
+  const application = await createReceiptTestApplication();
   cleanups.push(() => application.shutdown("purchasing_goods_receipt_confirm_integration_complete"));
   try {
     const db = application.services.require("mysqldatabase"), jwt = application.services.require("jwt");
@@ -638,6 +642,34 @@ integrationTest("TASK-032 C4 Inventory 第二個 detail 失敗（停用 Bin、�
   await assertUntouched(f, id, poRow, before);
 });
 
+/** Commit the real transaction, then fail its acknowledgement for this receipt only. */
+async function withLostReceiptCommitAck(db, id, work) {
+  const pool = db.pool, getConnection = pool.getConnection;
+  let lost = false;
+  pool.getConnection = async function () {
+    const connection = await getConnection.call(this);
+    const execute = connection.execute.bind(connection), commit = connection.commit.bind(connection);
+    let matching = false;
+    connection.execute = async (sql, params) => {
+      const result = await execute(sql, params);
+      if (String(sql.sql ?? sql).includes("UPDATE purchasing_operation_requests SET result_type") && params[0] === "GR" && Number(params[1]) === id) matching = true;
+      return result;
+    };
+    connection.commit = async () => {
+      const result = await commit();
+      if (!matching || lost) return result;
+      lost = true;
+      throw Object.assign(new Error("Synthetic lost GR commit acknowledgement"), { code: "PROTOCOL_CONNECTION_LOST" });
+    };
+    return connection;
+  };
+  try {
+    const result = await work();
+    assert.ok(lost, "Receipt COMMIT acknowledgement was not dropped");
+    return result;
+  } finally { pool.getConnection = getConnection; }
+}
+
 integrationTest("TASK-032 C5 Inventory 結果少一行或多一行、Audit 失敗、PO progress 失敗都令真實 Inventory 寫入一齊 rollback", async (t) => {
   const f = await fixture();
   const poRow = await f.order(), id = await f.draft(poRow.id), before = await snapshot(f, poRow);
@@ -684,31 +716,8 @@ integrationTest("TASK-032 C5 Inventory 結果少一行或多一行、Audit 失�
 
   const failedAfter = await receiptAudit(f.db, id, "goods_receipt.confirmed", "FAILED");
   const eventId = randomUUID();
-  // Commit once, then lose the acknowledgement of this particular GR command.
-  const pool = f.db.pool, getConnection = pool.getConnection;
-  let lost = false;
-  pool.getConnection = async function () {
-    const connection = await getConnection.call(this);
-    const execute = connection.execute.bind(connection), commit = connection.commit.bind(connection);
-    let matching = false;
-    connection.execute = async (sql, params) => {
-      const result = await execute(sql, params);
-      if (String(sql.sql ?? sql).includes("UPDATE purchasing_operation_requests SET result_type") && params[0] === "GR" && Number(params[1]) === id) matching = true;
-      return result;
-    };
-    connection.commit = async () => {
-      const result = await commit();
-      if (!matching || lost) return result;
-      lost = true;
-      throw Object.assign(new Error("Synthetic lost GR commit acknowledgement"), { code: "PROTOCOL_CONNECTION_LOST" });
-    };
-    return connection;
-  };
-  try {
-    const unknown = await f.confirm(id, 1, twoLines(f, poRow), { eventId });
-    assert.equal(unknown.body.error?.code, "TRANSACTION_OUTCOME_UNKNOWN", JSON.stringify(unknown.body));
-    assert.equal(lost, true);
-  } finally { pool.getConnection = getConnection; }
+  const unknown = await withLostReceiptCommitAck(f.db, id, () => f.confirm(id, 1, twoLines(f, poRow), { eventId }));
+  assert.equal(unknown.body.error?.code, "TRANSACTION_OUTCOME_UNKNOWN", JSON.stringify(unknown.body));
   assert.deepEqual(await receiptAudit(f.db, id, "goods_receipt.confirmed", "FAILED"), failedAfter);
   assert.equal(await f.audits(id), 1);
   const replay = await f.confirm(id, 1, twoLines(f, poRow), { eventId });
@@ -1317,3 +1326,383 @@ for (const [name, confirmFirst] of [
     assert.deepEqual(await f.stock(), confirmFirst ? [moves + 1, onHand + 12] : [moves, onHand]);
   });
 }
+
+const poEndpoint = (id, action) => "/api/v1/purchase-orders/" + id + (action ? "/" + action : "");
+const grEndpoint = (id, action) => "/api/v1/goods-receipts/" + id + (action ? "/" + action : "");
+const rowsFor = async (f, sql, id) => (await f.db.query(sql, [id]))[0];
+
+async function poEffects(f, id) {
+  return {
+    header: (await rowsFor(f, "SELECT * FROM purchase_orders WHERE id = ?", id))[0],
+    lines: await rowsFor(f, "SELECT * FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY id", id),
+    history: await rowsFor(f, "SELECT * FROM purchase_order_status_history WHERE purchase_order_id = ? ORDER BY id", id),
+    approvals: await rowsFor(f, "SELECT * FROM purchase_order_approvals WHERE purchase_order_id = ? ORDER BY id", id),
+    audit: await rowsFor(f, "SELECT * FROM purchasing_audit_logs WHERE purchase_order_id = ? AND outcome = 'SUCCEEDED' ORDER BY id", id)
+  };
+}
+
+async function receiptEffects(f, orderId, receiptId) {
+  return {
+    po: await poEffects(f, orderId),
+    header: (await rowsFor(f, "SELECT * FROM goods_receipts WHERE id = ?", receiptId))[0],
+    lines: await rowsFor(f, "SELECT * FROM goods_receipt_lines WHERE goods_receipt_id = ? ORDER BY id", receiptId),
+    details: await rowsFor(f, "SELECT * FROM goods_receipt_details WHERE goods_receipt_id = ? ORDER BY id", receiptId),
+    stock: await f.stock(),
+    balances: await rowsFor(f, "SELECT * FROM inventory_stock_balances WHERE sku_id = ? ORDER BY id", f.skuA),
+    inventoryOperations: await rowsFor(f, `SELECT * FROM inventory_operation_requests
+      WHERE source_module = 'purchasing' AND source_document_type IN ('GOODS_RECEIPT', 'GOODS_RECEIPT_REVERSAL')
+        AND source_document_id = ? ORDER BY id`, String(receiptId)),
+    reversal: await rowsFor(f, "SELECT * FROM goods_receipt_reversals WHERE goods_receipt_id = ? ORDER BY id", receiptId),
+    reversalDetails: await rowsFor(f, "SELECT * FROM goods_receipt_reversal_details WHERE goods_receipt_id = ? ORDER BY id", receiptId),
+    audit: await rowsFor(f, "SELECT * FROM purchasing_audit_logs WHERE goods_receipt_id = ? AND outcome = 'SUCCEEDED' ORDER BY id", receiptId),
+    cost: await rowsFor(f, "SELECT * FROM inventory_cost_entries WHERE sku_id = ? ORDER BY id", f.skuA)
+  };
+}
+
+async function reversalSender(f) {
+  const permissions = ["purchasing.view", "inventory.adjust"];
+  const password = "Synthetic-" + randomUUID() + "-A1!";
+  const actor = await f.person("native_reversal_" + randomUUID().slice(0, 8), permissions, password);
+  const device = await createTestDevice();
+  const deviceId = await f.insert("user_devices", { user_id: actor.id, device_id: device.deviceId, public_key: device.publicKeyDer,
+    status: "approved", requested_at: Date.now() });
+  f.cleanups.push(() => f.db.query("DELETE FROM user_devices WHERE id = ?", [deviceId]));
+  const token = await actor.issue(permissions, { did: device.deviceId });
+  return {
+    actor,
+    token,
+    post: async (path, body) => {
+      const input = { ...body, password };
+      const headers = await device.headers({ method: "POST", path, body: JSON.stringify(input), token });
+      return f.send(path, { token, body: input, headers });
+    }
+  };
+}
+
+async function withPoApproval(f, work) {
+  const [[previous]] = await f.db.query("SELECT require_po_approval FROM purchasing_settings WHERE id = 1");
+  await f.db.query("UPDATE purchasing_settings SET require_po_approval = 1 WHERE id = 1");
+  try { return await work(); }
+  finally {
+    await f.db.query("UPDATE purchasing_settings SET require_po_approval = ? WHERE id = 1", [previous.require_po_approval]);
+  }
+}
+
+async function draftPurchaseFields(f, buyer) {
+  const [[mapping]] = await f.db.query("SELECT id FROM item_sku_uoms WHERE sku_id = ? AND uom_id = ?", [f.skuA, f.box]);
+  return { supplierId: f.supplier, currencyCode: "HKD", orderDate: ORDER_DATE, buyerId: buyer.id,
+    lines: [{ skuId: f.skuA, purchaseSkuUomId: Number(mapping.id), orderedQuantity: "2", unitPrice: "1.25" }] };
+}
+
+integrationTest("FR-032 / FR-046 / FR-112 / NFR-007 同事件原文重送及改文拒絕，保留首次資料與稽核", async () => {
+  const f = await fixture(), buyer = await buyerForReceivingRace(f);
+  const password = "Synthetic-" + randomUUID() + "-A1!";
+  const approver = await f.person("native_replay_approver", ["purchasing.view", "purchasing.approval"], password);
+  const buyerPost = (path, body) => f.send(path, { token: buyer.token, body });
+  const approverPost = (path, body) => f.send(path, { token: approver.token, body: { ...body, password } });
+  const receiverPost = (path, body) => f.send(path, { body });
+  const replay = async ({ path, post, fields, changed, effects, status = 200, state }) => {
+    const eventId = randomUUID(), body = { ...fields, eventId };
+    const first = await post(path, body);
+    assert.equal(first.status, status, path + ": " + JSON.stringify(first.body));
+    if (state) assert.equal(first.body.data.status, state, path);
+    const firstEffects = await effects(first.body.data);
+    const original = await post(path, body);
+    assert.equal(original.status, first.status, path + ": " + JSON.stringify(original.body));
+    const { replayed: _firstReplay, ...firstData } = first.body.data;
+    const { replayed: _originalReplay, ...originalData } = original.body.data;
+    assert.deepEqual(originalData, firstData, path);
+    assert.deepEqual(await effects(first.body.data), firstEffects, path + " original replay");
+    assert.deepEqual(failure(await post(path, { ...body, ...changed })).slice(0, 2), [409, "IDEMPOTENCY_CONFLICT"], path);
+    assert.deepEqual(await effects(first.body.data), firstEffects, path + " changed replay");
+    const completed = await rowsFor(f, "SELECT completed_at FROM purchasing_operation_requests WHERE event_id = ?", eventId);
+    assert.equal(completed.length, 1, path);
+    assert.ok(completed[0].completed_at, path);
+    return first.body.data;
+  };
+
+  const fields = await draftPurchaseFields(f, buyer);
+  const po = await replay({ path: "/api/v1/purchase-orders/create", post: buyerPost, fields,
+    changed: { notes: "修改首次建單用途" }, effects: ({ id }) => poEffects(f, id), status: 201, state: "DRAFT" });
+  const [line] = await rowsFor(f, "SELECT id FROM purchase_order_lines WHERE purchase_order_id = ?", po.id);
+  const poState = () => poEffects(f, po.id);
+  const edit = { ...fields, lines: [{ ...fields.lines[0], id: Number(line.id), orderedQuantity: "3" }] };
+  let current = await replay({ path: poEndpoint(po.id, "update"), post: buyerPost, fields: { ...edit, version: po.version },
+    changed: { notes: "重送另一個修改目的" }, effects: poState });
+  await withPoApproval(f, async () => {
+    const submit = () => replay({ path: poEndpoint(po.id, "submit"), post: buyerPost,
+      fields: { version: current.version, assignedApproverId: approver.id, requestNote: "請審核採購" },
+      changed: { requestNote: "改審核附註" }, effects: poState, state: "PENDING_APPROVAL" });
+    current = await submit();
+    for (const [action, post, state] of [["reject", approverPost, "DRAFT"], ["withdraw", buyerPost, "DRAFT"], ["approve", approverPost, "CONFIRMED"]]) {
+      current = await replay({ path: poEndpoint(po.id, "approval/" + action), post,
+        fields: { version: current.version, reason: "採購審核操作原因" }, changed: { reason: "改採購審核原因" }, effects: poState, state });
+      if (state === "DRAFT") current = await submit();
+    }
+  });
+  const receipt = await replay({ path: "/api/v1/goods-receipts/create", post: receiverPost,
+    fields: { purchaseOrderId: po.id, businessReceiptDate: RECEIPT_DATE }, changed: { businessReceiptDate: ORDER_DATE },
+    effects: ({ id }) => receiptEffects(f, po.id, id), status: 201, state: "DRAFT" });
+  const grState = () => receiptEffects(f, po.id, receipt.id);
+  const lines = lineABoxes(f, { lineA: Number(line.id) }, 1);
+  const updated = await replay({ path: grEndpoint(receipt.id, "update"), post: receiverPost,
+    fields: { version: receipt.version, businessReceiptDate: RECEIPT_DATE, lines },
+    changed: { businessReceiptDate: ORDER_DATE }, effects: grState, state: "DRAFT" });
+  const confirmed = await replay({ path: grEndpoint(receipt.id, "confirm"), post: receiverPost,
+    fields: { version: updated.version, businessReceiptDate: RECEIPT_DATE, lines },
+    changed: { businessReceiptDate: ORDER_DATE }, effects: grState, state: "CONFIRMED" });
+  const [source] = await rowsFor(f, "SELECT id FROM goods_receipt_details WHERE goods_receipt_id = ?", receipt.id);
+  const reversal = await reversalSender(f);
+  await replay({ path: grEndpoint(receipt.id, "reversals/create"), post: reversal.post,
+    fields: { version: confirmed.version, reason: "更正收貨數量", details: [{ goodsReceiptDetailId: Number(source.id), baseQuantity: 1 }] },
+    changed: { reason: "改沖銷執行原因" }, effects: grState, state: "POSTED" });
+  const spare = await f.draft(po.id);
+  await replay({ path: grEndpoint(spare, "cancel"), post: receiverPost, fields: { version: 1, reason: "取消收貨草稿" },
+    changed: { reason: "修改取消原因" }, effects: () => receiptEffects(f, po.id, spare), state: "CANCELLED" });
+  await replay({ path: poEndpoint(po.id, "close-remaining"), post: buyerPost,
+    fields: { version: Number((await f.po(po.id)).version), reason: "結束採購餘量" }, changed: { reason: "修改關閉原因" }, effects: poState, state: "CLOSED" });
+
+  const other = await f.order();
+  const withdrawn = await replay({ path: poEndpoint(other.id, "confirmation/withdraw"), post: buyerPost,
+    fields: { version: 1, reason: "撤銷採購確認" }, changed: { reason: "修改撤銷原因" }, effects: () => poEffects(f, other.id), state: "DRAFT" });
+  await replay({ path: poEndpoint(other.id, "cancel"), post: buyerPost,
+    fields: { version: withdrawn.version, reason: "取消採購草稿" }, changed: { reason: "修改取消原因" }, effects: () => poEffects(f, other.id), state: "CANCELLED" });
+});
+
+async function mysqlFixtureAdmin() {
+  assert.ok(process.env.DB_ADMIN_USER, "DB_ADMIN_USER is required for the scoped database failure fixture");
+  return mysql.createConnection({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 3306),
+    socketPath: process.env.DB_SOCKET_PATH, database: process.env.DB_NAME, user: process.env.DB_ADMIN_USER, password: process.env.DB_ADMIN_PASSWORD });
+}
+
+integrationTest("FR-103 / NFR-012 Inventory 寫入連線中斷整張拒絕，恢復後同事件只過帳一次", async () => {
+  const f = await fixture(), order = await f.order(), id = await f.draft(order.id);
+  const eventId = randomUUID(), lines = lineABoxes(f, order, 1);
+  const before = await receiptEffects(f, order.id, id);
+  const admin = await mysqlFixtureAdmin();
+  const pool = f.db.pool, getConnection = pool.getConnection;
+  let disconnected = false;
+  pool.getConnection = async function () {
+    const connection = await getConnection.call(this);
+    const execute = connection.execute;
+    connection.execute = async function (sql, params) {
+      if (!disconnected && String(sql.sql ?? sql).includes("INSERT INTO inventory_movements")) {
+        disconnected = true;
+        await admin.query("KILL CONNECTION ?", [connection.threadId]);
+      }
+      return execute.call(this, sql, params);
+    };
+    return connection;
+  };
+  let failed;
+  try { failed = await f.confirm(id, 1, lines, { eventId }); }
+  finally {
+    pool.getConnection = getConnection;
+    await admin.end();
+  }
+  assert.ok(disconnected, "The real Inventory movement write must reach the interrupted connection");
+  assert.deepEqual(await receiptEffects(f, order.id, id), before);
+  assert.equal((await f.lookup(eventId)).status, 404);
+  for (const path of [poEndpoint(order.id), grEndpoint(id)]) assert.equal((await f.read(path, f.viewer.token)).status, 200, path);
+  const recovered = await f.confirm(id, 1, lines, { eventId });
+  assert.deepEqual([recovered.status, recovered.body.data?.status, recovered.body.data?.version], [200, "CONFIRMED", 2], JSON.stringify(recovered.body));
+  const [movements, onHand] = before.stock;
+  assert.deepEqual(await f.stock(), [movements + 1, onHand + 12]);
+  assert.equal(await f.audits(id), 1);
+  assert.deepEqual(failure(failed).slice(0, 2), [500, "TRANSACTION_OUTCOME_UNKNOWN"], JSON.stringify(failed.body));
+});
+
+async function withReceiptHttp(work) {
+  const app = await createReceiptTestApplication();
+  try {
+    const { url } = await app.start();
+    const request = async (path, token, body) => {
+      const headers = { Authorization: "Bearer " + token };
+      if (body) Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": body.eventId });
+      const response = await fetch(url + path, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
+      return { status: response.status, body: await response.json() };
+    };
+    return await work(app.services.require("mysqldatabase"), request);
+  } finally { await app.shutdown("purchasing_receipt_recovery_case_complete"); }
+}
+
+integrationTest("FR-099 / NFR-009 COMMIT 回應遺失後由新伺服器先查原事件再安全重送", async () => {
+  const f = await fixture(), order = await f.order(), id = await f.draft(order.id);
+  const token = f.receiver.token, path = grEndpoint(id, "confirm");
+  const before = await receiptEffects(f, order.id, id);
+  const body = { eventId: randomUUID(), version: 1, businessReceiptDate: RECEIPT_DATE, lines: lineABoxes(f, order, 1) };
+  await withReceiptHttp(async (db, request) => {
+    const unknown = await withLostReceiptCommitAck(db, id, () => request(path, token, body));
+    assert.deepEqual(failure(unknown).slice(0, 2), [500, "TRANSACTION_OUTCOME_UNKNOWN"], JSON.stringify(unknown.body));
+  });
+  const committed = await receiptEffects(f, order.id, id);
+  const [moves, onHand] = before.stock;
+  assert.deepEqual(committed.stock, [moves + 1, onHand + 12]);
+  await withReceiptHttp(async (_db, request) => {
+    const lookup = await request("/api/v1/purchasing-operations/by-event/" + body.eventId, token);
+    const number = (await f.read(grEndpoint(id))).body.data.number;
+    assert.equal(lookup.status, 200, JSON.stringify(lookup.body));
+    assert.deepEqual(lookup.body.data, {
+      status: "COMPLETED", resultType: "GR", resultId: String(id),
+      resultSummary: { id, number, status: "CONFIRMED", version: 2 }, completedAt: committed.header.confirmed_at
+    });
+    const retried = await request(path, token, body);
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    assert.deepEqual(retried.body.data, { ...lookup.body.data.resultSummary, warnings: [], replayed: true });
+  });
+  assert.deepEqual(await receiptEffects(f, order.id, id), committed);
+  assert.equal(await f.audits(id), 1);
+});
+
+const receiptSourceDetails = (f, id) => rowsFor(f, "SELECT id, inventory_movement_id FROM goods_receipt_details WHERE goods_receipt_id = ? ORDER BY id", id);
+const reverseDetail = (source) => ({ goodsReceiptDetailId: Number(source.id), baseQuantity: 1 });
+
+integrationTest("NFR-006 沖銷最後的 Purchasing 成功稽核寫入失敗，收貨、採購、庫存與成本一起回滾", async () => {
+  const f = await fixture(), order = await f.order(), id = await f.draft(order.id);
+  const confirmation = await f.confirm(id, 1, lineABoxes(f, order, 1));
+  assert.equal(confirmation.status, 200, JSON.stringify(confirmation.body));
+  const [source] = await receiptSourceDetails(f, id);
+  const reversal = await reversalSender(f);
+  const path = grEndpoint(id, "reversals/create");
+  const body = { eventId: randomUUID(), version: 2, reason: "更正收貨數量", details: [reverseDetail(source)] };
+  const before = await receiptEffects(f, order.id, id);
+  assert.ok(before.cost.some(row => Number(row.movement_id) === Number(source.inventory_movement_id)), "Confirm must create a real cost entry");
+  const admin = await mysqlFixtureAdmin();
+  const trigger = "test_gr_reversal_final_audit_failure";
+  try {
+    await admin.query("CREATE TRIGGER " + trigger + " BEFORE INSERT ON purchasing_audit_logs FOR EACH ROW " +
+      "BEGIN IF NEW.goods_receipt_id = " + Number(id) + " AND NEW.action = 'goods_receipt.reversed' AND NEW.outcome = 'SUCCEEDED' " +
+      "THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Synthetic reversal final audit failure'; END IF; END");
+    try {
+      const refused = await reversal.post(path, body);
+      assert.deepEqual(failure(refused).slice(0, 2), [500, "INTERNAL_SERVER_ERROR"], JSON.stringify(refused.body));
+      assert.ok(!JSON.stringify(refused.body).includes("Synthetic reversal final audit failure"));
+    } finally { await admin.query("DROP TRIGGER " + trigger); }
+  } finally { await admin.end(); }
+  assert.deepEqual(await receiptEffects(f, order.id, id), before);
+  const links = await rowsFor(f, "SELECT * FROM inventory_purchase_reversal_links WHERE original_movement_id = ?", source.inventory_movement_id);
+  assert.deepEqual(links, []);
+  assert.deepEqual(await rowsFor(f, "SELECT id FROM purchasing_operation_requests WHERE event_id = ?", body.eventId), []);
+  assert.equal((await f.lookup(body.eventId, reversal.token)).status, 404);
+  const failures = await receiptAudit(f.db, id, "goods_receipt.reversed", "FAILED");
+  assert.deepEqual(failures.map(({ detail }) => detail), [{ code: "DATABASE_OPERATION_FAILED" }]);
+});
+
+async function revokePermission(f, actor, permission) {
+  const [revoked] = await f.db.query("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = ? AND p.name = ?",
+    [actor.role, permission]);
+  assert.equal(revoked.affectedRows, 1, permission);
+}
+
+async function submitForApproval(f, buyer, approver) {
+  const fields = await draftPurchaseFields(f, buyer);
+  const created = await f.send("/api/v1/purchase-orders/create", { token: buyer.token, body: { ...fields, eventId: randomUUID() } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { id, version } = created.body.data;
+  const submitted = await f.send(poEndpoint(id, "submit"), { token: buyer.token, body: { eventId: randomUUID(), version, assignedApproverId: approver.id } });
+  assert.deepEqual([submitted.status, submitted.body.data?.status], [200, "PENDING_APPROVAL"], JSON.stringify(submitted.body));
+  return submitted.body.data;
+}
+
+integrationTest("SEC-010 / SEC-012 沖銷跨收貨明細及批准、確認、效期放行、結案、沖銷撤權均拒絕且不寫入", async () => {
+  const f = await fixture(), order = await f.order("CONFIRMED", { minLifeB: 30 });
+  const receipt = await f.draft(order.id), other = await f.draft(order.id);
+  const received = await f.confirm(receipt, 1, lineABoxes(f, order, 1));
+  assert.equal(received.status, 200, JSON.stringify(received.body));
+
+  const receiver = await f.person("native_revoked_receiver", ["purchasing.view", "receiving.operation"]);
+  const expiry = await f.person("native_revoked_expiry", ["purchasing.view", "receiving.operation", "receiving.expiry.override"]);
+  const draftBefore = await receiptEffects(f, order.id, other);
+  await revokePermission(f, receiver, "receiving.operation");
+  const deniedReceive = await f.confirm(other, 1, lineABoxes(f, order, 1), { token: receiver.token });
+  assert.deepEqual(failure(deniedReceive).slice(0, 2), [403, "PERMISSION_STALE"]);
+  assert.deepEqual(await receiptEffects(f, order.id, other), draftBefore);
+  await revokePermission(f, expiry, "receiving.expiry.override");
+  const expiryDate = new Date(Date.parse(f.today + "T00:00:00Z") + 10 * 86_400_000).toISOString().slice(0, 10);
+  const short = [twoLines(f, order, { receivedQuantity: "1", lotNumber: "SEC-" + other,
+    expiryDate, expiryOverrideReason: "主管確認短效期例外" })[1]];
+  const deniedExpiry = await f.confirm(other, 1, short, { token: expiry.token, businessReceiptDate: f.today });
+  assert.deepEqual(failure(deniedExpiry).slice(0, 2), [403, "PERMISSION_STALE"]);
+  assert.deepEqual(await receiptEffects(f, order.id, other), draftBefore);
+  const otherReceived = await f.confirm(other, 1, lineABoxes(f, order, 1));
+  assert.equal(otherReceived.status, 200, JSON.stringify(otherReceived.body));
+
+  const reversal = await reversalSender(f);
+  const [ownDetail] = await receiptSourceDetails(f, receipt), [otherDetail] = await receiptSourceDetails(f, other);
+  const path = grEndpoint(receipt, "reversals/create"), version = received.body.data.version;
+  const ownBefore = await receiptEffects(f, order.id, receipt), otherBefore = await receiptEffects(f, order.id, other);
+  const reverse = (source) => reversal.post(path, { eventId: randomUUID(), version, reason: "更正收貨數量", details: [reverseDetail(source)] });
+  assert.deepEqual(failure(await reverse(otherDetail)).slice(0, 2), [404, "GOODS_RECEIPT_NOT_FOUND"]);
+  assert.deepEqual(await receiptEffects(f, order.id, receipt), ownBefore);
+  assert.deepEqual(await receiptEffects(f, order.id, other), otherBefore);
+  await revokePermission(f, reversal.actor, "inventory.adjust");
+  assert.deepEqual(failure(await reverse(ownDetail)).slice(0, 2), [403, "PERMISSION_STALE"]);
+  assert.deepEqual(await receiptEffects(f, order.id, receipt), ownBefore);
+
+  const closer = await f.person("native_revoked_closer", ["purchasing.view", "purchasing.mgmt"]);
+  await revokePermission(f, closer, "purchasing.mgmt");
+  const deniedClose = await postPoLifecycle(f, closer, order.id, "close-remaining", Number(ownBefore.po.header.version));
+  assert.deepEqual(failure(deniedClose).slice(0, 2), [403, "PERMISSION_STALE"]);
+  assert.deepEqual(await receiptEffects(f, order.id, receipt), ownBefore);
+
+  const password = "Synthetic-" + randomUUID() + "-A1!";
+  const approver = await f.person("native_revoked_approver", ["purchasing.view", "purchasing.approval"], password);
+  const buyer = await buyerForReceivingRace(f);
+  await withPoApproval(f, async () => {
+    const pending = await submitForApproval(f, buyer, approver), before = await poEffects(f, pending.id);
+    await revokePermission(f, approver, "purchasing.approval");
+    const deniedApproval = await f.send(poEndpoint(pending.id, "approval/approve"), { token: approver.token,
+      body: { eventId: randomUUID(), version: pending.version, password } });
+    assert.deepEqual(failure(deniedApproval).slice(0, 2), [403, "PERMISSION_STALE"]);
+    assert.deepEqual(await poEffects(f, pending.id), before);
+  });
+});
+
+integrationTest("NFR-013 供應商與 SKU 停用後仍可讀已批准採購、收貨、沖銷與稽核快照", async () => {
+  const f = await fixture(), buyer = await buyerForReceivingRace(f);
+  const password = "Synthetic-" + randomUUID() + "-A1!";
+  const approver = await f.person("native_historical_approver", ["purchasing.view", "purchasing.approval"], password);
+  const orderId = await withPoApproval(f, async () => {
+    const pending = await submitForApproval(f, buyer, approver);
+    const approved = await f.send(poEndpoint(pending.id, "approval/approve"), { token: approver.token,
+      body: { eventId: randomUUID(), version: pending.version, password, reason: "確認採購內容" } });
+    assert.deepEqual([approved.status, approved.body.data?.status], [200, "CONFIRMED"], JSON.stringify(approved.body));
+    return pending.id;
+  });
+  const [line] = await rowsFor(f, "SELECT id FROM purchase_order_lines WHERE purchase_order_id = ?", orderId);
+  const id = await f.draft(orderId);
+  const posted = await f.confirm(id, 1, lineABoxes(f, { lineA: Number(line.id) }, 1));
+  assert.equal(posted.status, 200, JSON.stringify(posted.body));
+  const [source] = await receiptSourceDetails(f, id);
+  const reversal = await reversalSender(f);
+  const reversed = await reversal.post(grEndpoint(id, "reversals/create"), { eventId: randomUUID(), version: posted.body.data.version,
+    reason: "更正收貨數量", details: [reverseDetail(source)] });
+  assert.deepEqual([reversed.status, reversed.body.data?.status], [200, "POSTED"], JSON.stringify(reversed.body));
+
+  const read = async (endpoint) => {
+    const result = await f.read(endpoint, f.viewer.token);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    return result.body.data;
+  };
+  const before = await receiptEffects(f, orderId, id);
+  const { currentMasterDifferences: originalMasters, ...orderHistory } = await read(poEndpoint(orderId));
+  assert.deepEqual(originalMasters, { supplier: null, lines: [] });
+  assert.deepEqual(orderHistory.approvalHistory.map(entry => entry.status), ["APPROVED"]);
+  assert.ok(orderHistory.auditSummary.some(entry => entry.action === "purchase_order.approved" && entry.outcome === "SUCCEEDED"));
+  const receiptHistory = await read(grEndpoint(id));
+  assert.deepEqual([receiptHistory.status, receiptHistory.reversals[0].totalReversedBaseQuantity], ["PARTIALLY_REVERSED", "1"]);
+  assert.equal(receiptHistory.lines[0].details[0].inventoryMovementId, Number(source.inventory_movement_id));
+  try {
+    await f.db.query("UPDATE suppliers SET status = 'suspended' WHERE id = ?", [f.supplier]);
+    await f.db.query("UPDATE item_skus SET status = 'inactive', purchasable = 0 WHERE id = ?", [f.skuA]);
+    const { currentMasterDifferences, ...after } = await read(poEndpoint(orderId));
+    assert.equal(currentMasterDifferences.supplier.status, "suspended");
+    assert.deepEqual(currentMasterDifferences.lines.map(({ skuId, skuStatus }) => [skuId, skuStatus]), [[f.skuA, "inactive"]]);
+    assert.deepEqual(after, orderHistory);
+    assert.deepEqual(await read(grEndpoint(id)), receiptHistory);
+    assert.deepEqual(await receiptEffects(f, orderId, id), before);
+  } finally {
+    await f.db.query("UPDATE item_skus SET status = 'active', purchasable = 1 WHERE id = ?", [f.skuA]);
+    await f.db.query("UPDATE suppliers SET status = 'active' WHERE id = ?", [f.supplier]);
+  }
+});

@@ -240,7 +240,8 @@ export class CustomerImportService {
         targetType: "import", targetId: Number(jobId), customerId: null, targetLabel: `import-${jobId}`,
         detail: { after: jobLevelError ? { errorCode: jobLevelError.code } : {
           totalCount: counts.total, validCount: counts.valid, warningCount: counts.warning, invalidCount: counts.invalid
-        } }
+        } },
+        requestId: `import-${jobId}`
       });
       return jobSummary(await this.#get(connection, jobId));
     });
@@ -522,7 +523,8 @@ export class CustomerImportService {
       await this.audit.record(connection, {
         occurredAt: nowMs, actorUserId: locked.confirmed_by, actorUsername: user?.username ?? "", action: "import.complete",
         targetType: "import", targetId: jobId, customerId: null, targetLabel: `import-${jobId}`,
-        detail: { after: { totalCount: Number(count.total), successCount: Number(count.success_count ?? 0), failedCount, skippedCount } }
+        detail: { after: { totalCount: Number(count.total), successCount: Number(count.success_count ?? 0), failedCount, skippedCount } },
+        requestId: `import-${jobId}`
       });
       return jobSummary(await this.#get(connection, jobId));
     });
@@ -684,7 +686,7 @@ export class CustomerImportService {
       const [[user]] = await connection.query("SELECT username FROM users WHERE id = ?", [job.created_by]);
       await this.audit.record(connection, {
         occurredAt: nowMs, actorUserId: job.created_by, actorUsername: user?.username ?? "", action: "import.upload",
-        targetType: "import", targetId: Number(jobId), customerId: null, targetLabel: `import-${jobId}`,
+        targetType: "import", targetId: Number(jobId), customerId: null, targetLabel: `import-${jobId}`, requestId: `import-${jobId}`,
         detail: { after: { mode: job.mode, templateVersion: job.template_version, recovered: true } }
       });
       await this.operations.succeed(connection, {
