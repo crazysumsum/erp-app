@@ -58,6 +58,26 @@ class OpeningHandler extends BaseRequestHandler {
   }
 }
 
+export class DownloadInventoryOpeningTemplateHandler extends OpeningHandler {
+  static handlerName = "downloadInventoryOpeningTemplate";
+  static api = {
+    method: "GET", path: ROOT + "/template", authType: "jwt", authorizationPolicies: MGMT_POLICY,
+    description: "下載期初庫存 CSV 欄位範本。",
+    download: { enabled: true },
+    requestSchema: { params: EMPTY, query: EMPTY, body: EMPTY },
+    responseSchema: { 200: { type: "object", additionalProperties: true } }
+  };
+
+  async execute(req) {
+    const csv = await this.opening.getTemplate(this.requestOptions(req));
+    return this.file({
+      buffer: Buffer.from(csv, "utf8"),
+      fileName: "inventory-opening-template.csv",
+      contentType: "text/csv; charset=utf-8"
+    });
+  }
+}
+
 export class UploadInventoryOpeningHandler extends OpeningHandler {
   static handlerName = "uploadInventoryOpening";
   static api = {

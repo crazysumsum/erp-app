@@ -7,6 +7,14 @@ const MAX_ROWS = 5_000;
 const HEADER = ["warehouseCode", "binCode", "skuCode", "lotNumber", "expiryDate", "stockStatus", "baseQuantity"];
 const COSTED_HEADER = [...HEADER, "unitCostHkd"];
 
+function openingCsvFields(costingEnabled) {
+  return costingEnabled ? COSTED_HEADER : HEADER;
+}
+
+export function buildInventoryOpeningTemplate(costingEnabled) {
+  return openingCsvFields(costingEnabled).join(",") + "\r\n";
+}
+
 function rejected(row, field, code) {
   return { rows: [], skippedRows: [], errors: [{ row, field, code }] };
 }
@@ -32,7 +40,7 @@ export function parseInventoryOpeningCsv(bytes, { costingEnabled = false } = {})
   }
 
   const [header, ...data] = records;
-  const fields = costingEnabled ? COSTED_HEADER : HEADER;
+  const fields = openingCsvFields(costingEnabled);
   if (header?.length !== fields.length || !fields.every((field, index) => header[index] === field)) {
     return rejected(1, "header", "OPENING_CSV_INVALID_HEADER");
   }
