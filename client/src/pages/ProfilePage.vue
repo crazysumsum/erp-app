@@ -78,7 +78,7 @@ async function fetchMyDevices() {
 function formatTime(epochMs) {
   // null 代表從來未成功用過（仲喺等審批，或者核准咗但用戶再冇返嚟）。
   // 顯示 0 會變成 1970 年。
-  return epochMs === null ? "—" : new Date(epochMs).toLocaleString();
+  return epochMs === null ? "—" : new Date(epochMs).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" });
 }
 </script>
 

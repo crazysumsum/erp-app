@@ -165,7 +165,7 @@ function lotLink(movement) {
 }
 
 function sourceText(source) { return `${source.module} / ${source.documentType} / ${source.documentId}${source.lineId ? ` / 行 ${source.lineId}` : ""} / 事件 ${source.eventId}`; }
-function formatTime(value) { return new Date(value).toLocaleString("zh-HK"); }
+function formatTime(value) { return new Date(value).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" }); }
 watch([postedFrom, postedTo, movementType, sourceModule, sourceDocumentType, sourceDocumentId, skuId, warehouseId, binId, lotId, actorId], () => table.value?.reload({ resetPage: true }));
 onMounted(() => { if (selectedId.value) openDetail(selectedId.value); });
 onUnmounted(() => { detailGeneration++; listController?.abort(); detailController?.abort(); });

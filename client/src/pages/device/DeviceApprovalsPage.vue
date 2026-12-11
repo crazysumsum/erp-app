@@ -37,7 +37,7 @@ async function fetchPending() {
 }
 
 function formatTime(epochMs) {
-  return new Date(epochMs).toLocaleString();
+  return new Date(epochMs).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" });
 }
 
 async function act(row, { verb, label }) {

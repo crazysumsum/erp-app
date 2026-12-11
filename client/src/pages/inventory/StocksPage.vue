@@ -308,7 +308,7 @@ onUnmounted(() => { aggregateController?.abort(); bucketController?.abort(); sum
         <ul v-else class="q-pl-md">
           <li v-for="movement in recent.items" :key="movement.movementId" class="q-mb-sm">
             <router-link :to="{ path: '/inventory/movements', query: { movementId: movement.movementId } }">異動 {{ movement.movementId }}</router-link>
-            · {{ new Date(movement.postedAt).toLocaleString('zh-HK') }} · {{ movement.direction === 'IN' ? '入庫' : '出庫' }} {{ stockQuantity(movement.quantity, recent.bucket) }}
+            · {{ new Date(movement.postedAt).toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong' }) }} · {{ movement.direction === 'IN' ? '入庫' : '出庫' }} {{ stockQuantity(movement.quantity, recent.bucket) }}
             <div style="overflow-wrap: anywhere">{{ movement.source.module }} / {{ movement.source.documentType }} / {{ movement.source.documentId }}</div>
           </li>
         </ul>

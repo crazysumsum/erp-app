@@ -32,7 +32,7 @@ const DEVICES = [
     label: "Chrome on Mac",
     status: "approved",
     deviceId: "this-device",
-    lastUsedAt: 1735689600000,
+    lastUsedAt: Date.parse("2026-12-31T16:05:06Z"),
     requestedAt: 1735603200000
   }
 ];
@@ -117,5 +117,7 @@ describe("pages/ProfilePage.vue", () => {
     expect(deviceService.listMine).toHaveBeenCalled();
     expect(wrapper.text()).toContain("Chrome on Mac");
     expect(wrapper.text()).toContain("目前這台");
+    const hongKongTime = new Date(DEVICES[0].lastUsedAt).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" });
+    expect(wrapper.text()).toContain(hongKongTime);
   });
 });
