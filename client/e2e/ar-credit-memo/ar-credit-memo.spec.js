@@ -12,6 +12,9 @@ const clientOrigin = `http://127.0.0.1:${process.env.AR_TEST_CLIENT_PORT}`;
 const creditsPath = "/ar/credit-notes";
 const apiPath = "/api/v1/ar-credit-notes";
 const cleanup = [];
+const markup = '<strong data-finance-proof="literal">Synthetic financial text</strong>';
+const financialNotes = markup + "\nsecond line\tvalue";
+const printHeader = markup + "\nsecond line";
 let data;
 
 async function insert(db, table, row) {
@@ -64,6 +67,7 @@ test.beforeAll(async () => {
   const defaults = defaultConfigurationSource();
   const app = await createApplication({ configurationSource: {
     ...defaults,
+    company: { name: "Synthetic issuer", header: printHeader, paymentInstructions: "Synthetic instructions" },
     application: { ...defaults.application, host: "127.0.0.1", port: Number(process.env.AR_TEST_API_PORT) },
     database: { ...defaults.database, ...connectionOptions, database: name, multipleStatements: false },
     security: { ...defaults.security, cors: { ...defaults.security.cors, allowedOrigins: clientOrigin } },
@@ -75,7 +79,7 @@ test.beforeAll(async () => {
   const operator = await issueActor(app, db, ["ar.view", "ar.credit.mgmt", "ar.invoice.mgmt"], now);
   const viewer = await issueActor(app, db, ["ar.view"], now);
   const today = time.fileDate(time.at(now));
-  const regularDraft = await postSetup(url, operator, "/api/v1/ar-invoices", { shipmentIds: [Number(fixture.draft.outcome.id)], dueDate: today });
+  const regularDraft = await postSetup(url, operator, "/api/v1/ar-invoices", { shipmentIds: [Number(fixture.draft.outcome.id)], dueDate: today, notes: financialNotes });
   const regularInvoice = await postSetup(url, operator, `/api/v1/ar-invoices/${regularDraft.id}/confirm`, { version: regularDraft.version });
   const [regularLines] = await db.query("SELECT line_no, line_amount FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_no", [regularInvoice.id]);
   const [[{ currency_code: regularCurrency }]] = await db.query("SELECT currency_code FROM ar_invoices WHERE id = ?", [regularInvoice.id]);
@@ -97,7 +101,7 @@ test.beforeAll(async () => {
     });
     return { id, number };
   }
-  data = { operator, viewer, regularInvoice, regularCurrency,
+  data = { app, db, now, today, url, operator, viewer, regularInvoice, regularCurrency,
     origin: await openingInvoice("ORIGIN", "100.0000", "65.0000", "35.0000"),
     target: await openingInvoice("TARGET", "60.0000", "0.0000", "60.0000"),
     cancelSource: await openingInvoice("CANCEL", "30.0000", "0.0000", "30.0000") };
@@ -320,4 +324,55 @@ test("selects a regular invoice line, rejects the rounded-up excess and confirms
   await expect(applications.getByRole("cell", { name: "原發票沖減", exact: true })).toBeVisible();
   await expect(applications.getByRole("cell", { name: `${data.regularCurrency} 0.01`, exact: true })).toBeVisible();
   expectBrowserClean(observed, [[409, apiPath]]);
+});
+
+test("AP and AR invoice pages and A4 render financial text without interpreting markup", async ({ page }) => {
+  const { app, db, now, today, url } = data;
+  const token = await issueActor(app, db, ["ap.invoice.mgmt", "ap.view", "ar.view"], now);
+  const code = "AP-TEXT-" + randomUUID().slice(0, 8);
+  const supplierId = await insert(db, "suppliers", {
+    supplier_code: code, supplier_code_key: code.toLowerCase(), supplier_name: markup,
+    supplier_name_key: code.toLowerCase(), status: "active", default_currency_code: "HKD", created_at: now, updated_at: now
+  });
+  const apPath = "/api/v1/ap-invoices";
+  const fields = { supplierId, currencyCode: "HKD", supplierInvoiceNumber: code, invoiceDate: today, dueDate: today, supplierTotalAmount: "1.00",
+    noPoReason: "Synthetic expense", expenses: [{ description: markup, lineAmount: "1.00" }] };
+  const eventId = randomUUID();
+  const bad = await page.request.post(new URL(apPath, url).href, {
+    headers: { Authorization: "Bearer " + token, "Idempotency-Key": eventId },
+    data: { ...fields, eventId, notes: markup + "\u0001" }
+  });
+  expect(bad.status()).toBe(400);
+  expect((await bad.json()).error.details.field).toBe("notes");
+  const [[{ count }]] = await db.query("SELECT COUNT(*) AS count FROM ap_invoices WHERE supplier_id = ?", [supplierId]);
+  expect(Number(count)).toBe(0);
+
+  const draft = await postSetup(url, token, apPath, { ...fields, notes: financialNotes });
+  const payable = await postSetup(url, token, apPath + "/" + draft.id + "/confirm", { version: draft.version });
+  const observed = observe(page);
+  await signIn(page, token);
+  const note = page.locator("dd").filter({ hasText: "Synthetic financial text" }).filter({ hasText: "second line" });
+  await page.goto("/ap/invoices/" + payable.id);
+  await expect(heading(page, payable.number)).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: markup, exact: true })).toBeVisible();
+  await expect(note).toBeVisible();
+  expect(await note.textContent()).toBe(financialNotes);
+  await expect(page.locator("[data-finance-proof]")).toHaveCount(0);
+
+  await page.goto("/ar/invoices/" + data.regularInvoice.id);
+  await expect(heading(page, data.regularInvoice.number)).toBeVisible();
+  await expect(note).toBeVisible();
+  expect(await note.textContent()).toBe(financialNotes);
+  await expect(page.locator("[data-finance-proof]")).toHaveCount(0);
+
+  await page.getByRole("link", { name: "列印預覽" }).click();
+  await page.emulateMedia({ media: "print" });
+  const printed = page.getByRole("article", { name: "發票預覽" });
+  const issuer = printed.locator("p").filter({ hasText: "Synthetic financial text" });
+  await expect(issuer).toBeVisible();
+  expect(await issuer.textContent()).toBe(printHeader);
+  await expect(printed.locator("[data-finance-proof]")).toHaveCount(0);
+  const pdf = await page.pdf({ format: "A4", preferCSSPageSize: true });
+  expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+  expectBrowserClean(observed);
 });

@@ -343,6 +343,22 @@ integrationTest("AP-c reconciles two receipts, a supplier credit and two cent al
   const execute = async (path, input) => ok(await f.request("/api/v1/" + path, { eventId: randomUUID(), ...input }, actor.token));
   const draft = ok(await f.post("", { goodsReceiptIds: [first.id, second.id], supplierInvoiceNumber: "C-RECONCILE",
     invoiceDate, supplierTotalAmount: "125.00" }));
+  const before = ok(await f.read(draft.id));
+  const numbers = async () => (await f.db.query("SELECT * FROM ap_document_sequences ORDER BY document_type, business_year"))[0];
+  const beforeNumbers = await numbers();
+  const eventId = randomUUID();
+  await f.db.query("CREATE TRIGGER test_ap_audit_failure BEFORE INSERT ON ap_audit_logs FOR EACH ROW " +
+    "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'synthetic AP Audit write failure'");
+  try {
+    denied(await f.post("/" + draft.id + "/confirm", { eventId, version: draft.version }), 500);
+    assert.deepEqual(ok(await f.read(draft.id)), before);
+    assert.deepEqual(await numbers(), beforeNumbers);
+    const [[attempt]] = await f.db.query("SELECT COUNT(*) AS count FROM ap_operation_requests WHERE event_id = ?", [eventId]);
+    assert.equal(Number(attempt.count), 0);
+  } finally {
+    await f.db.query("DROP TRIGGER test_ap_audit_failure");
+  }
+
   const invoice = ok(await f.post("/" + draft.id + "/confirm", { version: draft.version }));
   const original = ok(await f.read(invoice.id));
   assert.deepEqual(original.lines.map(({ goodsReceiptLineId, lineAmount }) => [goodsReceiptLineId, lineAmount]),

@@ -55,9 +55,44 @@ test("TC-034 decimal/date/ID/code/text guards reject hostile or ambiguous source
   }
 });
 
+test("FR-CSV-005 parser rejects each empty required order field",async t=>{
+  const missingSourceKey=csv([{...row,sourceOrderKey:""}]);
+  await assert.rejects(
+    ()=>read(t,missingSourceKey,{onOrder:()=>assert.fail("missing source key admitted an order")}),
+    {code:"SALES_IMPORT_FILE_INVALID",publicDetails:{field:"sourceOrderKey"}}
+  );
+
+  const required=[
+    ["channelCode","SALES_IMPORT_ORDER_INVALID"],
+    ["externalOrderId","SALES_IMPORT_ORDER_INVALID"],
+    ["customerId","SALES_IMPORT_ORDER_INVALID"],
+    ["warehouseCode","SALES_IMPORT_ORDER_INVALID"],
+    ["orderDate","SALES_DATE_INVALID"],
+    ["currencyCode","SALES_IMPORT_ORDER_INVALID"],
+    ["skuCode","SALES_IMPORT_ORDER_INVALID"],
+    ["salesUomCode","SALES_IMPORT_ORDER_INVALID"],
+    ["quantity","SALES_QUANTITY_INVALID"],
+    ["unitSellingPrice","SALES_PRICE_INVALID"],
+  ];
+  for(const [field,code] of required) {
+    const {orders}=await read(t,csv([{...row,[field]:""}]));
+    assert.equal(orders.length,1,field);
+    assert.deepEqual(orders[0].errors,[{rowNo:2,field,code}],field);
+  }
+});
+
 test("TC-034 free text is formula-neutralized and exact external/source identities remain distinct",async t=>{
   const {orders}=await read(t,csv([{...row,orderNotes:"=SUM(1)",lineNote:"  @command"},{...row,sourceOrderKey:"Order A ",externalOrderId:"Exact 雪 "}]));
   assert.equal(orders.length,2);const order=orders.find(order=>order.sourceOrderKey==="Order A");assert.equal(order.payload.notes,"'=SUM(1)");assert.equal(order.payload.lines[0].lineNote,"'  @command");
+});
+
+test("FR-CSV-015 parser accepts one source order with exactly 100 valid lines",async t=>{
+  const rows=Array.from({length:100},(_,index)=>({...row,skuCode:"SKU-"+index}));
+  const {counts,orders}=await read(t,csv(rows));
+  assert.deepEqual(counts,{rowCount:100,orderCount:1});
+  assert.equal(orders.length,1);
+  assert.deepEqual(orders[0].errors,[]);
+  assert.deepEqual(orders[0].payload.lines.map(line=>line.skuCode),rows.map(line=>line.skuCode));
 });
 
 test("TC-034 source100-line and128KiB payload bounds retain only bounded invalid-source diagnostics",async t=>{

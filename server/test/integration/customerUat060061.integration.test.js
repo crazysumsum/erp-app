@@ -80,7 +80,7 @@ async function fixture(t) {
     const body = value === undefined ? undefined : JSON.stringify({ ...value, password });
     const signed = body !== undefined && user.device ? await user.device.headers({ method, path, body, token: user.token }) : {};
     const response = await fetch(new URL(path, url), {
-      method, headers: { ...signed, Authorization: `Bearer ${user.token}` }, body
+      method, headers: { ...signed, ...(body && { "Idempotency-Key": randomUUID() }), Authorization: `Bearer ${user.token}` }, body
     });
     return { status: response.status, body: await response.json() };
   }
@@ -158,4 +158,38 @@ integration("Customer edit options are fresh, active-only and scoped to Customer
   const stale = await request(editor, path);
   assert.equal(stale.status, 403);
   assert.equal(stale.body.error.code, "PERMISSION_STALE");
+});
+
+integration("FR-057/079 reauthenticated users cannot write outside their Customer roles", async (t) => {
+  const { db, tag, now, rows, actor, request } = await fixture(t);
+  const manager = await actor("general-manager", ["customer.view", "customer.mgmt"], { signed: true });
+  const approver = await actor("approval", ["customer.view", "customer.approval"], { signed: true });
+  const viewer = await actor("view-only", ["customer.view"], { signed: true });
+  const bankView = await actor("bank-view", ["customer.view", "customer.bank.view"], { signed: true });
+  const incompleteBankManager = await actor("bank-management-only", ["customer.view", "customer.bank.mgmt"], { signed: true });
+  const settings = await actor("settings-only-with-view", ["customer.view", "customer.settings"], { signed: true });
+
+  const settingsPath = "/api/v1/customer-settings";
+  const current = await request(settings, settingsPath);
+  assert.equal(current.status, 200, JSON.stringify(current.body));
+  const change = { version: current.body.data.version, requireActivationApproval: !current.body.data.requireActivationApproval, reason: "Synthetic forbidden change" };
+  for (const user of [viewer, manager, approver]) {
+    assert.equal((await request(user, settingsPath)).status, 403);
+    const denied = await request(user, `${settingsPath}/update`, change);
+    assert.equal(denied.status, 403, JSON.stringify(denied.body));
+    assert.equal(denied.body.error.code, "Forbidden");
+  }
+  assert.deepEqual((await request(settings, settingsPath)).body.data, current.body.data);
+
+  const [customer] = await db.execute("INSERT INTO customers (customer_code,customer_code_key,legal_name,legal_name_key,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+    [tag, tag, tag, tag, now, now]);
+  rows.push(["customers", "id", customer.insertId]);
+  const bank = { accountHolderName: "Synthetic holder", bankName: "Synthetic bank", accountNumber: "12345678", reason: "Synthetic forbidden bank change" };
+  for (const user of [manager, bankView, incompleteBankManager]) {
+    const denied = await request(user, `/api/v1/customers/${customer.insertId}/bank-accounts/create`, bank);
+    assert.equal(denied.status, 403, JSON.stringify(denied.body));
+    assert.equal(denied.body.error.code, "Forbidden");
+  }
+  const [[saved]] = await db.execute("SELECT COUNT(*) AS total FROM customer_bank_accounts WHERE customer_id = ?", [customer.insertId]);
+  assert.equal(Number(saved.total), 0);
 });

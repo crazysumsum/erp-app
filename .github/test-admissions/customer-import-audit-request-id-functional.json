@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM 0bf56f8f approved the Customer FR-AUDIT-002 functional correction; PM 231fdd3e assigned the combined PR. Independent TL review b2fe68d9. Preserve all existing registrations and bind the approved import request ID correction.",
+  "decision": "PM 0bf56f8f approved the Customer FR-AUDIT-002 functional correction; PM 231fdd3e assigned the combined PR. Independent TL review b2fe68d9. Preserve all existing registrations and bind the approved import request ID correction. PM e0856a9a and 0dfeee45 approved the Customer functional supplement; independent TL 4a2247a7. Combine the two new transactional scenarios with the already merged request-ID assertions under the existing owner. Preservation and independent accepted result require both sets of assertions.",
   "purpose": "Preserve a stable import job request ID across recovery, worker-run writes, activation, approval submission and invalidation; preserve the original HTTP upload request ID.",
   "data": "Reuse the original synthetic unit fixtures and the existing real MySQL import batch. The execution and precheck tests read audit rows within those existing fixtures.",
   "concurrency": "Existing serial functional tests per shard with unchanged transaction, lease and replay checks.",
@@ -37,10 +37,12 @@
     {
       "path": "server/test/integration/customerImportExecution.integration.test.js",
       "mode": "100644",
-      "blob": "65c1c1cede4d60ae00f1faa8158a1364fa8f3c60",
+      "blob": "5fa394571a172bd561fb14d371abd614973dede2",
       "kind": "functional",
       "cases": [
-        "TC-060..063 import execution atomically resumes commit-unknown and publishes a safe result"
+        "TC-060..063 import execution atomically resumes commit-unknown and publishes a safe result",
+        "FR-087/090 import confirm replays once and a late row failure rolls back the complete Customer aggregate",
+        "FR-089 import update rejects stale versions and rolls back activation of an archived Customer"
       ]
     }
   ]

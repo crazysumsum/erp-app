@@ -103,7 +103,7 @@ async function setup(database = {}, company) {
   }
 }
 /** 發票確認案例使用真實出貨，application 與 Fulfillment 共用隔離庫。 */
-export async function arHttpShipmentFixture(t, { includeSecond = false, withBillingAddress = true, company } = {}) {
+export async function arHttpShipmentFixture(t, { includeSecond = false, includeForeignCurrency = false, withBillingAddress = true, company } = {}) {
   const cleanups = [];
   t.after(async () => {
     const errors = await runCleanups(cleanups);
@@ -126,10 +126,22 @@ export async function arHttpShipmentFixture(t, { includeSecond = false, withBill
     assert.equal(completed.outcome, "SHIPPED");
   }
   const [[party]] = await shipment.db.query("SELECT id, customer_code AS code, legal_name AS name FROM customers WHERE id = ?", [shipment.s.customerId]);
+  let foreignShipmentId, foreignCurrencyCode;
+  if (includeForeignCurrency) {
+    const foreign = await shipmentDraftFixture({ after: (cleanup) => cleanups.push(cleanup) },
+      { schema: shipment.f, sameParty: { customerId: party.id, addressId: shipment.s.addressId, code: party.code, name: party.name } });
+    const draft = await foreign.create(foreign.body());
+    const service = new ShipmentConfirmationService(foreign.options);
+    const completed = await foreign.execute(async () =>
+      service.completeConfirmation(await service.startConfirmation(draft.outcome.id, { eventId: randomUUID(), version: 1 })));
+    assert.equal(completed.outcome, "SHIPPED");
+    foreignShipmentId = Number(draft.outcome.id);
+    foreignCurrencyCode = foreign.s.currency;
+  }
   const [[{ currency_code: currencyCode }]] = await shipment.db.query("SELECT currency_code FROM sales_orders WHERE id = ?", [shipment.s.orderId]);
   const http = await setup({ ...shipment.f.connectionOptions, database: shipment.f.name }, company);
   cleanups.push(...http.cleanups);
-  return { ...http, party, currencyCode, shipmentIds: shipmentIds.map(Number) };
+  return { ...http, party, currencyCode, shipmentIds: shipmentIds.map(Number), foreignShipmentId, foreignCurrencyCode };
 }
 
 export const arHttpFixture = () => (shared ??= setup());

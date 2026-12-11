@@ -16,7 +16,7 @@ export class ListCurrenciesHandler extends CurrencyHandler {
 
 export class CreateCurrencyHandler extends CurrencyHandler {
   static handlerName = "createBusinessMasterCurrency";
-  static api = { method: "POST", path: "/api/v1/business-master/currencies", authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: EMPTY, query: EMPTY, body: { type: "object", required: ["code", "name", "decimalPlaces"], additionalProperties: false, properties: { code: CURRENCY_CODE_INPUT, name: { type: "string", trim: true, minLength: 1, maxLength: 100 }, decimalPlaces: { type: "integer", minimum: 0, maximum: 4 } } } }, responseSchema: { 201: CURRENCY } };
+  static api = { method: "POST", path: "/api/v1/business-master/currencies", authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: EMPTY, query: EMPTY, body: { type: "object", required: ["code", "name", "decimalPlaces"], additionalProperties: false, properties: { code: CURRENCY_CODE_INPUT, name: { type: "string", trim: true, minLength: 1, maxLength: 100 }, decimalPlaces: { type: "integer", minimum: 0, maximum: 4 } } } }, responseSchema: { 201: CURRENCY } };
   async execute(req) { return this.response(await this.admin.createCurrency({ ...actorInput(req), ...req.input.body }), { statusCode: 201 }); }
 }
 
@@ -28,13 +28,13 @@ export class GetCurrencyHandler extends CurrencyHandler {
 
 export class UpdateCurrencyHandler extends CurrencyHandler {
   static handlerName = "updateBusinessMasterCurrency";
-  static api = { method: "PATCH", path: "/api/v1/business-master/currencies/:code", authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: CURRENCY_PARAMS, query: EMPTY, body: { type: "object", required: ["name", "version"], additionalProperties: false, properties: { name: { type: "string", trim: true, minLength: 1, maxLength: 100 }, version: VERSION } } }, responseSchema: { 200: CURRENCY } };
+  static api = { method: "PATCH", path: "/api/v1/business-master/currencies/:code", authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: CURRENCY_PARAMS, query: EMPTY, body: { type: "object", required: ["name", "version"], additionalProperties: false, properties: { name: { type: "string", trim: true, minLength: 1, maxLength: 100 }, version: VERSION } } }, responseSchema: { 200: CURRENCY } };
   async execute(req) { return this.response(await this.admin.updateCurrency({ ...actorInput(req), code: req.input.params.code, ...req.input.body })); }
 }
 
 export class PreviewCurrencyImpactHandler extends CurrencyHandler {
   static handlerName = "previewBusinessMasterCurrencyImpact";
-  static api = { method: "POST", path: "/api/v1/business-master/currencies/:code/impact-preview", authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: CURRENCY_PARAMS, query: EMPTY, body: { type: "object", required: ["operation", "version", "proposedChange"], additionalProperties: false, properties: { operation: { type: "string", enum: ["DEACTIVATE", "CHANGE_PRECISION"] }, version: VERSION, proposedChange: { type: "object", additionalProperties: false, properties: { decimalPlaces: { type: "integer", minimum: 0, maximum: 4 } } } } } }, responseSchema: { 200: IMPACT_RESPONSE } };
+  static api = { method: "POST", path: "/api/v1/business-master/currencies/:code/impact-preview", authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: CURRENCY_PARAMS, query: EMPTY, body: { type: "object", required: ["operation", "version", "proposedChange"], additionalProperties: false, properties: { operation: { type: "string", enum: ["DEACTIVATE", "CHANGE_PRECISION"] }, version: VERSION, proposedChange: { type: "object", additionalProperties: false, properties: { decimalPlaces: { type: "integer", minimum: 0, maximum: 4 } } } } } }, responseSchema: { 200: IMPACT_RESPONSE } };
   async execute(req) {
     const { operation, version, proposedChange } = req.input.body;
     const change = operation === "DEACTIVATE" ? { status: "INACTIVE" } : { decimalPlaces: proposedChange.decimalPlaces };
@@ -43,7 +43,7 @@ export class PreviewCurrencyImpactHandler extends CurrencyHandler {
 }
 
 function statusApi(path, tokenRequired) {
-  return { method: "POST", path, authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: CURRENCY_PARAMS, query: EMPTY, body: { type: "object", required: ["version", "reason", ...(tokenRequired ? ["impactToken"] : [])], additionalProperties: false, properties: { version: VERSION, reason: REASON, ...(tokenRequired ? { impactToken: TOKEN } : {}) } } }, responseSchema: { 200: CURRENCY } };
+  return { method: "POST", path, authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: CURRENCY_PARAMS, query: EMPTY, body: { type: "object", required: ["version", "reason", ...(tokenRequired ? ["impactToken"] : [])], additionalProperties: false, properties: { version: VERSION, reason: REASON, ...(tokenRequired ? { impactToken: TOKEN } : {}) } } }, responseSchema: { 200: CURRENCY } };
 }
 
 export class ActivateCurrencyHandler extends CurrencyHandler {
@@ -60,7 +60,7 @@ export class DeactivateCurrencyHandler extends CurrencyHandler {
 
 export class ChangeCurrencyPrecisionHandler extends CurrencyHandler {
   static handlerName = "changeBusinessMasterCurrencyPrecision";
-  static api = { method: "POST", path: "/api/v1/business-master/currencies/:code/change-precision", authorizationPolicies: MGMT_POLICY, idempotency: IDEMPOTENT, requestSchema: { params: CURRENCY_PARAMS, query: EMPTY, body: { type: "object", required: ["decimalPlaces", "version", "reason", "impactToken"], additionalProperties: false, properties: { decimalPlaces: { type: "integer", minimum: 0, maximum: 4 }, version: VERSION, reason: REASON, impactToken: TOKEN } } }, responseSchema: { 200: CURRENCY } };
+  static api = { method: "POST", path: "/api/v1/business-master/currencies/:code/change-precision", authorizationPolicies: MGMT_POLICY, inputCoercion: false, idempotency: IDEMPOTENT, requestSchema: { params: CURRENCY_PARAMS, query: EMPTY, body: { type: "object", required: ["decimalPlaces", "version", "reason", "impactToken"], additionalProperties: false, properties: { decimalPlaces: { type: "integer", minimum: 0, maximum: 4 }, version: VERSION, reason: REASON, impactToken: TOKEN } } }, responseSchema: { 200: CURRENCY } };
   async execute(req) { return this.response(await this.admin.changeCurrencyPrecision({ ...actorInput(req), code: req.input.params.code, ...req.input.body })); }
 }
 
