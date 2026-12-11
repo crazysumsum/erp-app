@@ -87,6 +87,7 @@ const suites = {
       "creates a draft from the list with the invoice picker, then cancels it",
       "a read-only user has no credit-note create actions",
       "selects a regular invoice line, rejects the rounded-up excess and confirms the corrected credit",
+      "AP and AR invoice pages and A4 render financial text without interpreting markup",
     ],
   },
   ap: {

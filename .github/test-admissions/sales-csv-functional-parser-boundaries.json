@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "decision": "PM 239d0833 and 0dfeee45 approved the exact Sales parser coverage; independent TL dbe71aef. The two existing capacity cases audit-23 and audit-24 are byte-identical to main and remain classified in the same capacity catalog. This receipt authorizes only the two functional additions.",
+  "purpose": "Require valid CSV order fields and accept the existing 100-line limit as a functional boundary, including exact input and output identities.",
+  "data": "Eleven independently malformed one-row parser inputs and one synthetic source order with exactly 100 valid lines. No database, HTTP, performance or capacity workload.",
+  "concurrency": "The existing single test-file process and no additional concurrency.",
+  "repetitions": "One execution of the two named functional cases under the existing server test discovery.",
+  "thresholds": "All malformed fields receive their approved error and all 100 valid lines belong to the same order with no diagnostics. Preserve the existing coverage floors.",
+  "trigger": "Admitted PR and main functional CI through existing discovery. Preserve existing exclusions for the 50 MiB and 10000-order/100000-row cases, which still require their existing separate post-UAT grant.",
+  "cost": "Unit parser assertions only; hosted incremental time has not been measured.",
+  "files": [
+    {
+      "path": "server/test/sales/phase3/salesCsv.test.js",
+      "mode": "100644",
+      "blob": "79742819d8415fcc0eccc6273323d2051ad0cdf3",
+      "kind": "mixed",
+      "cases": [
+        "FR-CSV-005 parser rejects each empty required order field",
+        "FR-CSV-015 parser accepts one source order with exactly 100 valid lines",
+        "TC-034 50MiB file boundary refuses oversize before callbacks and cleans managed spool",
+        "TC-034 actual10000-order and100000-row limits fail before any precheck callback"
+      ],
+      "capacityIds": [
+        "audit-23",
+        "audit-24"
+      ]
+    }
+  ]
+}

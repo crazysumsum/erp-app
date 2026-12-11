@@ -114,6 +114,7 @@ const retry = () => submit();
           <q-item-section>
             <q-item-label>{{ row.number }} — {{ row.customer.code }} {{ row.customer.name }}</q-item-label>
             <q-item-label caption>銷售單 {{ row.salesOrder.number }}，出貨日期 {{ row.shipmentDate || "—" }}，{{ row.lineCount }} 行</q-item-label>
+            <q-item-label caption class="shipment-fields">倉庫 {{ row.warehouse?.name || row.warehouse?.code || "—" }}，幣別 {{ row.currencyCode || "—" }}</q-item-label>
           </q-item-section>
           <q-item-section v-if="row.invoice" side>
             <q-item-label caption>已在發票
@@ -140,3 +141,7 @@ const retry = () => submit();
     </div>
   </div>
 </template>
+
+<style scoped>
+.shipment-fields { overflow-wrap: anywhere; }
+</style>

@@ -15,7 +15,8 @@ import Create, { page as createPage } from "@/pages/ar/ArInvoiceCreatePage.vue";
 import { useSessionStore } from "@/stores/session.js";
 
 const ship = (id, customerId = "3", number = `SH-${id}`) => ({ id, number, status: "SHIPPED", customer: { id: customerId, code: `C${customerId}`, name: `客戶${customerId}` },
-  salesOrder: { id: "70", number: "SO-70" }, shipmentDate: "2026-11-18", lineCount: 2 });
+  salesOrder: { id: "70", number: "SO-70" }, shipmentDate: "2026-11-18", lineCount: 2, currencyCode: "HKD",
+  warehouse: { id: "5", code: "WH-5", name: "北倉" } });
 const PERMS = ["ar.view", "ar.invoice.mgmt", "fulfillment.view"];
 let wrapper;
 const button = (label) => wrapper.findAll("button,a").find((node) => node.text() === label);
@@ -47,6 +48,7 @@ describe("AR 由出貨開立發票", () => {
     await open();
     expect(shipment.listShipments).toHaveBeenCalledWith(expect.objectContaining({ status: "SHIPPED", pageSize: 100 }));
     expect(ar.listInvoicedShipments).toHaveBeenCalledWith(["11", "12", "13", "14"], expect.anything());
+    expect(rows()[0].text()).toContain("倉庫 北倉，幣別 HKD");
     expect(rows()[3].text()).toContain("已在發票 INV-2026-000002");
     expect(button("建立發票草稿").attributes("disabled")).toBeDefined();
   });
