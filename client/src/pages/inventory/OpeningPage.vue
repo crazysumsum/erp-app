@@ -10,6 +10,7 @@ export const page = {
 import { computed, onUnmounted, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import InventoryHighRiskDialog from "@/components/inventory/InventoryHighRiskDialog.vue";
+import InventoryReportDownload from "@/components/inventory/InventoryReportDownload.vue";
 import { can } from "@/framework/authorization/can.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import inventory from "@/services/inventory.js";
@@ -172,6 +173,15 @@ onUnmounted(() => controller.abort());
         @submit.prevent="upload"
       >
         <h2 id="opening-upload" class="text-subtitle1">上傳預檢</h2>
+        <InventoryReportDownload label="下載範本" filename="inventory-opening-template.csv"
+          :load="signal => inventory.downloadOpeningTemplate({ signal })" />
+        <ul aria-label="CSV 範本欄位" class="q-mt-xs q-mb-md">
+          <li><code>warehouseCode</code> 倉庫代碼、<code>binCode</code> 庫位代碼、<code>skuCode</code> SKU 代碼，三項必填。</li>
+          <li><code>lotNumber</code> 批次號、<code>expiryDate</code> 到期日（YYYY-MM-DD），依 SKU 的追蹤設定填寫，不適用時留空。</li>
+          <li><code>stockStatus</code> 庫存狀態，填 <code>AVAILABLE</code>（可用）、<code>QUARANTINED</code>（隔離）或 <code>DAMAGED</code>（損壞）。</li>
+          <li><code>baseQuantity</code> 基本單位數量，填非負整數，0 會略過。</li>
+          <li><code>unitCostHkd</code> 每基本單位成本（港元）。啟用成本時範本才包含此欄，最多 4 位小數，數量大於 0 時必填。</li>
+        </ul>
         <label for="opening-file" class="block">CSV 檔案（必填）</label>
         <input id="opening-file" ref="fileInput" name="file" type="file" accept=".csv,text/csv"
           required :disabled="busy" aria-describedby="opening-file-help">

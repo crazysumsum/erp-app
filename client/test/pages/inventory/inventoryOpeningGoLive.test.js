@@ -8,7 +8,7 @@ import inventory from "@/services/inventory.js";
 import { useSessionStore } from "@/stores/session.js";
 
 vi.mock("@/services/inventory.js", () => ({ default: {
-  getOpeningControl: vi.fn(), getOpening: vi.fn(), goLive: vi.fn()
+  getOpeningControl: vi.fn(), getOpening: vi.fn(), goLive: vi.fn(), downloadOpeningTemplate: vi.fn()
 } }));
 
 const PRE = { status: "PRE_GO_LIVE", version: 7 };
@@ -19,7 +19,12 @@ beforeEach(() => {
   vi.resetAllMocks();
   inventory.getOpeningControl.mockResolvedValue(PRE);
 });
-afterEach(() => { wrapper?.unmount(); wrapper = null; });
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 async function open() {
   const pinia = createPinia(), session = useSessionStore(pinia);
@@ -80,4 +85,37 @@ it("G3 version conflict requires another status read and an explicit reconciliat
   expect(wrapper.get("#opening-go-live-version").element.value).toBe("");
   expect(button("核對並結案").attributes("disabled")).toBeDefined();
   expect(inventory.goLive).toHaveBeenCalledOnce();
+});
+
+it("FR-104 downloads the opening CSV filename and header from the server", async () => {
+  const header = "warehouseCode,binCode,skuCode,lotNumber,expiryDate,stockStatus,baseQuantity,unitCostHkd\r\n";
+  const blob = new Blob([header], { type: "text/csv" });
+  const createObjectURL = vi.fn(() => "blob:opening-template");
+  const revokeObjectURL = vi.fn();
+  const filenames = [];
+  const originalURL = URL;
+  vi.stubGlobal("URL", class extends originalURL {
+    static createObjectURL = createObjectURL;
+    static revokeObjectURL = revokeObjectURL;
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function record() {
+    filenames.push(this.download);
+  });
+  inventory.downloadOpeningTemplate.mockResolvedValue({ blob, fileName: "inventory-opening-template.csv" });
+  await open();
+  const download = wrapper.findAll("button").find(control => control.text().endsWith("下載範本"));
+  expect(download?.exists()).toBe(true);
+  await download.trigger("click");
+  await flushPromises();
+  expect(inventory.downloadOpeningTemplate).toHaveBeenCalledWith({ signal: expect.any(AbortSignal) });
+  expect(filenames).toEqual(["inventory-opening-template.csv"]);
+  expect(createObjectURL).toHaveBeenCalledWith(blob);
+  const text = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(createObjectURL.mock.calls[0][0]);
+  });
+  expect(text).toBe(header);
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:opening-template");
 });

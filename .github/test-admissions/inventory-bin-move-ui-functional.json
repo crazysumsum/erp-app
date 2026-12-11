@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM 5c6da0a7 and 5aeb93a9 approved the two routine Bin Move Vitest cases on independently reviewed 4ab621e1. TL e20a5b3a reviewed the same change aligned to main in 6d103ca2.",
+  "decision": "PM 5c6da0a7 and 5aeb93a9 approved the two routine Bin Move Vitest cases on independently reviewed 4ab621e1. TL e20a5b3a reviewed the same change aligned to main in 6d103ca2. PM 20f4765a / 7783c834 / 2fd0ee41 approved the FR-104 template and exactly two routine functional registrations. PM a84f3adf recorded the existing startup-summary truncation and kept the shared logging limit unchanged. Independent TL 354bcd9d passed the final product; TL 745762be required the static column guide in the opening page; no additional test registration. Rebind only the shared Inventory client API support file. The approved Bin Move cases, triggers and workload are retained.",
   "purpose": "Verify Bin Move uses the original source, idempotency key and line versions, and that the form reports Stocktake refusal and can read back or resubmit the original operation without duplication.",
   "data": "Existing one-page in-memory fixtures and mocked HTTP, one synthetic inventory operator, warehouse and SKU with two movement rows. No database or performance workload in these Vitest cases.",
   "concurrency": "The existing Vitest worker allocation and concurrency remain unchanged.",
@@ -36,7 +36,7 @@
     {
       "path": "client/src/services/inventory.js",
       "mode": "100644",
-      "blob": "2def717caea34161944f26c740777ed86db3853a",
+      "blob": "483f5a6a4156b82272d5b7bd734ac8b0a238b0ea",
       "kind": "support"
     }
   ]

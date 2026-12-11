@@ -42,6 +42,7 @@ function stocktakeList(path, { page, rowsPerPage, signal, ...filters } = {}) {
 }
 
 export default {
+  downloadOpeningTemplate({ signal } = {}) { return httpClient.getBlob("/api/v1/inventory/opening/template", { signal }); },
   uploadOpening(file, { signal } = {}) {
     const body = new FormData();
     body.set("file", new File([file], file.name, { type: "text/csv" }));

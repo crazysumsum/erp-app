@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseInventoryOpeningCsv } from "../src/modules/inventory/opening/inventoryOpeningCsv.js";
+import * as openingHandlers from "../src/handlers/inventory/openingHandlers.js";
+import { createAuthorizationPolicyRegistry } from "../src/framework/authorization/authorizationPolicyRegistry.js";
+import { InventoryOpeningService } from "../src/modules/inventory/opening/InventoryOpeningService.js";
 
 const header = "warehouseCode,binCode,skuCode,lotNumber,expiryDate,stockStatus,baseQuantity";
 const valid = "W1,B1,SKU1,,,AVAILABLE,12";
@@ -81,4 +84,46 @@ test("Costed opening rejects invalid precision, sign, blank costs and unrepresen
   assert.deepEqual(result.rows, []);
   assert.deepEqual(result.errors, [3, 4, 5, 6, 7].map(row =>
     ({ row, field: "unitCostHkd", code: "OPENING_CSV_INVALID_FIELD" })));
+});
+
+test("Opening template matches both CSV modes and requires current management permission before go-live", async () => {
+  const Handler = openingHandlers.DownloadInventoryOpeningTemplateHandler;
+  assert.equal(typeof Handler, "function");
+  const handler = Object.create(Handler.prototype);
+  let costingEnabled = false, lifecycle = "PRE_GO_LIVE";
+  let permissions = ["inventory.mgmt", "inventory.view"];
+  const database = { withTransaction: work => work({ async query(sql) {
+    if (sql.includes("FROM users")) return [[{ username: "synthetic" }]];
+    if (sql.includes("FROM roles")) return [[{ name: "manager" }]];
+    if (sql.includes("FROM permissions")) return [permissions.map(name => ({ name }))];
+    if (sql.includes("FROM inventory_control")) return [[{ lifecycle_status: lifecycle, version: 1 }]];
+    if (sql.includes("FROM information_schema.tables")) {
+      return [costingEnabled ? ["inventory_cost_entries", "inventory_cost_pools"].map(table_name => ({ table_name, engine: "InnoDB" })) : []];
+    }
+    if (sql.includes("FROM fr_schema_migrations")) return [[{ installed: Number(costingEnabled) }]];
+    throw new Error("Unexpected template query");
+  } }) };
+  handler.opening = new InventoryOpeningService({ database });
+  handler.file = file => file;
+  const req = { auth: { claims: { sub: "1", roles: ["manager"], permissions } } };
+
+  for (const [enabled, suffix] of [[false, ""], [true, ",unitCostHkd"]]) {
+    costingEnabled = enabled;
+    const file = await handler.execute(req);
+    assert.equal(file.fileName, "inventory-opening-template.csv");
+    assert.equal(file.contentType, "text/csv; charset=utf-8");
+    assert.equal(file.buffer.toString("utf8"), header + suffix + "\r\n");
+    assert.deepEqual(parseInventoryOpeningCsv(file.buffer, { costingEnabled: enabled }), {
+      rows: [], skippedRows: [], errors: []
+    });
+  }
+  const policy = createAuthorizationPolicyRegistry();
+  const policies = policy.normalize(Handler.api.authorizationPolicies, Handler.api.path);
+  permissions = ["inventory.view"];
+  req.auth.claims.permissions = permissions;
+  await assert.rejects(() => policy.authorize(policies, req, Handler.api), { statusCode: 403 });
+  await assert.rejects(() => handler.execute(req), { statusCode: 403 });
+  permissions = req.auth.claims.permissions = ["inventory.mgmt", "inventory.view"];
+  lifecycle = "LIVE";
+  await assert.rejects(() => handler.execute(req), { statusCode: 403, code: "OPENING_CLOSED" });
 });

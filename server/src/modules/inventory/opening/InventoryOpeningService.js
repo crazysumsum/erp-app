@@ -7,6 +7,7 @@ import { readInventoryCostInstallation } from "../inventoryCostLedger.js";
 import { consumeInventoryHighRiskContext } from "../inventoryHighRiskContext.js";
 import { applyInventoryOpeningRows } from "./inventoryOpeningPosting.js";
 import { inventoryError } from "../inventoryErrors.js";
+import { buildInventoryOpeningTemplate } from "./inventoryOpeningCsv.js";
 import { precheckInventoryOpeningCsv } from "./inventoryOpeningPrecheck.js";
 
 function json(value) {
@@ -41,6 +42,16 @@ export class InventoryOpeningService {
     this.database = database;
     this.time = time;
     this.logger = logger;
+  }
+
+  async getTemplate({ authorize, signal }) {
+    return this.database.withTransaction(async tx => {
+      await authorize(tx);
+      assertOpeningAllowed(await openingControl(tx));
+      const costingEnabled = await readInventoryCostInstallation(tx);
+      await authorize(tx);
+      return buildInventoryOpeningTemplate(costingEnabled);
+    }, { isolationLevel: "READ COMMITTED", signal });
   }
 
   async upload(bytes, { authorize, signal }) {
