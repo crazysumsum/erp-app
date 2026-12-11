@@ -183,6 +183,7 @@ async function submitRolesAssignment() {
       rolesDialogUser.value = fresh;
       const freshIds = fresh.roles.map((role) => role.id);
       expectedRoleIds.value = freshIds;
+      selectedRoleIds.value = [...freshIds];
       rolesDialogError.value = "其他人已變更此用戶的角色。畫面已更新，請重新選擇。";
     }
     throw error;
