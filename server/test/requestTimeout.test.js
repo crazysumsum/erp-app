@@ -117,3 +117,50 @@ test("a timeout during a streamed response aborts the connection instead of thro
   assert.equal(entries[0].event, "http.request_timeout");
   assert.equal(entries[0].context.responseAlreadyStarted, true);
 });
+
+test("L342 overlapping HTTP requests retain their own identities and only the short deadline aborts", { timeout: 10000 }, async t => {
+  const app = express();
+  const time = createTestTime();
+  const context = new RequestContextService({ services: servicesWithTime(time) });
+  const longEntered = Promise.withResolvers(), releaseLong = Promise.withResolvers();
+  const observations = new Map();
+  app.use((req, res, next) => {
+    req.requestId = req.path.slice(1);
+    res.setHeader("X-Request-Id", req.requestId);
+    next();
+  });
+  app.use(context.createMiddleware());
+  for (const [name, budget] of [["first", 5000], ["second", 60]]) {
+    const middleware = createRequestTimeoutMiddleware({ timeoutMs: budget, time, context,
+      logger: { warn() {}, isSensitiveField: () => false } });
+    app.get("/" + name, middleware, async (_req, res) => {
+      context.update({ auth: { claims: { sub: name } } });
+      const { signal } = context.require();
+      if (name === "first") {
+        longEntered.resolve();
+        await releaseLong.promise;
+      } else {
+        await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+      }
+      const current = context.require();
+      observations.set(name, { actor: current.auth.claims.sub, id: current.requestId,
+        aborted: current.signal.aborted, sameSignal: current.signal === signal });
+      if (!res.headersSent) res.json({ completed: true });
+    });
+  }
+  const url = await startServer(t, app);
+  const first = fetch(url + "/first");
+  try {
+    await longEntered.promise;
+    const second = await fetch(url + "/second");
+    assert.equal(second.status, 504);
+    assert.equal((await second.json()).meta.requestId, "second");
+  } finally {
+    releaseLong.resolve();
+  }
+  const normal = await first;
+  assert.equal(normal.status, 200);
+  assert.equal(normal.headers.get("x-request-id"), "first");
+  assert.deepEqual(observations.get("first"), { actor: "first", id: "first", aborted: false, sameSignal: true });
+  assert.deepEqual(observations.get("second"), { actor: "second", id: "second", aborted: true, sameSignal: true });
+});
