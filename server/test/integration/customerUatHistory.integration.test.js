@@ -7,6 +7,7 @@ import test from "node:test";
 
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
+import { CustomerSettingsService } from "../../src/modules/customer/CustomerSettingsService.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
@@ -286,4 +287,31 @@ integrationTest("Customer settings history pages only singleton changes and pres
     before: { requireActivationApproval: null }, after: { requireActivationApproval: null }
   });
   assert.equal((await call(manager, `${route}?pageSize=50`)).status, 400);
+
+  const reviewer = await user("settings-reviewer", ["customer.view", "customer.approval"]);
+  const rollback = new Error("discard dedicated approval and setting test rows");
+  await assert.rejects(db.withTransaction(async (connection) => {
+    for (const [status, decidedAt, decidedBy] of [["pending", null, null], ["approved", now, reviewer.id]]) {
+      await connection.execute(`INSERT INTO customer_activation_requests
+        (customer_id, requested_by, assigned_approver_id, customer_version, critical_snapshot_hash,
+         summary, approval_setting_value, approval_setting_version, requested_at, status, decided_at, decided_by)
+        VALUES (?, ?, ?, 1, ?, '{}', 1, 1, ?, ?, ?, ?)`,
+      [customerId, manager.id, reviewer.id, randomBytes(32), now, status, decidedAt, decidedBy]);
+    }
+    const read = async () => (await connection.execute(`SELECT status, version, assigned_approver_id,
+      decided_at, decided_by, approval_setting_version FROM customer_activation_requests WHERE customer_id=? ORDER BY id`, [customerId]))[0];
+    const before = await read();
+    assert.equal(before.length, 2);
+    const [[original]] = await connection.execute("SELECT require_activation_approval, version FROM customer_settings WHERE id=1");
+    const service = new CustomerSettingsService({ database: { withTransaction: (work) => work(connection) }, time: { nowMs: () => now } });
+    const next = await service.updateSettings({
+      actorId: manager.id, claimedRoles: [manager.name], claimedPermissions: ["customer.view", "customer.settings"],
+      version: Number(original.version), requireActivationApproval: !Number(original.require_activation_approval), reason: "Synthetic prospective settings change"
+    });
+    assert.equal(next.version, Number(original.version) + 1);
+    assert.equal(next.requireActivationApproval, !Number(original.require_activation_approval));
+    assert.deepEqual(await read(), before);
+    throw rollback;
+  }), (error) => error === rollback || error.cause === rollback);
+
 });

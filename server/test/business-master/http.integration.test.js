@@ -54,12 +54,12 @@ integrationTest("TC-012 real HTTP authentication and authorized admin flow", asy
     { roles: [roleName], permissions: ["business_master.view", "business_master.mgmt"] },
     { subject: String(userResult.insertId), version, authTime: Math.floor(nowMs / 1000) }
   );
-  let termId = null;
+  const termIds = [];
   let customerId = null, invoiceId = null, creditId = null;
   const currencyCode = "NZD";
   t.after(async () => {
     await db.execute("DELETE FROM business_master_audit_logs WHERE actor_user_id = ?", [userResult.insertId]);
-    if (termId !== null) await db.execute("DELETE FROM payment_terms WHERE id = ?", [termId]);
+    for (const id of termIds) await db.execute("DELETE FROM payment_terms WHERE id = ?", [id]);
     if (creditId !== null) await db.execute("DELETE FROM ar_credit_notes WHERE id = ?", [creditId]);
     if (invoiceId !== null) await db.execute("DELETE FROM ar_invoices WHERE id = ?", [invoiceId]);
     if (customerId !== null) await db.execute("DELETE FROM customers WHERE id = ?", [customerId]);
@@ -141,23 +141,75 @@ integrationTest("TC-012 real HTTP authentication and authorized admin flow", asy
   assert.equal(currentPreview.status, 200, JSON.stringify(currentPreview.body));
   const ar = currentPreview.body.data.results.find(({ checkerId }) => checkerId === "ar");
   assert.deepEqual([ar.openUseCount, ar.historicalCount], [1, 1]);
-  const deactivated = await request(`${url}/api/v1/business-master/currencies/${currencyCode}/deactivate`, {
-    method: "POST", token, key: randomUUID(), body: { version: 1, reason: "integration test", impactToken: currentPreview.body.data.impactToken }
-  });
+  const deactivateUrl = `${url}/api/v1/business-master/currencies/${currencyCode}/deactivate`;
+  const deactivateOptions = {
+    method: "POST", token, key: randomUUID(),
+    body: { version: 1, reason: "integration test", impactToken: currentPreview.body.data.impactToken }
+  };
+  const deactivated = await request(deactivateUrl, deactivateOptions);
   assert.equal(deactivated.status, 200);
   assert.equal(deactivated.body.data.status, "INACTIVE");
+  const repeated = await request(deactivateUrl, deactivateOptions);
+  assert.equal(repeated.status, 200);
+  assert.equal(repeated.headers.get("idempotency-replayed"), "true");
+  assert.deepEqual(repeated.body.data, deactivated.body.data);
+
+  const listUrl = `${url}/api/v1/business-master/currencies?q=${currencyCode}&status=INACTIVE&sort=code&pageSize=10`;
+  const listing = await request(listUrl, { token });
+  assert.equal(listing.status, 200);
+  assert.deepEqual(listing.body.data, { items: [deactivated.body.data], total: 1, page: 1, pageSize: 10 });
+  const secondPage = await request(listUrl + "&page=2", { token });
+  assert.equal(secondPage.status, 200);
+  assert.deepEqual(secondPage.body.data, { items: [], total: 1, page: 2, pageSize: 10 });
   const audit = await request(`${url}/api/v1/business-master/audit?entityType=CURRENCY&entityKey=${currencyCode}`, { token });
   assert.equal(audit.status, 200, JSON.stringify(audit.body));
   assert.deepEqual(new Set(audit.body.data.items.map((entry) => entry.result)), new Set(["SUCCESS", "REJECTED"]));
 
-  const term = await request(`${url}/api/v1/business-master/payment-terms`, {
-    method: "POST", token, key: randomUUID(), body: { code: `NET-${suffix}`, name: "Net 30", description: "Thirty days", calculationType: "NET_DAYS", dueDays: 30 }
+  assert.equal(audit.body.data.items.filter(entry => entry.action === "DEACTIVATE" && entry.result === "SUCCESS").length, 1);
+
+  const termsUrl = `${url}/api/v1/business-master/payment-terms`;
+  const post = (path, body) => request(path, { method: "POST", token, key: randomUUID(), body });
+  for (const [calculationType, dueDays, dueDate] of [
+    ["IMMEDIATE", null, "2024-02-28"], ["NET_DAYS", 30, "2024-03-29"],
+    ["END_OF_MONTH", null, "2024-02-29"], ["MANUAL", null, null]
+  ]) {
+    const term = await post(termsUrl, {
+      code: `${calculationType}-${suffix}`, name: calculationType, description: "", calculationType, dueDays
+    });
+    assert.equal(term.status, 201);
+    const { id, version } = term.body.data;
+    termIds.push(id);
+    const calculateUrl = `${termsUrl}/${id}/calculate`;
+    const body = { baseDate: "2024-02-28", expectedVersion: version };
+    const calculated = await post(calculateUrl, body);
+    assert.equal(calculated.status, 200);
+    assert.equal(calculated.body.data.dueDate, dueDate);
+    assert.equal(calculated.body.data.requiresManualDueDate, calculationType === "MANUAL");
+    if (calculationType === "NET_DAYS") {
+      const january = await post(calculateUrl, { ...body, baseDate: "2026-01-31" });
+      assert.equal(january.body.data.dueDate, "2026-03-02");
+      const stale = await post(calculateUrl, { ...body, expectedVersion: version + 1 });
+      assert.deepEqual([stale.status, stale.body.error.code], [409, "VERSION_CONFLICT"]);
+      const invalid = await post(calculateUrl, { ...body, baseDate: "2025-02-29" });
+      assert.deepEqual([invalid.status, invalid.body.error.code], [400, "BASE_DATE_INVALID"]);
+      await db.execute("UPDATE payment_terms SET status = 'INACTIVE' WHERE id = ?", [id]);
+      const inactive = await post(calculateUrl, body);
+      assert.deepEqual([inactive.status, inactive.body.error.code], [409, "PAYMENT_TERM_NOT_ACTIVE"]);
+    }
+  }
+
+  const beforeAudit = await db.query("SELECT id FROM business_master_audit_logs WHERE actor_user_id = ? ORDER BY id", [userResult.insertId]);
+  await db.execute(
+    "DELETE rp FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = ? AND p.name = ?",
+    [roleResult.insertId, "business_master.mgmt"]
+  );
+  const refused = await request(`${url}/api/v1/business-master/currencies/${currencyCode}`, {
+    method: "PATCH", token, key: randomUUID(), body: { name: "Proposed rename", version: deactivated.body.data.version }
   });
-  assert.equal(term.status, 201);
-  termId = term.body.data.id;
-  const calculated = await request(`${url}/api/v1/business-master/payment-terms/${termId}/calculate`, {
-    method: "POST", token, key: randomUUID(), body: { baseDate: "2026-01-31", expectedVersion: 1 }
-  });
-  assert.equal(calculated.status, 200);
-  assert.equal(calculated.body.data.dueDate, "2026-03-02");
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.error.code, "PERMISSION_STALE");
+  const [[stored]] = await db.query("SELECT name, version FROM currencies WHERE code = ?", [currencyCode]);
+  assert.deepEqual([stored.name, Number(stored.version)], [createBody.name, deactivated.body.data.version]);
+  const afterAudit = await db.query("SELECT id FROM business_master_audit_logs WHERE actor_user_id = ? ORDER BY id", [userResult.insertId]);
+  assert.deepEqual(afterAudit[0], beforeAudit[0]);
 });

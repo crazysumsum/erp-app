@@ -4,6 +4,11 @@ import test from "node:test";
 import { createOrder,newOrderInsideInventory,setup,stock } from "../sales/phase2/fixtures.js";
 import { SalesOrderLifecycleService } from "../../src/modules/sales/SalesOrderLifecycleService.js";
 import { InventoryReservationService } from "../../src/modules/inventory/InventoryReservationService.js";
+import { shipmentDraftFixture } from "../fulfillment/p1CancellationFixture.js";
+import { ShipmentConfirmationService } from "../../src/modules/fulfillment/ShipmentConfirmationService.js";
+import { FulfillmentOpenMatterService } from "../../src/modules/fulfillment/FulfillmentOpenMatterService.js";
+import { up as shipmentFactsUp } from "../../database/migrations/0097_create_shipment_issues_and_reversals.js";
+import { up as fulfillmentArchivesUp } from "../../database/migrations/0099_create_fulfillment_archives.js";
 import { SalesOrderService,readSalesOrderDetail } from "../../src/modules/sales/SalesOrderService.js";
 const it=process.env.DB_INTEGRATION_TESTS==="1"?test:test.skip;
 const reason="客戶要求調整訂單";
@@ -17,7 +22,7 @@ async function confirmOrder(f,id){return f.runAsFixtureRequest(f.claims,async()=
 async function anotherOrder(f){const r=await new SalesOrderService(f).create({claims:f.claims,input:{eventId:randomUUID(),customerId:f.customerId,currencyCode:f.currency,fulfillmentWarehouseId:f.warehouseId,orderDate:f.time.fileDate(),lines:[{skuId:f.skuId,skuUomId:f.skuUomId,quantity:"10.000000",unitSellingPrice:"1.0000"}]}});return r.salesOrder.id;}
 async function facts(f){const [[order]]=await f.db.query("SELECT status,version,confirmation_event_id,has_backorder FROM sales_orders WHERE id=?",[f.request.id]);const [lines]=await f.db.query("SELECT reserved_outstanding_base_quantity,backordered_base_quantity,fulfilled_base_quantity,cancelled_base_quantity FROM sales_order_lines WHERE sales_order_id=?",[f.request.id]);const [mappings]=await f.db.query("SELECT r.* FROM sales_order_line_reservations r JOIN sales_order_lines l ON l.id=r.sales_order_line_id WHERE l.sales_order_id=?",[f.request.id]);const [reservations]=await f.db.query("SELECT id,version,status,original_quantity,outstanding_quantity,released_quantity FROM inventory_reservations WHERE warehouse_id=?",[f.warehouseId]);const [queue]=await f.db.query("SELECT status,outstanding_base_quantity FROM sales_backorder_entries WHERE sales_order_id=?",[f.request.id]);return {order,lines,mappings,reservations,queue};}
 it("TC-028 withdraw releases partial/full/zero commitments, re-fetches current Draft masters and replays once",async t=>{
- for(const atp of [4,10,0])await t.test(`TC-028 withdrawal ATP ${atp}`,async child=>{const f=await setup(child);await confirm(f,atp);await f.db.execute("UPDATE customers SET legal_name='Current customer' WHERE id=?",[f.customerId]);await f.db.execute("UPDATE item_skus SET sku_name='Current SKU' WHERE id=?",[f.skuId]);const req=command(f),s=lifecycle(f),r=await s.withdrawConfirmation(req);assert.equal(r.salesOrder.status,"DRAFT");assert.equal(r.salesOrder.version,4);assert.equal(r.salesOrder.customerName,"Current customer");assert.equal(r.salesOrder.lines[0].skuName,"Current SKU");assert.deepEqual(r.salesOrder.lines.map(l=>[l.reservedBaseQuantity,l.backorderedBaseQuantity,l.fulfilledBaseQuantity,l.cancelledBaseQuantity]),[["0","0","0","0"]]);assert.deepEqual((await s.withdrawConfirmation(req)).operation,r.operation);const state=await facts(f);assert.equal(state.order.confirmation_event_id,null);assert.equal(state.mappings.length,0);assert.equal(state.queue.length,0);assert.equal(state.reservations.length,atp?1:0);assert.ok(state.reservations.every(r=>r.status==="RELEASED"&&r.outstanding_quantity===0));const [[history]]=await f.db.query("SELECT COUNT(*) AS n,MAX(reason) AS reason FROM sales_order_status_history WHERE sales_order_id=? AND action='withdrawn'",[f.request.id]);assert.equal(history.n,1);assert.equal(history.reason,reason);const [[audit]]=await f.db.query("SELECT details FROM sales_audit_logs WHERE event_id=?",[req.input.eventId]);assert.match(audit.details.commitmentHash,/^[a-f0-9]{64}$/u);});
+ for(const atp of [4,10,0])await t.test(`TC-028 withdrawal ATP ${atp}`,async child=>{const f=await setup(child);await confirm(f,atp);await f.db.execute("UPDATE customers SET legal_name='Current customer' WHERE id=?",[f.customerId]);await f.db.execute("UPDATE item_skus SET sku_name='Current SKU' WHERE id=?",[f.skuId]);const req=command(f),s=lifecycle(f),r=await s.withdrawConfirmation(req);assert.equal(r.salesOrder.status,"DRAFT");assert.equal(r.salesOrder.version,4);assert.equal(r.salesOrder.customerName,"Current customer");assert.equal(r.salesOrder.lines[0].skuName,"Current SKU");assert.deepEqual(r.salesOrder.lines.map(l=>[l.reservedBaseQuantity,l.backorderedBaseQuantity,l.fulfilledBaseQuantity,l.cancelledBaseQuantity]),[["0","0","0","0"]]);assert.deepEqual((await s.withdrawConfirmation(req)).operation,r.operation);const state=await facts(f);assert.equal(state.order.confirmation_event_id,null);assert.equal(state.mappings.length,0);assert.equal(state.queue.length,0);assert.equal(state.reservations.length,atp?1:0);assert.ok(state.reservations.every(r=>r.status==="RELEASED"&&r.outstanding_quantity===0));const [[history]]=await f.db.query("SELECT COUNT(*) AS n,MAX(reason) AS reason FROM sales_order_status_history WHERE sales_order_id=? AND action='withdrawn'",[f.request.id]);assert.equal(history.n,1);assert.equal(history.reason,reason);const [[audit]]=await f.db.query("SELECT action,actor_user_id,occurred_at,reason,details FROM sales_audit_logs WHERE event_id=?",[req.input.eventId]);assert.equal(audit.action,"sales_order.withdrawn");assert.equal(audit.actor_user_id,f.userId);assert.ok(audit.occurred_at>0);assert.equal(audit.reason,reason);assert.match(audit.details.commitmentHash,/^[a-f0-9]{64}$/u);});
 });
 it("TC-030 Draft cancel never calls Inventory/Fulfillment; Confirmed cancel moves reserve+backorder to cancelled",async t=>{
  const f=await setup(t),s=lifecycle(f,{inventory:{releaseSalesBatchInTransaction(){throw Error("Draft must not release");}},fulfillmentGuard:{assertAllowed(){throw Error("Draft must not guard");}}});const req=command(f);req.input.version=1;const result=await s.cancel(req);assert.equal(result.salesOrder.status,"CANCELLED");assert.equal(result.salesOrder.lines[0].cancelledBaseQuantity,"10");
@@ -83,4 +88,134 @@ it("TC-030 HD013 lifecycle RC cancels the current saved Draft rather than the ea
  operations.claim=async(...args)=>{const r=await claim(...args);await f.runAsFixtureRequest(f.claims,()=>new SalesOrderService(f).update({claims:f.claims,id:f.request.id,input:{eventId:randomUUID(),version:1,customerId:f.customerId,currencyCode:f.currency,fulfillmentWarehouseId:f.warehouseId,orderDate:f.time.fileDate(),lines:[{skuId:f.skuId,skuUomId:f.skuUomId,quantity:"7.000000",unitSellingPrice:"1.0000"}]}}));return r;};
  const req=command(f);req.input.version=2;const result=await s.cancel(req);assert.equal(result.salesOrder.status,"CANCELLED");
  const order=await readSalesOrderDetail(f.db,f.request.id);assert.deepEqual([order.status,order.version,order.lines.map(l=>[l.orderedBaseQuantity,l.cancelledBaseQuantity])],["CANCELLED",3,[["7","7"]]]);
+});
+
+it("Sales Must cancellation rejects a missing reason and releases reservations once on replay", async t => {
+  const f = await setup(t);
+  await confirm(f);
+  const service = lifecycle(f);
+  const request = command(f);
+  const { reason: _reason, ...withoutReason } = request.input;
+  const before = await facts(f);
+  await assert.rejects(() => service.cancel({ ...request, input: withoutReason }), { code: "SALES_INPUT_INVALID" });
+  assert.deepEqual(await facts(f), before);
+
+  const cancelled = await service.cancel(request);
+  assert.equal(cancelled.salesOrder.status, "CANCELLED");
+  assert.equal(cancelled.salesOrder.lines[0].cancelledBaseQuantity, "10");
+  const final = await facts(f);
+  assert.equal(final.reservations[0].released_quantity, 4);
+  assert.equal(final.queue[0].status, "CANCELLED");
+  assert.deepEqual(await service.cancel(request), cancelled);
+  assert.deepEqual(await facts(f), final);
+  const [[audit]] = await f.db.query(
+    "SELECT COUNT(*) AS n FROM inventory_audit_logs WHERE correlation_id=? AND action='reservation.release'",
+    [request.input.eventId]
+  );
+  assert.equal(audit.n, 1);
+});
+
+it("Sales Must closing a truly partially shipped order preserves snapshots and links one traced release", async t => {
+  const f = await shipmentDraftFixture(t);
+  const id = f.s.orderId;
+  await f.db.execute("UPDATE sales_orders SET sales_order_number='SO-202610-000001' WHERE id=?", [id]);
+  await shipmentFactsUp(f.db);
+  await fulfillmentArchivesUp(f.db);
+  // The fixture starts with five reserved units. Seed one additional unallocated unit before shipping.
+  await f.db.execute("UPDATE sales_order_lines SET ordered_quantity=6,ordered_base_quantity=6,backordered_base_quantity=1,line_amount=6 WHERE id=?", [f.s.lineId]);
+  await f.db.execute("UPDATE sales_orders SET has_backorder=1,backorder_line_count=1,total_amount=6 WHERE id=?", [f.s.orderId]);
+  await f.s.insert("sales_backorder_entries", {
+    sales_order_id: id, sales_order_line_id: f.s.lineId, line_no: 1, warehouse_id: f.s.warehouseId,
+    sku_id: f.s.skuId, outstanding_base_quantity: 1, status: "OPEN",
+    priority_at: f.s.now, next_attempt_at: f.s.now, created_at: f.s.now, updated_at: f.s.now
+  });
+  const shipment = await f.create(f.body());
+  const shipmentService = new ShipmentConfirmationService(f.options);
+  const shipEventId = randomUUID();
+  const started = await f.execute(() => shipmentService.startConfirmation(shipment.outcome.id, {
+    eventId: shipEventId, version: 1
+  }));
+  await f.execute(() => shipmentService.completeConfirmation(started));
+
+  for (const permission of ["sales.view", "sales.mgmt"]) {
+    await f.db.execute("INSERT INTO role_permissions (role_id,permission_id) SELECT ?,id FROM permissions WHERE name=?", [f.roleId, permission]);
+  }
+  const permissions = [...f.permissions, "sales.view", "sales.mgmt"];
+  const claims = { actorId: f.userId, claimedRoles: [f.label], claimedPermissions: permissions };
+  const run = work => f.context.storage.run({
+    databaseTransaction: null, signal: null, auth: { claims: { ...f.claims, permissions } }
+  }, work);
+  const provider = new FulfillmentOpenMatterService({ database: f.database });
+  const service = new SalesOrderLifecycleService({
+    ...f.options, services: { names: () => ["fulfillmentOpenMatter"], resolve: async () => provider }
+  });
+  const before = await readSalesOrderDetail(f.db, id);
+  assert.equal(before.status, "PARTIALLY_FULFILLED");
+  assert.equal(before.lines[0].fulfilledBaseQuantity, "3");
+  assert.equal(before.lines[0].reservedBaseQuantity, "2");
+  assert.equal(before.lines[0].backorderedBaseQuantity, "1");
+
+  const downstream = async () => (await f.db.query(
+    "SELECT id,status,confirmation_event_id,sales_order_id FROM shipments WHERE id=?", [shipment.outcome.id]
+  ))[0];
+  const orders = new SalesOrderService(f.options);
+  const line = before.lines[0];
+  await assert.rejects(() => run(() => orders.update({ claims, id, input: {
+    eventId: randomUUID(), version: before.version, customerId: before.customerId,
+    currencyCode: before.currencyCode, fulfillmentWarehouseId: before.fulfillmentWarehouseId,
+    orderDate: before.orderDate, lines: [{
+      id: line.id, skuId: line.skuId, skuUomId: line.skuUomId, quantity: "8", unitSellingPrice: "3"
+    }]
+  } })), { code: "SALES_STATE_CONFLICT" });
+  assert.deepEqual(await readSalesOrderDetail(f.db, id), before);
+
+  const references = await downstream();
+  assert.equal(references.length, 1);
+  assert.equal(references[0].confirmation_event_id, shipEventId);
+  const eventId = randomUUID();
+  const input = { eventId, version: before.version, reason: "Customer accepts partial shipment" };
+  const request = { claims, id, input };
+  await assert.rejects(() => run(() => service.cancel(request)), { code: "SALES_STATE_CONFLICT" });
+  await assert.rejects(() => run(() => service.closeRemaining({ ...request, input: { ...input, reason: "" } })),
+    { code: "SALES_INPUT_INVALID" });
+  const closed = await run(() => service.closeRemaining(request));
+  assert.deepEqual(await run(() => service.closeRemaining(request)), closed);
+  assert.equal(closed.salesOrder.status, "CLOSED");
+  assert.deepEqual(
+    [closed.salesOrder.lines[0].fulfilledBaseQuantity, closed.salesOrder.lines[0].cancelledBaseQuantity,
+      closed.salesOrder.lines[0].reservedBaseQuantity, closed.salesOrder.lines[0].backorderedBaseQuantity],
+    ["3", "3", "0", "0"]
+  );
+  assert.deepEqual(await downstream(), references);
+  const [[backorder]] = await f.db.query("SELECT status,outstanding_base_quantity FROM sales_backorder_entries WHERE sales_order_id=?", [id]);
+  assert.deepEqual(backorder, { status: "CANCELLED", outstanding_base_quantity: 0 });
+  for (const key of ["customerId", "customerName", "currencyCode", "fulfillmentWarehouseId", "warehouseName"]) {
+    assert.equal(closed.salesOrder[key], before[key], key);
+  }
+  for (const key of ["skuId", "skuUomId", "skuName", "unitSellingPrice"]) {
+    assert.equal(closed.salesOrder.lines[0][key], before.lines[0][key], key);
+  }
+
+  const [events] = await f.db.query(
+    `SELECT h.actor_user_id,h.occurred_at,h.reason,a.actor_user_id AS audit_actor,a.occurred_at AS audit_at,
+       a.reason AS audit_reason,o.closed_at,o.closed_by,i.target_id,i.correlation_id,p.source_document_id,p.source_line_id,
+       JSON_UNQUOTE(JSON_EXTRACT(p.result_summary, '$.sourceLineId')) AS sales_line_id
+     FROM sales_order_status_history h
+     JOIN sales_audit_logs a ON a.event_id=h.event_id AND a.action='sales_order.remaining_closed'
+     JOIN sales_orders o ON o.id=h.sales_order_id
+     JOIN inventory_audit_logs i ON i.correlation_id=h.event_id AND i.action='reservation.release'
+     JOIN inventory_operation_requests p ON p.id=i.operation_request_id AND p.source_event_id=h.event_id
+     WHERE h.event_id=? AND h.action='remaining_closed'`, [eventId]
+  );
+  assert.equal(events.length, 1);
+  const [event] = events;
+  assert.deepEqual([Number(event.actor_user_id), Number(event.audit_actor), Number(event.closed_by)], [f.userId, f.userId, f.userId]);
+  assert.ok(Number(event.occurred_at) > 0);
+  assert.deepEqual([event.audit_at, event.closed_at], [event.occurred_at, event.occurred_at]);
+  assert.deepEqual([event.reason, event.audit_reason], [input.reason, input.reason]);
+  assert.equal(event.correlation_id, eventId);
+  assert.equal(Number(event.target_id), f.reservationId);
+  assert.equal(event.source_document_id, String(id));
+  assert.equal(event.source_line_id, `reservation:${f.reservationId}`);
+  assert.equal(Number(event.sales_line_id), f.s.lineId);
 });

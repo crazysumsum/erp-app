@@ -590,7 +590,8 @@ test("GET /skus：exact code／barcode 優先於 prefix，prefix 優先於 conta
   const exactSkuId = await fixture.seedSku(itemId, { skuCode: marker, skuName: "exact match" });
 
   const { url } = await application.start();
-  const { status, body } = await get(`${url}/api/v1/skus?q=${encodeURIComponent(marker)}`, token);
+  const search = `${url}/api/v1/skus?q=${encodeURIComponent(marker)}`;
+  const { status, body } = await get(search, token);
 
   assert.equal(status, 200, JSON.stringify(body));
   assert.equal(body.data.total, 3);
@@ -599,6 +600,21 @@ test("GET /skus：exact code／barcode 優先於 prefix，prefix 優先於 conta
     [exactSkuId, prefixSkuId, containsSkuId],
     "exact 排第一、prefix 第二、contains 排最後"
   );
+  assert.deepEqual([body.data.page, body.data.pageSize], [1, 20]);
+  const maxPage = await get(`${search}&pageSize=100`, token);
+  assert.equal(maxPage.status, 200, JSON.stringify(maxPage.body));
+  assert.deepEqual([maxPage.body.data.pageSize, maxPage.body.data.total], [100, 3]);
+  const tooLarge = await get(`${search}&pageSize=101`, token);
+  assert.equal(tooLarge.status, 400, JSON.stringify(tooLarge.body));
+
+  for (const [index, expected] of [exactSkuId, prefixSkuId, containsSkuId].entries()) {
+    const currentPage = index + 1;
+    const smallPage = await get(`${search}&page=${currentPage}&pageSize=1`, token);
+    assert.equal(smallPage.status, 200, JSON.stringify(smallPage.body));
+    const { data } = smallPage.body;
+    assert.deepEqual([data.page, data.pageSize, data.total], [currentPage, 1, 3]);
+    assert.deepEqual(data.items.map(row => row.id), [expected]);
+  }
 });
 
 test("GET /skus：exact barcode 命中都排第一", { skip }, async (t) => {

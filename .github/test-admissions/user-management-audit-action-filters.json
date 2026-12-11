@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM 8ab0dd34 under Sam's functional CI delegation approved one server unit, one client unit, and one functional integration case in the existing audit suite. TL 03e6d184 independently reviewed exact e8c6e334. PM 586d10d4 combines this with Supplier AUDIT-004 in one standard PR. Exact non-author review and trusted CI administrator registration apply.",
+  "decision": "PM 8ab0dd34 under Sam's functional CI delegation approved one server unit, one client unit, and one functional integration case in the existing audit suite. TL 03e6d184 independently reviewed exact e8c6e334. PM 586d10d4 combines this with Supplier AUDIT-004 in one standard PR. Exact non-author review and trusted CI administrator registration apply. PM 6046c64f approved the Shared Features source with TL 7a260314. PM f16e9f0a retains the User Management native browser case as local-only under its dedicated config. It runs with one worker when directly selected, with no added CI trigger.",
   "purpose": "Keep the translated audit filter options aligned with API actions and prove a device approval filter only returns matching audit records.",
   "data": "Unit tests use the existing component/API mocks and inspect tracked action declarations. The HTTP/MySQL case uses one isolated synthetic role, one user and two audit rows for a unique target, with explicit cleanup.",
   "concurrency": "Existing client and server test workers. No additional jobs, processes in parallel, or runner slots.",
@@ -39,7 +39,7 @@
     {
       "path": "client/src/pages/system/AuditLogsPage.vue",
       "mode": "100644",
-      "blob": "7d6019ce8236b78786e0844c43bfe142f3f73cac",
+      "blob": "93454824bf22af8293b5eb680a7e0a522b56ed4c",
       "kind": "support"
     }
   ]

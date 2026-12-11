@@ -6,7 +6,7 @@ import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/purchasing.js", () => ({ default: {
-  listPurchaseOrders: vi.fn(), getPurchaseOrder: vi.fn(), copyPurchaseOrder: vi.fn(),
+  listPurchaseOrders: vi.fn(), getPurchaseOrder: vi.fn(), listPurchaseOrderAudit: vi.fn(), copyPurchaseOrder: vi.fn(),
   withdrawPurchaseOrderConfirmation: vi.fn(), cancelPurchaseOrder: vi.fn(), closePurchaseOrderRemaining: vi.fn()
 } }));
 vi.mock("@/framework/ui/confirm.js", () => ({ confirm: vi.fn() }));
@@ -42,6 +42,31 @@ beforeEach(() => {
   purchasing.listPurchaseOrders.mockResolvedValue({ rows: [row], rowsNumber: 1 });
   purchasing.getPurchaseOrder.mockResolvedValue(detail);
   confirm.mockResolvedValue(true);
+});
+
+it("NFR-002 loads older audit records, retries the same page and skips duplicates", async () => {
+  const makeEntry = (id) => ({ id, action: "purchase_order.updated", outcome: "SUCCEEDED", actorLabel: "Audit actor",
+    occurredAt: 1793000000000, reason: "Audit entry " + id });
+  const first = Array.from({ length: 20 }, (_, index) => makeEntry(25 - index));
+  const preview = first.map(({ id: _id, ...entry }) => entry);
+  purchasing.getPurchaseOrder.mockResolvedValue({ ...detail, auditSummary: preview });
+  purchasing.listPurchaseOrderAudit
+    .mockResolvedValueOnce({ page: 1, pageSize: 20, total: 25, items: first })
+    .mockRejectedValueOnce(new Error("Synthetic read failure"))
+    .mockResolvedValueOnce({ page: 2, pageSize: 20, total: 26, items: [first.at(-1), ...[5, 4, 3, 2, 1].map(makeEntry)] });
+  await open("/purchasing/purchase-orders/8");
+  const audit = wrapper.get('section[aria-labelledby="po-audit-summary"]');
+  expect(audit.findAll("li")).toHaveLength(20);
+  await button("載入較早紀錄").trigger("click");
+  await flushPromises();
+  expect(audit.get('[role="alert"]').text()).toContain("未能載入");
+  expect(audit.findAll("li")).toHaveLength(20);
+  await button("載入較早紀錄").trigger("click");
+  await flushPromises();
+  expect(purchasing.listPurchaseOrderAudit.mock.calls).toEqual([[8, { page: 1 }], [8, { page: 2 }], [8, { page: 2 }]]);
+  expect(audit.findAll("li")).toHaveLength(25);
+  expect(audit.findAll("li").at(-1).text()).toContain("Audit entry 1");
+  expect(button("載入較早紀錄")).toBeUndefined();
 });
 
 describe("TASK-026 採購單例外操作", () => {
@@ -179,6 +204,7 @@ describe("TASK-019 PO 列表", () => {
     await open("/purchasing/purchase-orders");
     expect(wrapper.text()).toContain(row.number);
     expect(wrapper.text()).toContain("S3 — 快照供應商");
+    expect(wrapper.findAll("td").map(cell => cell.text())).toContain("HKD 12.34");
     expect(wrapper.text()).toContain("草稿");
     expect(wrapper.text()).not.toContain("新增採購單");
     expect(button("編輯")).toBeUndefined();

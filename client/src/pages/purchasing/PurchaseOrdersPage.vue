@@ -131,7 +131,7 @@ async function exportOrders() {
       <DataTable :key="tableKey" :fetch="fetchRows" :columns="columns" sticky-actions :initial-pagination="pagination()">
         <template #body-cell-supplierName="{ row }"><EllipsisCell :text="`${row.supplierCode} — ${row.supplierName}`" max-width="130px" /></template>
         <template #body-cell-expectedDeliveryDate="{ row }"><q-td>{{ row.expectedDeliveryDate || "未設定" }}</q-td></template>
-        <template #body-cell-totalAmount="{ row }"><q-td class="text-right">{{ row.currencyCode }} {{ formatMoney(row.totalAmount) }}</q-td></template>
+        <template #body-cell-totalAmount="{ row }"><q-td class="text-right">{{ row.currencyCode }} {{ formatMoney(row.totalAmount, row.currencyCode) }}</q-td></template>
         <template #body-cell-progress="{ row }"><q-td><PurchaseOrderProgress :received="row.netReceivedBaseQuantity" :ordered="row.orderedBaseQuantity" /><div class="text-caption">未收 {{ row.outstandingBaseQuantity }}</div></q-td></template>
         <template #body-cell-status="{ row }">
           <q-td>

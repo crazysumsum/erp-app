@@ -29,8 +29,15 @@ async function submit() {
     if (selected.value.reason) payload.reason = form.reason.trim();
     if (selected.value.password) payload.password = form.password;
     if (approvalRequired.value) { payload.approverUserId = form.approverUserId; payload.requestNote = form.requestNote.trim(); }
-    await customerService[selected.value.service](props.customer.id, payload);
-    open.value = false; notifySuccess(`客戶 ${props.customer.code} 已完成${selected.value.label}`);
+    const result = await customerService[selected.value.service](props.customer.id, payload);
+    open.value = false;
+    let message = `客戶 ${props.customer.code} 已完成${selected.value.label}`;
+    if (selected.value.key === "activate") {
+      message = result.customerStatus === "pending_approval"
+        ? `客戶 ${props.customer.code} 已提交審批，狀態：待審批。等待審批人處理，可在客戶詳情查看審批進度。`
+        : `客戶 ${props.customer.code} 已啟用，可用於新交易。`;
+    }
+    notifySuccess(message);
     if (selected.value.service === "deleteCustomer") emit("deleted"); else emit("refresh");
   } catch (e) {
     form.password = "";

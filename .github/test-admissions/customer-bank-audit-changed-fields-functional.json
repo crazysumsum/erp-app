@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM 8addfdc7 and 586d10d4 approved the Customer VIEW-006 and AUDIT-004/007 combination under Sam's functional CI delegation. Independent TL 6924fd07 reviewed exact b6e0ddc3. Update only the existing functional regression/support blobs for lifecycle status and scoped, masked audit history, retain case counts and common routing.",
+  "decision": "PM 8addfdc7 and 586d10d4 approved the Customer VIEW-006 and AUDIT-004/007 combination under Sam's functional CI delegation. Independent TL 6924fd07 reviewed exact b6e0ddc3. Update only the existing functional regression/support blobs for lifecycle status and scoped, masked audit history, retain case counts and common routing. PM 6046c64f approved the Customer source with TL 7bf309b3. Preserve the 23 existing conditional browser registrations and the synthetic functional fixtures.",
   "purpose": "Extend the existing Customer bank ownership/version test to verify the bank.update audit exposes changed field names and the masked account only.",
   "data": "The existing private synthetic Customer and account fixture; change bank name, purpose and the synthetic account number once, then read the matching audit row.",
   "concurrency": "The existing serial MySQL integration runner and existing case fixture.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/customerBank.integration.test.js",
       "mode": "100644",
-      "blob": "ed6c8c21d4ec6e34acd63f5a089be69a34eca81a",
+      "blob": "a3cb311727a53518df70090843b3c8a5d1cd9192",
       "kind": "functional",
       "cases": [
         "Customer bank update/default/deactivate enforce ownership and optimistic versions"

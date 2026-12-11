@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Functional cases follow Sam's extension 「延續到上線」 in AGENTS.md (#395). PM merge preparation 8bfa9840 and CI administrator owner confirmation 620c4d86 apply to A1 candidate 7c6194bcc8ea4441b848d0ddb829ea541ac34c27. Claude TL independently reviewed the A1 functional candidate 7c6194bcc8ea4441b848d0ddb829ea541ac34c27 (agentmsg 68ff2d9d). AP Credit Memo integration on main 51316c5e follows the same Sam #395 functional decision and PM d4ddb65a. CI administrator codex-erp-app-ci-01 confirmed this existing owner in f16ef314 for program candidate 867bef55958e1dadd381ca6cd029d967101142d8. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Inventory REPORT-007 source 60a405f5. PM c773f926 and 776a8233 approve the existing functional cases and the TASK-005 compatibility assertion. Rebind the registered permission catalogue for the reviewed seed.",
+  "decision": "Functional cases follow Sam's extension 「延續到上線」 in AGENTS.md (#395). PM merge preparation 8bfa9840 and CI administrator owner confirmation 620c4d86 apply to A1 candidate 7c6194bcc8ea4441b848d0ddb829ea541ac34c27. Claude TL independently reviewed the A1 functional candidate 7c6194bcc8ea4441b848d0ddb829ea541ac34c27 (agentmsg 68ff2d9d). AP Credit Memo integration on main 51316c5e follows the same Sam #395 functional decision and PM d4ddb65a. CI administrator codex-erp-app-ci-01 confirmed this existing owner in f16ef314 for program candidate 867bef55958e1dadd381ca6cd029d967101142d8. Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Inventory REPORT-007 source 60a405f5. PM c773f926 and 776a8233 approve the existing functional cases and the TASK-005 compatibility assertion. Rebind the registered permission catalogue for the reviewed seed. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain.",
   "purpose": "Verify eleven AP tables, six permissions and their system-admin grants, receipt and return references, invoice, payment, credit and refund constraints, immutable audit records, and the AP Business Master impact checker.",
   "data": "Three cases on the ordinary migrated MySQL fixture. One reads schema and grants. The second inserts bounded synthetic invoice, payment, reservation and audit rows in a rolled-back transaction. The third inserts up to four valid credits, two refunds, one credit line and one credit application, plus document sequences and audit samples. Constraint probes disable foreign keys only on their own connection, then roll back.",
   "concurrency": "Serial, one connection per case.",
@@ -12,12 +12,13 @@
     {
       "path": "server/test/integration/apMigrations.integration.test.js",
       "mode": "100644",
-      "blob": "0a5dd7f6f62d6649371896f3a69976d5d13febb2",
+      "blob": "221ea8f9c0a0e3d2bf0fa222182f0a7e60d7c238",
       "kind": "functional",
       "cases": [
         "AP installs exactly eleven tables and registers the six permissions without default role grants",
         "AP balances, invoice reservations, and audit immutability survive direct SQL writes",
-        "AP credit and refund tables enforce amounts and accept their sequence and audit types"
+        "AP credit and refund tables enforce amounts and accept their sequence and audit types",
+        "AP invoice, payment and credit each restart their sequence at the business-year boundary"
       ]
     },
     {

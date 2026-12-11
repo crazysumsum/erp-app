@@ -1,4 +1,5 @@
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
+import { ApWriteHandler } from "../accounts-payable/_apWriteHandler.js";
 import {
   AP_INVOICE_POLICY, AP_VIEW_POLICY, EMPTY, ID_PARAMS, INVOICE_COMMAND_RESPONSE, INVOICE_DETAIL_RESPONSE,
   INVOICE_LIST_QUERY, INVOICE_LIST_RESPONSE, apCommand, apInquiryService, apInvoiceService
@@ -17,7 +18,8 @@ const command = (path, description, params = ID_PARAMS) => ({
 class InquiryHandler extends BaseRequestHandler {
   constructor(services = {}) { super(services); this.inquiry = apInquiryService(services); }
 }
-class InvoiceHandler extends BaseRequestHandler {
+class InvoiceHandler extends ApWriteHandler {
+  static auditTargetType = "INVOICE";
   constructor(services = {}) { super(services); this.invoices = apInvoiceService(services); }
   target(req) { return { ...apCommand(req), invoiceId: Number(req.input.params.id) }; }
 }
@@ -35,30 +37,35 @@ export class GetApInvoiceHandler extends InquiryHandler {
 }
 
 export class CreateApInvoiceHandler extends InvoiceHandler {
+  static rejectedAction = "invoice.created";
   static handlerName = "createApInvoice";
   static api = command("", "Create an AP invoice draft", EMPTY);
   async execute(req) { return this.response(await this.invoices.create(apCommand(req))); }
 }
 
 export class UpdateApInvoiceHandler extends InvoiceHandler {
+  static rejectedAction = "invoice.updated";
   static handlerName = "updateApInvoice";
   static api = command("/:id/update", "Update an AP invoice draft");
   async execute(req) { return this.response(await this.invoices.update(this.target(req))); }
 }
 
 export class ConfirmApInvoiceHandler extends InvoiceHandler {
+  static rejectedAction = "invoice.confirmed";
   static handlerName = "confirmApInvoice";
   static api = command("/:id/confirm", "Confirm an AP invoice and issue its internal number");
   async execute(req) { return this.response(await this.invoices.confirm(this.target(req))); }
 }
 
 export class CancelApInvoiceHandler extends InvoiceHandler {
+  static rejectedAction = "invoice.cancelled";
   static handlerName = "cancelApInvoice";
   static api = command("/:id/cancel", "Cancel an AP invoice draft and release its receipt reservations");
   async execute(req) { return this.response(await this.invoices.cancel(this.target(req))); }
 }
 
 export class VoidApInvoiceHandler extends InvoiceHandler {
+  static rejectedAction = "invoice.voided";
   static handlerName = "voidApInvoice";
   static api = command("/:id/void", "Void an AP invoice without active allocations");
   async execute(req) { return this.response(await this.invoices.void(this.target(req))); }

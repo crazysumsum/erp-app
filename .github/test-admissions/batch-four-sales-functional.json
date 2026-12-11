@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "decision": "PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped.",
+  "purpose": "Retain the approved functional regression and its exact support inputs.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "concurrency": "Keep existing functional workers and local browser configuration.",
+  "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
+  "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
+  "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/sales/salesEditorMath.js",
+      "mode": "100644",
+      "blob": "59e582a6f295f1fdc2f1e7fb19fb47ca7b0cb108",
+      "kind": "support"
+    },
+    {
+      "path": "client/test/components/sales/salesOrderForm.test.js",
+      "mode": "100644",
+      "blob": "780e960fcad60e5b17f9189e2baa2741886bbe6a",
+      "kind": "functional",
+      "cases": [
+        "sends only editable strings and owned IDs, preserving server source and quantities",
+        "takes Customer defaults, shows credit hold and clears prices on currency change",
+        "retains immutable intent after uncertainty and blocks changes until retry",
+        "maps server line errors safely and retains edits after stale conflict",
+        "blocks zero quantity, excess precision and an invalid delivery date",
+        "guards dirty navigation, reused routes and browser refresh",
+        "clears a previously evaluated dirty guard after a successful save"
+      ]
+    },
+    {
+      "path": "client/test/pages/sales/quotationEditor.test.js",
+      "mode": "100644",
+      "blob": "927ecb9b307b77d40288c1b0548945bae4963db5",
+      "kind": "functional",
+      "cases": [
+        "protects direct create/edit routes with both Sales permissions",
+        "retains exact editable decimal strings and existing IDs, excludes server-owned fields",
+        "reuses the same immutable event and payload after an uncertain outcome",
+        "surfaces object-shaped domain errors safely and retains stale inputs until explicit reload",
+        "takes Customer defaults and never invents an FX price for another currency",
+        "focuses an existing SKU/UOM instead of adding a duplicate",
+        "conversion submits the complete editable Draft SO and strips Quotation IDs",
+        "searches barcode through the exact route and selects its current sale UOM",
+        "blocks invalid financial input and guards dirty navigation",
+        "clears a previously evaluated dirty guard after a successful save",
+        "keeps converted/read-only records out of the editor even through a direct URL",
+        "shows a load failure and retries the actual detail request",
+        "reloads the server version after saving instead of treating the client draft as truth",
+        "does not discard a dirty editor on a reused route query change",
+        "still focuses a duplicate at the one-hundred-line limit",
+        "pages all persisted differences locally without a zero server count"
+      ]
+    },
+    {
+      "path": "client/test/pages/sales/quotationRead.test.js",
+      "mode": "100644",
+      "blob": "013a19af52a3228a5e982ddde877ffd80d339974",
+      "kind": "functional",
+      "cases": [
+        "keeps read routes view-only and lists safe server totals with pagination",
+        "persists explicit query filters and refreshes server pagination",
+        "uses server actions rather than inferring actions from Issued status",
+        "shows the unique target and persisted differences for Converted",
+        "issues once per intent and reloads actual allowedActions",
+        "rejects a short cancellation reason without a request",
+        "retains load errors and provides retry without stale document data",
+        "freezes an uncertain cancellation and keeps its event across route guard and retry",
+        "offers explicit reload after a stale cancellation and closes the old intent"
+      ]
+    },
+    {
+      "path": "server/src/modules/sales/SalesImportPrecheckWorker.js",
+      "mode": "100644",
+      "blob": "a5f382a20acd0edb2bc26d2be036e481debdf079",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/sales/SalesIntakeWorker.js",
+      "mode": "100644",
+      "blob": "a7c29f17fe8291ecd4e6682314dae8b3fa8b6dd0",
+      "kind": "support"
+    }
+  ]
+}

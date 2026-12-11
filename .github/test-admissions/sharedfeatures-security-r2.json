@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "依 TL 安全審核 S-01／S-03／S-06／S-07／F-06，PM 8a27d864；交 CI 管理員核定。 Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60.",
+  "decision": "依 TL 安全審核 S-01／S-03／S-06／S-07／F-06，PM 8a27d864；交 CI 管理員核定。 Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. PM 6046c64f approved the Shared Features source with TL 7a260314. PM f16e9f0a retains the User Management native browser case as local-only under its dedicated config. It runs with one worker when directly selected, with no added CI trigger.",
   "purpose": "Functional regression for the approved review items.",
   "data": "Existing unit and disposable functional fixtures.",
   "concurrency": "Existing worker configuration.",
@@ -18,7 +18,7 @@
     {
       "path": "server/config/logging.js",
       "mode": "100644",
-      "blob": "a62902a2c4b00ceec6bdeef8c58d158afbf54e42",
+      "blob": "966253c57c5bb83fcb8d1c7bb6b27b78a5604e64",
       "kind": "support"
     },
     {

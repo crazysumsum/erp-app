@@ -13,6 +13,8 @@
   --app-primary-tint: color-mix(in srgb, var(--q-primary) 10%, white);
 }
 
+fieldset { min-width: 0; }
+
 .app-page-bg {
   background: var(--app-bg);
 }

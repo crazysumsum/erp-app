@@ -4,6 +4,7 @@ import test from "node:test";
 import { inspectCustomerPartySchema } from "../../database/migrations/0044_create_customer_party_tables.js";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
+import { CustomerService } from "../../src/modules/customer/CustomerService.js";
 import { CustomerPartyService } from "../../src/modules/customer/CustomerPartyService.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
 
@@ -55,9 +56,14 @@ integrationTest("TC-018..020 real MySQL serializes default switching and hides c
   const [[after]] = await db.query("SELECT COUNT(*) AS count FROM customer_address_purposes WHERE customer_id = ? AND purpose_code = 'shipping' AND is_default = 1", [customerIds[0]]);
   assert.equal(Number(after.count), 0);
 
-  const firstContact = await party.create({ type: "contact", customerId: customerIds[0], actorId: userId, ...contact("First Contact", [{ code: "general", isDefault: true }, { code: "billing_ar", isDefault: false }]) });
+  const firstContact = await party.create({ type: "contact", customerId: customerIds[0], actorId: userId, ...contact("First Contact", [{ code: "general", isDefault: true }, { code: "billing_ar", isDefault: false }]), sortOrder: 20 });
   const secondContact = await party.create({ type: "contact", customerId: customerIds[0], actorId: userId, ...contact("Second Contact", [{ code: "general", isDefault: false }, { code: "billing_ar", isDefault: true }]) });
-  await party.update({ type: "contact", customerId: customerIds[0], partyId: secondContact.id, actorId: userId, version: 1, reason: "primary contact changed", ...contact("Second Contact", [{ code: "general", isDefault: true }, { code: "billing_ar", isDefault: true }]) });
+  await party.update({ type: "contact", customerId: customerIds[0], partyId: secondContact.id, actorId: userId, version: 1, reason: "primary contact changed", ...contact("Second Contact", [{ code: "general", isDefault: true }, { code: "billing_ar", isDefault: true }]), sortOrder: 5 });
+
+  const customers = new CustomerService({ database: db, time: { nowMs: () => Date.now() }, actorVerifier: async () => ({ username: "party-test" }) });
+  const contacts = await customers.listContacts({ id: customerIds[0], actorId: userId });
+  assert.deepEqual(contacts.items.map(({ id, sortOrder }) => [id, sortOrder]), [[secondContact.id, 5], [firstContact.id, 20]]);
+
   const [contactDefaults] = await db.query("SELECT purpose_code, COUNT(*) AS count FROM customer_contact_purposes WHERE customer_id = ? AND is_default = 1 GROUP BY purpose_code ORDER BY purpose_code", [customerIds[0]]);
   assert.deepEqual(contactDefaults.map((row) => [row.purpose_code, Number(row.count)]), [["billing_ar", 1], ["general", 1]]);
   await party.deactivate({ type: "contact", customerId: customerIds[0], partyId: secondContact.id, actorId: userId, version: 2, reason: "left company" });

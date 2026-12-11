@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "decision": "Sam directed 「上線前加進CI」 for the four real browser suites, relayed by PM b92535f1. This receipt covers only the AR Credit Memo suite from backup 100d0be25fd601fb2a0bc2b3968521db60b65166, on main 489bcdf69cd40a1c9094cf62f631a29a32028ee9. CI administrator bafd3f40 confirmed the exact four cases, CI port and report contract. Independent review and trusted CI administrator registration apply. TL 6c95466c reviewed the unchanged four-case spec/config 2ea1243c. arShipmentFixture.js remains bound by ar-invoicing.json and p1CancellationFixture.js by fulfillment-ui-b-f70077ac-owner.json; their exact reviewed blobs are unchanged and each remains in its existing owner. AUDIT-006 source 691237e2; PM be976977. PM 10b2d4e1 and f7104345 approve server-owned request IDs and fixed startup logging fields. Rebind the two application bootstrap inputs. AR browser case list, fixture and gating stay unchanged. PM a8015ec3 and 0dfeee45 approved one named functional Chromium case; TL 4008d1d3. It uses one additional synthetic AP supplier, one invoice draft and one synthetic role in the existing isolated MySQL service for browser-visible plain-text rendering. Count becomes five in AR and stays two in AP. Author case JUnit 0.929 s; the hosted increment has not been measured.",
+  "decision": "Sam directed 「上線前加進CI」 for the four real browser suites, relayed by PM b92535f1. This receipt covers only the AR Credit Memo suite from backup 100d0be25fd601fb2a0bc2b3968521db60b65166, on main 489bcdf69cd40a1c9094cf62f631a29a32028ee9. CI administrator bafd3f40 confirmed the exact four cases, CI port and report contract. Independent review and trusted CI administrator registration apply. TL 6c95466c reviewed the unchanged four-case spec/config 2ea1243c. arShipmentFixture.js remains bound by ar-invoicing.json and p1CancellationFixture.js by fulfillment-ui-b-f70077ac-owner.json; their exact reviewed blobs are unchanged and each remains in its existing owner. AUDIT-006 source 691237e2; PM be976977. PM 10b2d4e1 and f7104345 approve server-owned request IDs and fixed startup logging fields. Rebind the two application bootstrap inputs. AR browser case list, fixture and gating stay unchanged. PM a8015ec3 and 0dfeee45 approved one named functional Chromium case; TL 4008d1d3. It uses one additional synthetic AP supplier, one invoice draft and one synthetic role in the existing isolated MySQL service for browser-visible plain-text rendering. Count becomes five in AR and stays two in AP. Author case JUnit 0.929 s; the hosted increment has not been measured. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain.",
   "purpose": "Exercise the credit-note lifecycle through real Chromium, Vue, the AR API and MySQL. Verify draft editing and cancellation, credit application and unapplication, voiding, read-only permissions and per-invoice-line rounding.",
-  "data": "One disposable UUID MySQL schema per suite with synthetic data. One shipped two-line order supplies a regular invoice, and three opening invoices supply the credit source, application target and cancellation source. One operator and one read-only actor. The fixture shuts down the app and drops the UUID schema.",
+  "data": "One disposable UUID MySQL schema per suite with synthetic data. One shipped two-line order supplies a regular invoice, and three opening invoices supply the credit source, application target and cancellation source. One operator and one read-only actor. The fixture shuts down the app and drops the UUID schema. The sixth case adds one shipped synthetic partial pack and its AR draft with one deliberately lost confirmation reply.",
   "concurrency": "One Chromium worker and no retries. No parallel business requests or capacity workload.",
-  "repetitions": "Four unchanged test registrations, one execution each per selected functional CI run.",
-  "thresholds": "Exactly four passed, zero failures, errors or skips. Preserve all existing assertions for amounts, permissions, navigation, form validation, lifecycle states and browser console and API observations. The one intentional HTTP 409 must identify AR_CREDIT_LIMIT_EXCEEDED. Five exact AR cases pass with no failure or skip.",
+  "repetitions": "Six named cases, once per selected functional CI run, one worker and zero retries.",
+  "thresholds": "Exactly four passed, zero failures, errors or skips. Preserve all existing assertions for amounts, permissions, navigation, form validation, lifecycle states and browser console and API observations. The one intentional HTTP 409 must identify AR_CREDIT_LIMIT_EXCEEDED. Five exact AR cases pass with no failure or skip. The current exact count is six, including original-event recovery and unchanged partial-pack pricing, with no failures or skips.",
   "trigger": "One invocation alongside the existing real-browser work in the functional MySQL CI lane. CI administrator owns the workflow and verifies ar-credit-memo-browser.xml by exact case titles. No independent workflow, schedule or capacity run.",
   "cost": "Chromium suite measured 15.1 seconds locally, including Vite startup and one private schema setup/cleanup against already-running MySQL. Host wall time and critical-path impact are unmeasured. Reuses the existing Chromium installation.",
   "files": [
@@ -24,14 +24,15 @@
     {
       "path": "client/e2e/ar-credit-memo/ar-credit-memo.spec.js",
       "mode": "100644",
-      "blob": "254df2c615bc6d362997277de7c67a9d9fdcd132",
+      "blob": "1bb072acebecd2082ee73de651aa47ec580a8946",
       "kind": "functional",
       "cases": [
         "creates, edits, confirms, applies, unapplies and voids an opening invoice credit",
         "creates a draft from the list with the invoice picker, then cancels it",
         "a read-only user has no credit-note create actions",
         "selects a regular invoice line, rejects the rounded-up excess and confirms the corrected credit",
-        "AP and AR invoice pages and A4 render financial text without interpreting markup"
+        "AP and AR invoice pages and A4 render financial text without interpreting markup",
+        "AR invoice confirmation recovers its event after a lost reply and preserves partial-pack pricing"
       ]
     },
     {

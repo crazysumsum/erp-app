@@ -1,6 +1,8 @@
 import { normalizeMoney } from "./salesMoneyMath.js";
 import { salesEventId, salesReason } from "./salesValidation.js";
 
+export const SALES_IMPORT_SYSTEM_ACTOR = "sales.importWorker";
+
 const DOCUMENT = ["version", "lineCount", "totalAmount", "currencyCode"];
 const TRANSITION = ["fromStatus", "toStatus", "version"];
 const CONVERSION = ["quotationId", "salesOrderId", "addedCount", "removedCount", "quantityChangedCount", "priceChangedCount", "differenceHash"];
@@ -12,8 +14,8 @@ const BUILDERS = Object.freeze({ "sales_quotation.created": DOCUMENT, "sales_quo
   "sales_order.backorder_allocated": [...TRANSITION,"commitmentHash"], "sales_order.backorder_deferred": [...TRANSITION,"commitmentHash"], "sales_order.backorder_stale": [...TRANSITION,"commitmentHash"],
   "sales_order.confirm_started": TRANSITION, "sales_order.confirmation_recovered": TRANSITION, "sales_order.confirmed": TRANSITION, "sales_order.confirm_failed": TRANSITION,
   "sales_import.uploaded": ["version"], "sales_import.confirmed": TRANSITION, "sales_import.cancelled": TRANSITION,
-  "sales_import.prechecked": ["version","rowCount","sourceOrderCount","validCount","invalidCount","duplicateCount"],
-  "sales_import.completed": ["version","sourceOrderCount","successCount","failedCount","invalidCount","duplicateCount"] });
+  "sales_import.prechecked": ["version","rowCount","sourceOrderCount","validCount","invalidCount","duplicateCount","systemActor"],
+  "sales_import.completed": ["version","sourceOrderCount","successCount","failedCount","invalidCount","duplicateCount","systemActor"] });
 const STATUSES = ["DRAFT", "ISSUED", "EXPIRED", "CANCELLED", "CONVERTED", "CONFIRMING", "CONFIRMED", "PARTIALLY_FULFILLED", "COMPLETED", "CLOSED"];
 const IMPORT_STATUSES=["UPLOADED","VALIDATING","READY","QUEUED","PROCESSING","COMPLETED","PARTIAL_SUCCESS","FAILED","CANCELLED"];
 function bounded(value, maximum, { ascii = false, empty = false } = {}) {
@@ -33,6 +35,7 @@ function detailsFor(action, details) {
     else if (key === "currencyCode") { if (typeof value !== "string" || !/^[A-Z]{3}$/u.test(value)) throw new TypeError("Invalid Sales audit currency"); }
     else if (key === "differenceHash" || key === "commitmentHash") { if (typeof value !== "string" || !/^[a-f0-9]{64}$/u.test(value)) throw new TypeError("Invalid Sales audit hash"); }
     else if (key === "fromStatus" || key === "toStatus") { if (!(action.startsWith("sales_import.")?IMPORT_STATUSES:STATUSES).includes(value)) throw new TypeError("Invalid Sales audit status"); }
+    else if (key === "systemActor") { if (value !== SALES_IMPORT_SYSTEM_ACTOR) throw new TypeError("Invalid Sales audit system actor"); }
     else if (key.endsWith("Count")) { if (!Number.isSafeInteger(value) || value < (key === "lineCount" ? 1 : 0) || value > (action.startsWith("sales_import.")?(key==="rowCount"?100000:10000):100)) throw new TypeError("Invalid Sales audit count"); }
     else positive(value);
   }

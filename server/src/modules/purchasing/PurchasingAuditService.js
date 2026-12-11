@@ -26,7 +26,7 @@ const ACTIONS = Object.freeze({
   "goods_receipt.supplier_exception": { target: "GR", fields: ["version"] },
   "goods_receipt.sku_exception": { target: "GR", fields: ["version"] },
   "goods_receipt.expiry_overridden": { target: "GR", fields: ["version"] },
-  "purchasing.exported": { target: "EXPORT", fields: ["rowCount"] },
+  "purchasing.exported": { target: "EXPORT", fields: ["rowCount", "filters"] },
   "goods_receipt.reversed": { target: "GR", fields: ["version", "reversalId"] }
 });
 // 冇業務寫入嘅拒絕結果（§4.15）：同名 action 加 outcome REJECTED；同 event 唔同內容另用 operation_conflict（§12.2）。
@@ -58,6 +58,45 @@ function bounded(value, maximum, { ascii = false, empty = false } = {}) {
       (ascii ? /[^\x20-\x7e]/u.test(value) : [...value].some(character => character.codePointAt(0) < 32 || character.codePointAt(0) === 127))) throw new TypeError("Invalid Purchasing audit label");
   return value;
 }
+const EXPORT_SORTS = new Set(["updatedAt", "number", "supplierName", "orderDate", "expectedDeliveryDate", "status", "totalAmount"]);
+const EXPORT_FILTERS = {
+  q: (word) => typeof word === "string" && word.length > 0 && [...word].length <= 190 && !/\p{Cc}/u.test(word),
+  status: (status) => {
+    const statuses = [status].flat();
+    return statuses.length > 0 && statuses.length <= 7 && statuses.every(value => STATUSES.has(value) && !["PARTIALLY_REVERSED", "REVERSED"].includes(value));
+  },
+  supplierId: (id) => Number.isSafeInteger(id) && id > 0,
+  buyerId: (id) => Number.isSafeInteger(id) && id > 0,
+  skuId: (id) => Number.isSafeInteger(id) && id > 0,
+  currencyCode: (code) => typeof code === "string" && CURRENCY_CODE.test(code),
+  hasOutstanding: (value) => typeof value === "boolean",
+  orderDateFrom: isDate,
+  orderDateTo: isDate,
+  expectedDeliveryDateFrom: isDate,
+  expectedDeliveryDateTo: isDate,
+  sortBy: (sort) => EXPORT_SORTS.has(sort),
+  descending: (value) => typeof value === "boolean"
+};
+
+function isDate(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value);
+}
+
+export function exportAuditFilters(query, input) {
+  const filters = {};
+  for (const field of Object.keys(EXPORT_FILTERS)) {
+    if (field === "q" ? query.q : Object.hasOwn(input, field)) filters[field] = query[field];
+  }
+  return filters;
+}
+
+function validateExportFilters(filters) {
+  if (!filters || Object.getPrototypeOf(filters) !== Object.prototype ||
+      Object.entries(filters).some(([key, value]) => !Object.hasOwn(EXPORT_FILTERS, key) || !EXPORT_FILTERS[key](value))) {
+    throw new TypeError("Invalid Purchasing export audit filters");
+  }
+}
+
 function detailFor(fields, detail) {
   if (!detail || Object.keys(detail).sort().join(",") !== [...fields].sort().join(",")) throw new TypeError("Invalid Purchasing audit detail");
   for (const [key, value] of Object.entries(detail)) {
@@ -66,6 +105,7 @@ function detailFor(fields, detail) {
     else if (key === "requirePoApproval") { if (typeof value !== "boolean") throw new TypeError("Invalid Purchasing audit flag"); }
     else if (key === "lineCount") { if (!Number.isSafeInteger(value) || value < 1 || value > 100) throw new TypeError("Invalid Purchasing audit count"); }
     else if (key === "rowCount") { if (!Number.isSafeInteger(value) || value < 0) throw new TypeError("Invalid Purchasing export row count"); }
+    else if (key === "filters") validateExportFilters(value);
     else positive(value);
   }
   return Object.fromEntries(fields.map(field => [field, detail[field]]));

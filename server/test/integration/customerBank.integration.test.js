@@ -198,8 +198,19 @@ integrationTest("Customer bank update/default/deactivate enforce ownership and o
   assert.equal(serialized.includes(SECRET) || serialized.includes(replacementAccount), false);
   const promoted = await banks.setDefault({
     ...actor, customerId: customerIds[0], bankAccountId: first.id,
-    version: updated.version, reason: "設為唯一預設銀行帳戶"
+    version: updated.version, reason: "設為唯一預設銀行帳戶", requestId: "req-customer-bank-default"
   });
+
+  assert.equal(promoted.isDefault, true);
+  const [[defaultEvent]] = await connection.execute(
+    "SELECT actor_username, reason, request_id, detail FROM customer_audit_logs WHERE customer_id = ? AND target_id = ? AND action = 'bank.default'",
+    [customerIds[0], first.id]
+  );
+  assert.deepEqual(defaultEvent, {
+    actor_username: "integration", reason: "設為唯一預設銀行帳戶", request_id: "req-customer-bank-default",
+    detail: { after: { maskedAccountNumber: promoted.maskedAccountNumber, isDefault: true } }
+  });
+
   await assert.rejects(
     () => banks.deactivate({
       ...actor, customerId: customerIds[1], bankAccountId: first.id,

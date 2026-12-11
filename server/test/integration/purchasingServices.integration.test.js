@@ -202,6 +202,10 @@ integrationTest("Audit 只寫 allowlist action 同欄位，target scope 由 acti
       { detail: { ...entry.detail, lineCount: 101 } }, { targetLabel: "PO\n1" }]) {
       await assert.rejects(audit.record(tx, { ...entry, ...bad }), TypeError);
     }
+    const exportEntry = { actor, action: "purchasing.exported", targetLabel: "purchase-orders", nowMs: 6 };
+    for (const filters of [{ password: "synthetic" }, { supplierId: "41" }, { q: "a".repeat(191) }, { q: "text\u0007" }]) {
+      await assert.rejects(audit.record(tx, { ...exportEntry, detail: { rowCount: 2, filters } }), TypeError);
+    }
     await assert.rejects(audit.record(tx, { ...entry, reason: "shrt" }), coded("PURCHASING_INPUT_INVALID"));
     await assert.rejects(new PurchasingAuditService({ auditDetailMaxBytes: 64 }).record(tx, entry), /too large/u);
     const [[{ count }]] = await tx.query("SELECT COUNT(*) AS count FROM purchasing_audit_logs WHERE actor_user_id = ?", [actor.id]);

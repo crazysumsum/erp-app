@@ -17,7 +17,7 @@ import Settings, { page as settingsPage } from "@/pages/purchasing/PurchasingSet
 import { useSessionStore } from "@/stores/session.js";
 
 const VIEW = "purchasing.view", APPROVAL = "purchasing.approval", MGMT = "purchasing.mgmt";
-const item = { approvalId: 21, purchaseOrderId: 8, number: "PO-202611-000008", purchaseOrderVersion: 3, supplierCode: "S3", supplierName: "列表供應商", currencyCode: "HKD", totalAmount: "99.00",
+const item = { approvalId: 21, purchaseOrderId: 8, number: "PO-202611-000008", purchaseOrderVersion: 3, supplierCode: "S3", supplierName: "列表供應商", currencyCode: "HKD", totalAmount: "99.0000",
   requestedByLabel: "提交人甲", requestNote: "請今日批", requestedAt: 1793000000000 };
 const snapshot = { number: "PO-202611-000008", supplier: { id: 3, code: "S3", name: "快照時供應商" }, orderingAddress: null, currency: { code: "HKD", name: "港幣", decimalPlaces: 2 }, paymentTerm: null,
   orderDate: "2026-11-01", expectedDeliveryDate: null, defaultWarehouseCode: "W6", buyerLabel: "採購員甲", supplierReference: "", notes: "", subtotalAmount: "99.00", totalAmount: "99.00",
@@ -63,7 +63,7 @@ describe("TASK-024 待我審批", () => {
     await open("/purchasing/approvals", [VIEW, APPROVAL]);
     expect(purchasing.listMyApprovals).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, rowsPerPage: 20 }));
     expect(wrapper.text()).toContain("S3 — 列表供應商");
-    expect(wrapper.text()).toContain("HKD 99.00");
+    expect(wrapper.findAll("td").map(cell => cell.text())).toContain("HKD 99.00");
     expect(wrapper.text()).toContain("提交人甲");
     expect(button("處理").attributes("href")).toBe("/purchasing/purchase-orders/8");
     purchasing.listMyApprovals.mockResolvedValue({ rows: [], rowsNumber: 0 });

@@ -30,7 +30,8 @@ async function setup() {
   application = await createApplication({ configurationSource: {
     ...source, application: { ...source.application, port: 0 },
     database: { ...source.database, ...ADMIN, socketPath: undefined, database: name },
-    requestLimiter: { ...source.requestLimiter, maxRequestsPerIpPerWindow: 100 }
+    // The functional cases share one loopback IP and finish within the same window.
+    requestLimiter: { ...source.requestLimiter, maxRequestsPerIpPerWindow: 150 }
   } });
   const db = application.services.require("mysqldatabase"), time = application.services.require("time");
   const tag = randomUUID().replaceAll("-", "").slice(0, 12), now = time.nowMs();
@@ -104,11 +105,11 @@ async function setup() {
   }
 
   const { url } = await application.start();
-  async function request(path, input, token = normal.token) {
-    const response = await fetch(url + path, { method: input ? "POST" : "GET",
+  async function request(path, input, token = normal.token, method = input ? "POST" : "GET") {
+    const response = await fetch(url + path, { method,
       headers: { Authorization: `Bearer ${token}`, ...(input ? { "Content-Type": "application/json", "Idempotency-Key": input.eventId } : {}) },
       body: input ? JSON.stringify(input) : undefined });
-    return { status: response.status, body: await response.json() };
+    return { status: response.status, requestId: response.headers.get("x-request-id"), body: await response.json() };
   }
   const post = (path, fields, token) => request(base + path, { eventId: randomUUID(), ...fields }, token);
   return { db, services: application.services, termId, post, request, person, supplier, receipt, overrider: overrider.token, viewer: viewer.token,
@@ -266,7 +267,7 @@ integrationTest("AP rejects future invoice dates before writing or issuing a num
 // B 標準財務補證使用隔離庫。保留原 fixture 與所有原案例。
 integrationTest("AP-a replays draft creation and confirmation once and refuses changed or revoked confirmation", async () => {
   const f = await fixture(), party = await f.supplier(), receipt = await f.receipt(party);
-  const actor = await f.person("replay", ["ap.view", "ap.invoice.mgmt"]);
+  const actor = await f.person("replay", ["ap.view", "ap.invoice.mgmt", "ap.credit.mgmt", "ap.payment.mgmt"]);
   const create = { eventId: randomUUID(), goodsReceiptIds: [receipt.id], supplierInvoiceNumber: "REPLAY",
     invoiceDate, supplierTotalAmount: "62.50" };
   const draft = ok(await f.post("", create, actor.token));
@@ -279,6 +280,25 @@ integrationTest("AP-a replays draft creation and confirmation once and refuses c
   const replay = ok(await doConfirm(confirm));
   assert.deepEqual([replay.id, replay.number, replay.version], [issued.id, issued.number, issued.version]);
   denied(await doConfirm({ ...confirm, version: confirm.version + 1 }), 409);
+
+  const secondReceipt = await f.receipt(party);
+  const firstInvoice = ok(await f.post("", { goodsReceiptIds: [secondReceipt.id], supplierInvoiceNumber: "FIRST-AFTER-REVOKE",
+    invoiceDate, supplierTotalAmount: "62.50" }, actor.token));
+  const issuedDetail = ok(await f.read(issued.id));
+  const firstCredit = ok(await f.request("/api/v1/ap-credit-notes", { eventId: randomUUID(), invoiceId: issued.id,
+    creditDate: invoiceDate, reason: "Supplier correction", lines: [{ invoiceLineId: issuedDetail.lines[0].id, amount: "1.00" }] }, actor.token));
+  const createPayment = async () => ok(await f.request("/api/v1/ap-payments", { eventId: randomUUID(), supplierId: party.id,
+    currencyCode: "HKD", paymentDate: invoiceDate, paymentMethod: "CASH", amount: "1.00" }, actor.token));
+  const firstPayment = await createPayment(), funding = await createPayment();
+  const funded = ok(await f.request(`/api/v1/ap-payments/${funding.id}/confirm`, { eventId: randomUUID(), version: funding.version }, actor.token));
+  const firstOperations = [
+    [`/api/v1/ap-invoices/${firstInvoice.id}`, "/confirm", { version: firstInvoice.version }],
+    [`/api/v1/ap-credit-notes/${firstCredit.id}`, "/confirm", { version: firstCredit.version }],
+    [`/api/v1/ap-payments/${firstPayment.id}`, "/confirm", { version: firstPayment.version }],
+    [`/api/v1/ap-payments/${funded.id}`, "/allocations", { version: funded.version, allocations: [{ invoiceId: issued.id, amount: "1.00" }] }]
+  ];
+  const before = await Promise.all(firstOperations.map(async ([path]) => ok(await f.request(path))));
+
   const admin = await f.person("replay_role_admin", ["role.mgmt"]);
   const revocation = f.services.require("tokenRevocation");
   const roleAdmin = new RoleAdminService({ database: f.db, tokenRevocation: revocation,
@@ -296,13 +316,23 @@ integrationTest("AP-a replays draft creation and confirmation once and refuses c
   const restricted = await f.services.require("jwt").issue({ roles: [actor.name], permissions: ["ap.view"] },
     { subject, version, authTime: Math.floor(Date.now() / 1000) });
   denied(await f.post("/" + draft.id + "/confirm", confirm, restricted), 403);
+  for (const [index, [path, action, fields]] of firstOperations.entries()) {
+    const attempt = { ...fields, eventId: randomUUID() };
+    denied(await f.request(path + action, attempt, actor.token), 401);
+    denied(await f.request(path + action, attempt, restricted), 403);
+    assert.deepEqual(ok(await f.request(path)), before[index]);
+    const [[{ total }]] = await f.db.execute("SELECT COUNT(*) AS total FROM ap_operation_requests WHERE event_id = ?", [attempt.eventId]);
+    assert.equal(Number(total), 0);
+  }
+  assert.deepEqual(ok(await f.read(issued.id)), issuedDetail);
+
 
   const [[counts]] = await f.db.query(
     "SELECT (SELECT COUNT(*) FROM ap_invoices WHERE supplier_id = ?) AS invoices, " +
     "(SELECT COUNT(*) FROM ap_operation_requests WHERE event_id IN (?, ?)) AS commands, " +
-    "(SELECT COUNT(*) FROM ap_audit_logs WHERE target_id = ? AND action = 'invoice.confirmed') AS confirmations",
+    "(SELECT COUNT(*) FROM ap_audit_logs WHERE target_id = ? AND action = 'invoice.confirmed' AND outcome = 'SUCCEEDED') AS confirmations",
     [party.id, create.eventId, confirm.eventId, draft.id]);
-  assert.deepEqual([Number(counts.invoices), Number(counts.commands), Number(counts.confirmations)], [1, 2, 1]);
+  assert.deepEqual([Number(counts.invoices), Number(counts.commands), Number(counts.confirmations)], [2, 2, 1]);
   const saved = ok(await f.read(draft.id));
   assert.deepEqual([saved.number, saved.version, saved.lines[0].goodsReceiptLineId], [issued.number, issued.version, receipt.line]);
 });
@@ -325,11 +355,19 @@ integrationTest("AP-b keeps issued invoices and source lines unchanged when upda
     creditDate: invoiceDate, reason: "Incorrect source line", lines: [{ invoiceLineId: foreign.lines[0].id, amount: "0.01" }] }, actor.token);
   denied(attempted, 400, "AP_INPUT_INVALID");
   assert.equal(attempted.body.error.details.field, "lines.0.invoiceLineId");
+  const absent = await f.request("/api/v1/ap-credit-notes", { eventId: randomUUID(), invoiceId: origin.id,
+    creditDate: invoiceDate, reason: "Incorrect source line", lines: [{ invoiceLineId: Number.MAX_SAFE_INTEGER, amount: "0.01" }] }, actor.token);
+  assert.deepEqual([absent.status, absent.body.error], [attempted.status, attempted.body.error]);
+  const deletion = await f.request(`${base}/${origin.id}`, undefined, undefined, "DELETE");
+  denied(deletion, 401, "Unauthorized Access");
+  const [[{ total: deletionAudits }]] = await f.db.execute("SELECT COUNT(*) AS total FROM ap_audit_logs WHERE request_id = ?", [deletion.requestId]);
+  assert.equal(Number(deletionAudits), 0);
+
 
   const [[counts]] = await f.db.query(
     "SELECT (SELECT COUNT(*) FROM ap_credit_notes WHERE invoice_id = ?) AS credits, " +
     "(SELECT COUNT(*) FROM ap_operation_requests WHERE event_id IN (?, ?)) AS commands, " +
-    "(SELECT COUNT(*) FROM ap_audit_logs WHERE target_type = 'INVOICE' AND target_id = ? AND action = 'invoice.updated') AS updates",
+    "(SELECT COUNT(*) FROM ap_audit_logs WHERE target_type = 'INVOICE' AND target_id = ? AND action = 'invoice.updated' AND outcome = 'SUCCEEDED') AS updates",
     [origin.id, updateEvent, creditEvent, origin.id]);
   assert.deepEqual([Number(counts.credits), Number(counts.commands), Number(counts.updates)], [0, 0, 0]);
   assert.deepEqual(ok(await f.read(origin.id)), before);
@@ -387,6 +425,118 @@ integrationTest("AP-c reconciles two receipts, a supplier credit and two cent al
   assert.deepEqual(aging.items, []);
 });
 
+integrationTest("AP shows duplicate invoice references only with view access and audits financial rejections", async () => {
+  const f = await fixture(), party = await f.supplier();
+  const writer = await f.person("conflict_no_view", ["ap.invoice.mgmt"]);
+  const input = { supplierId: party.id, currencyCode: "HKD", invoiceDate, dueDate: "2026-12-24", supplierTotalAmount: "1.00",
+    noPoReason: "Freight expense", expenses: [{ description: "Freight", lineAmount: "1.00" }] };
+  const create = (number, token) => f.post("", { ...input, supplierInvoiceNumber: number }, token);
+  const original = ok(await create("Duplicate-AP"));
+  const other = ok(await create("Other-AP"));
+  const duplicate = await create("  duplicate-ap  ");
+  denied(duplicate, 409, "AP_DUPLICATE_SUPPLIER_INVOICE");
+  assert.deepEqual(duplicate.body.error.details, { existingInvoice: { id: original.id, invoiceNumber: null, status: "DRAFT" } });
+
+  const issued = ok(await f.post("/" + original.id + "/confirm", { version: original.version }));
+  const update = (token) => f.post("/" + other.id + "/update", { version: other.version, supplierInvoiceNumber: "DUPLICATE-AP" }, token);
+  const conflict = await update();
+  denied(conflict, 409, "AP_DUPLICATE_SUPPLIER_INVOICE");
+  assert.deepEqual(conflict.body.error.details, { existingInvoice: { id: issued.id, invoiceNumber: issued.number, status: "CONFIRMED" } });
+  for (const hidden of [await create("DUPLICATE-AP", writer.token), await update(writer.token)]) {
+    denied(hidden, 409, "AP_DUPLICATE_SUPPLIER_INVOICE");
+    assert.equal(hidden.body.error.details, undefined);
+  }
+  const saved = ok(await f.read(other.id));
+  assert.equal(saved.supplierInvoiceNumber, "Other-AP");
+  const reviewer = await f.person("audit_read_only", ["ap.view"]);
+  async function auditFor(result) {
+    const [rows] = await f.db.execute(`SELECT actor_user_id, actor_label, action, outcome, target_type, target_id, supplier_id, detail, request_id
+      FROM ap_audit_logs WHERE request_id = ? AND outcome = 'REJECTED'`, [result.requestId]);
+    return rows;
+  }
+  async function verifyAudit(result, actor, action, type, id, eventId, code) {
+    const rows = await auditFor(result);
+    assert.deepEqual(rows.map(row => [Number(row.actor_user_id), row.actor_label, row.action, row.outcome,
+      row.target_type, row.target_id === null ? null : Number(row.target_id), row.supplier_id,
+      typeof row.detail === "string" ? JSON.parse(row.detail) : row.detail, row.request_id]),
+    [[actor.userId, actor.name, action, "REJECTED", type, id, null, { code, eventId }, result.requestId]]);
+  }
+
+  const families = [
+    ["ap-invoices", "invoice", "INVOICE", ["", "/update", "/confirm", "/cancel", "/void"],
+      ["created", "updated", "confirmed", "cancelled", "voided"]],
+    ["ap-payments", "payment", "PAYMENT", ["", "/confirm", "/cancel", "/void", "/allocations", "/allocations/1/unapply"],
+      ["created", "confirmed", "cancelled", "voided", "allocated", "unapplied"]],
+    ["ap-credit-notes", "creditNote", "CREDIT_NOTE", ["", "/update", "/confirm", "/cancel", "/void", "/allocations", "/allocations/1/unapply"],
+      ["created", "updated", "confirmed", "cancelled", "voided", "allocated", "unapplied"]],
+    ["ap-supplier-refunds", "refund", "REFUND", ["", "/confirm", "/cancel", "/void"],
+      ["created", "confirmed", "cancelled", "voided"]]
+  ];
+  for (const [family, action, type, suffixes, actions] of families) {
+    for (const [index, suffix] of suffixes.entries()) {
+      const id = suffix ? other.id : null;
+      const path = "/api/v1/" + family + (suffix ? "/" + id + suffix : "");
+      const eventId = randomUUID();
+      const result = await f.request(path, { eventId, version: 1 }, reviewer.token);
+      denied(result, 403, "Forbidden");
+      await verifyAudit(result, reviewer, action + "." + actions[index], type, id, eventId, "AUTHORIZATION_DENIED");
+    }
+  }
+
+  const financialWriter = await f.person("audit_finance_writer", ["ap.payment.mgmt", "ap.credit.mgmt", "ap.refund.mgmt"]);
+  const missingId = Number.MAX_SAFE_INTEGER;
+  for (const [family, action, type, code] of [
+    ["ap-payments", "payment.confirmed", "PAYMENT", "AP_PAYMENT_NOT_FOUND"],
+    ["ap-credit-notes", "creditNote.confirmed", "CREDIT_NOTE", "AP_CREDIT_NOT_FOUND"],
+    ["ap-supplier-refunds", "refund.confirmed", "REFUND", "REFUND_NOT_FOUND"]
+  ]) {
+    const eventId = randomUUID();
+    const result = await f.request(`/api/v1/${family}/${missingId}/confirm`, { eventId, version: 1 }, financialWriter.token);
+    denied(result, 404, code);
+    await verifyAudit(result, financialWriter, action, type, missingId, eventId, code);
+  }
+
+  const duplicateEvent = randomUUID();
+  const confirmedUpdate = (token) => f.post("/" + issued.id + "/update", { eventId: duplicateEvent, version: issued.version,
+    supplierInvoiceNumber: "DO NOT SAVE" }, token);
+  const before = ok(await f.read(issued.id));
+  const firstDenied = await confirmedUpdate(writer.token), retried = await confirmedUpdate(writer.token);
+  for (const result of [firstDenied, retried]) {
+    denied(result, 409, "AP_STATE_CONFLICT");
+    await verifyAudit(result, writer, "invoice.updated", "INVOICE", issued.id, duplicateEvent, "AP_STATE_CONFLICT");
+  }
+  assert.notEqual(firstDenied.requestId, retried.requestId);
+
+  // Make the signed permissions stale after route authorization could still accept them.
+  await f.db.execute("DELETE FROM role_permissions WHERE role_id = ?", [writer.roleId]);
+  const eventId = randomUUID();
+  const stale = await f.post("/" + other.id + "/confirm", { eventId, version: other.version }, writer.token);
+  denied(stale, 403, "PERMISSION_STALE");
+  await verifyAudit(stale, writer, "invoice.confirmed", "INVOICE", other.id, eventId, "PERMISSION_STALE");
+
+  const idemEvent = randomUUID();
+  ok(await f.post("", { ...input, supplierInvoiceNumber: "AUDIT-IDEMPOTENCY", eventId: idemEvent }));
+  const idem = await f.post("", { ...input, supplierInvoiceNumber: "CHANGED-IDEMPOTENCY", eventId: idemEvent });
+  denied(idem, 409, "IDEMPOTENCY_CONFLICT");
+  const malformed = await f.post("/" + other.id + "/confirm", { version: "invalid" });
+  denied(malformed, 400, "AP_INPUT_INVALID");
+  const unauthenticated = await f.post("/" + other.id + "/confirm", { version: other.version }, "invalid");
+  denied(unauthenticated, 401);
+  for (const result of [idem, malformed, unauthenticated]) assert.deepEqual(await auditFor(result), []);
+
+  await f.db.query(`CREATE TRIGGER trg_ap_test_reject_audit BEFORE INSERT ON ap_audit_logs
+    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Synthetic audit write error'`);
+  try {
+    const failure = await confirmedUpdate();
+    denied(failure, 409, "AP_STATE_CONFLICT");
+    assert.deepEqual(await auditFor(failure), []);
+  } finally {
+    await f.db.query("DROP TRIGGER trg_ap_test_reject_audit");
+  }
+  assert.deepEqual(ok(await f.read(other.id)), saved);
+  assert.deepEqual(ok(await f.read(issued.id)), before);
+});
+
 integrationTest("AP-d admits only one concurrent normalized supplier number and reuses that number after void", async () => {
   const f = await fixture(), party = await f.supplier();
   const input = { supplierId: party.id, currencyCode: "HKD", invoiceDate, dueDate: "2026-12-24", supplierTotalAmount: "1.00",
@@ -406,4 +556,21 @@ integrationTest("AP-d admits only one concurrent normalized supplier number and 
   const [[counts]] = await f.db.query("SELECT COUNT(*) AS invoices, SUM(status = 'CONFIRMED') AS active FROM ap_invoices WHERE supplier_id = ?",
     [party.id]);
   assert.deepEqual([Number(counts.invoices), Number(counts.active)], [2, 1]);
+});
+
+integrationTest("AP invoice and payment permissions do not grant each other's financial commands", async () => {
+  const f = await fixture(), party = await f.supplier();
+  const invoiceClerk = await f.person("invoice_clerk", ["ap.invoice.mgmt"]);
+  const paymentClerk = await f.person("payment_clerk", ["ap.payment.mgmt"]);
+  const invoiceEvent = randomUUID(), paymentEvent = randomUUID();
+  const invoice = await f.post("", { eventId: invoiceEvent, supplierId: party.id, currencyCode: "HKD", supplierInvoiceNumber: "ROLE-SEPARATION",
+    invoiceDate, dueDate: invoiceDate, noPoReason: "Synthetic expense", expenses: [{ description: "Freight", lineAmount: "1.00" }] }, paymentClerk.token);
+  const payment = await f.request("/api/v1/ap-payments", { eventId: paymentEvent, supplierId: party.id, currencyCode: "HKD",
+    paymentDate: invoiceDate, paymentMethod: "CASH", amount: "1.00" }, invoiceClerk.token);
+  for (const result of [invoice, payment]) denied(result, 403, "Forbidden");
+  const [[counts]] = await f.db.execute(`SELECT
+    (SELECT COUNT(*) FROM ap_operation_requests WHERE event_id IN (?, ?)) AS commands,
+    (SELECT COUNT(*) FROM ap_invoices WHERE supplier_id = ?) AS invoices,
+    (SELECT COUNT(*) FROM ap_payments WHERE supplier_id = ?) AS payments`, [invoiceEvent, paymentEvent, party.id, party.id]);
+  assert.deepEqual(Object.values(counts).map(Number), [0, 0, 0]);
 });

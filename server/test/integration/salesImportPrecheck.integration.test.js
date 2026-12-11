@@ -73,7 +73,7 @@ async function workerFixture(t,{batchSize=2,channels=["SYNTHETIC"]}={}){
  const [[sku]]=await f.db.query("SELECT sku_code FROM item_skus WHERE id=?",[f.skuId]),[[uom]]=await f.db.query("SELECT code FROM item_uoms WHERE id=(SELECT uom_id FROM item_sku_uoms WHERE id=?)",[f.skuUomId]),[[warehouse]]=await f.db.query("SELECT warehouse_code FROM inventory_warehouses WHERE id=?",[f.warehouseId]);
  const row={templateVersion:"1.0",sourceOrderKey:"A",channelCode:"SYNTHETIC",externalOrderId:"A-"+randomUUID(),customerId:String(f.customerId),warehouseCode:warehouse.warehouse_code,orderDate:"2026-10-08",requestedDeliveryDate:"",currencyCode:f.currency,paymentTermCode:"",customerPoReference:"",orderNotes:"",skuCode:sku.sku_code,salesUomCode:uom.code,quantity:"1",unitSellingPrice:"0",lineNote:""};
  async function upload(rows=[row],bytes,actorClaims=claims){const content=bytes??stringify([SALES_CSV_COLUMNS.map(c=>c.name),...rows.map(r=>SALES_CSV_COLUMNS.map(c=>r[c.name]))]),directory=await mkdtemp(path.join(tempRoot,"upload-")),storedName=randomUUID()+".csv";await writeFile(path.join(directory,".upload-owner"),"erp-disk-upload-v1\n",{mode:0o600});await writeFile(path.join(directory,storedName),content,{mode:0o600});return (await service.createFromUpload({claims:actorClaims,eventId:randomUUID(),file:{field:"file",path:path.join(directory,storedName),storedName,originalName:"synthetic.csv",mimeType:"text/csv",size:Buffer.byteLength(content),contentHash:createHash("sha256").update(content).digest("hex")}})).importJob;}
- async function registeredWorker(){const sources={mysqldatabase:database,time,logging:{logger}},services={require:key=>sources[key]},runtimeConfig={...app.configuration,scheduler:{...app.configuration.scheduler,enabled:true,startupJitterRatio:0,jobs:{}}},scheduler=new SchedulerService({config:runtimeConfig,services}),runtime=new SalesJobRuntimeService({config:runtimeConfig,services});sources.scheduler=scheduler;sources.salesJobs=runtime;const job=new SalesImportJob({config:runtimeConfig,services});await job.initialize();runtime.importer.root=root;runtime.importer.tempRoot=tempRoot;await scheduler.start();f.beforeParents.push(()=>scheduler.stop());return {scheduler,runtime,job,async run(){await scheduler.execute(scheduler.jobs.get(name));}};}
+ async function registeredWorker({intervalMs}={}){const sources={mysqldatabase:database,time,logging:{logger}},services={require:key=>sources[key]},runtimeConfig={...app.configuration,scheduler:{...app.configuration.scheduler,enabled:true,startupJitterRatio:0,jobs:intervalMs===undefined?{}:{[name]:{intervalMs}}}},scheduler=new SchedulerService({config:runtimeConfig,services}),runtime=new SalesJobRuntimeService({config:runtimeConfig,services});sources.scheduler=scheduler;sources.salesJobs=runtime;const job=new SalesImportJob({config:runtimeConfig,services});await job.initialize();runtime.importer.root=root;runtime.importer.tempRoot=tempRoot;await scheduler.start();f.beforeParents.push(()=>scheduler.stop());return {scheduler,runtime,job,async run(){await scheduler.execute(scheduler.jobs.get(name));}};}
  const facts=async id=>({job:(await f.db.query("SELECT * FROM sales_import_jobs WHERE id=?",[id]))[0][0],children:(await f.db.query("SELECT * FROM sales_intake_orders WHERE import_job_id=? ORDER BY id",[id]))[0],errors:(await f.db.query("SELECT e.* FROM sales_intake_errors e JOIN sales_intake_orders i ON i.id=e.intake_order_id WHERE i.import_job_id=? ORDER BY e.id",[id]))[0]});
  return {...f,app,database,time,logger,root,tempRoot,userId,roleId,claims,row,service,upload,registeredWorker,facts};
 }
@@ -132,7 +132,7 @@ integrationTest("TC-035 lost ingestion COMMIT acknowledgement resumes exact pers
  await worker.run();assert.equal(worker.scheduler.stats.get("sales.importWorker").failures,1);const first=await f.facts(job.id);assert.equal(first.children.length,2);assert.deepEqual(first.children.map(child=>Number(child.first_row_no)),[2,3]);assert.equal(first.job.status,"VALIDATING");await worker.scheduler.stop();const next=await f.registeredWorker();await next.run();await next.run();const result=await f.facts(job.id);assert.equal(result.job.status,"READY");assert.equal(result.children.length,4);assert.deepEqual(result.children.map(child=>Number(child.first_row_no)),[2,3,4,5]);for(const child of first.children)assert.equal(result.children.find(r=>r.id===child.id).processing_event_id,child.processing_event_id);assert.equal(result.errors.length,1);
 });
 integrationTest("TC-035 actual Scheduler stop aborts child persistence and expired business claim resumes on a new registered worker",async t=>{
- const f=await workerFixture(t),job=await f.upload([f.row,{...f.row,sourceOrderKey:"B",externalOrderId:"B"}]),worker=await f.registeredWorker(),entered=Promise.withResolvers();let held=false;
+ const f=await workerFixture(t),job=await f.upload([f.row,{...f.row,sourceOrderKey:"B",externalOrderId:"B"}]),worker=await f.registeredWorker({intervalMs:60*60*1000}),entered=Promise.withResolvers();let held=false;
  worker.runtime.importer.database={query:f.database.query.bind(f.database),withTransaction:(work,options)=>f.database.withTransaction(tx=>work({query:tx.query.bind(tx),execute:async(sql,params)=>{const result=await tx.execute(sql,params);if(!held&&sql.startsWith("INSERT INTO sales_intake_orders")){held=true;entered.resolve();await new Promise((resolve,reject)=>{options.signal.addEventListener("abort",()=>reject(options.signal.reason),{once:true});});}return result;}}),options)};
  const execution=worker.run();await Promise.race([entered.promise,execution.then(()=>assert.fail("worker did not reach persistence"))]);assert.deepEqual(await worker.scheduler.stop({timeoutMs:1000}),{stopped:true,drained:true});await execution;
  const stopped=await f.facts(job.id);assert.equal(stopped.children.length,0);assert.equal(stopped.job.status,"VALIDATING");assert.match(stopped.job.lease_owner,/^[a-f0-9-]{36}$/u);assert.equal(worker.runtime.importPrincipal(),null);
@@ -216,10 +216,61 @@ integrationTest("TC-037 actual HTTP result downloads safe CSV for view-only acto
  const {DownloadSalesImportResultHandler}=await import("../../src/handlers/sales-imports/downloadSalesImportResultHandler.js"),{createSalesImportResultStream}=await import("../../src/modules/sales/salesImportResult.js"),{createApplication}=await import("../../src/framework/application/createApplication.js"),{defaultConfigurationSource}=await import("../../src/framework/configuration/applicationConfiguration.js"),{pipeline}=await import("node:stream/promises"),{createWriteStream}=await import("node:fs"),path=(await import("node:path")).default,{parse}=await import("csv-parse/sync"),relative=`${job.batchNumber}/result.csv`;
  await pipeline(createSalesImportResultStream({database:f.database,id:job.id}),createWriteStream(path.join(f.root,relative),{flags:"wx",mode:0o600}));await f.db.execute("UPDATE sales_import_jobs SET status='FAILED',completed_at=?,result_file_path=? WHERE id=?",[f.time.nowMs(),relative,job.id]);await f.db.execute("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=? AND p.name='sales.import'",[f.roleId]);
  const handler=new DownloadSalesImportResultHandler(f.app.services);handler.imports.root=f.root;const source=defaultConfigurationSource(),app=await createApplication({configurationSource:{...source,application:{...source.application,port:0},scheduler:{...source.scheduler,jobs:{...source.scheduler.jobs,"sales.importWorker":{enabled:false}}}},handlers:{downloadSalesImportResult:handler}});t.after(()=>app.shutdown("sales_import_result_http_complete"));const {url}=await app.start(),token=await app.services.require("jwt").issue({roles:f.claims.claimedRoles,permissions:["sales.view"]},{subject:String(f.userId),version:await app.services.require("tokenRevocation").currentVersion(String(f.userId)),authTime:Math.floor(f.now/1000)});f.beforeParents.push(()=>f.db.execute("DELETE FROM fr_token_versions WHERE subject=?",[String(f.userId)]));
- const get=()=>fetch(new URL(`/api/v1/sales-imports/${job.id}/result`,url),{headers:{Authorization:`Bearer ${token}`}}),response=await get();assert.equal(response.status,200);assert.equal(response.headers.get("content-type"),"text/csv; charset=utf-8");assert.match(response.headers.get("content-disposition"),/attachment/u);assert.equal(response.headers.get("cache-control"),"private, no-store");const csv=await response.text(),rows=parse(csv,{bom:true});assert.equal(rows[1][0],"'=cmd");assert.equal(rows[1][2],"'@cmd");assert.doesNotMatch(csv,/safe_payload|value_summary|processing_event_id/);await f.db.execute("UPDATE sales_import_jobs SET files_purged_at=? WHERE id=?",[f.time.nowMs(),job.id]);const expired=await get();assert.equal(expired.status,410);assert.equal((await expired.json()).error.code,"SALES_IMPORT_RESULT_EXPIRED");
+ const resultUrl=new URL(`/api/v1/sales-imports/${job.id}/result`,url);
+ const get=(authenticated=true)=>fetch(resultUrl,{headers:authenticated?{Authorization:`Bearer ${token}`}:{}});
+ const response=await get();
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get("content-type"),"text/csv; charset=utf-8");
+ const fileName=`${job.batchNumber}-result.csv`;
+ assert.match(fileName,/^SI-\d{6}-\d{6}-result\.csv$/u);
+ assert.equal(response.headers.get("content-disposition"),`attachment; filename="${fileName}"; filename*=UTF-8''${fileName}`);
+ assert.equal(response.headers.get("cache-control"),"private, no-store");
+ assert.equal(response.headers.get("x-content-type-options"),"nosniff");
+ const csv=await response.text(),rows=parse(csv,{bom:true});
+ assert.equal(rows[1][0],"'=cmd");
+ assert.equal(rows[1][2],"'@cmd");
+ assert.doesNotMatch(csv,/safe_payload|value_summary|processing_event_id/);
+
+ // Execute the real HTTP error path with an owned, read-only SQL fault.
+ const database=handler.imports.database;
+ handler.imports.database={
+  withTransaction:(work,options)=>database.withTransaction(tx=>work({
+   query:(sql,values)=>sql.includes("FROM sales_import_jobs")
+    ?tx.query("SELECT 1 FROM sales_sec008_intentionally_absent")
+    :tx.query(sql,values)
+  }),options)
+ };
+ try{
+  const failed=await get();
+  assert.equal(failed.status,500);
+  const body=await failed.json();
+  assert.equal(body.error.code,"INTERNAL_SERVER_ERROR");
+  assert.equal(body.error.message,"Internal server error");
+  assert.doesNotMatch(JSON.stringify(body),/sales_sec008_intentionally_absent|SELECT 1|ER_NO_SUCH_TABLE|stack|source_file_path|safe_payload|node_modules/u);
+ }finally{handler.imports.database=database;}
+
+ const expiredAt=f.time.nowMs()-90*86400000;
+ await f.db.execute("UPDATE sales_import_jobs SET completed_at=? WHERE id=?",[expiredAt,job.id]);
+ const aged=await get();
+ assert.equal(aged.status,410);
+ assert.equal((await aged.json()).error.code,"SALES_IMPORT_RESULT_EXPIRED");
+ await f.db.execute("UPDATE sales_import_jobs SET completed_at=?,files_purged_at=? WHERE id=?",[f.time.nowMs(),f.time.nowMs(),job.id]);
+ const expired=await get();
+ assert.equal(expired.status,410);
+ assert.equal((await expired.json()).error.code,"SALES_IMPORT_RESULT_EXPIRED");
+
+ await f.db.execute("UPDATE sales_import_jobs SET files_purged_at=NULL WHERE id=?",[job.id]);
+ const anonymous=await get(false);
+ assert.equal(anonymous.status,401);
+ await anonymous.arrayBuffer();
+ await f.db.execute("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=? AND p.name='sales.view'",[f.roleId]);
+ const revoked=await get();
+ assert.equal(revoked.status,403);
+ assert.equal((await revoked.json()).error.code,"PERMISSION_STALE");
 });
 integrationTest("TC-037 native lost control COMMIT acknowledgement replays original domain event once and mandatory precheck audit rolls back",async t=>{
- const f=await workerFixture(t),{randomUUID}=await import("node:crypto"),{SalesImportService}=await import("../../src/modules/sales/SalesImportService.js"),job=await f.upload(),worker=await f.registeredWorker(),eventId=randomUUID();
+ const f=await workerFixture(t),{randomUUID}=await import("node:crypto"),{SalesImportService}=await import("../../src/modules/sales/SalesImportService.js"),job=await f.upload(),worker=await f.registeredWorker({intervalMs:60*60*1000}),eventId=randomUUID();
+ // This case injects an audit failure before driving each scheduler tick itself.
  let failAudit=true;worker.runtime.importer.workerOptions.audit={async record(tx,data){if(failAudit&&data.action==="sales_import.prechecked")throw Error("required precheck audit unavailable");return f.service.audit.record(tx,data);}};await worker.run();assert.equal(worker.scheduler.stats.get("sales.importWorker").failures,1);const partial=await f.facts(job.id);assert.equal(partial.job.status,"VALIDATING");assert.equal(partial.children[0].status,"RECEIVED");failAudit=false;await worker.run();await worker.scheduler.stop();const ready=await f.facts(job.id);assert.equal(ready.job.status,"READY");assert.equal(ready.children[0].processing_event_id,partial.children[0].processing_event_id);
  let lose=true;const originalTransaction=f.database.withTransaction,service=new SalesImportService({database:f.database,time:f.time,root:f.root,tempRoot:f.tempRoot}),input={eventId,version:Number(ready.job.version)};f.database.withTransaction=async function(work,options){const result=await originalTransaction.call(this,work,options);if(lose&&result?.importJob?.status==="QUEUED"){lose=false;throw Object.assign(Error("lost acknowledgement"),{code:"DATABASE_TRANSACTION_INDETERMINATE"});}return result;};try{await assert.rejects(()=>service.confirm({claims:f.claims,id:job.id,input}),{code:"TRANSACTION_OUTCOME_UNKNOWN"});const replay=await service.confirm({claims:f.claims,id:job.id,input});assert.equal(replay.importJob.status,"QUEUED");assert.equal(Number((await f.facts(job.id)).job.version),Number(ready.job.version)+1);}finally{f.database.withTransaction=originalTransaction;}
  const [audits]=await f.db.query("SELECT action,COUNT(*) AS n FROM sales_audit_logs WHERE target_type='IMPORT_JOB' AND target_id=? GROUP BY action",[job.id]);assert.deepEqual(Object.fromEntries(audits.map(r=>[r.action,Number(r.n)])),{"sales_import.uploaded":1,"sales_import.prechecked":1,"sales_import.confirmed":1});
@@ -361,7 +412,27 @@ integrationTest("TC-038 CSV deferral logs only safe identifiers and escalates on
 });
 integrationTest("TC-038 registered processing worker bounds batches, isolates failed peers and publishes truthful private terminal CSV once",async t=>{
  let blockedId;const f=await processingFixture(t,{rows:async f=>{blockedId=await f.insert("customers",{customer_code:"blocked-"+f.row.externalOrderId,customer_code_key:"blocked-"+f.row.externalOrderId,legal_name:"Synthetic blocked customer",legal_name_key:"blocked-"+f.row.externalOrderId,default_currency_code:f.currency,status:"active",version:1,created_at:f.now,updated_at:f.now});return [{...f.row,quantity:"3"},{...f.row,sourceOrderKey:"Blocked",externalOrderId:"Blocked-"+f.row.externalOrderId,customerId:String(blockedId)},{...f.row,sourceOrderKey:"Peer",externalOrderId:"Peer-"+f.row.externalOrderId,quantity:"3"},{...f.row,sourceOrderKey:"Invalid",externalOrderId:"Invalid-"+f.row.externalOrderId,quantity:"bad"}];}});await f.db.execute("UPDATE customers SET status='blocked' WHERE id=?",[blockedId]);const worker=await f.registeredWorker();await worker.run();const partial=await f.facts(f.job.id);assert.equal(partial.job.status,"PROCESSING");assert.equal(partial.children.filter(row=>["SUCCEEDED","FAILED"].includes(row.status)).length,2);assert.equal(partial.job.lease_owner,null);assert.equal(partial.job.result_file_path,"");await worker.run();await worker.scheduler.stop();const final=await f.facts(f.job.id);assert.equal(final.job.status,"PARTIAL_SUCCESS");assert.deepEqual([Number(final.job.success_count),Number(final.job.failed_count),Number(final.job.invalid_count),Number(final.job.duplicate_count),Number(final.job.source_order_count)],[2,1,1,0,4]);assert.equal(final.job.lease_owner,null);assert.deepEqual(final.children.map(row=>[row.id,row.processing_event_id]),f.ready.children.map(row=>[row.id,row.processing_event_id]));
- const {parse}=await import("csv-parse/sync"),download=await f.service.resolveResultDownload({claims:f.claims,id:f.job.id});let csv="";for await(const chunk of download.stream)csv+=chunk;const rows=parse(csv,{bom:true});assert.equal(rows.length,5);assert.deepEqual(rows.slice(1).map(row=>row[3]).sort(),["FAILED","INVALID","SUCCEEDED","SUCCEEDED"]);const [[audits]]=await f.db.query("SELECT COUNT(*) AS n FROM sales_audit_logs WHERE target_type='IMPORT_JOB' AND target_id=? AND action='sales_import.completed'",[f.job.id]);assert.equal(Number(audits.n),1);assert.equal(worker.scheduler.stats.get("sales.importWorker").failures,0);
+ const {parse}=await import("csv-parse/sync"),download=await f.service.resolveResultDownload({claims:f.claims,id:f.job.id});let csv="";for await(const chunk of download.stream)csv+=chunk;const rows=parse(csv,{bom:true});assert.equal(rows.length,5);assert.deepEqual(rows.slice(1).map(row=>row[3]).sort(),["FAILED","INVALID","SUCCEEDED","SUCCEEDED"]);assert.equal(worker.scheduler.stats.get("sales.importWorker").failures,0);
+
+ const [audits]=await f.db.query(
+  "SELECT action,actor_user_id,details FROM sales_audit_logs WHERE target_type='IMPORT_JOB' AND target_id=? AND action IN ('sales_import.completed','sales_import.prechecked') ORDER BY action",
+  [f.job.id]
+ );
+ assert.deepEqual(audits.map(row=>[row.action,Number(row.actor_user_id),row.details.systemActor]),[
+  ["sales_import.completed",f.userId,"sales.importWorker"],
+  ["sales_import.prechecked",f.userId,"sales.importWorker"]
+ ]);
+ const [created]=await f.db.query(
+  `SELECT a.actor_user_id,a.event_id,i.processing_event_id FROM sales_audit_logs a
+   JOIN sales_orders o ON a.target_id=o.id JOIN sales_intake_orders i ON i.id=o.source_intake_order_id
+   WHERE a.target_type='ORDER' AND a.action='sales_order.created' AND i.import_job_id=?`,
+  [f.job.id]
+ );
+ assert.equal(created.length,2);
+ for(const row of created){
+  assert.equal(Number(row.actor_user_id),f.userId);
+  assert.equal(row.event_id,row.processing_event_id);
+ }
 });
 integrationTest("TC-038 processing publication refuses0755 root and batch without marking a completed Job",async t=>{
  for(const level of ["root","batch"])await t.test(level,async t=>{

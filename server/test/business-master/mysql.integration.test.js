@@ -81,6 +81,27 @@ integrationTest("TC-015 real MySQL readiness recognizes information_schema alias
   assert.equal(result.schemaReady, true);
   assert.equal(result.hkdReady, true);
   assert.equal(result.permissionsReady, true);
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const probe = new BusinessMasterReadinessService({ database: connection });
+    await connection.execute("UPDATE currencies SET decimal_places = 0 WHERE code = 'HKD'");
+    const badSeed = await probe.inspect();
+    assert.equal(badSeed.status, "NOT_READY");
+    assert.equal(badSeed.hkdReady, false);
+    await connection.rollback();
+
+    await connection.beginTransaction();
+    await connection.execute("UPDATE permissions SET name = 'bm.readiness.fixture' WHERE name = 'business_master.view'");
+    const missingPermission = await probe.inspect();
+    assert.equal(missingPermission.status, "NOT_READY");
+    assert.equal(missingPermission.hkdReady, true);
+    assert.equal(missingPermission.permissionsReady, false);
+  } finally {
+    await connection.rollback();
+    connection.release();
+  }
 });
 
 integrationTest("TC-003 real MySQL prefix search treats wildcard characters literally", async (t) => {

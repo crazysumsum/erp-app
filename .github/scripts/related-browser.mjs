@@ -88,6 +88,7 @@ const suites = {
       "a read-only user has no credit-note create actions",
       "selects a regular invoice line, rejects the rounded-up excess and confirms the corrected credit",
       "AP and AR invoice pages and A4 render financial text without interpreting markup",
+      "AR invoice confirmation recovers its event after a lost reply and preserves partial-pack pricing",
     ],
   },
   ap: {
@@ -95,6 +96,7 @@ const suites = {
     cases: [
       "AP credit note browser flow applies and reverses invoice credits",
       "AP browser flow confirms a receipt-backed invoice, pays it and clears aging",
+      "AP duplicate invoice links open the existing invoice and preserve both forms",
     ],
   },
   "bin-move": {

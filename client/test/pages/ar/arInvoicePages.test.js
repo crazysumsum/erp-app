@@ -140,12 +140,24 @@ describe("AR 發票詳情", () => {
   });
   it("確認草稿：先問確認，送 version 同 eventId，成功後重新讀取", async () => {
     ar.getInvoice.mockResolvedValue(draft);
+    confirm.mockResolvedValueOnce(false);
+    await open("/ar/invoices/9", MANAGE);
+    await button("確認發票").trigger("click");
+    await flushPromises();
+    const originalMessage = "確認 這張草稿？確認後會取號，金額不可再改。";
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ message: originalMessage }));
+    expect(ar.confirmInvoice).not.toHaveBeenCalled();
+    wrapper.unmount();
+    ar.getInvoice.mockClear().mockResolvedValue({ ...draft,
+      lines: [{ ...lines[0], unitPrice: "0.0000" }, { ...lines[1], unitPrice: "0" }] });
     ar.confirmInvoice.mockResolvedValue({ id: 9, number: "INV-2026-000009", status: "CONFIRMED", version: 2, replayed: false });
     await open("/ar/invoices/9", MANAGE);
     expect(button("取消草稿")).toBeDefined();
     await button("確認發票").trigger("click");
     await flushPromises();
-    expect(confirm).toHaveBeenCalled();
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({
+      message: originalMessage + "\n這張發票有 2 行單價為零。請核對後再確認。"
+    }));
     const [id, body] = ar.confirmInvoice.mock.calls[0];
     expect(id).toBe("9");
     expect(body).toEqual({ version: 2, eventId: expect.stringMatching(/^[0-9a-f-]{36}$/u) });

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam's 2026-11-24 extension 「延續到上線」 in AGENTS.md (PR #395) applies to the ordinary functional cases. PM agentmsg 2796bdb0 directed integration on cost main 89c14b211dd119e99617fa4f64965b5530e99b29. CI administrator agentmsg a4ea408d confirmed the active pins and workload for functional source ab6e5a1d2c251b1491d7755d70b953eb0354d59d. Independent review and trusted CI administrator registration apply. The two local browser cases are the physical Returns subset of Sam's separate 2026-11-25 approval 「都照建議批准」 (PM 65c74e1d, decision dc903209); the future browser workflow is outside this change.",
+  "decision": "Sam's 2026-11-24 extension 「延續到上線」 in AGENTS.md (PR #395) applies to the ordinary functional cases. PM agentmsg 2796bdb0 directed integration on cost main 89c14b211dd119e99617fa4f64965b5530e99b29. CI administrator agentmsg a4ea408d confirmed the active pins and workload for functional source ab6e5a1d2c251b1491d7755d70b953eb0354d59d. Independent review and trusted CI administrator registration apply. The two local browser cases are the physical Returns subset of Sam's separate 2026-11-25 approval 「都照建議批准」 (PM 65c74e1d, decision dc903209); the future browser workflow is outside this change. PM 6046c64f approved the Returns source with TL 9605039f. Preserve the existing receipt and return authorization and partial-reversal checks and current suite selection.",
   "purpose": "Exercise customer returns to quarantine and supplier returns against the original receipt in the real API, including original cost, authorization, rollback, replay and the shared quantity limit. Verify remaining quantities and each source reader's transaction and isolation requirements. Bind two local browser flows that verify draft cancellation, posting and persistence across refresh.",
   "data": "Two isolated MySQL cases. The customer case uses one SKU and a return batch of two lines; the supplier case uses one SKU, one five-unit receipt and two competing drafts. Six unit cases use bounded inline input, no database server. The two local browser cases use synthetic fixtures and a disposable UUID schema.",
   "concurrency": "At most two competing supplier posting requests in one case; other cases unchanged. Local browser config uses one worker and no retries.",
@@ -38,7 +38,7 @@
     {
       "path": "server/test/integration/returnDrafts.integration.test.js",
       "mode": "100644",
-      "blob": "82e1009cc0001b4f4b46421f52d51e72bc9b3159",
+      "blob": "d2d6216e672a6394482f538763e420c183d6955a",
       "kind": "functional",
       "cases": [
         "customer returns link every movement before posting and roll back a failed batch",

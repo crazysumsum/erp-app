@@ -46,7 +46,7 @@ function removeDetail(index) {
         </div>
         <q-banner v-if="error('purchaseOrderLineId')" role="alert" class="bg-negative text-white q-mt-sm">{{ error('purchaseOrderLineId') }}</q-banner>
       </q-card-section>
-      <q-card-section class="q-pt-none column q-gutter-sm">
+      <q-card-section class="q-pt-none column no-wrap q-gutter-sm">
         <ReceiptDetailEditor v-for="(detail, at) in modelValue.details" :key="detail.key" :model-value="detail" :po-line="poLine" :warehouses="warehouses"
           :path="`${path}.details.${at}`" :field-error="fieldError" :removable="modelValue.details.length > 1"
           @update:model-value="value => updateDetail(at, value)" @remove="removeDetail(at)" />

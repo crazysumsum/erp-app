@@ -3,7 +3,7 @@ import path from "node:path";
 import {constants} from "node:fs";
 import {lstat,open,opendir,rename,unlink} from "node:fs/promises";
 import {SalesIntakeService} from "./SalesIntakeService.js";
-import {SalesAuditService} from "./SalesAuditService.js";
+import {SalesAuditService,SALES_IMPORT_SYSTEM_ACTOR} from "./SalesAuditService.js";
 import {requireSalesImportActorById,requireSalesImportWorker} from "./salesAuthorization.js";
 import {createSalesImportResultStream} from "./salesImportResult.js";
 import {SALES_ERROR_STATUS,salesError} from "./salesErrors.js";
@@ -69,7 +69,7 @@ export class SalesIntakeWorker {
   await this.#transaction(claim,signal,async(tx,current,actor,nowMs)=>{
    const status=counts.pending?"PROCESSING":counts.failed_count+counts.invalid_count>0?(counts.success_count+counts.duplicate_count>0?"PARTIAL_SUCCESS":"FAILED"):"COMPLETED";
    const [written]=await tx.execute("UPDATE sales_import_jobs SET valid_count=?,success_count=?,failed_count=?,invalid_count=?,duplicate_count=?,warning_count=?,status=?,result_file_path=?,completed_at=?,lease_owner=IF(?=0,NULL,lease_owner),lease_until=IF(?=0,NULL,lease_until),version=version+1,updated_at=? WHERE id=? AND status='PROCESSING' AND lease_owner=?",[counts.source_count-counts.invalid_count-counts.duplicate_count,counts.success_count,counts.failed_count,counts.invalid_count,counts.duplicate_count,counts.warning_count,status,resultFile,counts.pending?null:nowMs,counts.pending,counts.pending,nowMs,claim.id,claim.token]);if(written.affectedRows!==1)throw salesError("CONCURRENT_OPERATION");
-   if(!counts.pending)await this.audit.record(tx,{actor,action:"sales_import.completed",targetId:claim.id,targetNumber:current.batch_number,eventId:randomUUID(),nowMs,details:{version:Number(current.version)+1,sourceOrderCount:counts.source_count,successCount:counts.success_count,failedCount:counts.failed_count,invalidCount:counts.invalid_count,duplicateCount:counts.duplicate_count}});
+   if(!counts.pending)await this.audit.record(tx,{actor,action:"sales_import.completed",targetId:claim.id,targetNumber:current.batch_number,eventId:randomUUID(),nowMs,details:{systemActor:SALES_IMPORT_SYSTEM_ACTOR,version:Number(current.version)+1,sourceOrderCount:counts.source_count,successCount:counts.success_count,failedCount:counts.failed_count,invalidCount:counts.invalid_count,duplicateCount:counts.duplicate_count}});
   });
  }
  async runBatch({signal}={}){

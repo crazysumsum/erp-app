@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "decision": "PM 6046c64f and 9821b945 approved the Purchasing source. Preserve the dedicated P1 Purchasing spec's one exact named registration and existing functional discovery.",
+  "purpose": "Retain the approved functional regression and its exact support inputs.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "concurrency": "Keep existing functional workers and local browser configuration.",
+  "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
+  "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
+  "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/purchasing/ReceiptLineEditor.vue",
+      "mode": "100644",
+      "blob": "ff7c7f7d1f738cbaee7aa30dd50a7ff4c1429f1e",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/css/theme.css",
+      "mode": "100644",
+      "blob": "bde124a79ef808679764c56412e71298568f0268",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/purchase-orders/listPurchaseOrderAuditLogsHandler.js",
+      "mode": "100644",
+      "blob": "571923f942e266ee2c46f8e289a0a52aaa539989",
+      "kind": "support"
+    }
+  ]
+}

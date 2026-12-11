@@ -311,9 +311,9 @@ async function assertConcurrentReversalRejected(f, receipt, countOccupancy, writ
   }
 }
 
-integrationTest("沖銷等採購單鎖期間提交應付佔用時，以真 AP 當前讀取拒絕沖銷", async () => {
+integrationTest("沖銷等採購單鎖期間提交應付佔用時，以真 AP 當前讀取拒絕沖銷", async t => {
   const f = await fixture(), receipt = await reversalRaceFixture(f);
-  const { id, source } = receipt;
+  const { id, order, source, claims, reversal, input } = receipt;
   const invoiceCode = `REV-${randomUUID()}`, now = Date.now();
   const invoiceId = await f.insert("ap_invoices", { status: "DRAFT", supplier_id: f.supplier, supplier_code_snapshot: source.supplier_code_snapshot,
     supplier_name_snapshot: source.supplier_name_snapshot, currency_code: "HKD", currency_decimal_places: 2, supplier_invoice_number: invoiceCode,
@@ -324,6 +324,55 @@ integrationTest("沖銷等採購單鎖期間提交應付佔用時，以真 AP �
     (invoice_id, line_no, line_type, goods_receipt_id, goods_receipt_line_id, active_goods_receipt_line_id, quantity, line_amount)
     VALUES (?, 1, 'RECEIPT', ?, ?, ?, 12, 12)`, [invoiceId, id, source.goods_receipt_line_id, source.goods_receipt_line_id]);
   await assertConcurrentReversalRejected(f, receipt, count, occupy, "GR_REVERSAL_INVOICED");
+
+  const finance = await f.person("returns_live_ap", ["ap.view", "ap.invoice.mgmt"]);
+  const invoices = "/api/v1/ap-invoices";
+  const ap = (path, fields) => f.send(`${invoices}${path}`, { token: finance.token, body: { eventId: randomUUID(), ...fields } });
+  const cancelled = await ap(`/${invoiceId}/cancel`, { version: 1 });
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  const draft = await ap("", { goodsReceiptIds: [String(id)], supplierInvoiceNumber: `LIVE-${randomUUID()}`,
+    invoiceDate: RECEIPT_DATE, dueDate: RECEIPT_DATE, supplierTotalAmount: "1.00" });
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  const confirmedId = draft.body.data.id;
+  const confirmed = await ap(`/${confirmedId}/confirm`, { version: 1 });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const readInvoiceOccupation = async () => (await f.db.query(`SELECT i.status, i.version, i.total_amount, i.supplier_total_amount, i.outstanding_amount,
+    l.goods_receipt_id, l.goods_receipt_line_id, l.active_goods_receipt_line_id, l.quantity, l.line_amount
+    FROM ap_invoices i JOIN ap_invoice_lines l ON l.invoice_id = i.id WHERE i.id = ?`, [confirmedId]))[0];
+  const invoiceBefore = await readInvoiceOccupation();
+  assert.equal(invoiceBefore.length, 1);
+  const [invoice] = invoiceBefore;
+  assert.deepEqual(
+    [invoice.status, Number(invoice.version), invoice.total_amount, invoice.supplier_total_amount, invoice.outstanding_amount, invoice.line_amount],
+    ["CONFIRMED", 2, "1.0000", "1.0000", "1.0000", "1.0000"]);
+  assert.deepEqual(
+    [Number(invoice.goods_receipt_id), Number(invoice.goods_receipt_line_id), Number(invoice.active_goods_receipt_line_id), Number(invoice.quantity)],
+    [id, Number(source.goods_receipt_line_id), Number(source.goods_receipt_line_id), 12]);
+  const assertInvoicedReversalBlocked = () => assert.rejects(() => f.db.context.storage.run({}, () => reversal.create({
+    id, claims, input: { ...input, eventId: randomUUID() }
+  })), { code: "GR_REVERSAL_INVOICED", statusCode: 409 });
+  await assertInvoicedReversalBlocked();
+
+  const supplier = await f.person("returns_invoiced", ["returns.view", "returns.supplier.mgmt"]);
+  const [moves, onHand] = await f.stock();
+  const returnDraft = await f.send("/api/v1/supplier-returns", { token: supplier.token, body: {
+    eventId: randomUUID(), sourceId: String(id), returnDate: RECEIPT_DATE, reason: "私人整合測試退供",
+    lines: [{ sourceDetailId: String(source.id), baseQuantity: "1", binId: String(f.b1), stockStatus: "AVAILABLE" }]
+  } });
+  assert.equal(returnDraft.status, 200, JSON.stringify(returnDraft.body));
+  const posted = await f.send(`/api/v1/supplier-returns/${returnDraft.body.data.id}/post`, { token: supplier.token,
+    body: { eventId: randomUUID(), version: 1 } });
+  assert.equal(posted.status, 200, JSON.stringify(posted.body));
+  assert.equal(posted.body.data.status, "POSTED");
+  assert.deepEqual(await f.stock(), [moves + 1, onHand - 1]);
+  assert.deepEqual(await readInvoiceOccupation(), invoiceBefore);
+
+  const afterReturn = await snapshot(f, order);
+  await assertInvoicedReversalBlocked();
+  assert.equal((await f.header(id)).status, "CONFIRMED");
+  assert.deepEqual(await snapshot(f, order), afterReturn);
+  assert.deepEqual(await readInvoiceOccupation(), invoiceBefore);
+  t.diagnostic("§7 L102/L103: supplier return posts 1 EA from the invoiced receipt; confirmed AP amounts and line occupation are unchanged; receipt reversal remains blocked");
 });
 
 integrationTest("沖銷等採購單鎖期間提交退供已過帳行時，以真 Returns 當前讀取限制沖銷數量", async () => {
@@ -390,11 +439,14 @@ async function postInLockOrder(f, orderId, first, second) {
 }
 
 for (const winnerKind of ["reversal", "supplier"]) {
-  integrationTest(`真 HTTP 收貨沖銷與退供競爭，${winnerKind} 先鎖單時合計仍不超實收`, async () => {
+  integrationTest(`真 HTTP 收貨沖銷與退供競爭，${winnerKind} 先鎖單時合計仍不超實收`, async t => {
     const f = await fixture(), order = await f.order(), id = await f.draft(order.id);
-    const confirmed = await f.confirm(id, 1, [{ purchaseOrderLineId: order.lineA, details: [detail(f, { inputUomId: f.box })] }]);
+    const lines = winnerKind === "reversal" ? twoLines(f, order)
+      : [{ purchaseOrderLineId: order.lineA, details: [detail(f, { inputUomId: f.box })] }];
+    const confirmed = await f.confirm(id, 1, lines);
     assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
-    const [[source]] = await f.db.query("SELECT id, inventory_movement_id FROM goods_receipt_details WHERE goods_receipt_id = ?", [id]);
+    const [[source, secondSource]] = await f.db.query(`SELECT id, purchase_order_line_id, sku_id, inventory_movement_id
+      FROM goods_receipt_details WHERE goods_receipt_id = ? ORDER BY detail_number`, [id]);
     const before = await f.stock();
 
     const password = `Synthetic-${randomUUID()}-A1!`;
@@ -405,15 +457,15 @@ for (const winnerKind of ["reversal", "supplier"]) {
     f.cleanups.push(() => f.db.query("DELETE FROM user_devices WHERE id = ?", [deviceRow]));
     const token = await actor.issue(adjust, { did: device.deviceId });
     const supplier = await f.person(`race_returns_${id}`, ["returns.view", "returns.supplier.mgmt"]);
-    const draftReturn = async amount => {
-      const response = await f.send("/api/v1/supplier-returns", { token: supplier.token, body: {
-        eventId: randomUUID(), sourceId: String(id), returnDate: RECEIPT_DATE, reason: "私人整合測試退供",
-        lines: [{ sourceDetailId: String(source.id), baseQuantity: String(amount), binId: String(f.b1), stockStatus: "AVAILABLE" }]
-      } });
-      assert.equal(response.status, 200, JSON.stringify(response.body));
-      return response.body.data.id;
-    };
-    const supplierDraft = await draftReturn(8);
+    const returnLine = (original, amount) => ({
+      sourceDetailId: String(original.id), baseQuantity: String(amount), binId: String(f.b1), stockStatus: "AVAILABLE"
+    });
+    const draftReturn = returnLines => f.send("/api/v1/supplier-returns", { token: supplier.token, body: {
+      eventId: randomUUID(), sourceId: String(id), returnDate: RECEIPT_DATE, reason: "私人整合測試退供",
+      lines: returnLines
+    } });
+    const supplierDraft = await draftReturn([returnLine(source, 8)]);
+    assert.equal(supplierDraft.status, 200, JSON.stringify(supplierDraft.body));
     const postReturn = returnId => f.send(`/api/v1/supplier-returns/${returnId}/post`, { token: supplier.token,
       body: { eventId: randomUUID(), version: 1 } });
     const postReversal = async amount => {
@@ -423,7 +475,7 @@ for (const winnerKind of ["reversal", "supplier"]) {
       const headers = await device.headers({ method: "POST", path, body: JSON.stringify(body), token });
       return f.send(path, { token, body, headers });
     };
-    const commands = [{ kind: "reversal", post: () => postReversal(8) }, { kind: "supplier", post: () => postReturn(supplierDraft) }];
+    const commands = [{ kind: "reversal", post: () => postReversal(8) }, { kind: "supplier", post: () => postReturn(supplierDraft.body.data.id) }];
     if (winnerKind === "supplier") commands.reverse();
 
     const [posted, blocked] = await postInLockOrder(f, order.id, ...commands);
@@ -431,15 +483,51 @@ for (const winnerKind of ["reversal", "supplier"]) {
     assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
     assert.equal(blocked.body.error.code, winnerKind === "reversal" ? "RETURN_QUANTITY_EXCEEDED" : "GR_REVERSAL_QUANTITY_EXCEEDED");
     assert.deepEqual(await f.stock(), [before[0] + 1, before[1] - 8]);
-    const remainder = winnerKind === "reversal" ? await postReturn(await draftReturn(4)) : await postReversal(4);
-    assert.equal(remainder.status, 200, JSON.stringify(remainder.body));
-    assert.deepEqual(await f.stock(), [before[0] + 2, before[1] - 12]);
+    if (winnerKind === "reversal") {
+      assert.equal((await f.header(id)).status, "PARTIALLY_REVERSED");
+      const tooMuch = await draftReturn([returnLine(source, 2), returnLine(source, 3), returnLine(secondSource, 2)]);
+      assert.equal(tooMuch.status, 409, JSON.stringify(tooMuch.body));
+      assert.equal(tooMuch.body.error.code, "RETURN_QUANTITY_EXCEEDED");
+      assert.deepEqual(await f.stock(), [before[0] + 1, before[1] - 8]);
+
+      const remainder = await draftReturn([returnLine(source, 4), returnLine(secondSource, 2)]);
+      assert.equal(remainder.status, 200, JSON.stringify(remainder.body));
+      const returnId = remainder.body.data.id;
+      const result = await postReturn(returnId);
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+      assert.equal(result.body.data.status, "POSTED");
+      assert.deepEqual(await f.stock(), [before[0] + 3, before[1] - 14]);
+
+      const [postedLines] = await f.db.query(`SELECT l.goods_receipt_id, l.goods_receipt_detail_id, d.purchase_order_line_id,
+        d.sku_id, p.sku_id AS po_sku_id, m.sku_id AS out_sku_id, original_movement.sku_id AS original_sku_id,
+        d.inventory_movement_id AS receipt_movement_id, original_cost.movement_id AS cost_source_movement_id,
+        l.base_quantity, m.quantity, m.direction, cost.entry_kind, cost.value_delta_hkd
+        FROM supplier_return_lines l
+        JOIN goods_receipt_details d ON d.id = l.goods_receipt_detail_id AND d.goods_receipt_id = l.goods_receipt_id
+        JOIN purchase_order_lines p ON p.id = d.purchase_order_line_id AND p.purchase_order_id = d.purchase_order_id
+        JOIN inventory_movements m ON m.id = l.inventory_movement_id
+        JOIN inventory_cost_entries cost ON cost.movement_id = m.id
+        JOIN inventory_cost_entries original_cost ON original_cost.id = cost.original_entry_id
+        JOIN inventory_movements original_movement ON original_movement.id = original_cost.movement_id
+        WHERE l.return_id = ? ORDER BY l.line_no`, [returnId]);
+      assert.deepEqual(postedLines.map(row => [row.goods_receipt_id, row.goods_receipt_detail_id, row.purchase_order_line_id,
+        row.sku_id, row.po_sku_id, row.out_sku_id, row.original_sku_id, row.receipt_movement_id, row.cost_source_movement_id,
+        row.base_quantity, row.quantity, row.direction, row.entry_kind, row.value_delta_hkd].map(String)),
+      [[source, order.lineA, 4, "-0.3333"], [secondSource, order.lineB, 2, "-2.0000"]].map(([original, poLine, quantity, cost]) =>
+        [id, original.id, poLine, original.sku_id, original.sku_id, original.sku_id, original.sku_id,
+          original.inventory_movement_id, original.inventory_movement_id, quantity, quantity, "OUT", "SUPPLIER_RETURN", cost].map(String)));
+      t.diagnostic("§7 L100 PARTIALLY_REVERSED: line A 12 − 8 − 4, line B 10 − 2; original movement and cost verified per line; split 2 + 3 rejected against A's remaining 4");
+    } else {
+      const remainder = await postReversal(4);
+      assert.equal(remainder.status, 200, JSON.stringify(remainder.body));
+      assert.deepEqual(await f.stock(), [before[0] + 2, before[1] - 12]);
+    }
 
     const [[receipt]] = await f.db.query("SELECT status, total_received_base_quantity, total_reversed_base_quantity FROM goods_receipts WHERE id = ?", [id]);
     const [[returned]] = await f.db.query(`SELECT SUM(l.base_quantity) AS quantity FROM supplier_return_lines l
       JOIN supplier_returns r ON r.id = l.return_id WHERE l.goods_receipt_detail_id = ? AND r.status = 'POSTED' AND l.inventory_movement_id IS NOT NULL`, [source.id]);
     assert.deepEqual([receipt.status, Number(receipt.total_received_base_quantity), Number(receipt.total_reversed_base_quantity), Number(returned.quantity)],
-      ["PARTIALLY_REVERSED", 12, winnerKind === "reversal" ? 8 : 4, winnerKind === "reversal" ? 4 : 8]);
+      ["PARTIALLY_REVERSED", winnerKind === "reversal" ? 22 : 12, winnerKind === "reversal" ? 8 : 4, winnerKind === "reversal" ? 4 : 8]);
     const [costs] = await f.db.query(`SELECT m.direction, m.quantity, e.entry_kind, e.value_delta_hkd
       FROM inventory_cost_entries e JOIN inventory_movements m ON e.movement_id = m.id
       WHERE e.original_entry_id = (SELECT id FROM inventory_cost_entries WHERE movement_id = ?) ORDER BY m.id`, [source.inventory_movement_id]);

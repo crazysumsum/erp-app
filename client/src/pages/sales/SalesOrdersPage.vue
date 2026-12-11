@@ -45,7 +45,11 @@ const quantityColumns=props.outstanding?[
  ...Object.entries(quantityLabels).map(([key,label])=>({
   name:`${key}BaseQuantity`,field:row=>row.quantities?.[`${key}BaseQuantity`],format:formatQuantity,label:`${label}（基本單位）`,align:"right"
  }))
-]:[];
+]:[{
+ name:"reservationSummary",label:"已預留／欠貨",align:"right",field:({quantities})=>quantities
+  ? `${formatQuantity(quantities.reservedBaseQuantity)}／${formatQuantity(quantities.backorderedBaseQuantity)} ${quantities.baseUomCode}`
+  : "多種單位，見明細"
+}];
 const columns=[{name:"number",label:"訂單編號",field:"number",align:"left",sortable:true},{name:"customerName",label:"客戶",field:"customerName",align:"left",sortable:true},
  {name:"sourceType",label:"來源",field:"sourceType",sortable:true},{name:"orderDate",label:"訂單日期",field:"orderDate",sortable:true},{name:"warehouseName",label:"倉庫",field:"warehouseName",align:"left"},{name:"status",label:"狀態",field:"status",sortable:true},
  {name:"totalAmount",label:"總額",field:"totalAmount",align:"right",sortable:true},{name:"hasBackorder",label:"欠貨",field:"hasBackorder"},{name:"updatedAt",label:"更新時間",field:"updatedAt",sortable:true},...quantityColumns,{name:"actions",label:"操作",align:"right"}];
@@ -77,7 +81,7 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
   <template #body-cell-warehouseName="{row}"><EllipsisCell :text="`${row.warehouseCode} — ${row.warehouseName}`" /></template>
   <template #body-cell-sourceType="{row}"><q-td>{{ sourceLabels[row.sourceType] }}</q-td></template>
   <template #body-cell-status="{row}"><q-td><q-badge :color="statusColors[row.status]" :label="statusLabels[row.status]" /></q-td></template>
-  <template #body-cell-totalAmount="{row}"><q-td class="text-right">{{ row.currencyCode }} {{ formatMoney(row.totalAmount) }}</q-td></template>
+  <template #body-cell-totalAmount="{row}"><q-td class="text-right">{{ row.currencyCode }} {{ formatMoney(row.totalAmount, row.currencyCode) }}</q-td></template>
   <template #body-cell-hasBackorder="{row}"><q-td><q-badge v-if="row.hasBackorder" color="warning" text-color="dark" :label="`有欠貨（${row.backorderLineCount} 行）`" /><span v-else>沒有</span></q-td></template>
   <template #body-cell-updatedAt="{row}"><q-td>{{ timestamp(row.updatedAt) }}</q-td></template>
   <template #body-cell-actions="{row}"><q-td class="text-right"><q-btn flat :label="`查看 ${row.number}`" :to="`/sales/orders/${row.id}`" /><div v-if="outstanding&&!row.quantities" class="text-caption">數量請見明細</div></q-td></template>

@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "decision": "PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point.",
+  "purpose": "Retain the approved functional regression and its exact support inputs.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "concurrency": "Keep existing functional workers and local browser configuration.",
+  "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
+  "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
+  "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured.",
+  "files": [
+    {
+      "path": "server/test/integration/itemCatalog.integration.test.js",
+      "mode": "100644",
+      "blob": "9b013257579c5f44a13e972d0c87d72fac978ad7",
+      "kind": "functional",
+      "cases": [
+        "Category 完整生命週期經真實 HTTP＋MySQL：建立、stale version 409、更新、啟用/停用、封存/恢復、刪除，每步都有 audit",
+        "Brand 建立、stale version 409、更新、狀態變更、刪除都經真實 HTTP＋MySQL，並各自寫入 audit",
+        "UOM 建立（code 建立後不可修改）、stale version 409、更新、生命週期、刪除都經真實 HTTP＋MySQL",
+        "TC-010 item.view 可唯讀 Catalog；item.mgmt 可讀寫所有 Catalog API",
+        "未登入或持有無關權限時，Catalog 寫入端點回 401／403",
+        "token 宣稱的權限與資料庫現況不符時，Catalog 端點回 403 PERMISSION_STALE",
+        "兩個並行的 category move 想互相移到對方底下，只有一個成功，資料庫不會出現環",
+        "Attribute 建立（連 options）、重複 code／option value 409、原子覆蓋 option 集合、狀態變更、刪除都經真實 HTTP＋MySQL",
+        "Category attribute assignment：expectedAttributeIds 過期時拒絕覆蓋，一致時原子覆蓋並可經 GET 讀返",
+        "TC-014 被 Item／SKU UOM／SKU 度量／屬性引用的 Brand／UOM 刪除回 CATALOG_IN_USE，資料與 audit 均不變"
+      ]
+    },
+    {
+      "path": "server/test/integration/itemExport.integration.test.js",
+      "mode": "100644",
+      "blob": "7edf524522c28f0f5d78f340663cf3c49a014e67",
+      "kind": "functional",
+      "cases": [
+        "GET /item-exports/skus：按 categoryId 篩選匯出，固定 HKD／tax_not_applicable，updatedAt 係 ISO 8601＋offset",
+        "GET /item-exports/skus：SKU 名稱開頭係 =／+／-／@ 會加單引號，防試算表當公式執行（CSV injection）",
+        "GET /item-exports/skus：預設唔包含 archived，明確 status=archived 先見到",
+        "GET /item-exports/skus：只有 item.mgmt 先匯出得；item.view 403；冇 token 401",
+        "GET /item-exports/skus：寫一筆 item.export audit，記篩選同筆數，唔保存成份 CSV 內容"
+      ]
+    }
+  ]
+}

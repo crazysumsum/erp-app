@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "decision": "PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. PM e142e199 retains the fourth-PR scope. After TL 43da69b8 required a naming correction, AP/AR replacement 2dc746caa4ab2775d52407118345d05899f61641 renames only the five rejection-audit handler properties to rejectedAction. Preserve the AP audit actions, test registrations, filters, fixtures and thresholds.",
+  "purpose": "Retain the approved functional regression and its exact support inputs.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "concurrency": "Keep existing functional workers and local browser configuration.",
+  "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
+  "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
+  "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured.",
+  "files": [
+    {
+      "path": "client/src/pages/ap/ApInvoiceDetailPage.vue",
+      "mode": "100644",
+      "blob": "97e60533936f470ad2b0209201c4dc736e8e1f8e",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/accounts-payable/_apWriteHandler.js",
+      "mode": "100644",
+      "blob": "99a2554fd23d3d31cded4a59701a6f2627a2c110",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/ap-credit-notes/apCreditNoteHandlers.js",
+      "mode": "100644",
+      "blob": "27ec15fec804ef31c423d251d472ba874785738c",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/ap-invoices/apInvoiceHandlers.js",
+      "mode": "100644",
+      "blob": "9263de2395dffde6caed457a3d48944d9495dbac",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/ap-payments/apPaymentHandlers.js",
+      "mode": "100644",
+      "blob": "74c33d06798d6f00a97f8b4e729175d2952e0d8a",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/ap-supplier-refunds/apSupplierRefundHandlers.js",
+      "mode": "100644",
+      "blob": "d2e6714d2c203323d7356cdddc5bf5f4bf9b6853",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/ar-invoices/getArInvoicePrintHandler.js",
+      "mode": "100644",
+      "blob": "020c6fa0d3d3d2ea34081e1e7842b6b900bf4552",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/refunds/_refundHandlerSupport.js",
+      "mode": "100644",
+      "blob": "b6c251d591873d880fc98460423e38cdd0918ae8",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/accounts-payable/ApInvoiceService.js",
+      "mode": "100644",
+      "blob": "b4fd060e302b90f052c1fdd94d956d098689350b",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/accounts-payable/apErrors.js",
+      "mode": "100644",
+      "blob": "5ebd25f28acccfb9d32f3d4f7766d1e4fa2bc651",
+      "kind": "support"
+    }
+  ]
+}

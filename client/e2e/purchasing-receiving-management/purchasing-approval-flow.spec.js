@@ -88,6 +88,20 @@ async function actorPage(browser) {
   return { context, page };
 }
 
+async function expectResponsiveWidths(page, content, label) {
+  const original = page.viewportSize();
+  try {
+    for (const width of [375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: original.height });
+      await expect(content).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        { message: `${label} at ${width}px` }).toBeLessThanOrEqual(0);
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
+}
+
 /** Each actor uses its own context; the first login lands on the device-pending page, approveDevice.js approves it. */
 async function login(page, u) {
   await page.goto("/login");
@@ -351,6 +365,7 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   const orderReceipts = page.getByTestId("po-receipts");
   await expect(orderReceipts.getByText(/^批准：/u)).toBeVisible();
   await expect(page.getByRole("region", { name: "審批歷程" }).getByText("已批准", { exact: true })).toBeVisible();
+  await expectResponsiveWidths(page, orderReceipts, "Purchase order details");
   await orderReceipts.getByRole("link", { name: "建立收貨單" }).click();
   await expect(page.getByLabel("採購單 *", { exact: true })).toHaveValue(`${po.A.number} — PW Supplier ${run}`);
   pending = response(page, "POST", "/api/v1/goods-receipts/create");
@@ -369,12 +384,14 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await page.getByLabel("庫位 *", { exact: true }).click();
   await page.getByRole("option", { name: binCode, exact: true }).click();
   await page.getByLabel("批號 *", { exact: true }).fill(lotNumber);
+  await expectResponsiveWidths(page, quantity, "Goods receipt editor");
   const confirmPath = `/api/v1/goods-receipts/${receipt.id}/confirm`;
-  const confirmReceipt = async () => {
+  const confirmReceipt = async ({ checkWidths = false } = {}) => {
     const correctionMessage = /日後如需更正，請另開沖銷單/u;
     const dialog = page.getByRole("dialog").filter({ hasText: "確認收貨並入庫" });
     await page.getByRole("button", { name: "確認收貨並入庫", exact: true }).click();
     await expect(dialog.getByText(correctionMessage)).toBeVisible();
+    if (checkWidths) await expectResponsiveWidths(page, dialog.getByRole("button", { name: "確認入庫", exact: true }), "Goods receipt confirmation");
     const confirmation = response(page, "POST", confirmPath);
     await dialog.getByRole("button", { name: "確認入庫", exact: true }).click();
     // Quasar removes the confirmation message after the leave transition.
@@ -382,7 +399,7 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
     return confirmation;
   };
   await expect(page.getByText(/預計超收 1/u)).toBeVisible();
-  res = await confirmReceipt();
+  res = await confirmReceipt({ checkWidths: true });
   expect(res.status()).toBe(409);
   expect((await res.json()).error.code).toBe("OVER_RECEIPT_REASON_REQUIRED");
   await expect(page.getByLabel("超收原因（超收時必填）")).toHaveAttribute("aria-invalid", "true");
@@ -479,6 +496,35 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await expect(originalConfirmer).toBeVisible();
   await expect(originalConfirmationTime).toHaveText(confirmationTime);
   await expect(openReversal).toHaveCount(0);
+  await test.step("loads older Purchase Order audit entries on the real details page", async () => {
+    await db.query("INSERT INTO purchasing_audit_logs (occurred_at, actor_label, action, outcome, target_type, purchase_order_id, reason) VALUES ?",
+      [Array.from({ length: 25 }, (_, index) => [Date.now(), "Synthetic audit actor", "purchase_order.updated", "SUCCEEDED", "PO",
+        po.A.id, "Synthetic audit row " + (index + 1)])]);
+    const [[{ total }]] = await db.query("SELECT COUNT(*) AS total FROM purchasing_audit_logs WHERE purchase_order_id = ?", [po.A.id]);
+    await page.goto(orderPath);
+    const audit = page.getByRole("region", { name: "稽核摘要" });
+    const older = audit.getByRole("button", { name: "載入較早紀錄", exact: true });
+    const entries = audit.getByRole("listitem");
+    await expect(entries).toHaveCount(20);
+    await older.press("Enter");
+    await expect(entries).toHaveCount(Number(total));
+    await expect(audit.getByText("原因：Synthetic audit row 1", { exact: true })).toBeVisible();
+    await expect(older).toBeHidden();
+  });
+  await test.step("keeps the confirmed purchase order snapshot usable at each viewport", async () => {
+    await page.goto(orderPath + "/print");
+    const sheet = page.getByTestId("po-sheet");
+    await expect(sheet).toContainText("PW Supplier " + run);
+    await expect(sheet).toContainText("PW SKU " + run);
+    await expectResponsiveWidths(page, sheet, "Purchase order print preview");
+    await page.emulateMedia({ media: "print" });
+    try {
+      await expect(sheet).toBeVisible();
+      await expect(page.getByRole("button", { name: "列印 A4", exact: true })).toBeHidden();
+    } finally {
+      await page.emulateMedia({ media: null });
+    }
+  });
   expect(unexpectedResponses).toEqual([`409 ${confirmPath}`, `403 ${reversePath}`]);
   await context.close();
   expect(browserErrors).toEqual([]);

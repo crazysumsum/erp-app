@@ -3,6 +3,7 @@ import { formatMoney } from "@/framework/ui/numberFormat.js";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, toRaw, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import FormPanel from "@/framework/ui/FormPanel.vue";
+import { previewLineAmount, previewTotal, validPrice, validQuantity } from "./salesEditorMath.js";
 import { formatSalesFieldError, salesFormErrorDetails } from "./salesFormValidation.js";
 import sales from "@/services/sales.js";
 const props = defineProps({ document: { type: Object, default: null }, conversion: { type: Boolean, default: false }, onSave: { type: Function, required: true } });
@@ -55,15 +56,8 @@ async function addLine() {
  form.lines.push({skuId:sku.skuId,skuUomId:uom.skuUomId,skuCode:sku.skuCode,skuName:sku.skuName,uomCode:uom.uomCode,quantity:"1",unitSellingPrice:sku.suggestedPrice?.currency===form.currencyCode?sku.suggestedPrice.amount:"",lineNote:""});
  duplicateMessage.value="";selectedSku.value=null;
 }
-const validQuantity = value => /^\d{1,14}(?:\.\d{1,6})?$/.test(value) && /[1-9]/.test(value);
-const validPrice = value => /^\d{1,15}(?:\.\d{1,4})?$/.test(value);
 const required = value => Boolean(value) || "必填";
-function scaled(value,places){const [whole,fraction=""]=value.split(".");return BigInt(whole)*10n**BigInt(places)+BigInt(fraction.padEnd(places,"0"));}
-const preview = computed(() => {
- if(!form.lines.length || form.lines.some(line=>!validQuantity(line.quantity)||!validPrice(line.unitSellingPrice)))return "—";
- const total=form.lines.reduce((sum,line)=>sum+(scaled(line.quantity,6)*scaled(line.unitSellingPrice,4)+500000n)/1000000n,0n);
- const digits=total.toString().padStart(5,"0");return `${digits.slice(0,-4)}.${digits.slice(-4)}`;
-});
+const preview = computed(() => previewTotal(form.lines));
 function payload() {
  const lines=form.lines.map(line=>({...(line.id && !props.conversion?{id:line.id}:{}),skuId:line.skuId,skuUomId:line.skuUomId,quantity:line.quantity,unitSellingPrice:line.unitSellingPrice,lineNote:line.lineNote}));
  const common={customerId:form.customerId,currencyCode:form.currencyCode,paymentTermId:form.paymentTermId,notes:form.notes,lines};
@@ -108,7 +102,7 @@ function reload(){if(!dirty.value || window.confirm("載入最新資料會取代
     </div>
     <q-banner v-if="customer?.defaultCurrencyCode && form.currencyCode!==customer.defaultCurrencyCode" class="bg-warning text-dark q-mb-md">貨幣與客戶預設不同；售價不自動換算。</q-banner>
     <q-banner v-if="customer?.credit?.status==='on_hold'" class="bg-warning text-dark q-mb-md">客戶信用暫停；Draft 可儲存，確認訂單時會重新驗證信用。</q-banner>
-    <p v-else-if="customer?.credit?.creditLimit" class="text-caption">信用限額參考：{{ customer.credit.currencyCode }} {{ formatMoney(customer.credit.creditLimit) }}；不代表可用信用或庫存承諾。</p>
+    <p v-else-if="customer?.credit?.creditLimit" class="text-caption">信用限額參考：{{ customer.credit.currencyCode }} {{ formatMoney(customer.credit.creditLimit, customer.credit.currencyCode) }}；不代表可用信用或庫存承諾。</p>
     <h2 class="text-h6 q-ma-none q-my-md">明細（{{ form.lines.length }}／100）</h2>
     <div class="row q-col-gutter-md q-mb-md">
      <div class="col-12 col-md-6"><q-select v-model="selectedSku" label="搜尋 SKU" :options="skus" :option-label="row=>`${row.skuCode} — ${row.skuName}`" use-input input-debounce="250" :loading="lookupBusy.skus" outlined dense @filter="(q,update)=>lookup('skus',q,update)"><template #no-option><q-item><q-item-section>沒有符合條件的可售 SKU；請縮小搜尋。</q-item-section></q-item></template></q-select></div>
@@ -121,11 +115,12 @@ function reload(){if(!dirty.value || window.confirm("載入最新資料會取代
     <q-card v-for="(line,index) in form.lines" :key="`${line.skuId}-${line.skuUomId}`" flat bordered class="q-mb-md" data-testid="quotation-line">
      <q-card-section><h3 class="text-subtitle1 q-ma-none">{{ index+1 }}. {{ line.skuCode }} — {{ line.skuName }}（{{ line.uomCode }}）</h3>
       <div class="row q-col-gutter-md q-mt-xs"><div class="col-12 col-md-4" :data-line-index="index"><q-input v-model="line.quantity" :label="`數量 ${index+1} *`" :error="!!fieldError(`lines.${index}.quantity`)" :error-message="fieldError(`lines.${index}.quantity`)" inputmode="decimal" :rules="[value=>validQuantity(value)||'數量必須大於零，最多六位小數']" outlined dense /></div><div class="col-12 col-md-4"><q-input v-model="line.unitSellingPrice" :label="`售價 ${index+1} *`" :error="!!fieldError(`lines.${index}.unitSellingPrice`)" :error-message="fieldError(`lines.${index}.unitSellingPrice`)" inputmode="decimal" :rules="[value=>validPrice(value)||'請輸入非負售價，最多四位小數']" outlined dense /></div><div class="col-12 col-md-4"><q-btn flat color="negative" :label="`刪除明細 ${index+1}`" @click="form.lines.splice(index,1)" /></div><div class="col-12"><q-input v-model="line.lineNote" :label="`明細備註 ${index+1}`" :error="!!fieldError(`lines.${index}.lineNote`)" :error-message="fieldError(`lines.${index}.lineNote`)" maxlength="500" outlined dense /></div></div>
-      <p v-if="validPrice(line.unitSellingPrice) && scaled(line.unitSellingPrice,4)===0n" class="text-caption">注意：此明細單價為 0 元，請確認是否正確。</p>
+      <p class="q-mt-sm q-mb-none">明細金額 {{ formatMoney(previewLineAmount(line), form.currencyCode) }}</p>
+      <p v-if="validPrice(line.unitSellingPrice) && !/[1-9]/u.test(line.unitSellingPrice)" class="text-caption">注意：此明細單價為 0 元，請確認是否正確。</p>
      </q-card-section>
     </q-card>
    </fieldset>
-   <div class="q-mt-md" role="status">{{ form.currencyCode || '未選貨幣' }} 預計總額 {{ formatMoney(preview) }}；以儲存後伺服器總額為準。<span v-if="document && !conversion"> 上次儲存總額 {{ document.currencyCode }} {{ formatMoney(document.totalAmount) }}</span></div>
+   <div class="q-mt-md" role="status">{{ form.currencyCode || '未選貨幣' }} 預計總額 {{ formatMoney(preview, form.currencyCode) }}；以儲存後伺服器總額為準。<span v-if="document && !conversion"> 上次儲存總額 {{ document.currencyCode }} {{ formatMoney(document.totalAmount, document.currencyCode) }}</span></div>
    <q-btn class="q-mt-md" color="primary" type="submit" :label="uncertain?'重試確認結果':conversion?'建立 Draft 銷售訂單':'儲存報價 Draft'" :loading="submitting" :disable="stale" />
   </FormPanel>
  </div>

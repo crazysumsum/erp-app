@@ -116,3 +116,36 @@ integrationTest("confirmation serializes the same invoice and applies the larges
   assert.deepEqual(failure(await credit.post(`/${second.id}/applications/${origin.id}/unapply`, { version: 2 })).slice(0, 2),
     [409, "AR_CREDIT_APPLICATION_IS_ORIGIN"]);
 });
+
+integrationTest("AR shipment credit keeps operational ledgers unchanged and separates credit from unapplied cash", async (t) => {
+  const f = await arHttpShipmentFixture(t), credit = await creditFixture(f, ["ar.credit.mgmt", "ar.view"]);
+  const draft = f.ok(await f.invoicePost("", { shipmentIds: f.shipmentIds, dueDate: f.day(30) }));
+  const invoice = f.ok(await f.invoicePost(`/${draft.id}/confirm`, { version: draft.version }));
+  assert.equal((await f.invoiceRow(invoice.id)).total_amount, "120.0000");
+  const receipt = await f.receipt(f.party, "150.00", { currencyCode: f.currencyCode });
+  f.ok(await f.post(`/${receipt.id}/allocations`, { version: receipt.version, allocations: [{ invoiceId: invoice.id, amount: "120.00" }] }));
+
+  const [shipment] = f.shipmentIds;
+  const [[line]] = await f.db.execute(`SELECT l.id, s.sku_id, s.sales_order_line_id FROM ar_invoice_lines l
+    JOIN shipment_lines s ON s.id = l.shipment_line_id WHERE l.invoice_id = ?`, [invoice.id]);
+  async function operationalFacts() {
+    const [movements] = await f.db.execute("SELECT * FROM inventory_movements WHERE sku_id = ? ORDER BY id", [line.sku_id]);
+    const [balances] = await f.db.execute("SELECT * FROM inventory_stock_balances WHERE sku_id = ? ORDER BY id", [line.sku_id]);
+    const [shipping] = await f.db.execute("SELECT * FROM shipments WHERE id = ?", [shipment]);
+    const [orderLines] = await f.db.execute("SELECT * FROM sales_order_lines WHERE id = ?", [line.sales_order_line_id]);
+    const refunds = await f.count("ar_refunds WHERE customer_id = ?", [f.party.id]);
+    return { movements, balances, shipping, orderLines, refunds };
+  }
+  const before = await operationalFacts();
+  assert.ok(before.movements.length > 0);
+  assert.ok(before.balances.length > 0);
+  assert.equal(before.refunds, 0);
+  const note = f.ok(await credit.post("", { invoiceId: invoice.id, creditDate: f.today, reason: "Synthetic credit on a paid shipment",
+    lines: [{ invoiceLineId: Number(line.id), amount: "10.00" }] }));
+  const confirmed = f.ok(await credit.post(`/${note.id}/confirm`, { version: note.version }));
+
+  assert.equal(f.ok(await credit.get(`/${confirmed.id}`)).availableAmount, "10.0000");
+  assert.equal((await f.read(receipt.id)).availableAmount, "30.0000");
+  assert.equal((await f.invoiceRow(invoice.id)).outstanding_amount, "0.0000");
+  assert.deepEqual(await operationalFacts(), before);
+});

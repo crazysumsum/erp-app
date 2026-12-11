@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds.",
+  "decision": "PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point.",
   "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
   "data": "Existing synthetic inventory and reference fixtures, one import template with its header, field guide and example, and existing linked audit records. No additional worker or browser suite.",
   "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
@@ -69,7 +69,7 @@
     {
       "path": "server/test/integration/itemLifecycle.integration.test.js",
       "mode": "100644",
-      "blob": "bcfbb6a55893a3778c57d27012f5023e1f6b6225",
+      "blob": "79b3ebc9efdf4345b94130e05a7d0bdb724b53ad",
       "kind": "functional",
       "cases": [
         "啟用 Item：Draft Item＋Draft SKU，帶 skuIds 一齊啟用，Item 同 SKU 一齊轉 active，各記一筆 audit",
@@ -88,7 +88,8 @@
         "停用 SKU：父 Item Active 情況下停用最後一個 Active SKU：409 LAST_ACTIVE_SKU",
         "停用 SKU：仲有另一個 Active SKU，唔擋，成功停用",
         "SKU 停產、封存、恢復：完整走一次，每步都有獨立 audit",
-        "SKU 狀態動作：淨係 item.view 冇 item.mgmt：403"
+        "SKU 狀態動作：淨係 item.view 冇 item.mgmt：403",
+        "FR-045 可銷售 SKU 缺少建議零售價或價格為零不得啟用，不可銷售 SKU 可留空"
       ]
     }
   ]

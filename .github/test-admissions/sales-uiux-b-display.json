@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator. TL f443de08 and PM 29cfca62 required matching the new Backorder dialog text in all three existing TC-027 cases and running both Sales client test directories in both timezones. Sam's 2026-11-24 suspension of per-case functional approval remains in force until go-live. PM dispatch 0347d593 assigned Sales order customer-return links and functional regression. The trusted CI administrator verifies and registers these exact bytes. PM dispatch 6524b28c assigned the Customer-031 P3 Sales display correction. Sam explicitly approved adding the one Customer-031 functional regression to routine CI on 2026-12-07. PM dispatch e4905d71 approved the exact workload. Sales FR-INQ-003/005, source d13f056e: PM cb1fd7ed and 102b2660 approve extending existing functional assertions and the existing targeted browser reads. PM 05c12e47 directs narrow in-place rebinding under the same case list, fixtures and triggers. PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions.",
+  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator. TL f443de08 and PM 29cfca62 required matching the new Backorder dialog text in all three existing TC-027 cases and running both Sales client test directories in both timezones. Sam's 2026-11-24 suspension of per-case functional approval remains in force until go-live. PM dispatch 0347d593 assigned Sales order customer-return links and functional regression. The trusted CI administrator verifies and registers these exact bytes. PM dispatch 6524b28c assigned the Customer-031 P3 Sales display correction. Sam explicitly approved adding the one Customer-031 functional regression to routine CI on 2026-12-07. PM dispatch e4905d71 approved the exact workload. Sales FR-INQ-003/005, source d13f056e: PM cb1fd7ed and 102b2660 approve extending existing functional assertions and the existing targeted browser reads. PM 05c12e47 directs narrow in-place rebinding under the same case list, fixtures and triggers. PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped.",
   "purpose": "Bind the reviewed Sales M-S1 and M-S2 display changes on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and product source 27491d73a66efcce5c63bff62c35de58ed6661e3. Retain all stored decimal digits and verify that displayed quotation print line amounts sum to its displayed total. Match the localized Backorder dialog button and deferred-allocation explanation in existing cases. On the Sales order detail, show customer returns to returns.view and fetch only the selected order when expanded. Localize CUSTOMER_NOT_SALEABLE on Sales confirmation and save. A definitive confirmation rejection ends the existing intent without polling.",
   "data": "The original UI/UX B display candidate added or removed zero cases and preserved existing fixture inputs and volumes. That display candidate adjusted fifteen existing cases with reviewed text expectations or the additive check that 25 printed lines reconcile to the displayed total. Customer and warehouse reference search was outside that display candidate. The three customer-return regressions use virtual component fixtures only, with at most 20 rows returned at a time. Private browser validation uses a synthetic order, shipment, return and two accounts. The Customer-031 regression adds one mocked HTTP rejection and one existing synthetic sales order fixture. It uses no database and advances virtual timers by two seconds.",
   "concurrency": "Existing client test workers and existing functional CI configuration.",
@@ -23,7 +23,7 @@
     {
       "path": "client/test/pages/sales/quotationPrint.test.js",
       "mode": "100644",
-      "blob": "473097c5b055a9b3047b6e92821ea29769ca03b7",
+      "blob": "6bdb75da98273d9f1768174efad6c0e2f67c9e3d",
       "kind": "functional",
       "cases": [
         "renders every protected line as semantic print rows and escapes user text"
@@ -32,7 +32,7 @@
     {
       "path": "client/test/pages/sales/salesOrderConfirmation.test.js",
       "mode": "100644",
-      "blob": "e1da2970dc0128a798d24f18700e03c4f30ca08a",
+      "blob": "45ca62c15519fb50e9b59e7201f6eb497fffd794",
       "kind": "functional",
       "cases": [
         "TC-022 confirmation dialog shows Customer/Warehouse/lines/total and zero price/credit/master warnings",
@@ -55,7 +55,7 @@
     {
       "path": "client/test/pages/sales/salesOrderRead.test.js",
       "mode": "100644",
-      "blob": "f726cf4b05fb2b11019562eaa27650953a9a20d4",
+      "blob": "9748e4685af3857da971140bf6fe035ed9456fa3",
       "kind": "functional",
       "cases": [
         "keeps menus and direct read routes view-only, hides management actions from Viewer",
@@ -71,7 +71,7 @@
     {
       "path": "client/src/pages/sales/SalesOrderDetailPage.vue",
       "mode": "100644",
-      "blob": "39c4d8fe9d3c8ab3e31b210a70fe8582312b8095",
+      "blob": "5752041e1b7945a307fd3da51036135bdab259ae",
       "kind": "support"
     },
     {
@@ -89,31 +89,31 @@
     {
       "path": "client/src/components/sales/SalesOrderQuantitySummary.vue",
       "mode": "100644",
-      "blob": "60d0867b632294a13832529470ab2bcc0db9cd76",
+      "blob": "d786d96f533ab2e58ec0c1e6975d8782ae665be5",
       "kind": "support"
     },
     {
       "path": "client/src/pages/sales/SalesQuotationCreatePage.vue",
       "mode": "100644",
-      "blob": "3d71f0922c744f0d3cedbe9e4d74e66c69d2fbb1",
+      "blob": "5768287370a757fb3009996ad32de4eca7009214",
       "kind": "support"
     },
     {
       "path": "client/src/pages/sales/SalesQuotationDetailPage.vue",
       "mode": "100644",
-      "blob": "3f38053327eb4ceab8309b1f7b31fa683e49057e",
+      "blob": "117688a52cfbd93d2e89c5f0020e345ff64c1a2f",
       "kind": "support"
     },
     {
       "path": "client/src/pages/sales/SalesQuotationPrintPage.vue",
       "mode": "100644",
-      "blob": "206f74d041c7b721bfc3d0290f9d47b40b1c7b5f",
+      "blob": "67381fa50887b9a8c17b7857320c4e354da39496",
       "kind": "support"
     },
     {
       "path": "client/src/pages/sales/SalesQuotationsPage.vue",
       "mode": "100644",
-      "blob": "1cd59bb73d03ac4bfd95564293ca058d4d1a43b8",
+      "blob": "b5e5ba6bacd105c20616758e07231f0800263ed6",
       "kind": "support"
     }
   ]

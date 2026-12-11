@@ -38,8 +38,11 @@ describe("customer import page", () => {
     useSessionStore().user = { id: 1, permissions: ["customer.view", "customer.mgmt"], roles: [] };
     customerImportService.getJob.mockResolvedValue({
       job: { id: 7, status: "completed_with_errors", totalCount: 2, validCount: 1, warningCount: 0, invalidCount: 1, successCount: 1, failedCount: 0, skippedCount: 1, resultStorageStatus: "active" },
-      rows: [{ rowNumber: 2, operation: "create", status: "invalid", errors: [{ field: "legalName", code: "REQUIRED", message: "必須填寫法定名稱" }], warnings: [] }],
-      total: 1
+      rows: [
+        { rowNumber: 2, operation: "create", status: "invalid", errors: [{ field: "legalName", code: "REQUIRED", message: "必須填寫法定名稱" }], warnings: [] },
+        { rowNumber: 3, operation: "create", status: "warning", errors: [], warnings: [{ field: "tradingName", code: "IMPORT_TRADING_NAME_DUPLICATE", message: "tradingName 與現有 Customer 相同" }] }
+      ],
+      total: 2
     });
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: page.path, component: CustomerImportsPage }] });
     await router.push(page.path); await router.isReady();
@@ -51,6 +54,7 @@ describe("customer import page", () => {
     expect(document.body.textContent).toContain("legalName");
     expect(document.body.textContent).toContain("REQUIRED");
     expect(document.body.textContent).toContain("必須填寫法定名稱");
+    expect(document.body.textContent).toContain("tradingName · IMPORT_TRADING_NAME_DUPLICATE · tradingName 與現有 Customer 相同");
     wrapper.unmount();
   });
 });

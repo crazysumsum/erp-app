@@ -130,8 +130,21 @@ integrationTest("AP records payment against an archived supplier, replays comman
     amount: "217.50", paymentMethod: "BANK_TRANSFER", reference: "WIRE-1" };
   assert.deepEqual(await service.create({ claims: f.payer.claims, input }), { ...created, replayed: true });
   await assert.rejects(service.create({ claims: f.payer.claims, input: { ...input, amount: "217.51" } }), { code: "AP_EVENT_CONFLICT" });
-  const confirmed = ok(await f.post(`/${created.id}/confirm`, { version: 1 }));
+  // FR-028: resend the confirmation itself, through HTTP and the business command ledger.
+  const confirmation = { eventId: randomUUID(), version: 1 };
+  const confirm = () => f.post(`/${created.id}/confirm`, confirmation);
+  const confirmed = ok(await confirm());
   assert.match(confirmed.number, /^PMT-\d{4}-\d{6}$/u);
+  assert.deepEqual(ok(await confirm()), confirmed);
+  assert.deepEqual(await service.confirm({ claims: f.payer.claims, input: confirmation, paymentId: created.id }),
+    { ...confirmed, replayed: true });
+  const [[{ payment_number: number, version }]] = await f.db.query("SELECT payment_number, version FROM ap_payments WHERE id = ?", [created.id]);
+  const [[counts]] = await f.db.query(`
+    SELECT (SELECT COUNT(*) FROM ap_operation_requests WHERE event_id = ? AND command_type = 'CONFIRM_PAYMENT' AND completed_at IS NOT NULL) AS commands,
+           (SELECT COUNT(*) FROM ap_audit_logs WHERE target_id = ? AND action = 'payment.confirmed' AND outcome = 'SUCCEEDED') AS confirmations
+  `, [confirmation.eventId, created.id]);
+  assert.deepEqual([number, Number(version), Number(counts.commands), Number(counts.confirmations)],
+    [confirmed.number, confirmed.version, 1, 1]);
   const allocated = ok(await f.post(`/${created.id}/allocations`, {
     version: 2, allocations: [{ invoiceId: invoice, amount: "217.50" }]
   }));
@@ -196,6 +209,31 @@ integrationTest("AP allocation is atomic across invoices and later spends prepay
   assert.equal(last.availableAmount, "0.0000");
   assert.deepEqual(ok(await hkdAging()).items, []);
   error(await apply(3, [{ invoiceId: b, amount: "1.00" }]), 409, "VERSION_CONFLICT");
+
+  // FR-030: issue a new invoice after confirming a prepayment, then spend the available balance.
+  const advance = ok(await f.draft(party, "10.00"));
+  const confirmedAdvance = ok(await f.post(`/${advance.id}/confirm`, { version: advance.version }));
+  assert.equal(ok(await f.read(advance.id)).availableAmount, "10.0000");
+  assert.deepEqual(ok(await hkdAging()).items, []);
+  const invoicePost = (path, fields) => f.request("/api/v1/ap-invoices" + path, {
+    input: { eventId: randomUUID(), ...fields }, token: f.invoiceManager
+  });
+  const futureInvoice = ok(await invoicePost("", {
+    supplierId: party.id, currencyCode: "HKD", supplierInvoiceNumber: randomUUID(),
+    invoiceDate: f.today, dueDate: f.today, supplierTotalAmount: "10.00", noPoReason: "Services billed after prepayment",
+    expenses: [{ description: "Prepaid services", lineAmount: "10.00" }]
+  }));
+  const postedInvoice = ok(await invoicePost(`/${futureInvoice.id}/confirm`, { version: futureInvoice.version }));
+  assert.equal(postedInvoice.status, "CONFIRMED");
+  const allocatedAdvance = ok(await f.post(`/${advance.id}/allocations`, {
+    version: confirmedAdvance.version, allocations: [{ invoiceId: postedInvoice.id, amount: "10.00" }]
+  }));
+  const readAdvance = ok(await f.read(advance.id));
+  const readInvoice = ok(await f.request(`/api/v1/ap-invoices/${postedInvoice.id}`));
+  assert.deepEqual([allocatedAdvance.availableAmount, readAdvance.allocations.map(({ invoiceId, amount }) => [invoiceId, amount]),
+    readInvoice.allocatedAmount, readInvoice.outstandingAmount],
+  ["0.0000", [[postedInvoice.id, "10.0000"]], "10.0000", "0.0000"]);
+  assert.deepEqual(ok(await hkdAging()).items, []);
 });
 
 integrationTest("two payments competing for the same open invoice cannot allocate it twice", async () => {

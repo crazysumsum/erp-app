@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import mysql from "mysql2/promise";
+import { nextDocumentNumber } from "../../src/modules/accounts-payable/apCommand.js";
+import { SystemTimeService } from "../../src/services/time/SystemTimeService.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 const permissions = [
@@ -181,7 +183,6 @@ integrationTest("AP credit and refund tables enforce amounts and accept their se
     );
     for (const type of ["INVOICE", "PAYMENT", "CREDIT_NOTE", "REFUND"]) await insertSequence(type);
     await assert.rejects(insertSequence("INVALID"), invalidCheck);
-    const { nextDocumentNumber } = await import("../../src/modules/accounts-payable/apCommand.js");
     const time = { at: (nowMs) => nowMs, fileDate: () => "9999-12-31" };
     const number = (documentType) => nextDocumentNumber(db, { documentType, time, nowMs: 1 });
     assert.equal(await number("CREDIT_NOTE"), "SCN-9999-000001");
@@ -197,6 +198,28 @@ integrationTest("AP credit and refund tables enforce amounts and accept their se
       await insertAudit(type);
     }
     await assert.rejects(insertAudit("INVALID"), invalidCheck);
+  } finally {
+    await db.rollback();
+  }
+});
+
+integrationTest("AP invoice, payment and credit each restart their sequence at the business-year boundary", async (t) => {
+  const db = await connect(t);
+  const time = new SystemTimeService({ config: { application: { timeZone: "Asia/Hong_Kong" } } });
+  const last = Date.parse("2096-12-31T15:59:59Z"), first = Date.parse("2096-12-31T16:00:00Z");
+  const types = [["CREDIT_NOTE", "SCN"], ["INVOICE", "APV"], ["PAYMENT", "PMT"]];
+  await db.beginTransaction();
+  try {
+    for (const [documentType, prefix] of types) {
+      const number = (nowMs) => nextDocumentNumber(db, { documentType, time, nowMs });
+      assert.equal(await number(last), `${prefix}-2096-000001`);
+      assert.equal(await number(last), `${prefix}-2096-000002`);
+      assert.equal(await number(first), `${prefix}-2097-000001`);
+    }
+    const [rows] = await db.execute(`SELECT document_type, business_year, next_value FROM ap_document_sequences
+      WHERE business_year IN (2096, 2097) ORDER BY document_type, business_year`);
+    assert.deepEqual(rows.map(({ document_type, business_year, next_value }) => [document_type, Number(business_year), Number(next_value)]),
+      types.flatMap(([type]) => [[type, 2096, 3], [type, 2097, 2]]));
   } finally {
     await db.rollback();
   }

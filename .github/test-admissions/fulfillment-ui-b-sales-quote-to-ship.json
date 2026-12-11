@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam's 2026-11-19 temporary functional CI decision recorded in AGENTS.md through 2026-11-26 Taipei day end. PM work plan b41d078c schedules one real Sales quote-to-ship browser flow. CodexTL non-author ACCEPT ef78b3a3 of exact case/config revision 98ef433617a8d724519d5917a7fd06c9872c7dde. Inventory costing follow-up 3a3cb06e, 5bd8c816, 2af1f0f5, 5986a29e and AGENTS.md functional suspension through go-live. Sam 2026-11-30 via PM fd377a70 and 900fe7f1 permits UI B and the test-only correction found in TL ef4be509. The successor preserves existing main functional scope and routing. Exact non-author review and trusted CI registration apply. Sales FR-INQ-003/005, source d13f056e: PM cb1fd7ed and 102b2660 approve extending existing functional assertions and the existing targeted browser reads. PM 05c12e47 directs narrow in-place rebinding under the same case list, fixtures and triggers.",
+  "decision": "Sam's 2026-11-19 temporary functional CI decision recorded in AGENTS.md through 2026-11-26 Taipei day end. PM work plan b41d078c schedules one real Sales quote-to-ship browser flow. CodexTL non-author ACCEPT ef78b3a3 of exact case/config revision 98ef433617a8d724519d5917a7fd06c9872c7dde. Inventory costing follow-up 3a3cb06e, 5bd8c816, 2af1f0f5, 5986a29e and AGENTS.md functional suspension through go-live. Sam 2026-11-30 via PM fd377a70 and 900fe7f1 permits UI B and the test-only correction found in TL ef4be509. The successor preserves existing main functional scope and routing. Exact non-author review and trusted CI registration apply. Sales FR-INQ-003/005, source d13f056e: PM cb1fd7ed and 102b2660 approve extending existing functional assertions and the existing targeted browser reads. PM 05c12e47 directs narrow in-place rebinding under the same case list, fixtures and triggers. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped.",
   "purpose": "Verify the same Sales quote, order, reservation, pick, and Shipment through real UI and HTTP, including the single Inventory issue and the completed order leaving Outstanding.",
   "data": "One disposable fully migrated MySQL schema, one synthetic operator and customer, one SKU/bin, a five-unit balance, one quote and one order/Shipment of three units. Unchanged nativeDatabase.js and Sales fixtures.js are already pinned by fulfillment-fixture-permission-catalogue.json. The five units are provided by one signed first-cost adjustment. Before that adjustment two valid generic HTTP requests must be refused with 409 and no inventory or cost write.",
   "concurrency": "One headless Chromium worker and one case with sequential business actions.",
@@ -21,7 +21,7 @@
     {
       "path": "client/e2e/sales-order-management/sales-quote-to-ship.spec.js",
       "mode": "100644",
-      "blob": "928a1223b61465ef10a8d44a811c838d822c190f",
+      "blob": "7ce8409fe6fac6053dadf9e229d00b18bcb8e57e",
       "kind": "functional",
       "cases": [
         "A quoted order ships stock sourced solely from a costed adjustment"

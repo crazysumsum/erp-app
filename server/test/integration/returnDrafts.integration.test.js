@@ -4,6 +4,8 @@ import test from "node:test";
 import { up as seedPurchasingPermissions } from "../../database/migrations/0100_seed_purchasing_permissions.js";
 import { InventoryReturnPostingService } from "../../src/modules/inventory/InventoryReturnPostingService.js";
 import { up as seedReturnsPermissions } from "../../database/migrations/0132_seed_returns_permissions.js";
+import { ReturnService } from "../../src/modules/returns/ReturnService.js";
+import { createShipmentReversalService } from "../../src/services/fulfillment/createShipmentReversalService.js";
 import { reversalFixture } from "../fulfillment/shipmentReversalFixture.js";
 import { startP1Http } from "../fulfillment/p1Fixture.js";
 import { findShipmentReturnsInTransaction } from "../../src/modules/returns/findShipmentReturnsInTransaction.js";
@@ -40,6 +42,93 @@ async function returnPostingFixture(t) {
   });
   const post = (path, payload) => api("POST", path, payload, { key: payload.eventId });
   return { f, api, post, issue, otherBin };
+}
+
+async function assertShipmentReturnLockOrder(t, first) {
+  const { f, post, issue } = await returnPostingFixture(t);
+  const reversal = createShipmentReversalService(f.options);
+  const returns = new ReturnService(f.options);
+  const [[baseline]] = await f.db.query("SELECT MAX(id) AS id FROM inventory_movements");
+  const [[issueCost]] = await f.db.query("SELECT id, value_delta_hkd FROM inventory_cost_entries WHERE movement_id = ?", [issue.inventory_movement_id]);
+  const stockAndCost = async () => (await f.db.query(`SELECT
+    (SELECT SUM(on_hand_quantity) FROM inventory_stock_balances WHERE sku_id = ?) AS stock,
+    costed_quantity AS quantity, value_hkd AS value FROM inventory_cost_pools WHERE sku_id = ?`, [f.s.skuId, f.s.skuId]))[0][0];
+  const before = await stockAndCost();
+  const commands = {
+    customer: () => f.execute(() => returns.create({ kind: "customer", claims: f.claims, input: {
+      eventId: randomUUID(), sourceId: f.shipmentId, returnDate: "2026-11-25", reason: "Synthetic shipment lock race",
+      lines: [{ sourceDetailId: String(issue.id), baseQuantity: "1", binId: String(issue.bin_id) }]
+    } })),
+    reversal: () => f.execute(() => reversal.startReversal(f.shipmentId, f.command))
+  };
+  const locks = {
+    customer: "SELECT * FROM shipments WHERE id = ? FOR UPDATE",
+    reversal: "SELECT * FROM shipments FORCE INDEX (PRIMARY) WHERE id IN (?) ORDER BY id FOR UPDATE"
+  };
+  const second = first === "customer" ? "reversal" : "customer";
+  const winnerLocked = Promise.withResolvers(), contenderSent = Promise.withResolvers();
+  const lockOrder = [];
+  const transact = f.database.withTransaction;
+  f.database.withTransaction = (work, options) => transact.call(f.database, async (tx, context) => {
+    const query = tx.query.bind(tx);
+    tx.query = async (sql, params) => {
+      const pending = query(sql, params);
+      if (String(params?.[0]) !== f.shipmentId) return pending;
+      if (sql === locks[first]) {
+        const rows = await pending;
+        lockOrder.push(first);
+        winnerLocked.resolve();
+        await contenderSent.promise;
+        return rows;
+      }
+      if (sql === locks[second]) {
+        lockOrder.push(second);
+        contenderSent.resolve();
+      }
+      return pending;
+    };
+    try { return await work(tx, context); }
+    finally { delete tx.query; }
+  }, options);
+  const winner = commands[first]().finally(winnerLocked.resolve);
+  const contender = winnerLocked.promise.then(commands[second]).finally(contenderSent.resolve);
+  const [won, lost] = await Promise.allSettled([winner, contender]);
+  f.database.withTransaction = transact;
+  assert.deepEqual(lockOrder, [first, second]);
+  assert.equal(won.status, "fulfilled", String(won.reason));
+  assert.equal(lost.status, "rejected");
+  const customerWon = first === "customer";
+  assert.equal(lost.reason.code, customerWon ? "DOWNSTREAM_MATTER_BLOCKS_REVERSAL" : "RETURN_SOURCE_CONFLICT");
+  const [beforePosting] = await f.db.query("SELECT id FROM inventory_movements WHERE id > ?", [baseline.id]);
+  assert.deepEqual(beforePosting, []);
+
+  if (customerWon) {
+    assert.equal(won.value.status, "DRAFT");
+    const posted = await post(`/api/v1/customer-returns/${won.value.id}/post`, { eventId: randomUUID(), version: 1 });
+    assert.equal(posted.status, 200, JSON.stringify(posted.body));
+    assert.equal(posted.body.data.status, "POSTED");
+  } else {
+    assert.equal(won.value.outcome, "REVERSING");
+    const reversed = await f.execute(() => reversal.completeReversalPhaseB(won.value));
+    assert.equal(reversed.outcome, "REVERSED");
+  }
+
+  const [[shipment]] = await f.db.query("SELECT status FROM shipments WHERE id = ?", [f.shipmentId]);
+  const [returnRows] = await f.db.query("SELECT status FROM customer_returns WHERE shipment_id = ?", [f.shipmentId]);
+  const [reversalRows] = await f.db.query("SELECT status FROM shipment_reversals WHERE shipment_id = ?", [f.shipmentId]);
+  assert.equal(shipment.status, customerWon ? "SHIPPED" : "REVERSED");
+  assert.deepEqual(returnRows.map(row => row.status), customerWon ? ["POSTED"] : []);
+  assert.deepEqual(reversalRows.map(row => row.status), customerWon ? [] : ["REVERSED"]);
+  const [movements] = await f.db.query(`SELECT m.direction, m.quantity, m.stock_status, e.entry_kind, e.original_entry_id, e.value_delta_hkd
+    FROM inventory_movements m LEFT JOIN inventory_cost_entries e ON e.movement_id = m.id WHERE m.id > ?`, [baseline.id]);
+  assert.deepEqual(movements.map(row => [row.direction, String(row.quantity), row.stock_status, row.entry_kind, String(row.original_entry_id), row.value_delta_hkd]),
+    customerWon ? [["IN", "1", "QUARANTINED", "CUSTOMER_RETURN", String(issueCost.id), "1.2500"]]
+      : [["IN", String(issue.issued_base_quantity), "AVAILABLE", "ISSUE_REVERSAL", String(issueCost.id), issueCost.value_delta_hkd.replace(/^-/, "")]]);
+  const [movement] = movements;
+  const after = await stockAndCost();
+  assert.deepEqual([Number(after.stock) - Number(before.stock), Number(after.quantity) - Number(before.quantity),
+    Number(after.value) - Number(before.value)], [Number(movement.quantity), Number(movement.quantity), Number(movement.value_delta_hkd)]);
+  t.diagnostic(`§7 L95 ${first} locked first: ${shipment.status}, one ${movement.entry_kind}, quantity +${movement.quantity}, cost +${movement.value_delta_hkd} HKD`);
 }
 
 integrationTest("customer returns link every movement before posting and roll back a failed batch", async t => {
@@ -145,7 +234,8 @@ integrationTest("customer returns link every movement before posting and roll ba
   assert.deepEqual(customerRace.map(response => response.status).sort(), [200, 409]);
   assert.equal(customerRace.find(response => response.status === 409).body.error?.code, "RETURN_QUANTITY_EXCEEDED");
   assert.equal((await stockFacts(f, "CUSTOMER_RETURN")).length, 3);
-
+  // A prior draft would always block reversal, so race CREATE against Phase A before posting the winner.
+  for (const first of ["customer", "reversal"]) await assertShipmentReturnLockOrder(t, first);
 });
 
 integrationTest("supplier returns post against the original receipt without changing it and serialize the shared quantity cap", async t => {

@@ -42,12 +42,12 @@ async function fixture(t) {
     await h.db.query("DELETE FROM ap_invoice_lines WHERE invoice_id IN (SELECT id FROM ap_invoices WHERE supplier_id = ?)", [supplierId]);
     await h.db.query("DELETE FROM ap_invoices WHERE supplier_id = ?", [supplierId]);
   });
-  const invoice = async ({ total = "0.0300", allocated = "0.0200", outstanding = "0.0100" } = {}) => {
+  const invoice = async ({ total = "0.0300", allocated = "0.0200", outstanding = "0.0100", currency = "HKD" } = {}) => {
     const number = `${code}-${randomUUID().slice(0, 8)}`;
     const now = time.nowMs();
     const [result] = await h.db.query("INSERT INTO ap_invoices SET ?", [{
       invoice_number: number, status: "CONFIRMED", supplier_id: supplierId,
-      supplier_code_snapshot: code, supplier_name_snapshot: code, currency_code: "HKD", currency_decimal_places: 2,
+      supplier_code_snapshot: code, supplier_name_snapshot: code, currency_code: currency, currency_decimal_places: 2,
       supplier_invoice_number: number, invoice_date: today, due_date: today,
       total_amount: total, allocated_amount: allocated, outstanding_amount: outstanding,
       created_by_label: "fixture", created_at: now, updated_at: now
@@ -85,11 +85,43 @@ integrationTest("AP credits apply the original cap and reverse only their own in
   assert.deepEqual(await f.balances(origin), ["0.0300", "0.0000"]);
   await assert.rejects(service.confirm(command({ version: other.version }, other.id)), { code: "AP_CREDIT_EXCEEDS_INVOICE" });
 
+  // FR-022: either draft can confirm, but the two together exceed the original line cap.
+  const contested = await f.invoice({ total: "1.0000", allocated: "0.0000", outstanding: "1.0000" });
+  const contestedLine = await f.line(contested, 1, "1.0000");
+  const contestedDraft = f.draft(contested, [{ invoiceLineId: contestedLine, amount: "0.60" }]);
+  const contenders = [await service.create(command(contestedDraft)), await service.create(command(contestedDraft))];
+  const confirmations = await Promise.allSettled(contenders.map(({ id, version }) => service.confirm(command({ version }, id))));
+  assert.deepEqual(confirmations.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(confirmations.find(({ status }) => status === "rejected").reason.code, "AP_CREDIT_EXCEEDS_INVOICE");
+  const [posted] = await h.db.query("SELECT status, credit_note_number, applied_amount FROM ap_credit_notes WHERE invoice_id = ? ORDER BY status", [contested]);
+  assert.deepEqual(posted.map((row) => [row.status, Boolean(row.credit_note_number), row.applied_amount]),
+    [["CONFIRMED", true, "0.6000"], ["DRAFT", false, "0.0000"]]);
+  assert.deepEqual(await f.balances(contested), ["0.6000", "0.4000"]);
+
   const [[originApplication]] = await h.db.query("SELECT id FROM ap_credit_applications WHERE credit_note_id = ? AND is_origin = 1", [credit.id]);
   await assert.rejects(service.unapply(command({ version: confirmed.version }, credit.id, { allocationId: Number(originApplication.id) })),
     { code: "AP_CREDIT_ORIGIN_ALLOCATION" });
-  const applied = await service.allocate(command({ version: confirmed.version, invoiceId: target, amount: "0.02" }, credit.id));
-  assert.deepEqual(await f.balances(target), ["0.0200", "4.9800"]);
+  // FR-024: reject a different supplier or currency, then race two applications of the same balance.
+  const foreign = await fixture(t);
+  const otherSupplier = await foreign.invoice();
+  await h.db.query(
+    "INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES ('XAC', 'AP credit FX', 2, 'ACTIVE', 1, 1, 1) ON DUPLICATE KEY UPDATE code = code"
+  );
+  const otherCurrency = await f.invoice({ currency: "XAC" });
+  const allocate = (invoiceId) => service.allocate(command({ version: confirmed.version, invoiceId, amount: "0.02" }, credit.id));
+  for (const invoiceId of [otherSupplier, otherCurrency]) {
+    await assert.rejects(allocate(invoiceId), { code: "AP_CREDIT_PARTY_MISMATCH" });
+    assert.deepEqual(await f.balances(invoiceId), ["0.0200", "0.0100"]);
+  }
+  const applications = await Promise.allSettled([allocate(target), allocate(target)]);
+  assert.deepEqual(applications.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(applications.find(({ status }) => status === "rejected").reason.code, "VERSION_CONFLICT");
+  const { value: applied } = applications.find(({ status }) => status === "fulfilled");
+  const [allocations] = await h.db.query(
+    "SELECT invoice_id, amount FROM ap_credit_applications WHERE credit_note_id = ? AND is_origin = 0", [credit.id]
+  );
+  assert.deepEqual(allocations.map(({ invoice_id: invoiceId, amount }) => [Number(invoiceId), amount]), [[target, "0.0200"]]);
+  assert.deepEqual([applied.appliedAmount, applied.availableAmount, ...await f.balances(target)], ["0.0300", "0.0000", "0.0200", "4.9800"]);
   await assert.rejects(service.void(command({ version: applied.version, reason: why }, credit.id)), { code: "AP_CREDIT_HAS_ACTIVITY" });
   const unapplied = await service.unapply(command({ version: applied.version }, credit.id, { allocationId: applied.allocationId }));
   assert.deepEqual(await f.balances(target), ["0.0000", "5.0000"]);

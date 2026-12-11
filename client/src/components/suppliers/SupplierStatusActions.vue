@@ -90,7 +90,11 @@ async function submit() {
       notifySuccess(`供應商 ${props.supplier.supplierCode} 已永久刪除`);
     } else {
       emit("updated", result);
-      notifySuccess(submitted ? `供應商 ${props.supplier.supplierCode} 已提交審批` : `供應商 ${props.supplier.supplierCode} ${action.target.startsWith("已") ? action.target : `已${action.target}`}`);
+      const status = action.target.startsWith("已") ? action.target : `已${action.target}`;
+      const message = submitted
+        ? "已提交審批（待審批）。等待審批人處理，可在詳情查看進度。"
+        : `${status}${action.key === "activate" ? "。可用於新採購單。" : ""}`;
+      notifySuccess(`供應商 ${props.supplier.supplierCode} ${message}`);
     }
   } catch (error) {
     form.password = "";

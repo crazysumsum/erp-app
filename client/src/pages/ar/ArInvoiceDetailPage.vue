@@ -8,7 +8,7 @@ import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
-import { allocationStatusLabels, invoiceOutstandingText, invoiceStatusLabels, money, quantityText, statusColors, timestamp } from "@/components/ar/arPresentation.js";
+import { allocationStatusLabels, invoiceOutstandingText, invoiceStatusLabels, money, quantityText, statusColors, timestamp, toUnits } from "@/components/ar/arPresentation.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import { confirm, promptReason } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
@@ -126,14 +126,18 @@ async function run(action, payload) {
 // 未確定：用原 record 重送（同一 eventId），payload 會被忽略。
 const retry = (action) => run(action, {});
 async function ask(action) {
-  const { version, number } = invoice.value, gen = generation, label = number || "這張草稿";
+  const { version, number, lines } = invoice.value, gen = generation, label = number || "這張草稿";
   if (action === "void") {
     const effect = invoice.value.openingReference ? "可用同一舊發票號碼重新登記。" : "出貨會釋放，可重新開票。";
     const reason = await promptReason({ title: "作廢發票", message: `作廢 ${label}？${effect}請填寫原因（5 字以上）。`, okLabel: "作廢" });
     if (reason !== null && gen === generation) await run("void", { version, reason: reason.trim() });
     return;
   }
-  const message = action === "confirm" ? `確認 ${label}？確認後會取號，金額不可再改。` : `取消 ${label}？出貨會釋放，草稿不可恢復。`;
+  const zeroPriceCount = action === "confirm" ? lines.filter(({ unitPrice }) => toUnits(unitPrice) === 0n).length : 0;
+  const zeroPriceWarning = zeroPriceCount ? `\n這張發票有 ${zeroPriceCount} 行單價為零。請核對後再確認。` : "";
+  const message = action === "confirm"
+    ? `確認 ${label}？確認後會取號，金額不可再改。${zeroPriceWarning}`
+    : `取消 ${label}？出貨會釋放，草稿不可恢復。`;
   if (await confirm({ title: ACTIONS[action].label, message, okLabel: ACTIONS[action].label }) && gen === generation) await run(action, { version });
 }
 </script>
