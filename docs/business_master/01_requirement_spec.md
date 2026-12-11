@@ -75,6 +75,8 @@ minor-unit 規則，不提供 FX，也不改變下游 `DECIMAL(19,4)` 的儲存�
 consumer 要求不存在 code 時回 `CURRENCY_NOT_FOUND`；新用途要求 Inactive 時回
 `CURRENCY_INACTIVE`，歷史用途仍可取得顯示 projection。
 
+本期找不到與已停用合併為 `CURRENCY_NOT_ACTIVE`（TL 2026-12-11 裁定），歷史查詢找不到回空。
+
 ## FR-005 — 查詢與維護 Payment Term
 
 ### Statement
