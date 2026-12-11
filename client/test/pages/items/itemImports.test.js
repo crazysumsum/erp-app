@@ -129,6 +129,9 @@ describe("pages/items/ItemImportsPage.vue", () => {
     itemImportService.downloadTemplate.mockResolvedValue({ blob: new Blob(["x"]), contentType: "text/csv" });
     const { wrapper } = await mountImportsPage();
 
+    expect(wrapper.get("summary").text()).toContain("CSV 範本 v1");
+    expect(wrapper.text()).toContain("expectedSkuVersion");
+    expect(wrapper.get("pre").text().split(",")).toHaveLength(12);
     await wrapper.findAll(".q-btn").find((btn) => btn.text().includes("下載範本")).trigger("click");
     await flushPromises();
 

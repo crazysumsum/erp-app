@@ -121,7 +121,7 @@ function reload(){if(!dirty.value || window.confirm("載入最新資料會取代
     <q-card v-for="(line,index) in form.lines" :key="`${line.skuId}-${line.skuUomId}`" flat bordered class="q-mb-md" data-testid="quotation-line">
      <q-card-section><h3 class="text-subtitle1 q-ma-none">{{ index+1 }}. {{ line.skuCode }} — {{ line.skuName }}（{{ line.uomCode }}）</h3>
       <div class="row q-col-gutter-md q-mt-xs"><div class="col-12 col-md-4" :data-line-index="index"><q-input v-model="line.quantity" :label="`數量 ${index+1} *`" :error="!!fieldError(`lines.${index}.quantity`)" :error-message="fieldError(`lines.${index}.quantity`)" inputmode="decimal" :rules="[value=>validQuantity(value)||'數量必須大於零，最多六位小數']" outlined dense /></div><div class="col-12 col-md-4"><q-input v-model="line.unitSellingPrice" :label="`售價 ${index+1} *`" :error="!!fieldError(`lines.${index}.unitSellingPrice`)" :error-message="fieldError(`lines.${index}.unitSellingPrice`)" inputmode="decimal" :rules="[value=>validPrice(value)||'請輸入非負售價，最多四位小數']" outlined dense /></div><div class="col-12 col-md-4"><q-btn flat color="negative" :label="`刪除明細 ${index+1}`" @click="form.lines.splice(index,1)" /></div><div class="col-12"><q-input v-model="line.lineNote" :label="`明細備註 ${index+1}`" :error="!!fieldError(`lines.${index}.lineNote`)" :error-message="fieldError(`lines.${index}.lineNote`)" maxlength="500" outlined dense /></div></div>
-      <p v-if="validPrice(line.unitSellingPrice) && scaled(line.unitSellingPrice,4)===0n" class="text-caption">注意：此明細為零售價。</p>
+      <p v-if="validPrice(line.unitSellingPrice) && scaled(line.unitSellingPrice,4)===0n" class="text-caption">注意：此明細單價為 0 元，請確認是否正確。</p>
      </q-card-section>
     </q-card>
    </fieldset>

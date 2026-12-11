@@ -9,7 +9,7 @@ import DataTable from "@/framework/ui/DataTable.vue";
 import FulfillmentPagination from "@/components/fulfillment/FulfillmentPagination.vue";
 import FulfillmentCustomerFilter from "@/components/fulfillment/FulfillmentCustomerFilter.vue";
 import FulfillmentWarehouseFilter from "@/components/fulfillment/FulfillmentWarehouseFilter.vue";
-import shipment,{normalizeShipmentQuery,shipmentFailure} from "@/services/shipment.js";
+import shipment,{normalizeShipmentQuery,shipmentReadFailure} from "@/services/shipment.js";
 import {timestamp} from "@/components/fulfillment/fulfillmentPresentation.js";
 import {useSessionStore} from "@/stores/session.js";
 const route=useRoute(),router=useRouter(),session=useSessionStore(),data=ref({items:[],total:0,page:1,hasMore:false}),loading=ref(false),error=ref(""),filters=reactive({});let controller;
@@ -36,8 +36,7 @@ async function load(){controller?.abort();controller=new AbortController();const
   if(!signal.aborted)data.value=value;
  }catch(cause){
   if(!signal.aborted){
-   const failure=shipmentFailure(cause);
-   error.value=cause instanceof TypeError?"篩選條件不正確，請清除後重新搜尋。":failure.action==="recover"?"暫時無法載入出貨單，請重新載入。":failure.message;
+   error.value=cause instanceof TypeError?"篩選條件不正確，請清除後重新搜尋。":shipmentReadFailure(cause).message;
   }
  }finally{if(!signal.aborted)loading.value=false;}
 }

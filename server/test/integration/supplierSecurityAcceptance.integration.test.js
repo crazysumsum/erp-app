@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 
-import { MISSING, createSupplierHarness } from "./supplierHttpHarness.js";
+import { MISSING, PASSWORD, createSupplierHarness } from "./supplierHttpHarness.js";
 
 /**
  * TASK-051 step 2b：AUTH-001～AUTH-010（TC-111～TC-120，TC-114／TC-115 已有 carrier）喺真 app、真 HTTP、真 MySQL。
@@ -538,4 +538,53 @@ integrationTest("TC-120 (AUTH-010): each error class answers with its stable HTT
   } finally {
     await h.db.execute("UPDATE supplier_bank_accounts SET encryption_key_id = ? WHERE id = ?", [f.stored.keyId, second.id]);
   }
+});
+
+integrationTest("FR-083: real Supplier update and bank audits exclude credentials, bearer tokens and free-text personal data", async () => {
+  const tag = randomUUID().slice(0, 8).toUpperCase();
+  const code = `AUD-PRIVATE-${tag}`;
+  const name = `Audit fixture ${tag}`;
+  const id = await h.seedSupplier(code, name);
+  const manager = h.users["U-MGMT"];
+  const bankWriter = h.users["U-BANK-W"];
+  const bankReader = h.users["U-BANK-R"];
+  const account = `63${String(Date.now()).slice(-10)}`;
+  const privateNote = `private-${tag.toLowerCase()}@example.test`;
+  const updated = await h.send(manager, h.route("POST /api/v1/suppliers/:id/update"), {
+    ids: { id }, body: { version: 1, supplierName: name, displayName: "", defaultCurrencyCode: "HKD", defaultPaymentTermId: null,
+      website: "", generalPhone: "", generalEmail: "", notes: privateNote }
+  });
+  assert.equal(updated.status, 200);
+  const made = await h.send(bankWriter, h.route("POST /api/v1/suppliers/:id/bank-accounts/create"), {
+    ids: { id }, body: { accountHolderName: "Audit fixture", bankName: "Example Bank", accountNumber: account, reason: "FR-083 fixture" }
+  });
+  assert.equal(made.status, 200);
+  const revealed = await h.send(bankReader, h.route("POST /api/v1/suppliers/:id/bank-accounts/:bankAccountId/reveal"), {
+    ids: { id, bankAccountId: made.json.data.id }, body: { reason: "FR-083 reveal" }
+  });
+  assert.equal(revealed.status, 200);
+  assert.ok(revealed.text.includes(account));
+
+  const requestIds = [updated, made, revealed].map((reply) => reply.json.meta.requestId);
+  const [stored] = await h.db.query(
+    "SELECT * FROM supplier_audit_logs WHERE supplier_id = ? AND request_id IN (?, ?, ?) ORDER BY id", [id, ...requestIds]);
+  const auditRoute = h.route("GET /api/v1/supplier-audit/logs");
+  const read = await h.send(h.users["U-VIEW"], { ...auditRoute, path: `${auditRoute.path}?supplierId=${id}` });
+  assert.equal(read.status, 200);
+  const returned = read.json.data.items.filter((entry) => requestIds.includes(entry.requestId));
+  const actions = ["supplier.bank.create", "supplier.bank.reveal", "supplier.update"];
+  for (const entries of [stored, returned]) {
+    assert.deepEqual(entries.map(({ action }) => action).sort(), actions);
+    const serialized = JSON.stringify(entries);
+    for (const [label, value] of Object.entries({ password: PASSWORD, bankAccount: account, personalNote: privateNote,
+      managerToken: manager.token, bankWriterToken: bankWriter.token, bankReaderToken: bankReader.token })) {
+      assert.ok(!serialized.includes(value), `Supplier audit must not contain ${label}`);
+    }
+  }
+  const notes = returned.find((entry) => entry.action === "supplier.update").detail.after.notes;
+  assert.deepEqual(Object.keys(notes).sort(), ["changed", "length", "sha256"]);
+  assert.deepEqual([notes.changed, notes.length], [true, privateNote.length]);
+  assert.match(notes.sha256, /^[a-f0-9]{64}$/u);
+  const bank = returned.find((entry) => entry.action === "supplier.bank.create").detail.after;
+  assert.ok(bank.maskedAccountNumber.endsWith(account.slice(-4)));
 });

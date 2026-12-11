@@ -10,6 +10,12 @@ import { mapShipmentReversalSources } from "../../src/modules/fulfillment/shipme
 import { readShipmentReversalSnapshot } from "../../src/modules/fulfillment/shipmentReversalSnapshot.js";
 import { getTransactionOutcome,getActiveTransactionIsolation } from "../../src/services/mysqldatabase/MySqlDatabaseService.js";
 import { up as operationsUp } from "../../database/migrations/0092_create_fulfillment_operations_and_sequences.js";
+import { createApplication } from "../../src/framework/application/createApplication.js";
+import { hashPassword } from "../../src/modules/user/passwordHash.js";
+import { createTestDevice } from "../../test-support/testDevice.js";
+import { seedAdditionalConfirmedSalesOrder, task036ApplicationSource } from "../sales/phase4/salesFulfillmentFixtures.js";
+import { applyLegacyFulfillmentMigrations } from "../fulfillment/applyLegacyFulfillmentMigrations.js";
+import { installOpeningCost } from "../returns/returnShipmentCostFixture.js";
 
 // Sam call_fc8cb538f28f4de2bf7f702129daa20b: exact six frozen groups plus four writer groups; no capacity workload.
 const nativeTest=process.env.DB_INTEGRATION_TESTS==="1"?test:test.skip;
@@ -141,4 +147,100 @@ nativeTest("REVERSE-PHASEB complete locked source rejects active zero-line Claim
  inventory.reverseFulfillmentIssueAndRestoreReservationBatchInTransaction=function(...args){posts++;return original.apply(this,args);};const observer=observeReverseClaim(f,async tx=>{assert.ok(actual===undefined,"Exactly one actual business executor");actual=tx;renewal=await renewedRow(tx,f);});
  try{await assert.rejects(completeReversal(f),{code:"FULFILLMENT_SOURCE_CONFLICT"});assert.equal(posts,0);assert.equal(observer.calls,1);assert.deepEqual(getTransactionOutcome(actual),{state:"ROLLED_BACK"});await assertRolledBack(f,before,renewal);assert.deepEqual(await sequence(f),numbers);assert.deepEqual(await supportFacts(f),support);assert.equal(f.startCalls,1);assert.equal(f.completionCalls,1);}
  finally{inventory.reverseFulfillmentIssueAndRestoreReservationBatchInTransaction=original;observer.restore();}
+});
+
+nativeTest("Public Reversal conflicts preserve both Customer and Warehouse ownership chains",nativeOptions,async t=>{
+ const f=await reversalFixture(t,{archives:true,preflightConfiguration:true,beforeConfirm:installOpeningCost});
+ await applyLegacyFulfillmentMigrations(f.db,[92,93,95,96,97,98]);
+ const {s,reservationId}=await seedAdditionalConfirmedSalesOrder(f.db,1,f.label);
+ assert.notEqual(s.customerId,f.s.customerId);
+ assert.notEqual(s.warehouseId,f.s.warehouseId);
+ await f.db.execute("UPDATE item_skus SET inventory_tracked=1 WHERE id=?",[s.skuId]);
+ await s.insert("inventory_stock_controls",{warehouse_id:s.warehouseId,sku_id:s.skuId,reserved_quantity:1,created_at:s.now,updated_at:s.now});
+ await s.insert("customer_address_purposes",{address_id:s.addressId,customer_id:s.customerId,purpose_code:"shipping",is_default:1,created_at:s.now,updated_at:s.now});
+ const binId=await s.insert("inventory_bins",{warehouse_id:s.warehouseId,bin_code:"SECOND",normalized_code:"second",status:"ACTIVE",created_at:s.now,updated_at:s.now});
+ const balanceId=await s.insert("inventory_stock_balances",{warehouse_id:s.warehouseId,bin_id:binId,sku_id:s.skuId,stock_status:"AVAILABLE",on_hand_quantity:1,allocated_quantity:0,fifo_anchor_date:"2023-11-13",created_at:s.now,updated_at:s.now});
+ await s.insert("inventory_cost_entries",{sku_id:s.skuId,entry_kind:"ENABLEMENT",quantity_delta:1,value_delta_hkd:"1.2500",unit_cost_source:"ENABLEMENT_FILE",pool_quantity_after:1,pool_value_after_hkd:"1.2500",posted_at:s.now});
+ await s.insert("inventory_cost_pools",{sku_id:s.skuId,costed_quantity:1,value_hkd:"1.2500",updated_at:s.now});
+ const configurationSource=await task036ApplicationSource(f.f.connectionOptions,f.f.name);
+ const app=await createApplication({configurationSource});
+ const previous=f.f.cleanup.shutdown;
+ f.f.cleanup.shutdown=async()=>{try{await app.shutdown("fulfillment_public_reversal_matrix_complete");}finally{await previous?.();}};
+ const {url}=await app.start();
+ const device=await createTestDevice(),password="Synthetic-"+randomUUID()+"-Aa1!";
+ await f.db.execute("UPDATE users SET password_hash=? WHERE id=?",[await hashPassword(password),f.userId]);
+ const now=Date.now();
+ await f.db.execute("INSERT INTO user_devices (user_id,device_id,public_key,label,status,requested_at,requested_ip,requested_ua,reviewed_at) VALUES (?,?,?,'','approved',?,'','',?)",
+  [f.userId,device.deviceId,device.publicKeyDer,now,now]);
+ const jwt=app.services.require("jwt"),authTime=Math.floor(now/1000);
+ const issueToken=async(subject,roles,permissions,did)=>jwt.issue({roles,permissions,...(did&&{did})},
+  {subject:String(subject),version:await app.services.require("tokenRevocation").currentVersion(String(subject)),authTime});
+ const token=await issueToken(f.userId,f.claims.roles,f.permissions,device.deviceId);
+ const viewerName="matrix-view-"+randomUUID().slice(0,8),viewer=await s.insert("users",{username:viewerName,password_hash:"synthetic-only",display_name:"Synthetic viewer",created_at:s.now,updated_at:s.now});
+ const role=await s.insert("roles",{name:viewerName,created_at:s.now});
+ await f.db.execute("INSERT INTO user_roles(user_id,role_id) VALUES (?,?)",[viewer,role]);
+ await f.db.execute("INSERT INTO role_permissions(role_id,permission_id) SELECT ?,id FROM permissions WHERE name='fulfillment.view'",[role]);
+ const viewerToken=await issueToken(viewer,[viewerName],["fulfillment.view"]);
+ async function request(path,value,{access=token,signed=false}={}){
+  const method=value===undefined?"GET":"POST",body=value===undefined?undefined:JSON.stringify(signed?{...value,password}:value);
+  const signature=signed?await device.headers({method,path,body,token:access}):{};
+  const response=await fetch(new URL(path,url),{method,headers:{Authorization:`Bearer ${access}`,
+   ...(body===undefined?{}:{"Content-Type":"application/json","Idempotency-Key":value.eventId}),...signature},body});
+  return {status:response.status,body:await response.json()};
+ }
+ async function reject(path,value,status,codes,options){
+  const before=await facts(f),response=await request(path,value,options);
+  assert.equal(response.status,status,JSON.stringify(response.body));
+  assert.ok(codes.includes(response.body.error.code),JSON.stringify(response.body));
+  assert.equal(Object.hasOwn(response.body,"data"),false);
+  assert.deepEqual(await facts(f),before);
+  return response.body.error;
+ }
+ const body={eventId:randomUUID(),salesOrderId:s.orderId,salesOrderVersion:1,lines:[{salesOrderLineId:s.lineId,plannedBaseQuantity:"1"}]};
+ await reject("/api/v1/fulfillments/create",body,403,["Forbidden"],{access:viewerToken});
+ await reject("/api/v1/fulfillments/create",{...body,eventId:randomUUID(),lines:[{...body.lines[0],salesOrderLineId:f.s.lineId}]},409,
+  ["FULFILLMENT_SOURCE_CONFLICT","FULFILLABLE_QUANTITY_CHANGED"]);
+ const created=await request("/api/v1/fulfillments/create",body);
+ assert.equal(created.status,201,JSON.stringify(created.body));
+ const work=created.body.data.outcome.id,line=Number(created.body.data.fulfillment.lines[0].id),path=`/api/v1/fulfillments/${work}`;
+ const foreign=`/api/v1/fulfillment-lookups/customers/${f.s.customerId}/shipping-addresses?fulfillmentId=${work}`;
+ const missing=`/api/v1/fulfillment-lookups/customers/${s.customerId}/shipping-addresses?fulfillmentId=999999`;
+ assert.deepEqual(await reject(foreign,undefined,404,["FULFILLMENT_NOT_FOUND"]),await reject(missing,undefined,404,["FULFILLMENT_NOT_FOUND"]));
+ const allocate={eventId:randomUUID(),version:1,lines:[{fulfillmentLineId:line,overrideReason:"",allocations:[{inventoryReservationId:reservationId,inventoryBalanceId:balanceId,balanceVersion:1,baseQuantity:"1"}]}]};
+ await reject(path+"/allocate",{...allocate,eventId:randomUUID(),lines:[{...allocate.lines[0],allocations:[{...allocate.lines[0].allocations[0],inventoryBalanceId:f.balance}]}]},409,
+  ["ALLOCATION_CANDIDATE_CHANGED","FULFILLMENT_SOURCE_CONFLICT","ALLOCATION_INSUFFICIENT"]);
+ const assigned=await request(path+"/allocate",allocate);assert.equal(assigned.status,200,JSON.stringify(assigned.body));
+ const actualAllocation=assigned.body.data.fulfillment.allocations.items[0];
+ const pick={eventId:randomUUID(),version:2,lines:[{fulfillmentLineId:line,shortPickReason:"",
+  allocations:[{fulfillmentAllocationId:Number(actualAllocation.id),inventoryAllocationVersion:actualAllocation.inventoryVersion,pickedBaseQuantity:"1"}]}]};
+ const [[foreignAllocation]]=await f.db.query("SELECT fulfillment_allocation_id FROM shipment_issue_details WHERE shipment_id=?",[f.shipmentId]);
+ await reject(path+"/pick-confirm",{...pick,eventId:randomUUID(),lines:[{...pick.lines[0],allocations:[{
+  ...pick.lines[0].allocations[0],fulfillmentAllocationId:Number(foreignAllocation.fulfillment_allocation_id)
+ }]}]},409,["FULFILLMENT_SOURCE_CONFLICT"]);
+ const picked=await request(path+"/pick-confirm",pick);assert.equal(picked.status,200,JSON.stringify(picked.body));
+ const createDraft={eventId:randomUUID(),shippingAddressId:s.addressId,shippingAddressVersion:1};
+ await reject(path+"/shipments/create",{...createDraft,eventId:randomUUID(),shippingAddressId:f.s.addressId},409,["SHIPPING_ADDRESS_UNAVAILABLE"]);
+ const draft=await request(path+"/shipments/create",createDraft);assert.equal(draft.status,201,JSON.stringify(draft.body));
+ const otherId=draft.body.data.outcome.id,confirmed=await request(`/api/v1/shipments/${otherId}/confirm`,{eventId:randomUUID(),version:1});
+ assert.equal(confirmed.status,200,JSON.stringify(confirmed.body));
+ const [[foreignIssue]]=await f.db.query("SELECT inventory_operation_id FROM shipment_issue_details WHERE shipment_id=?",[otherId]);
+ const bothBefore=await facts(f);
+ const lookup=f.reversal.inventoryLookup;
+ await assert.rejects(f.execute(()=>f.database.withTransaction(tx=>lookup.getFulfillmentReversalPreparationInTransaction(tx,{
+  shipmentId:f.shipmentId,originalInventoryOperationIds:[String(foreignIssue.inventory_operation_id)]
+ }),{isolationLevel:"READ COMMITTED"})),{code:"INVENTORY_SOURCE_CONFLICT"});
+ assert.deepEqual(await facts(f),bothBefore);
+ const original=`/api/v1/shipments/${f.shipmentId}/reverse`,other=`/api/v1/shipments/${otherId}/reverse`;
+ const reversed=await request(original,f.command,{signed:true});
+ assert.equal(reversed.status,200,JSON.stringify(reversed.body));assert.equal(reversed.body.data.outcome,"REVERSED");
+ const committed=await facts(f);
+ assert.deepEqual((await request(original,f.command,{signed:true})).body.data,reversed.body.data);
+ assert.deepEqual(await facts(f),committed);
+ for(const [endpoint,intent] of [[other,f.command],[original,{...f.command,reason:"Different synthetic dispatch reason"}],[original,{...f.command,version:f.command.version-1}]]){
+  await reject(endpoint,intent,409,["IDEMPOTENCY_CONFLICT","FULFILLMENT_SOURCE_CONFLICT"],{signed:true});
+ }
+ const [[savedReversal]]=await f.db.query("SELECT id FROM shipment_reversals WHERE shipment_id=? AND event_id=?",[f.shipmentId,f.command.eventId]);
+ assert.ok(savedReversal);
+ await reject(other,{...f.command,eventId:randomUUID(),reversalId:Number(savedReversal.id)},400,["REQUEST_VALIDATION_FAILED"],{signed:true});
+ assert.deepEqual(await facts(f),committed);
 });

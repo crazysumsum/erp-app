@@ -133,7 +133,7 @@ async function downloadTemplate() {
   downloadingTemplate.value = true;
   try {
     const { blob } = await itemImportService.downloadTemplate({ signal: requestSignal });
-    triggerBlobDownload(blob, "item-import-template.csv");
+    triggerBlobDownload(blob, "item-import-template-v1.csv");
   } catch (error) {
     notifyError(error.message || "下載範本失敗");
   } finally {
@@ -374,6 +374,20 @@ onUnmounted(stopPolling);
         <q-btn v-if="canManage" color="primary" unelevated label="上傳 CSV" icon="upload" @click="openUploadDialog" />
       </template>
     </PageHeader>
+
+    <details v-if="canManage" class="q-mx-md q-mb-md">
+      <summary class="cursor-pointer q-py-sm">CSV 範本 v1 欄位說明與範例</summary>
+      <ul class="q-pl-lg">
+        <li><code>skuId</code>、<code>expectedSkuVersion</code>：新增時留空；更新限「新增或更新」模式，填現有 SKU 的 ID 及版本。</li>
+        <li><code>skuCode</code>、<code>skuName</code>：必填。更新以 ID 配對，這裡的代碼不會變更既有 SKU Code。</li>
+        <li><code>itemName</code>、<code>categoryName</code>、<code>brandName</code>、<code>baseUomCode</code>：新增時必填。分類及品牌填既有名稱，基本單位填既有代碼。</li>
+        <li><code>defaultTrackingPolicy</code>：填 <code>none</code>、<code>batch</code>、<code>batch_expiry</code> 或 <code>serial</code>，留空預設 <code>none</code>。</li>
+        <li><code>suggestedPriceAmount</code>：HKD，填非負數，最多四位小數；未設定可留空。</li>
+        <li><code>purchasable</code>、<code>sellable</code>：填 <code>true</code> 或 <code>false</code>，留空預設 <code>true</code>。</li>
+      </ul>
+      <p class="q-mb-xs">新增一列範例。上傳前請替換分類、品牌與基本單位為現有資料。</p>
+      <pre class="q-mt-none" style="overflow-x: auto"><code>,,CAN01,罐裝咖啡,罐裝咖啡,飲品,範例品牌,none,25.00,true,true,EA</code></pre>
+    </details>
 
     <div v-if="canManage" class="q-px-md q-pb-md">
       <h2 class="text-subtitle1 q-mb-sm">匯出商品 SKU</h2>

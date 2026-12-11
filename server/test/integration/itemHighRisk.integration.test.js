@@ -592,12 +592,43 @@ test("SKU Code 特批修改：成功改名，version 遞增，audit 記低 befor
   assert.equal(body.data.version, 2);
 
   const [auditRows] = await db.query(
-    "SELECT detail FROM item_audit_logs WHERE target_type='sku' AND target_id=? AND action='sku.code.change'",
+    "SELECT id, reason, detail FROM item_audit_logs WHERE target_type='sku' AND target_id=? AND action='sku.code.change'",
     [fixture.skuId]
   );
   assert.equal(auditRows.length, 1);
   assert.equal(auditRows[0].detail.skuCode.before, fixture.skus[0].code);
   assert.equal(auditRows[0].detail.skuCode.after, newCode);
+
+  const authorization = { Authorization: `Bearer ${token}` };
+  const auditUrl = `${url}/api/v1/item-audit/logs`;
+  const readAudit = () => fetch(`${auditUrl}?target=${encodeURIComponent(newCode)}&action=sku.code.change`, {
+    headers: authorization
+  });
+  const read = await readAudit();
+  assert.equal(read.status, 200);
+  const { data: { items } } = await read.json();
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, auditRows[0].id);
+  assert.deepEqual(items[0].detail, auditRows[0].detail);
+  for (const value of [auditRows[0], items[0]]) {
+    const serialized = JSON.stringify(value);
+    assert.ok(!serialized.includes(PASSWORD), "稽核不得保留授權密碼");
+    assert.ok(!serialized.includes(token), "稽核不得保留存取權杖");
+  }
+
+  for (const method of ["PUT", "DELETE"]) {
+    const result = await fetch(`${auditUrl}/${items[0].id}`, {
+      method,
+      headers: { ...authorization, "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "attempted audit modification" })
+    });
+    // The framework deliberately denies unregistered /api routes with 401.
+    assert.equal(result.status, 401, `${method} must not expose an Item audit mutation`);
+    assert.equal((await result.json()).error.code, "Unauthorized Access");
+  }
+  const after = await readAudit();
+  assert.equal(after.status, 200);
+  assert.deepEqual((await after.json()).data.items, items);
 });
 
 test("SKU Code 特批修改：空白、控制字元或超過 190 字元一律 400 SKU_CODE_INVALID，原值不變", { skip }, async (t) => {

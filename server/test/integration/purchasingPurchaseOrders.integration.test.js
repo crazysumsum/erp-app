@@ -21,6 +21,7 @@ import { PurchasingOperationService } from "../../src/modules/purchasing/Purchas
 import { PurchasingSequenceService } from "../../src/modules/purchasing/PurchasingSequenceService.js";
 import { normalizePurchasingConfig } from "../../src/modules/purchasing/normalizePurchasingConfig.js";
 import { BusinessMasterLookupProvider } from "../../src/modules/supplier/providers/BusinessMasterLookupProvider.js";
+import { SupplierAddressService } from "../../src/modules/supplier/SupplierAddressService.js";
 import { SupplierLookupService } from "../../src/modules/supplier/SupplierLookupService.js";
 import { RequestContextService } from "../../src/services/context/RequestContextService.js";
 import { createMySqlDatabasePool } from "../../src/services/mysqldatabase/connection.js";
@@ -840,3 +841,32 @@ integrationTest("Submit 同 Update 同時用同一 version：PO 行鎖令輸嗰�
   }
 });
 
+
+integrationTest("FR-042: a confirmed PO retains its address snapshot when the Supplier address changes and is deactivated", async (t) => {
+  const db = database(t);
+  await inRollback(db, async (tx) => {
+    const f = await masters(tx);
+    const orders = service(db, tx);
+    const draft = await orders.create({ claims: f.claims, input: body(f) });
+    const confirmed = await orders.submit({ claims: f.claims, purchaseOrderId: draft.id, input: { eventId: randomUUID(), version: draft.version } });
+    assert.equal(confirmed.status, "CONFIRMED");
+    const snapshot = (await order(tx, draft.id)).ordering_address_snapshot;
+    assert.equal(snapshot.addressLine1, "1 Probe Road");
+
+    await tx.execute(
+      "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.name = ? AND p.name = 'supplier.mgmt'",
+      [f.claims.roles[0]]);
+    const address = new SupplierAddressService({ database: nested(tx), time, logger: silent });
+    const input = { actorId: f.actorId, claimedRoles: f.claims.roles, claimedPermissions: ["purchasing.mgmt", "supplier.mgmt"], supplierId: f.supplierA,
+      addressId: f.primaryAddress };
+    const changed = await address.update({ ...input, version: 1, label: "HQ", addressLine1: "9 New Road",
+      purposes: [{ purposeCode: "ordering", isPrimary: true }] });
+    assert.equal(changed.addressLine1, "9 New Road");
+    const stopped = await address.deactivate({ ...input, version: changed.version });
+    assert.equal(stopped.status, "inactive");
+
+    const stored = await order(tx, draft.id);
+    assert.deepEqual([Number(stored.ordering_address_id), stored.ordering_address_snapshot, stored.status, Number(stored.version)],
+      [f.primaryAddress, snapshot, "CONFIRMED", confirmed.version]);
+  });
+});

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX plan B on 2026-11-27 and the 2026-11-24 functional testing policy through go-live (PR #395). PM e336ea11 assigned Item X-8 alignment to f70077ac. This proposal is subject to independent review and CI administrator registration.",
+  "decision": "Sam approved UI/UX plan B on 2026-11-27 and the 2026-11-24 functional testing policy through go-live (PR #395). PM e336ea11 assigned Item X-8 alignment to f70077ac. This proposal is subject to independent review and CI administrator registration. PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds.",
   "purpose": "Verify the Traditional Chinese SKU labels and import operation values on Item screens while preserving create, validation and import behavior.",
   "data": "Existing in-memory client fixtures. Existing Item form inputs and one existing import result row. No new test registration, fixture, database, or test data volume.",
   "concurrency": "Existing Vitest worker settings and unchanged request concurrency.",
@@ -27,7 +27,7 @@
     {
       "path": "client/test/pages/items/itemImports.test.js",
       "mode": "100644",
-      "blob": "637180879c5b6b31a81affa0f0bc8b09bcdb69b8",
+      "blob": "2f521567dea4d36b674492b07cdcb49b4534efb9",
       "kind": "functional",
       "cases": [
         "匯出：打 exportSkus() 帶目前嘅 q／status，觸發 blob 下載",
@@ -43,7 +43,7 @@
     {
       "path": "client/src/pages/items/ItemImportsPage.vue",
       "mode": "100644",
-      "blob": "de8004ee8138c89ec7649099af9dce49d34436b4",
+      "blob": "5278d27a329e852c273756b0e030a39e10444fa6",
       "kind": "support"
     }
   ]

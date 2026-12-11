@@ -616,11 +616,20 @@ test("TC-009 Confirm＋execution 全流程：create-only job 完成後真係建�
   assert.equal(afterValidation.body.data.job.status, "ready");
   assert.equal(afterValidation.body.data.rows.items[0].status, "valid");
 
-  const confirmed = await post(`${url}/api/v1/item-imports/${jobId}/confirm`, token, {
+  const confirmation = {
     reason: "整合測試：確認匯入",
     version: afterValidation.body.data.job.version,
     password: PASSWORD
-  });
+  };
+  const confirmUrl = `${url}/api/v1/item-imports/${jobId}/confirm`;
+  const confirmed = await post(confirmUrl, token, confirmation);
+  const duplicate = await post(confirmUrl, token, confirmation);
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.body.error.code, "IMPORT_NOT_READY");
+  const [[queued]] = await db.query(
+    "SELECT status, version, confirmed_by FROM item_import_jobs WHERE id = ?", [jobId]
+  );
+  assert.deepEqual(queued, { status: "queued", version: confirmation.version + 1, confirmed_by: actorId });
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
   assert.equal(confirmed.body.data.status, "queued");
 
@@ -630,10 +639,12 @@ test("TC-009 Confirm＋execution 全流程：create-only job 完成後真係建�
   assert.equal(afterExecution.body.data.job.successCount, 1);
   assert.equal(afterExecution.body.data.job.failureCount, 0);
 
-  const [[skuRow]] = await db.query(
+  const [createdSkus] = await db.query(
     "SELECT s.id, s.item_id, s.sku_code, s.status, s.suggested_price_amount, i.status AS item_status FROM item_skus s JOIN items i ON i.id = s.item_id WHERE s.sku_code = ?",
     [skuCode]
   );
+  assert.equal(createdSkus.length, 1);
+  const [skuRow] = createdSkus;
   assert.ok(skuRow, "execution 應該真係建立咗一個 SKU");
   assert.equal(skuRow.status, "draft");
   assert.equal(skuRow.item_status, "draft");
@@ -699,6 +710,57 @@ test("TC-009 Confirm＋execution 全流程：create-only job 完成後真係建�
   const resultText = await resultResponse.text();
   assert.match(resultText, new RegExp(skuCode));
   assert.match(resultText, /applied/);
+});
+
+test("FR-055 同一匯入工作的兩個同時確認只可入列一次並執行一筆", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const worker = application.services.require("job.itemImportWorker");
+  const skuCode = `IT-CONFIRM-RACE-${catalog.suffix}`;
+  let jobId = null;
+  t.after(async () => {
+    await cleanupCreatedSku(db, skuCode);
+    if (jobId) await cleanupImportJob(db, jobId);
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const { url } = await application.start();
+  const names = await seedCatalogNames(db, catalog);
+  const csvText = csvFrom([{ skuCode, skuName: "Race SKU", itemName: "Race Item", ...names }]);
+  const uploaded = await uploadCsv(`${url}/api/v1/item-imports/upload`, token, { csvText, mode: "create_only" });
+  jobId = uploaded.body.data.id;
+  await worker.runValidation();
+  const jobUrl = `${url}/api/v1/item-imports/${jobId}`;
+  const { body: { data: { job } } } = await get(jobUrl, token);
+  assert.equal(job.status, "ready");
+
+  const confirmation = { reason: "整合測試：同時確認匯入", version: job.version, password: PASSWORD };
+  const responses = await Promise.all([
+    post(`${jobUrl}/confirm`, token, confirmation),
+    post(`${jobUrl}/confirm`, token, confirmation)
+  ]);
+  assert.deepEqual(responses.map(response => response.status).sort((a, b) => a - b), [200, 409]);
+  assert.ok(["IMPORT_NOT_READY", "IMPORT_STATE_CONFLICT"].includes(
+    responses.find(response => response.status === 409).body.error.code
+  ));
+  const queued = await get(jobUrl, token);
+  assert.equal(queued.body.data.job.status, "queued");
+  assert.equal(queued.body.data.job.version, job.version + 1);
+  const [audit] = await db.query(
+    "SELECT id FROM item_audit_logs WHERE target_type = 'import' AND target_id = ? AND action = 'item.import'",
+    [jobId]
+  );
+  assert.equal(audit.length, 1);
+
+  await worker.runExecution();
+  const completed = await get(jobUrl, token);
+  assert.equal(completed.body.data.job.status, "completed");
+  assert.equal(completed.body.data.job.successCount, 1);
+  assert.equal(completed.body.data.job.failureCount, 0);
+  const [skus] = await db.query("SELECT id FROM item_skus WHERE sku_code = ?", [skuCode]);
+  assert.equal(skus.length, 1);
 });
 
 test("執行中 SKU Code race：preflight 之後、execution 之前俾第三者搶咗個 code，整批 rollback，該 row 標 failed", { skip }, async (t) => {

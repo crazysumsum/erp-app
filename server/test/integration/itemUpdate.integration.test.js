@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import mysql from "mysql2/promise";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
@@ -206,27 +207,40 @@ test("更新 Item：改名同分類，version 遞增，audit 記低 before/after
   const application = await startApplication();
   const { db, token } = await withManager(t, application);
   const catalog = await seedCatalog(db);
+  const nextCatalog = await seedCatalog(db);
   const fixture = await seedItemWithSku(db, catalog);
   t.after(async () => {
     await fixture.cleanup();
+    await nextCatalog.cleanup();
     await catalog.cleanup();
     await application.shutdown("integration_test_complete");
   });
 
   const { url } = await application.start();
-  const { status, body } = await post(`${url}/api/v1/items/${fixture.itemId}/update`, token, {
+  const commonFields = {
     name: "更新後嘅名稱",
-    shortName: "",
-    manufacturer: "",
-    defaultTrackingPolicy: "none",
-    categoryId: catalog.categoryId,
-    brandId: catalog.brandId,
-    version: 1
-  });
-
+    shortName: "商品簡稱",
+    description: "更新共用描述",
+    manufacturer: "測試生產商",
+    countryOfOrigin: "HK",
+    defaultTrackingPolicy: "batch_expiry",
+    defaultShelfLifeDays: 90,
+    categoryId: nextCatalog.categoryId,
+    brandId: nextCatalog.brandId
+  };
+  const itemUrl = `${url}/api/v1/items/${fixture.itemId}`;
+  const { status, body } = await post(`${itemUrl}/update`, token, { ...commonFields, version: 1 });
   assert.equal(status, 200, JSON.stringify(body));
   assert.equal(body.data.name, "更新後嘅名稱");
   assert.equal(body.data.version, 2);
+
+  const readback = await fetch(itemUrl, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(readback.status, 200);
+  const { data } = await readback.json();
+  for (const [field, value] of Object.entries(commonFields)) {
+    assert.equal(data[field], value, field);
+  }
+  assert.equal(data.version, 2);
 
   const [auditRows] = await db.query(
     "SELECT detail FROM item_audit_logs WHERE target_type='item' AND target_id=? AND action='item.update'",
@@ -234,6 +248,9 @@ test("更新 Item：改名同分類，version 遞增，audit 記低 before/after
   );
   assert.equal(auditRows.length, 1);
   assert.equal(auditRows[0].detail.name.after, "更新後嘅名稱");
+  for (const [field, value] of Object.entries(commonFields)) {
+    assert.equal(auditRows[0].detail[field].after, value, field);
+  }
 });
 
 test("更新 Item：version 唔啱：409 VERSION_CONFLICT，唔寫資料唔寫 audit", { skip }, async (t) => {
@@ -298,6 +315,119 @@ function baseSkuPayload(fixture, catalog, overrides = {}) {
     ...overrides
   };
 }
+
+test("FR-040／030 無效包裝換算或缺操作原因不得改商品、SKU、單位或稽核", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token, actorId } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSku(db, catalog);
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const { url } = await application.start();
+  const snapshot = async () => {
+    const [item] = await db.query("SELECT * FROM items WHERE id = ?", [fixture.itemId]);
+    const [sku] = await db.query("SELECT * FROM item_skus WHERE id = ?", [fixture.skuId]);
+    const [uoms] = await db.query("SELECT * FROM item_sku_uoms WHERE sku_id = ? ORDER BY id", [fixture.skuId]);
+    const [barcodes] = await db.query("SELECT * FROM item_sku_barcodes WHERE sku_id = ? ORDER BY id", [fixture.skuId]);
+    const [audit] = await db.query("SELECT id FROM item_audit_logs WHERE actor_user_id = ? ORDER BY id", [actorId]);
+    return { item, sku, uoms, barcodes, audit };
+  };
+  const before = await snapshot();
+  const skuPath = `/api/v1/skus/${fixture.skuId}/update`;
+  const base = baseSkuPayload(fixture, catalog);
+  const [each] = base.uoms;
+  const pack = { uomId: catalog.uomIdB, toBaseFactor: 12 };
+  const requests = [
+    [skuPath, { ...base, uoms: [each, { ...pack, toBaseFactor: 0 }] }, "/uoms/1/toBaseFactor", "minimum"],
+    [skuPath, { ...base, uoms: [each, { ...pack, toBaseFactor: -1 }] }, "/uoms/1/toBaseFactor", "minimum"],
+    [skuPath, { ...base, uoms: [each, { ...pack, baseUomId: catalog.uomIdB }] }, "/uoms/1", "additionalProperties"],
+    [`/api/v1/items/${fixture.itemId}/deactivate`, { version: 1 }, "/reason", "required"],
+    [`/api/v1/skus/${fixture.skuId}/deactivate`, { version: 1 }, "/reason", "required"]
+  ];
+  for (const [path, body, field, keyword] of requests) {
+    const rejected = await post(`${url}${path}`, token, body);
+    assert.equal(rejected.status, 400, `${field}: ${JSON.stringify(rejected.body)}`);
+    assert.ok(rejected.body.error.details.some(issue => issue.path === field && issue.keyword === keyword),
+      JSON.stringify(rejected.body.error.details));
+    assert.deepEqual(await snapshot(), before, field);
+  }
+});
+
+test("FR-062 Item／SKU 更新的稽核寫入失敗，資料、版本及稽核紀錄全部回滾", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token, actorId } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSku(db, catalog);
+  const triggerName = `item_update_audit_failure_${randomUUID().replaceAll("-", "")}`;
+  let ddl = null;
+  t.after(async () => {
+    try {
+      if (ddl) {
+        try {
+          await ddl.query(`DROP TRIGGER IF EXISTS \`${triggerName}\``);
+        } finally {
+          await ddl.end();
+        }
+      }
+    } finally {
+      await fixture.cleanup();
+      await catalog.cleanup();
+      await application.shutdown("integration_test_complete");
+    }
+  });
+
+  const { url } = await application.start();
+  const [[beforeItem]] = await db.query("SELECT name, version FROM items WHERE id = ?", [fixture.itemId]);
+  const [[beforeSku]] = await db.query(
+    "SELECT sku_name, suggested_price_amount, version FROM item_skus WHERE id = ?",
+    [fixture.skuId]
+  );
+  // Binary logging requires fixture admin privileges for trigger DDL only.
+  assert.ok(process.env.DB_ADMIN_USER, "DB_ADMIN_USER is required for the audit failure trigger fixture");
+  assert.ok(process.env.DB_NAME, "DB_NAME is required for the audit failure trigger fixture");
+  ddl = await mysql.createConnection({
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT || 3306),
+    socketPath: process.env.DB_SOCKET_PATH,
+    database: process.env.DB_NAME,
+    user: process.env.DB_ADMIN_USER,
+    password: process.env.DB_ADMIN_PASSWORD
+  });
+  await ddl.query(`CREATE TRIGGER \`${triggerName}\`
+    BEFORE INSERT ON item_audit_logs FOR EACH ROW
+    BEGIN
+      IF NEW.actor_user_id = ${Number(actorId)} AND NEW.action IN ('item.update', 'sku.update') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'synthetic Item update audit failure';
+      END IF;
+    END`);
+
+  const item = await post(`${url}/api/v1/items/${fixture.itemId}/update`, token, {
+    name: "稽核失敗時不可保存",
+    categoryId: catalog.categoryId,
+    brandId: catalog.brandId,
+    version: 1
+  });
+  const sku = await post(`${url}/api/v1/skus/${fixture.skuId}/update`, token, baseSkuPayload(fixture, catalog, {
+    skuName: "稽核失敗時不可保存",
+    suggestedPriceAmount: "120.0000"
+  }));
+  assert.equal(item.status, 500, JSON.stringify(item.body));
+  assert.equal(sku.status, 500, JSON.stringify(sku.body));
+
+  const [[afterItem]] = await db.query("SELECT name, version FROM items WHERE id = ?", [fixture.itemId]);
+  const [[afterSku]] = await db.query(
+    "SELECT sku_name, suggested_price_amount, version FROM item_skus WHERE id = ?",
+    [fixture.skuId]
+  );
+  assert.deepEqual(afterItem, beforeItem);
+  assert.deepEqual(afterSku, beforeSku);
+  const [audits] = await db.query("SELECT id FROM item_audit_logs WHERE actor_user_id = ?", [actorId]);
+  assert.deepEqual(audits, []);
+});
 
 async function readSkuUpdateAudit(t, buildPayload) {
   const application = await startApplication();

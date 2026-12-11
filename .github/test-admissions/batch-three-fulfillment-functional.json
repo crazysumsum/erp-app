@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "decision": "PM 71eaf3b8 and 557b000d approved the corrected Fulfillment feature candidate. Preserve every original test, and keep P2 at two named tests with seven owned setup calls rather than the prototype's nine. Default fixture create/migrate/cleanup semantics and isolation stay unchanged; the common reservation helper also supports the approved owner matrix.",
+  "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
+  "data": "Existing per-case Sales and Fulfillment synthetic records. P2 retains the existing two cases and their assertions while using seven isolated setup lifecycles; Customer/Inventory read-failure subchecks and the late draft/confirm subchecks reuse their approved scenario setup. The Reversal matrix uses the approved extra synthetic association; other callers keep the default isolation.",
+  "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
+  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
+  "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
+  "trigger": "Current admitted PR and main functional discovery only. The standalone Supplier FR-010 and BM-c browser specs remain developer-local without a CI selector change.",
+  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/fulfillment/ShipmentCancelPanel.vue",
+      "mode": "100644",
+      "blob": "0c80dc7fce14ad72cf13222fbe24b72fae55731f",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/fulfillment/ShipmentFormPanel.vue",
+      "mode": "100644",
+      "blob": "7057b0d10a3154eae1c2aea6f3676ce387dc337c",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/fulfillment/ShipmentReversalDialog.vue",
+      "mode": "100644",
+      "blob": "f576c30068e455ff78da2ba69bd4bbb69b9413da",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/fulfillment/fulfillmentDependencyFailure.js",
+      "mode": "100644",
+      "blob": "6c5834d3a02cc2fb91680dd05df87ab7e0cb7cca",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/fulfillment/useFulfillmentPage.js",
+      "mode": "100644",
+      "blob": "c7c643794f582697748ac366d037bee7a998bb20",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/fulfillment/DeliveryNotePrintPage.vue",
+      "mode": "100644",
+      "blob": "f5ff76d14059cbf373e69eb70fe1a8bae1a49d9e",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/fulfillment/ShipmentDetailPage.vue",
+      "mode": "100644",
+      "blob": "ab4136d7065d578025769acc4d98760965f4825e",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/services/fulfillment.js",
+      "mode": "100644",
+      "blob": "f5c8269f7491a1f29e107ecc2e8d525058e31b56",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/fulfillmentPrint.integration.test.js",
+      "mode": "100644",
+      "blob": "69ef16edb2ad9203c96f93771a1b337f6c5aeefa",
+      "kind": "functional",
+      "cases": [
+        "Pick List uses saved snapshots and current work with PRINT audit only, including view-only authority",
+        "Short/Cancelled Pick List retains line history and never resurrects released Bin instructions",
+        "A failed PRINT audit rolls back without changing any document, original source or Inventory state",
+        "Print rejects an impossible positive projection with one bounded critical503 and no audit",
+        "Print rechecks revoked view authority after waiting and rolls back its audit before returning data"
+      ]
+    }
+  ]
+}

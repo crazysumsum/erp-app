@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM ffec38a1 authorizes exact UI B pre-review under the existing go-live functional admission policy. Earlier UI B directions 06a3f137, 637489ca, 1aac6222 and 2e715765 govern the approved existing-case UI assertions. Final TL review and independent CI administrator registration are required. PM f68d3fdf authorizes the UAT-018/110 Inventory functional regression delta under Sam’s pre-go-live delegation. TL d7cc9799 requires the Warehouses page support source to be bound. Exact non-author review and trusted CI registration precede the PR. PM 238d9e64 approved the existing-fixture Transfer Receive focus regression together with the Inventory UAT-018/110 candidate. TL 4a79d721 independently reviewed ee552e2a. Inventory STOCK-002/004 source b4b764be. PM 668f4402 approves the existing functional cases (A and B); PM 39ea666e, 69e9dbe2 and 335195f0 assign the combined candidate and in-place binding. The existing Stock URL and aggregate drill-down case also checks Base UOM and uncovered quantity display. Existing routine trigger and fixture remain. Inventory STOCK-007 source 5c316f62, included with STOCK-002/004 in dbf9b1eb by PM 776a8233 and 888682ef. Two existing UI cases extend panel navigation, filters and focus assertions with the same fixture and worker.",
+  "decision": "PM ffec38a1 authorizes exact UI B pre-review under the existing go-live functional admission policy. Earlier UI B directions 06a3f137, 637489ca, 1aac6222 and 2e715765 govern the approved existing-case UI assertions. Final TL review and independent CI administrator registration are required. PM f68d3fdf authorizes the UAT-018/110 Inventory functional regression delta under Sam’s pre-go-live delegation. TL d7cc9799 requires the Warehouses page support source to be bound. Exact non-author review and trusted CI registration precede the PR. PM 238d9e64 approved the existing-fixture Transfer Receive focus regression together with the Inventory UAT-018/110 candidate. TL 4a79d721 independently reviewed ee552e2a. Inventory STOCK-002/004 source b4b764be. PM 668f4402 approves the existing functional cases (A and B); PM 39ea666e, 69e9dbe2 and 335195f0 assign the combined candidate and in-place binding. The existing Stock URL and aggregate drill-down case also checks Base UOM and uncovered quantity display. Existing routine trigger and fixture remain. Inventory STOCK-007 source 5c316f62, included with STOCK-002/004 in dbf9b1eb by PM 776a8233 and 888682ef. Two existing UI cases extend panel navigation, filters and focus assertions with the same fixture and worker. PM 5ab477ea and 557b000d approved the combined Inventory source links. Keep each module's authorization and no-link behavior. Add the exact unit and Chromium evidence as approved with the existing mode and discovery.",
   "purpose": "Preserve Inventory inquiry, transfer, adjustment and reversal coverage after the operator-facing label and reference-selector changes.",
   "data": "Existing synthetic fixture rows, lookup values, response stubs and real MySQL source data. Local private browser evidence remains outside CI discovery. One later UAT-110 in-memory Stock inquiry case uses the existing SKU fixture. The Transfer Receive case reuses the existing in-memory transfer and destination lookup stubs.",
   "concurrency": "Existing browser and unit runner concurrency. No added workers, data or timing thresholds.",
@@ -58,7 +58,7 @@
     {
       "path": "client/test/pages/inventory/inventoryMovements.test.js",
       "mode": "100644",
-      "blob": "794491074354c309fe361f0b3ba2099a91b78c33",
+      "blob": "bad7ddb9035a9cbd4647346cd38c6c6f4a205eb7",
       "kind": "functional",
       "cases": [
         "UI033-AUTH keeps history view-only and hides write actions for read-only and operation/FEFO actors",
@@ -67,7 +67,8 @@
         "UI033-RECONCILE allows only whole BIN groups of the five reversible types",
         "UI033-UI-REGRESSION ignores late detail success after a newer selection",
         "UI033-UI-REGRESSION ignores late detail failure after newer success and rejects wrong server identity",
-        "UI033-UI-REGRESSION closes a pending detail without letting it reopen or show stale errors"
+        "UI033-UI-REGRESSION closes a pending detail without letting it reopen or show stale errors",
+        "FR-097 / FR-086 link receipt and shipment movements only to their exact authorized source"
       ]
     },
     {

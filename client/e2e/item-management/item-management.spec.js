@@ -236,6 +236,11 @@ test.describe.serial("Item Management executable UAT", () => {
     await page.getByLabel("操作者").fill(username);
     await expect(page.getByText(marker, { exact: true }).first()).toBeVisible();
     await expect(page.getByText("UAT fixture")).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "請求編號" })).toBeVisible();
+    const fixtureRow = page.getByRole("row").filter({ hasText: "UAT fixture" });
+    const requestIdColumn = (await page.getByRole("columnheader").allTextContents()).indexOf("請求編號");
+    expect(requestIdColumn).toBeGreaterThan(-1);
+    await expect(fixtureRow.getByRole("cell").nth(requestIdColumn)).toHaveText(marker);
   });
 
   test("UAT-003 invalid Standard Item create is rejected with focused actionable errors", async () => {
@@ -391,9 +396,14 @@ test.describe.serial("Item Management executable UAT", () => {
 
   test("UAT-009 template and filtered SKU export complete as browser downloads", async () => {
     await page.goto("/items/imports");
+    const templateHelp = page.getByText("CSV 範本 v1 欄位說明與範例", { exact: true });
+    await templateHelp.focus();
+    await templateHelp.press("Enter");
+    await expect(page.locator("details[open]")).toContainText("expectedSkuVersion");
+    await expect(page.locator("details[open] pre")).toContainText(",,CAN01,");
     const templateDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "下載範本" }).click();
-    await expect((await templateDownload).suggestedFilename()).toMatch(/item-import-template/);
+    expect((await templateDownload).suggestedFilename()).toBe("item-import-template-v1.csv");
 
     const exportDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "匯出 CSV" }).click();

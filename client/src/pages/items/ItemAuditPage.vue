@@ -81,7 +81,8 @@ const columns = [
   { name: "action", label: "動作", field: "action", align: "left" },
   { name: "target", label: "對象", field: "targetLabel", align: "left" },
   { name: "detail", label: "內容", field: "detail", align: "left" },
-  { name: "reason", label: "原因", field: "reason", align: "left" }
+  { name: "reason", label: "原因", field: "reason", align: "left" },
+  { name: "requestId", label: "請求編號", field: "requestId", align: "left" }
 ];
 
 const tableRef = ref(null);
@@ -222,6 +223,9 @@ const SEGMENT_COLOUR = { add: "positive", remove: "negative", change: "grey-8", 
         </template>
         <template #body-cell-reason="{ value }">
           <EllipsisCell :text="value || '—'" :tooltip="value || null" max-width="200px" />
+        </template>
+        <template #body-cell-requestId="{ value }">
+          <q-td class="text-left">{{ value || "—" }}</q-td>
         </template>
       </DataTable>
     </div>

@@ -6,6 +6,7 @@ import { defaultConfigurationSource } from "../../src/framework/configuration/ap
 import { ItemAdminService } from "../../src/modules/item/ItemAdminService.js";
 import { ItemLookupService } from "../../src/modules/item/ItemLookupService.js";
 import { InventoryPostingService } from "../../src/modules/inventory/InventoryPostingService.js";
+import { SalesLookupService } from "../../src/modules/sales/SalesLookupService.js";
 import { SupplierRelationService } from "../../src/modules/supplier/SupplierRelationService.js";
 import { inventoryCommandFixture } from "../../test-support/inventoryFixtures.js";
 
@@ -162,6 +163,10 @@ integrationTest("TC-004 TASK-043 C: Supplier mapping ownership and IDs survive s
   }));
   await assert.rejects(f.update({ version: 2, uoms: [uoms[0]] }), referenced("UOM_CHANGE_BLOCKED", ["supplier_sku_refs"]));
   await assert.rejects(f.update({ version: 2, uoms: [uoms[0], { ...uoms[1], toBaseFactor: 30 }] }), referenced("UOM_CHANGE_BLOCKED", ["supplier_sku_refs"]));
+  await assert.rejects(f.update({ version: 2, uoms: [
+    { ...uoms[0], toBaseFactor: 2, isBase: false },
+    { ...uoms[1], toBaseFactor: 1, isBase: true }
+  ] }), referenced("UOM_CHANGE_BLOCKED", ["supplier_sku_refs"]));
   await assert.rejects(f.update({ version: 2, trackingPolicy: "serial" }), error => {
     assert.equal(error.publicCode, "TRACKING_POLICY_CHANGE_BLOCKED");
     assert.equal(error.statusCode, 409);
@@ -506,6 +511,46 @@ integrationTest("TASK-043: Inventory profile and UOM resolution read current loc
     assert.equal(profile.usable, false);
     assert.equal((await f.lookup.resolveUomInTransaction(tx, f.skuIds[0], f.uomIds[1])).toBaseFactor, 30);
   });
+});
+
+integrationTest("FR-023 銷售查找及庫存收貨均不可使用草稿 SKU", async t => {
+  const f = await fixture(t);
+  const roleName = `item-ref-consumer-${f.suffix}`;
+  const roleId = await f.insert("INSERT INTO roles (name, created_at) VALUES (?, ?)", [roleName, f.now]);
+  const permissions = ["inventory.operation", "sales.mgmt", "sales.view"];
+  f.cleanup.push(async () => {
+    await f.db.execute("DELETE FROM user_roles WHERE role_id = ?", [roleId]);
+    await f.db.execute("DELETE FROM role_permissions WHERE role_id = ?", [roleId]);
+    await f.db.execute("DELETE FROM roles WHERE id = ?", [roleId]);
+  });
+  await f.db.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [f.command.actorId, roleId]);
+  await f.db.execute("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name IN (?, ?, ?)",
+    [roleId, ...permissions]);
+
+  const options = { database: f.db, logger: f.app.services.require("logging").logger, time: f.app.services.require("time") };
+  const sales = new SalesLookupService(options);
+  const posting = new InventoryPostingService(options);
+  const claims = { actorId: f.command.actorId, claimedRoles: [roleName], claimedPermissions: permissions };
+  const skuCode = `REF-${f.suffix}-0`;
+  const query = { claims, kind: "skus", input: { q: skuCode } };
+  assert.deepEqual((await sales.list(query)).items, []);
+
+  const command = inventoryCommandFixture({
+    actor: { userId: claims.actorId, claimedRoles: claims.claimedRoles, claimedPermissions: permissions },
+    authorization: { purpose: "receipt.post", requiredCallerPermission: "inventory.operation" },
+    source: { documentId: f.suffix, eventId: randomUUID() },
+    payload: { skuId: f.skuIds[0], quantity: 1, uomId: f.uomIds[0], warehouseId: f.warehouseId, binId: f.binId, stockStatus: "AVAILABLE" }
+  });
+  const before = await f.snapshot();
+  await assert.rejects(f.db.withTransaction(tx => posting.postReceiptInTransaction(tx, command)),
+    error => error.publicCode === "INVENTORY_INPUT_INVALID" && error.publicDetails?.field === "skuId");
+  assert.deepEqual(await f.snapshot(), before);
+  const [[balance]] = await f.db.query("SELECT COUNT(*) AS count FROM inventory_stock_balances WHERE warehouse_id = ?", [f.warehouseId]);
+  assert.equal(Number(balance.count), 0);
+
+  await f.db.execute("UPDATE items SET status = 'active' WHERE id = ?", [f.itemId]);
+  await f.db.execute("UPDATE item_skus SET status = 'active' WHERE id = ?", [f.skuIds[0]]);
+  assert.deepEqual((await sales.list(query)).items.map(row => row.skuId), [f.skuIds[0]]);
 });
 
 integrationTest("TASK-043: the real Inventory receipt consumer posts the locked Item conversion and rolls back its caller transaction", async t => {

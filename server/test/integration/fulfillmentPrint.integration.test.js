@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { startP1Http } from "../fulfillment/p1Fixture.js";
+import { up as shipmentIssuesUp } from "../../database/migrations/0097_create_shipment_issues_and_reversals.js";
 import {cancellationFixture,cancellationFacts} from "../fulfillment/p1CancellationFixture.js";
 import {FulfillmentPrintService} from "../../src/modules/fulfillment/FulfillmentPrintService.js";
 import {up as historyUp} from "../../database/migrations/0104_preserve_cancelled_fulfillment_pick_history.js";
@@ -15,7 +18,32 @@ nativeTest("Short/Cancelled Pick List retains line history and never resurrects 
  const f=await fixture(t,{picked:"3"}),picked=await f.read();assert.equal(picked.status,"PICKED");assert.equal(picked.isPickingInstruction,false);assert.equal(picked.rows[0].baseQuantity,"3");assert.equal(picked.lines[0].shortBaseQuantity,"2");await f.cancel(f.body());const cancelled=await f.read();assert.equal(cancelled.status,"CANCELLED");assert.equal(cancelled.isPickingInstruction,false);assert.deepEqual(cancelled.rows,[]);assert.equal(cancelled.lines[0].pickedBaseQuantity,"3");assert.equal(cancelled.lines[0].shortBaseQuantity,"2");
 });
 nativeTest("A failed PRINT audit rolls back without changing any document, original source or Inventory state",async t=>{
- const f=await fixture(t),before=await cancellationFacts(f);await f.db.query("CREATE TRIGGER test_print_audit_failure BEFORE INSERT ON fulfillment_audit_logs FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Synthetic PRINT audit failure'");await assert.rejects(()=>f.read());assert.deepEqual(await cancellationFacts(f),before);await f.db.query("DROP TRIGGER test_print_audit_failure");assert.equal((await f.read()).rows.length,1);
+ const f=await fixture(t);
+ await shipmentIssuesUp(f.db);
+ await f.s.insert("customer_address_purposes",{address_id:f.s.addressId,customer_id:f.s.customerId,purpose_code:"shipping",is_default:1,created_at:f.s.now,updated_at:f.s.now});
+ const request=await startP1Http(t,f),id=f.created.outcome.id,path=`/api/v1/fulfillments/${id}`,before=await cancellationFacts(f);
+ await f.db.query("CREATE TRIGGER test_print_audit_failure BEFORE INSERT ON fulfillment_audit_logs FOR EACH ROW BEGIN IF NEW.action='PRINT' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Synthetic PRINT audit failure'; END IF; END");
+ try{
+  const refusedPrint=await request("GET",path+"/pick-list");assert.equal(refusedPrint.status,500);
+  assert.deepEqual(await cancellationFacts(f),before);
+  const queue=await request("GET","/api/v1/fulfillment-queue");assert.equal(queue.status,200);assert.ok(Array.isArray(queue.body.data.items));
+  const allocation=f.allocated.fulfillment.allocations.items[0];
+  const picked=await request("POST",path+"/pick-confirm",{
+   eventId:randomUUID(),version:2,lines:[{fulfillmentLineId:Number(allocation.fulfillmentLineId),shortPickReason:"",
+    allocations:[{fulfillmentAllocationId:Number(allocation.id),inventoryAllocationVersion:allocation.inventoryVersion,pickedBaseQuantity:"5"}]}]
+  });
+  assert.equal(picked.status,200,JSON.stringify(picked.body));assert.equal(picked.body.data.outcome.status,"PICKED");
+  const draft=await request("POST",path+"/shipments/create",{eventId:randomUUID(),shippingAddressId:f.s.addressId,shippingAddressVersion:1});
+  assert.equal(draft.status,201,JSON.stringify(draft.body));
+  const shipmentId=draft.body.data.outcome.id,eventId=randomUUID(),confirmed=await request("POST",`/api/v1/shipments/${shipmentId}/confirm`,{eventId,version:1});
+  assert.equal(confirmed.status,200,JSON.stringify(confirmed.body));assert.equal(confirmed.body.data.outcome,"SHIPPED");
+  const [issues]=await f.db.query("SELECT issued_base_quantity FROM shipment_issue_details WHERE shipment_id=?",[shipmentId]);
+  assert.deepEqual(issues.map(row=>String(row.issued_base_quantity)),["5"]);
+  const [[sales]]=await f.db.query("SELECT fulfilled_base_quantity FROM sales_order_lines WHERE id=?",[f.s.lineId]);
+  assert.equal(String(sales.fulfilled_base_quantity),"5");
+  assert.equal((await request("GET",path+"/pick-list")).status,500,"Print remains unavailable after Confirm");
+ }finally{await f.db.query("DROP TRIGGER test_print_audit_failure");}
+ assert.equal((await f.read()).rows.length,1);
 });
 nativeTest("Print rejects an impossible positive projection with one bounded critical503 and no audit",async t=>{
  const f=await fixture(t),before=await cancellationFacts(f),original=f.database.withTransaction.bind(f.database);f.database.withTransaction=(work,options)=>original(async tx=>{const query=tx.query.bind(tx);tx.query=async(sql,values)=>{const result=await query(sql,values);if(sql.includes("FROM fulfillment_allocations")&&sql.includes("LIMIT 5001"))return [result[0].map(row=>({...row,status:"RELEASED"})),result[1]];return result;};return work(tx);},options);

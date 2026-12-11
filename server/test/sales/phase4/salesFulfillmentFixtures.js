@@ -103,15 +103,25 @@ async function seedFulfillmentSalesOrder(db,baseQuantity,sameParty) {
   return {orderId,lineId,customerId,currency,warehouseId,uomId,skuId,skuUomId,addressId,now,insert};
 }
 
+async function reserveFixtureOrder(db,s,baseQuantity,label){
+  const reserveEvent=randomUUID(),root=await s.insert("inventory_operation_requests",{command_type:"SALES_BATCH_RESERVE",source_module:"SALES",source_document_type:"SALES_ORDER",source_document_id:String(s.orderId),source_event_id:reserveEvent,request_hash:"a".repeat(64),actor_label:label,created_at:s.now}),child=await s.insert("inventory_operation_requests",{command_type:"SALES_LINE_RESERVE",source_module:"SALES",source_document_type:"SALES_ORDER",source_document_id:String(s.orderId),source_line_id:String(s.lineId),source_event_id:reserveEvent,request_hash:"a".repeat(64),actor_label:label,created_at:s.now});
+  const reservationId=await s.insert("inventory_reservations",{create_operation_id:child,warehouse_id:s.warehouseId,sku_id:s.skuId,original_quantity:baseQuantity,outstanding_quantity:baseQuantity,purpose:"SALE",status:"ACTIVE",created_at:s.now,updated_at:s.now});
+  const mappingId=await s.insert("sales_order_line_reservations",{sales_order_line_id:s.lineId,inventory_reservation_id:reservationId,inventory_operation_id:root,source_event_id:reserveEvent,original_base_quantity:baseQuantity,outstanding_base_quantity:baseQuantity,status:"ACTIVE",inventory_version:1,created_at:s.now,updated_at:s.now});
+  await db.query("UPDATE sales_orders SET status='CONFIRMED' WHERE id=?",[s.orderId]);await db.query("UPDATE sales_order_lines SET cancelled_base_quantity=0,reserved_outstanding_base_quantity=? WHERE id=?",[baseQuantity,s.lineId]);
+  return {reservationId,mappingId,root,reserveEvent};
+}
+
+export async function seedAdditionalConfirmedSalesOrder(db,baseQuantity,label){
+  const s=await seedFulfillmentSalesOrder(db,baseQuantity);
+  return {s,...await reserveFixtureOrder(db,s,baseQuantity,label)};
+}
+
 export async function salesFulfillmentFixture(t,baseQuantity=1,{preflightConfiguration=false,schema,sameParty}={}){
   const f=schema ?? await createSalesProviderDatabase(t,{preflightConfiguration}),db=f.db,s=await seedFulfillmentSalesOrder(db,baseQuantity,sameParty),label="sf_"+randomUUID().slice(0,12),time={nowMs:()=>s.now+1,timestamp:()=>s.now+1};
   const userId=await s.insert("users",{username:label,password_hash:"synthetic-only",display_name:"Synthetic",created_at:s.now,updated_at:s.now}),roleId=await s.insert("roles",{name:label,created_at:s.now});
   await db.query("INSERT INTO user_roles(user_id,role_id) VALUES (?,?)",[userId,roleId]);
   for(const name of ["fulfillment.view","fulfillment.operation","fulfillment.reverse"]){const [[permission]]=await db.query("SELECT id FROM permissions WHERE name=?",[name]);const id=permission?.id??await s.insert("permissions",{name,created_at:s.now});await db.query("INSERT INTO role_permissions(role_id,permission_id) VALUES (?,?)",[roleId,id]);}
-  const reserveEvent=randomUUID(),root=await s.insert("inventory_operation_requests",{command_type:"SALES_BATCH_RESERVE",source_module:"SALES",source_document_type:"SALES_ORDER",source_document_id:String(s.orderId),source_event_id:reserveEvent,request_hash:"a".repeat(64),actor_label:label,created_at:s.now}),child=await s.insert("inventory_operation_requests",{command_type:"SALES_LINE_RESERVE",source_module:"SALES",source_document_type:"SALES_ORDER",source_document_id:String(s.orderId),source_line_id:String(s.lineId),source_event_id:reserveEvent,request_hash:"a".repeat(64),actor_label:label,created_at:s.now});
-  const reservationId=await s.insert("inventory_reservations",{create_operation_id:child,warehouse_id:s.warehouseId,sku_id:s.skuId,original_quantity:baseQuantity,outstanding_quantity:baseQuantity,purpose:"SALE",status:"ACTIVE",created_at:s.now,updated_at:s.now});
-  const mappingId=await s.insert("sales_order_line_reservations",{sales_order_line_id:s.lineId,inventory_reservation_id:reservationId,inventory_operation_id:root,source_event_id:reserveEvent,original_base_quantity:baseQuantity,outstanding_base_quantity:baseQuantity,status:"ACTIVE",inventory_version:1,created_at:s.now,updated_at:s.now});
-  await db.query("UPDATE sales_orders SET status='CONFIRMED' WHERE id=?",[s.orderId]);await db.query("UPDATE sales_order_lines SET cancelled_base_quantity=0,reserved_outstanding_base_quantity=? WHERE id=?",[baseQuantity,s.lineId]);
+  const {reservationId,mappingId,root,reserveEvent}=await reserveFixtureOrder(db,s,baseQuantity,label);
   const context=new RequestContextService({services:{require:()=>time}}),pool=mysql.createPool({...f.connectionOptions,database:f.name,multipleStatements:false,connectionLimit:2});
   const database=new MySqlDatabaseService({pool,context,logger:{},config:f.providerConfig});
   if (schema) t.after(() => database.shutdown());

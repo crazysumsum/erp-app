@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator. TL f443de08 and PM 29cfca62 required matching the new Backorder dialog text in all three existing TC-027 cases and running both Sales client test directories in both timezones. Sam's 2026-11-24 suspension of per-case functional approval remains in force until go-live. PM dispatch 0347d593 assigned Sales order customer-return links and functional regression. The trusted CI administrator verifies and registers these exact bytes. PM dispatch 6524b28c assigned the Customer-031 P3 Sales display correction. Sam explicitly approved adding the one Customer-031 functional regression to routine CI on 2026-12-07. PM dispatch e4905d71 approved the exact workload. Sales FR-INQ-003/005, source d13f056e: PM cb1fd7ed and 102b2660 approve extending existing functional assertions and the existing targeted browser reads. PM 05c12e47 directs narrow in-place rebinding under the same case list, fixtures and triggers.",
+  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator. TL f443de08 and PM 29cfca62 required matching the new Backorder dialog text in all three existing TC-027 cases and running both Sales client test directories in both timezones. Sam's 2026-11-24 suspension of per-case functional approval remains in force until go-live. PM dispatch 0347d593 assigned Sales order customer-return links and functional regression. The trusted CI administrator verifies and registers these exact bytes. PM dispatch 6524b28c assigned the Customer-031 P3 Sales display correction. Sam explicitly approved adding the one Customer-031 functional regression to routine CI on 2026-12-07. PM dispatch e4905d71 approved the exact workload. Sales FR-INQ-003/005, source d13f056e: PM cb1fd7ed and 102b2660 approve extending existing functional assertions and the existing targeted browser reads. PM 05c12e47 directs narrow in-place rebinding under the same case list, fixtures and triggers. PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions.",
   "purpose": "Bind the reviewed Sales M-S1 and M-S2 display changes on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and product source 27491d73a66efcce5c63bff62c35de58ed6661e3. Retain all stored decimal digits and verify that displayed quotation print line amounts sum to its displayed total. Match the localized Backorder dialog button and deferred-allocation explanation in existing cases. On the Sales order detail, show customer returns to returns.view and fetch only the selected order when expanded. Localize CUSTOMER_NOT_SALEABLE on Sales confirmation and save. A definitive confirmation rejection ends the existing intent without polling.",
   "data": "The original UI/UX B display candidate added or removed zero cases and preserved existing fixture inputs and volumes. That display candidate adjusted fifteen existing cases with reviewed text expectations or the additive check that 25 printed lines reconcile to the displayed total. Customer and warehouse reference search was outside that display candidate. The three customer-return regressions use virtual component fixtures only, with at most 20 rows returned at a time. Private browser validation uses a synthetic order, shipment, return and two accounts. The Customer-031 regression adds one mocked HTTP rejection and one existing synthetic sales order fixture. It uses no database and advances virtual timers by two seconds.",
   "concurrency": "Existing client test workers and existing functional CI configuration.",
@@ -32,7 +32,7 @@
     {
       "path": "client/test/pages/sales/salesOrderConfirmation.test.js",
       "mode": "100644",
-      "blob": "5133a8b9f25b6b80dcc240441d5e61542128b260",
+      "blob": "e1da2970dc0128a798d24f18700e03c4f30ca08a",
       "kind": "functional",
       "cases": [
         "TC-022 confirmation dialog shows Customer/Warehouse/lines/total and zero price/credit/master warnings",
@@ -71,7 +71,7 @@
     {
       "path": "client/src/pages/sales/SalesOrderDetailPage.vue",
       "mode": "100644",
-      "blob": "54272deeaf5694ea5ff56f00537a9813c55156cb",
+      "blob": "39c4d8fe9d3c8ab3e31b210a70fe8582312b8095",
       "kind": "support"
     },
     {

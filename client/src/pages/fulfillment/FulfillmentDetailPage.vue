@@ -12,7 +12,7 @@ import FulfillmentAllocationPanel from "@/components/fulfillment/FulfillmentAllo
 import FulfillmentCancelPanel from "@/components/fulfillment/FulfillmentCancelPanel.vue";
 import ShipmentFormPanel from "@/components/fulfillment/ShipmentFormPanel.vue";
 import {statusLabels,statusColors,timestamp} from "@/components/fulfillment/fulfillmentPresentation.js";
-import fulfillment,{fulfillmentDocumentId,fulfillmentFailure} from "@/services/fulfillment.js";
+import fulfillment,{fulfillmentDocumentId,fulfillmentReadFailure} from "@/services/fulfillment.js";
 import {useSessionStore} from "@/stores/session.js";
 const route=useRoute(),router=useRouter(),session=useSessionStore(),data=ref(null),loading=ref(false),error=ref(""),summary=ref(null),tab=ref("lines"),query=ref({}),shipmentPending=ref(false),cancelPending=ref(false);let controller;
 const document=computed(()=>data.value?.fulfillment),allocationStatus={ACTIVE:"有效",PARTIALLY_RELEASED:"部分釋放",RELEASED:"已釋放",CONSUMED:"已使用"};
@@ -20,7 +20,7 @@ const allocationColumns=[{name:"line",label:"履約行",field:row=>document.valu
 const historyColumns=[{name:"sequence",label:"順序",field:"sequence",align:"left"},{name:"action",label:"操作",field:"action",align:"left"},{name:"from",label:"原狀態",field:row=>statusLabels[row.fromStatus]??"建立",align:"left"},{name:"to",label:"結果狀態",field:row=>statusLabels[row.toStatus],align:"left"},{name:"version",label:"結果版本",field:"versionAfter",align:"right"},{name:"reason",label:"原因",field:"reason",align:"left"},{name:"actor",label:"操作人",field:"actorLabel",align:"left"},{name:"time",label:"時間",field:row=>timestamp(row.occurredAt),align:"left"}];
 async function load(){controller?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";data.value=null;
  try{const id=fulfillmentDocumentId(route.params.id),value=await fulfillment.getFulfillment(id,{...query.value,signal});if(!signal.aborted)data.value=value;}
- catch(e){if(!signal.aborted)error.value=e instanceof TypeError?"履約單識別碼不正確，請返回列表重新選取":fulfillmentFailure(e).message;}
+ catch(e){if(!signal.aborted)error.value=e instanceof TypeError?"履約單識別碼不正確，請返回列表重新選取":fulfillmentReadFailure(e).message;}
  finally{if(!signal.aborted){loading.value=false;if(error.value){await nextTick();summary.value?.focus();}}}
 }
 function first(){query.value={};return load();}

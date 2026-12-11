@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam's November 19 blanket decision documented in AGENTS.md permits functional test edits through November 26 with functional CI and one non-author review. PM agentmsg 8b86a9eb authorized the TC-094 fixture change after the investigation of PR #387 run 45105138776. CI registration is controlled by the trusted admission administrator.",
+  "decision": "Sam's November 19 blanket decision documented in AGENTS.md permits functional test edits through November 26 with functional CI and one non-author review. PM agentmsg 8b86a9eb authorized the TC-094 fixture change after the investigation of PR #387 run 45105138776. CI registration is controlled by the trusted admission administrator. PM 557b000d approved the Supplier functional source. Supplier FR-010 browser evidence is local-only; its standalone UAT spec does not match the routine supplier-*.spec.js collection. No routine browser work is added. Existing audited Supplier capacity entries remain byte-identical and excluded from routine CI; no new capacity approval.",
   "purpose": "Make TC-094 wait for MySQL to release the killed worker's job row before advancing the test clock and checking recovery. Exiting the child process can precede rollback completion, causing the recovery claim to skip the job and leave it in the queue for TC-095.",
   "data": "Unchanged: one job of three rows for each of the existing before-commit and after-commit fault points. TC-095 and the two catalogued capacity cases are unchanged; the latter remain excluded from routine CI.",
   "concurrency": "The existing worker process and database connections. A short transaction waits for the existing job lock and releases it before recovery. No additional worker or concurrent task.",
@@ -12,14 +12,18 @@
     {
       "path": "server/test/integration/supplierImport.integration.test.js",
       "mode": "100644",
-      "blob": "846e5f4021fb40430cebb379e3a905777f4af8a9",
+      "blob": "11b3447ab3cdf2a10c801aae62654db014804d05",
       "kind": "mixed",
       "cases": [
         "TC-094 (IMP-009): TASK-045 fault injection: a worker killed before or after a row's commit leaves both or neither, and the next worker finishes once",
         "TASK-043 (REV-064 H-2, IMP-003): a 10,000-row file finishes precheck against 2,000 Suppliers well inside the job timeout",
-        "TASK-045 (HD-048 3): each row, job lock included, finishes far inside DB_TRANSACTION_TIMEOUT_MS"
+        "TASK-045 (HD-048 3): each row, job lock included, finishes far inside DB_TRANSACTION_TIMEOUT_MS",
+        "FR-077: re-uploading identical bytes with a new key and confirming never creates a second Supplier"
       ],
-      "capacityIds": ["audit-17", "audit-18"]
+      "capacityIds": [
+        "audit-17",
+        "audit-18"
+      ]
     },
     {
       "path": "server/test-support/supplierImportCrashChild.js",

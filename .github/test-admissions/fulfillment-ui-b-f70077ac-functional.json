@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam 2026-11-30, relayed by PM fd377a70, approved release review of Fulfillment UI B and its pagination on main f70077ac. AGENTS.md functional-only process (#395) applies. Non-author exact review and trusted CI administrator registration are required. Source merge fb7f7a5797d00d7161f63e07ce322c8798eb250e. UAT-082 / COUNT-004 Fulfillment scope assigned and functional checks approved by PM c78d3e46, with TL contract 41938aad and e29d7078. Exact non-author review and CI administrator registration required. PM c09373e9 approved the one added functional case under Sam's 2026-11-26 delegation; TL Required 4f971c99. UAT-082 partial-shortage wording: PM cd6a3c22 approved two additional routine Vitest cases under Sam's 2026-11-26 functional delegation; TL a885d86e scoped the complete single-page snapshot and pagination control. PM 54686e90 approved assertions for sufficient available stock and a final non-first page within the existing positive case; case count unchanged. FR-AUDIT-001 Recovery RETRY functional scope assigned and approved by PM 94482184 under TL decision 78694586. Exact non-author review and trusted CI administrator registration are required before publication.",
+  "decision": "Sam 2026-11-30, relayed by PM fd377a70, approved release review of Fulfillment UI B and its pagination on main f70077ac. AGENTS.md functional-only process (#395) applies. Non-author exact review and trusted CI administrator registration are required. Source merge fb7f7a5797d00d7161f63e07ce322c8798eb250e. UAT-082 / COUNT-004 Fulfillment scope assigned and functional checks approved by PM c78d3e46, with TL contract 41938aad and e29d7078. Exact non-author review and CI administrator registration required. PM c09373e9 approved the one added functional case under Sam's 2026-11-26 delegation; TL Required 4f971c99. UAT-082 partial-shortage wording: PM cd6a3c22 approved two additional routine Vitest cases under Sam's 2026-11-26 functional delegation; TL a885d86e scoped the complete single-page snapshot and pagination control. PM 54686e90 approved assertions for sufficient available stock and a final non-first page within the existing positive case; case count unchanged. FR-AUDIT-001 Recovery RETRY functional scope assigned and approved by PM 94482184 under TL decision 78694586. Exact non-author review and trusted CI administrator registration are required before publication. PM 71eaf3b8 and 557b000d approved the corrected Fulfillment feature candidate. Preserve every original test, and keep P2 at two named tests with seven owned setup calls rather than the prototype's nine. Default fixture create/migrate/cleanup semantics and isolation stay unchanged; the common reservation helper also supports the approved owner matrix.",
   "purpose": "Retain existing functional protection of visible Fulfillment allocation, picking, detail and action controls while running the approved UI B business wording, stock location display and list pagination. Validate the stocktake exclusion message and the rejected Shipment under current Inventory visibility and original-event replay. Check that a second same-actor confirmation joins the pending operation without receiving the stocktake number. Verify the corrective wording distinguishes a shortfall explained by stocktake from independently insufficient stock.",
   "data": "Existing test fixtures and bounded case data are retained. Test label expectations follow the visible wording and the rejected-pick assertion still checks exactly one editable field. Queue/List pagination stays in its existing separately bound case. UAT-082 adds two mounted frontend cases with synthetic DTOs and one native HTTP case with two isolated roles; each owns one picked Shipment, one Bin and one Counting lock. One fake operation and actor, stubbed MySQL connection with no database, and two same-event requests. Two mounted Allocation panel cases with one synthetic Claim, unlocked Balance, and lock exclusion; one case also checks the paginated response flag.",
   "concurrency": "Unchanged existing functional runner. No added job, worker, fixture scale or capacity workload. The new unit case overlaps exactly two same-event requests.",
@@ -12,7 +12,7 @@
     {
       "path": "client/src/components/fulfillment/FulfillmentAllocationPanel.vue",
       "mode": "100644",
-      "blob": "e52573d48d1068a8018ff9e92cdc746f05288c6b",
+      "blob": "319497e0bc56048b1735759ecd4cd113093f3c25",
       "kind": "support",
       "cases": []
     },
@@ -26,7 +26,7 @@
     {
       "path": "client/src/components/fulfillment/PickConfirmationPanel.vue",
       "mode": "100644",
-      "blob": "bd040fe710ef3c653ccc5180de4b73ef4d53a566",
+      "blob": "5294bb6a7a4c619cabf9eb3d091bfab6cca1397a",
       "kind": "support",
       "cases": []
     },
@@ -40,7 +40,7 @@
     {
       "path": "client/src/pages/fulfillment/PickListPrintPage.vue",
       "mode": "100644",
-      "blob": "20e7b6312118ea7fa3f89e1e743e031ebeee0b4e",
+      "blob": "85dbd67c13739e3274ac30321f104355bbc53bf7",
       "kind": "support",
       "cases": []
     },
@@ -83,7 +83,7 @@
     {
       "path": "client/test/pages/fulfillment/fulfillmentPickPanel.test.js",
       "mode": "100644",
-      "blob": "d4188a004367ef8dfa44d08900ce3d789efe39ce",
+      "blob": "e3d78fbf5d6cd8bf9e537da603dd29541c4030bf",
       "kind": "functional",
       "cases": [
         "loads complete current allocation and submits exact saved CAS then clears journal",
@@ -102,19 +102,19 @@
       "path": "client/src/components/fulfillment/ShipmentConfirmationPanel.vue",
       "mode": "100644",
       "kind": "support",
-      "blob": "27d948acc0baea893318cdb57e1448dd6a73f0c4"
+      "blob": "acd3dea10032e0d73a7047a9046a66819d613135"
     },
     {
       "path": "client/src/components/fulfillment/useShipmentOperationPolling.js",
       "mode": "100644",
       "kind": "support",
-      "blob": "d500894f2afe9de24fdf6cf1045482690c22bd6d"
+      "blob": "3a8689aaa26b7f0198be870f32bf282dfbfc1b48"
     },
     {
       "path": "client/src/services/shipment.js",
       "mode": "100644",
       "kind": "support",
-      "blob": "6141f17b59d11b10a2627b33d135b25295e376da"
+      "blob": "35c1f0e04b66d8f41aa6924705bd8ff0d326bb92"
     },
     {
       "path": "server/src/handlers/fulfillment-operations/fulfillmentOperationSchemas.js",
@@ -162,7 +162,7 @@
       "path": "client/test/pages/fulfillment/shipmentStocktakeLockPanel.test.js",
       "mode": "100644",
       "kind": "functional",
-      "blob": "879422a38fc1d2a23a0689c980a2e2f8ab592c3a",
+      "blob": "5f6d87945651bf32f82c46e159ad2ebff4713be3",
       "cases": [
         "shows the visible stocktake and next action after Shipment confirmation is rejected"
       ]

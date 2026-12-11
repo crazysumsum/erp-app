@@ -24,7 +24,9 @@ async function open(permissions = ["inventory.view", "inventory.adjust"], query 
   session.user = { id: 7, permissions, roles: [] };
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: page.path, component: MovementsPage, meta: { title: page.title } },
-    ...["stocks", "lots", "adjustments"].map(name => ({ path: `/inventory/${name}`, component: { template: "<div />" } }))
+    ...["stocks", "lots", "adjustments"].map(name => ({ path: `/inventory/${name}`, component: { template: "<div />" } })),
+    { path: "/purchasing/goods-receipts/:id", name: "goods-receipt-detail", component: { template: "<div />" } },
+    { path: "/shipments/:id", name: "shipment-detail", component: { template: "<div />" } }
   ] });
   await router.push(page.path + query); await router.isReady();
   const wrapper = mount(MovementsPage, { global: { plugins: [Quasar, router, pinia] }, attachTo: document.body });
@@ -53,6 +55,60 @@ describe("TASK033 Movement high-risk entry", () => {
     expect(wrapper.find('[aria-label="整組沖銷異動 21"]').attributes("href")).toBe("/inventory/adjustments?action=REVERSAL&movementId=21");
     session.user.permissions = ["inventory.adjust"]; await flushPromises();
     expect(wrapper.find('[aria-label="整組沖銷異動 21"]').exists()).toBe(false);
+  });
+  it("FR-097 / FR-086 link receipt and shipment movements only to their exact authorized source", async () => {
+    const received = detail();
+    received.movement.source = { ...received.movement.source, module: "PURCHASING_RECEIVING", documentId: "32" };
+    inventory.getMovement.mockResolvedValue(received);
+    const { wrapper, body, session } = await open(["inventory.view", "purchasing.view"]);
+    const receiptLink = () => wrapper.find('a[href="/purchasing/goods-receipts/32"]');
+    await click(body);
+    expect(receiptLink().text()).toBe("查看收貨單");
+    session.user.permissions = ["inventory.view"];
+    await flushPromises();
+    expect(receiptLink().exists()).toBe(false);
+    expect(wrapper.text()).toContain("PURCHASING_RECEIVING / GOODS_RECEIPT / 32");
+
+    session.user.permissions = ["inventory.view", "purchasing.view"];
+    const reversed = { ...received.movement, movementType: "REVERSAL",
+      source: { ...received.movement.source, documentType: "GOODS_RECEIPT_REVERSAL" } };
+    inventory.getMovement.mockResolvedValue({ ...received, movement: reversed });
+    await click(body);
+    expect(receiptLink().text()).toBe("查看收貨單");
+
+    const otherSources = [
+      { ...received.movement.source, documentType: "TRANSFER" },
+      { ...received.movement.source, module: "INVENTORY" },
+      ...["0", "-1", "1e1", "32/../33", "9007199254740992"].map(documentId =>
+        ({ ...received.movement.source, documentId }))
+    ];
+    for (const source of otherSources) {
+      inventory.getMovement.mockResolvedValue({ ...received, movement: { ...received.movement, source } });
+      await click(body);
+      expect(wrapper.find('a[href^="/purchasing/goods-receipts/"]').exists()).toBe(false);
+    }
+
+    const shipmentLink = () => wrapper.find('a[href="/shipments/42"]');
+    for (const type of ["ISSUE", "REVERSAL"]) {
+      const shipped = detail(21, type);
+      shipped.movement.source = { ...shipped.movement.source, module: "FULFILLMENT", documentType: "SHIPMENT", documentId: "42" };
+      inventory.getMovement.mockResolvedValue(shipped);
+      await click(body);
+      expect(shipmentLink().exists()).toBe(false);
+      session.user.permissions = ["inventory.view", "fulfillment.view"];
+      await flushPromises();
+      expect(shipmentLink().text()).toBe("查看出貨單");
+      expect(receiptLink().exists()).toBe(false);
+      session.user.permissions = ["inventory.view", "purchasing.view"];
+      await flushPromises();
+    }
+    session.user.permissions = ["inventory.view", "fulfillment.view"];
+    const unrelated = detail(21, "REVERSAL");
+    unrelated.movement.source = { ...unrelated.movement.source, module: "FULFILLMENT", documentType: "FULFILLMENT",
+      documentId: "42" };
+    inventory.getMovement.mockResolvedValue(unrelated);
+    await click(body);
+    expect(shipmentLink().exists()).toBe(false);
   });
   it("UI033-RECONCILE shows the full original group and bidirectional reversal links without write entry on reversed legs", async () => {
     inventory.getMovement.mockResolvedValue(detail(21, "RECEIPT", { reversedByMovementId: 25 }));

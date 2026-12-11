@@ -28,6 +28,7 @@ import {
   barcodeTaken,
   brandNotFound,
   bulkStatusChangeRejected,
+  catalogDependencyInactive,
   categoryNotFound,
   criticalChangeReasonRequired,
   itemActivationRequiresSku,
@@ -1707,13 +1708,23 @@ export class ItemAdminService {
     connection,
     { id, version, fromStatuses, toStatus, action, actorId, actor, reason, requestId, ip, nowMs }
   ) {
-    const [[current]] = await connection.query(`SELECT name, status, version FROM items WHERE id = ?${toStatus === "archived" ? " FOR UPDATE" : ""}`, [id]);
+    const archives = toStatus === "archived";
+    const restores = action === "item.restore";
+    const [[current]] = await connection.query(
+      `SELECT name, status, version, category_id, brand_id FROM items WHERE id = ?${archives ? " FOR UPDATE" : ""}`,
+      [id]
+    );
     if (!current) {
       throw itemNotFound(id);
     }
-    if (toStatus === "archived") {
+    if (archives || restores) {
       if (Number(current.version) !== Number(version)) throw versionConflict();
       if (!fromStatuses.includes(current.status)) throw statusTransitionInvalid(current.status, toStatus);
+    }
+    if (restores) {
+      await this.#assertActiveItemCatalog(connection, current);
+    }
+    if (archives) {
       const [skus] = await connection.query("SELECT id FROM item_skus WHERE item_id = ? ORDER BY id FOR UPDATE", [id]);
       const references = await this.#archiveReferenceTypes(connection, skus.map(row => Number(row.id)));
       if (references.length) throw itemReferenced(references);
@@ -1763,13 +1774,22 @@ export class ItemAdminService {
       if (!parent) throw skuNotFound(id);
       await connection.query("SELECT id FROM items WHERE id = ? FOR SHARE", [parent.item_id]);
     }
-    const [[current]] = await connection.query(`SELECT sku_code, status, version FROM item_skus WHERE id = ?${toStatus === "archived" ? " FOR UPDATE" : ""}`, [id]);
+    const restores = action === "sku.restore";
+    const [[current]] = await connection.query(
+      `SELECT sku_code, status, version FROM item_skus WHERE id = ?${toStatus === "archived" ? " FOR UPDATE" : ""}`,
+      [id]
+    );
     if (!current) {
       throw skuNotFound(id);
     }
-    if (toStatus === "archived") {
+    if (toStatus === "archived" || restores) {
       if (Number(current.version) !== Number(version)) throw versionConflict();
       if (!fromStatuses.includes(current.status)) throw statusTransitionInvalid(current.status, toStatus);
+    }
+    if (restores) {
+      await this.#assertActiveSkuUoms(connection, id);
+    }
+    if (toStatus === "archived") {
       const references = await this.#archiveReferenceTypes(connection, [id]);
       if (references.length) throw skuReferenced(references);
     }
@@ -1806,6 +1826,31 @@ export class ItemAdminService {
       requestId,
       ip
     });
+  }
+
+  async #assertActiveItemCatalog(connection, item) {
+    const dependencies = [
+      { type: "category", table: "item_categories", id: item.category_id },
+      { type: "brand", table: "item_brands", id: item.brand_id }
+    ];
+    for (const { type, table, id } of dependencies) {
+      if (id === null) continue;
+      const [[row]] = await connection.query(`SELECT status FROM ${table} WHERE id = ?`, [id]);
+      if (row?.status !== "active") throw catalogDependencyInactive(type, Number(id));
+    }
+  }
+
+  async #assertActiveSkuUoms(connection, skuId) {
+    const [[inactive]] = await connection.query(
+      `SELECT u.id
+         FROM item_sku_uoms su
+         JOIN item_uoms u ON u.id = su.uom_id
+        WHERE su.sku_id = ? AND u.status <> 'active'
+        ORDER BY u.id
+        LIMIT 1`,
+      [skuId]
+    );
+    if (inactive) throw catalogDependencyInactive("uom", Number(inactive.id));
   }
 
   /** Item 狀態轉換 cascade 落去佢啲 SKU：查返合資格嘅 SKU（連同 fromStatuses

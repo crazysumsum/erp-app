@@ -111,6 +111,7 @@ export const ITEM_AUDIT_LOG_ENTRY_SCHEMA = Object.freeze({
     "targetId",
     "targetLabel",
     "reason",
+    "requestId",
     "detail"
   ],
   additionalProperties: false,
@@ -125,6 +126,7 @@ export const ITEM_AUDIT_LOG_ENTRY_SCHEMA = Object.freeze({
     targetId: { type: ["integer", "null"] },
     targetLabel: { type: "string" },
     reason: { type: "string" },
+    requestId: { type: "string" },
     // 形狀因 action 而異，前端自己判斷怎麼渲染。
     detail: { type: ["object", "null"] }
   }

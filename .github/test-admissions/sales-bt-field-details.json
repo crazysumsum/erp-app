@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM 306adad0 and bcad91d3 assigned the pre-go-live BT-M1/M2 correction and two focused functional regressions under Sam's temporary suspension of per-case functional test admission, as recorded in AGENTS.md. TL daec9795 and CI administrator 8340d4be required aligning and binding the existing TC-009 assertion to the same row metadata contract. PM 7be3c7eb and independent TL 71d069be require updating the existing Sales error catalogue assertion for the new import-result-unavailable application error. Preserve the existing TC-009 registration.",
+  "decision": "PM 306adad0 and bcad91d3 assigned the pre-go-live BT-M1/M2 correction and two focused functional regressions under Sam's temporary suspension of per-case functional test admission, as recorded in AGENTS.md. TL daec9795 and CI administrator 8340d4be required aligning and binding the existing TC-009 assertion to the same row metadata contract. PM 7be3c7eb and independent TL 71d069be require updating the existing Sales error catalogue assertion for the new import-result-unavailable application error. Preserve the existing TC-009 registration. PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions.",
   "purpose": "Pin the original input row for a rejected UOM conversion and the field and row for rejected order, quotation, and conversion formats.",
   "data": "One in-memory three-line draft with two product snapshots, and four in-memory request validations. Neither new case uses SQL, browser, network, or fixtures on disk.",
   "concurrency": "Sequential assertions in the two cases; existing server functional worker settings.",
@@ -28,13 +28,13 @@
     {
       "path": "client/src/components/sales/SalesOrderLineEditor.vue",
       "mode": "100644",
-      "blob": "c3b55733ea114cd33127002d0339229bba9651ca",
+      "blob": "ea4d11dc8993d6e7ce6d8e07e426ba95c24c07b8",
       "kind": "support"
     },
     {
       "path": "client/src/components/sales/SalesQuotationForm.vue",
       "mode": "100644",
-      "blob": "eea5effab205384249b635784aee26b028cd239b",
+      "blob": "d1e0a9336f3ed986286121936accb8ab4e2be83a",
       "kind": "support"
     },
     {

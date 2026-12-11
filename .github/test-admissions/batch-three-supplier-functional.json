@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "decision": "PM 557b000d approved the Supplier functional source. Supplier FR-010 browser evidence is local-only; its standalone UAT spec does not match the routine supplier-*.spec.js collection. No routine browser work is added.",
+  "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
+  "data": "Use the original bounded Supplier and Purchasing synthetic fixtures, associated test users and the existing import path. Retain the standalone Supplier FR-010 Chromium reproduction for manual local use, outside routine selector and workflow paths.",
+  "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
+  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
+  "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
+  "trigger": "Current admitted PR and main functional discovery only. The standalone Supplier FR-010 and BM-c browser specs remain developer-local without a CI selector change.",
+  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured.",
+  "files": [
+    {
+      "path": "client/e2e/supplier-management/uat/uat-fr-list-010.spec.js",
+      "mode": "100644",
+      "blob": "dbd8c6cbce3f435c1fa4783e04639a3d522fab6e",
+      "kind": "functional",
+      "cases": [
+        "@uat FR-LIST-010 shows distinct loading, empty, failed and forbidden Supplier list states"
+      ]
+    },
+    {
+      "path": "client/src/pages/suppliers/SupplierImportsPage.vue",
+      "mode": "100644",
+      "blob": "abfdf086b5bbc6627753247b2056cfbb991e07a2",
+      "kind": "support"
+    },
+    {
+      "path": "client/test/pages/suppliers/import.test.js",
+      "mode": "100644",
+      "blob": "48a0889d1e4679cd33ae6a01ab53d1edd9ea9f24",
+      "kind": "functional",
+      "cases": [
+        "is gated by supplier.mgmt at /suppliers/imports and lists the uploader's jobs",
+        "saves downloads under the server's file name, or the old default when the header is unreadable (T46 I-2)",
+        "TC-126 (UI-006): reopens the job named in the URL after a refresh, and records the open job in the URL",
+        "TC-126 (UI-006): confirms as draft with the password and no approver when approval is off",
+        "TC-126 (UI-006): with approval on, activating needs an approver chosen from the eligible list, excluding the user",
+        "TC-126 (UI-006): shows a stopped job, retryable rows and the result download; an expired result says the summary stays",
+        "a job that never ran offers no result",
+        "TC-126 (UI-006): filters rows by status and row number",
+        "REV-073 L-4: a failed precheck never ran, so it offers neither a download nor an expiry note",
+        "REV-073 L-3: a malformed ?job= opens nothing and is dropped from the URL",
+        "REV-073 L-2: a late answer to an older row request does not replace the newer one",
+        "REV-074 L-1/I-2: a late failure of an older request neither blanks the newer rows nor repeats a notice",
+        "REV-074 L-4: a row number the server would refuse is never sent"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierSecurityAcceptance.integration.test.js",
+      "mode": "100644",
+      "blob": "fc541c38e33e159b4e5bf77fb8cd854d57119140",
+      "kind": "functional",
+      "cases": [
+        "TC-111 (AUTH-001): every registered Supplier route refuses an anonymous or forged caller, writes nothing, and answers alike for existing and missing IDs",
+        "TC-112 (AUTH-002): the route-by-role matrix grants exactly the specified permission combinations",
+        "TC-113 (AUTH-003): a Purchasing caller gets only the minimal provider projection and no Supplier admin, reveal or Settings access",
+        "TC-116 (AUTH-006): authType is fixed in metadata as specified, and a weaker credential or a payload cannot lower it",
+        "TC-117 (AUTH-007): every API class refuses malformed, mistyped, out-of-range or extra input with a stable 400 and writes nothing; IDs are positive integers and booleans are strict",
+        "TC-118 (AUTH-008): only the reveal response carries the plaintext, under no-store; other projections carry no internal keys; export and reveal leave a low-sensitivity audit",
+        "TC-119 (AUTH-009): script and HTML are stored and returned as plain text, control characters are refused, and prototype keys neither pollute nor pass",
+        "TC-120 (AUTH-010): each error class answers with its stable HTTP status and code, and never SQL, constraint names, secrets or another Supplier's data",
+        "FR-083: real Supplier update and bank audits exclude credentials, bearer tokens and free-text personal data"
+      ]
+    }
+  ]
+}

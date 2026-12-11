@@ -1,5 +1,6 @@
 import { httpClient } from "@/framework/http/HttpClient.js";
 import { ERROR_CODE_MESSAGES } from "@/framework/http/errorMessages.js";
+import { fulfillmentDependencyFailure } from "@/components/fulfillment/fulfillmentDependencyFailure.js";
 
 export const service={name:"fulfillment"};
 export function fulfillmentDocumentId(value){
@@ -33,9 +34,14 @@ export function fulfillmentFailure(error){
  const status=error?.status,code=error?.code;
  if(status===403)return {message:"沒有權限查看或操作履約資料，請重新登入或聯絡管理員",action:"none",preserveInput:true};
  if(status===404)return {message:"找不到可用的履約資料，請返回列表重新查詢",action:"none",preserveInput:true};
+ if(status===503&&code==="FULFILLMENT_DEPENDENCY_UNAVAILABLE")return fulfillmentDependencyFailure(error);
  if(["DATABASE_TRANSACTION_INDETERMINATE","FULFILLMENT_DEPENDENCY_UNAVAILABLE","TIMEOUT","NETWORK_ERROR","CONCURRENT_OPERATION"].includes(code))return {message:"暫時未能確認結果，請保留輸入並沿用原操作識別碼確認結果",action:"recover",preserveInput:true};
  const correct=["SHORT_PICK_REASON_REQUIRED","PICK_SEQUENCE_REASON_REQUIRED","FEFO_OVERRIDE_REQUIRED","PICK_RESULT_INVALID"].includes(code);
  return {message:Object.hasOwn(ERROR_CODE_MESSAGES,code)?ERROR_CODE_MESSAGES[code]:"履約操作未能完成，請保留輸入並稍後再試",action:correct?"correct":status===409?"reload":"none",preserveInput:true};
+}
+export function fulfillmentReadFailure(error){
+ const failure=fulfillmentFailure(error);
+ return failure.action==="recover"||error?.status>=500?fulfillmentDependencyFailure(error,{readOnly:true}):failure;
 }
 const write=(path,{idempotencyKey,...body}={}, {signal}={})=>httpClient.post(path,{idempotent:true,idempotencyKey:idempotencyKey??body.eventId,body,...(signal===undefined?{}:{signal})});
 export default {
