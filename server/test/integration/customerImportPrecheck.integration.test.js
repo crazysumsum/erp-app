@@ -90,6 +90,14 @@ integrationTest("TC-059 real MySQL Customer precheck persists evidence without c
   const [[persisted]] = await connection.query("SELECT status, normalized_payload FROM customer_import_rows WHERE job_id = ? AND `row_number` = 1", [jobId]);
   assert.ok(persisted);
   assert.doesNotMatch(JSON.stringify(persisted.normalized_payload), /bank|attachment|secret/iu);
+  const [auditRows] = await connection.execute(
+    "SELECT action, request_id FROM customer_audit_logs WHERE target_type = 'import' AND target_id = ? ORDER BY id",
+    [jobId]
+  );
+  assert.deepEqual(auditRows.map(event => [event.action, event.request_id]), [
+    ["import.upload", "tc-059"],
+    ["import.precheck", "import-" + jobId]
+  ]);
 });
 
 integrationTest("Customer precheck reports an invalid currency on its row and keeps the valid row", async (t) => {

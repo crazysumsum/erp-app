@@ -730,4 +730,5 @@ test("Customer import file recovery finalizes durable files or records explicit 
   assert.deepEqual(operationOutcomes, [[sourceJobs.get(1).operation_id, "succeeded"], [sourceJobs.get(2).operation_id, "failed"]]);
   assert.equal(audits.length, 1);
   assert.equal(audits[0].detail.after.recovered, true);
+  assert.equal(audits[0].requestId ?? "", "import-1");
 });

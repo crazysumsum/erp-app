@@ -238,7 +238,7 @@ test("TC-060 import create applies children, credit and the confirmed approval s
     credit: { creditLimit: "10.0000", creditCurrencyCode: "HKD", creditStatus: "normal" }
   };
   const result = await service.applyImportRowInTransaction(connection, {
-    job: { activation_mode: "activate", approval_setting_value: 1, approval_setting_version: 7, approver_user_id: 8 },
+    job: { id: 11, activation_mode: "activate", approval_setting_value: 1, approval_setting_version: 7, approver_user_id: 8 },
     row: { operation: "create", normalized_payload: JSON.stringify(payload) },
     actor: { id: 2, username: "sam", permissions: ["customer.view", "customer.mgmt"] }, nowMs: 100
   });
@@ -249,6 +249,7 @@ test("TC-060 import create applies children, credit and the confirmed approval s
   assert.ok(events.some(([kind, sql]) => kind === "execute" && sql.includes("customer_credit_profiles")));
   const approval = events.find(([kind]) => kind === "approval");
   assert.equal(approval[1].approverUserId, 8);
+  assert.equal(approval[1].requestId, "import-11");
   assert.deepEqual(approval[2].setting, { require_activation_approval: 1, version: 7 });
 });
 
@@ -268,12 +269,12 @@ test("TC-060 import update preserves omitted fields and uses the precheck Custom
     approvals: { async invalidateForCriticalChange(_connection, input) { events.push(["invalidate", input]); } }
   });
   const result = await service.applyImportRowInTransaction(connection, {
-    job: { activation_mode: "draft" },
+    job: { id: 12, activation_mode: "draft" },
     row: { operation: "update", match_customer_id: 4, expected_customer_version: 3, normalized_payload: { root: { legalName: "Updated Customer" } } },
     actor: { id: 2, username: "sam", permissions: ["customer.view", "customer.mgmt"] }, nowMs: 100
   });
   assert.equal(result, 4);
   assert.equal(customer.legal_name, "Updated Customer");
-  assert.ok(events.some(([kind]) => kind === "invalidate"));
+  assert.equal(events.find(([kind]) => kind === "invalidate")?.[1].requestId, "import-12");
   assert.equal(events.find(([kind]) => kind === "audit")[1].action, "customer.update");
 });

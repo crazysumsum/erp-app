@@ -96,6 +96,15 @@ integrationTest("TC-060..063 import execution atomically resumes commit-unknown 
   const completed = await imports.finalizeExecution({ jobId, leaseOwner: "tc-061" });
   assert.equal(completed.status, "completed");
   assert.equal(completed.successCount, 1);
+  const [auditRows] = await connection.execute(
+    "SELECT action, request_id FROM customer_audit_logs WHERE actor_user_id = ? ORDER BY id",
+    [actorId]
+  );
+  assert.deepEqual(auditRows.map(event => [event.action, event.request_id]), [
+    ["customer.create", "import-" + jobId],
+    ["customer.activate", "import-" + jobId],
+    ["import.complete", "import-" + jobId]
+  ]);
 
   const [[customer]] = await connection.query("SELECT status FROM customers WHERE id = ?", [customerId]);
   const [[row]] = await connection.query("SELECT status, applied_customer_id FROM customer_import_rows WHERE job_id = ? AND `row_number` = 1", [jobId]);
