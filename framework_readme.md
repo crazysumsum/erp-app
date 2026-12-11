@@ -351,7 +351,7 @@ Handler 只需要在 `static api.authType` 指定要用哪種認證方式（預�
 this.services.require("logging").require("audit").info("order.created", "Order created", { orderId });
 ```
 
-Request／Response body 預設不記錄（`bodyCapture: "none"`），因為業務資料常帶身分證號、薪資等個資,單一路由可在 `static api.logging.bodyCapture: "full"` 明確 opt-in，狀態碼 ≥ `bodyCaptureErrorStatus`（預設 500）則永遠完整記錄以便除錯。詳細規則、欄位與設定見 [第五部分 - logging](#logging)。
+Request／Response body 預設不記錄（`bodyCapture: "none"`），因為業務資料常帶身分證號、薪資等個資。單一路由可在 `static api.logging.bodyCapture: "full"` 明確 opt-in，預設 5xx 也只記錄中介資料。詳細規則、欄位與設定見 [第五部分 - logging](#logging)。
 
 ### requestLimiter — 請求限流
 
@@ -460,10 +460,10 @@ registerCustomTypes() {
 | `fileMode` / `directoryMode` | 檔案／目錄權限，預設 `0o600` / `0o700` |
 | `minimumLevel` | 最低記錄級別（`debug`/`info`/`warn`/`error`） |
 | `bodyCapture`（僅 `request`） | `none`（預設）或 `full`；可被路由 `static api.logging.bodyCapture` 覆蓋 |
-| `bodyCaptureErrorStatus`（僅 `request`） | 狀態碼 ≥ 此值一律完整記錄，預設 `500`，設 `null` 停用 |
+| `bodyCaptureErrorStatus`（僅 `request`） | 預設 `null`，停用狀態碼門檻；明確設為數值後，達到門檻即記錄 body |
 | `redactedFields` | 需遮蔽的欄位名稱（大小寫不分） |
 
-Body 記錄規則優先順序：檔案上傳/下載永不記錄 → 狀態碼達到 `bodyCaptureErrorStatus` 一律完整記錄 → 路由自己 opt-in `full` → 否則不記錄。查詢字串一律記錄在 `context.url`（套用 `redactedFields`），因此不要把個資放進 query string。
+Body 記錄規則優先順序：檔案上傳/下載永不記錄 → 已設定數值門檻且狀態碼達到 `bodyCaptureErrorStatus` 一律完整記錄 → 路由自己 opt-in `full` → 否則不記錄。查詢字串一律記錄在 `context.url`（套用 `redactedFields`），因此不要把個資放進 query string。
 
 ### security.js — HTTP 安全性
 

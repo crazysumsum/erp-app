@@ -202,16 +202,23 @@ test("a validation failure does not spill the submitted body into the log", asyn
   assert.equal(typeof context.requestId, "string");
 });
 
-test("a server error records the body, because that is what cannot be reproduced", async (t) => {
+test("a server error preserves request metadata without recording business bodies", async (t) => {
   const { url, entries } = await startApplication(t);
 
-  assert.equal(await post(`${url}/api/v1/boom`, employee), 500);
+  const business = { name: "Fixture employee 5xx", memo: "Fixture payroll batch 5xx" };
+  assert.equal(await post(`${url}/api/v1/boom`, business), 500);
 
-  // 5xx 是伺服器壞了。沒有觸發它的那份 body，這種問題往往重現不了——
-  // 這是 bodyCaptureErrorStatus 存在的理由，門檻調到 500 也還在。
   const context = entries.at(-1).context;
-  assert.deepEqual(context.input.body, employee);
+  assert.equal(context.input.body, "[NOT_LOGGED]");
+  assert.equal(context.output.body, "[NOT_LOGGED]");
   assert.equal(context.output.statusCode, 500);
+  assert.equal(context.method, "POST");
+  assert.equal(context.url, "/api/v1/boom");
+  assert.ok(context.requestId);
+  const serialized = JSON.stringify(entries);
+  for (const value of Object.values(business)) {
+    assert.equal(serialized.includes(value), false);
+  }
 });
 
 test("lowering the threshold to 400 is available to anyone who needs it", async (t) => {
@@ -224,10 +231,10 @@ test("lowering the threshold to 400 is available to anyone who needs it", async 
   assert.deepEqual(entries.at(-1).context.input.body, { idNumber: "A123456789" });
 });
 
-test("the shipped default keeps 4xx bodies out of the log", async () => {
+test("the shipped default disables status-triggered body capture", async () => {
   // 這個值沒有其他測試綁著，改掉不會有任何東西壞——正好是它需要一道明確
   // 斷言的理由。
   const { default: loggingConfig } = await import("../config/logging.js");
 
-  assert.equal(loggingConfig.loggers.request.bodyCaptureErrorStatus, 500);
+  assert.equal(loggingConfig.loggers.request.bodyCaptureErrorStatus, null);
 });
