@@ -44,16 +44,20 @@ function saveRecord(owned) {
   try {
     const previous = stored(owned.actorId);
     if (previous && (!sameSource(previous.source, owned.record.source) || previous.action !== owned.record.action || previous.movementId !== owned.record.movementId)) throw new Error("既有未解決復原識別不能覆寫。");
-    sessionStorage.setItem(key(owned.actorId), JSON.stringify(owned.record));
+    const value = JSON.stringify(owned.record);
+    sessionStorage.setItem(key(owned.actorId), value);
+    if (sessionStorage.getItem(key(owned.actorId)) !== value) throw new Error("無法核對復原識別。");
     recovery.value = owned.record; return true;
   } catch { failStorage("無法保存復原識別；已阻擋過帳。請核對儲存空間及既有未解決操作。"); return false; }
 }
-function removeRecord(record, id) {
+function clearStoredRecord(record, id, failureMessage = "結果已確認，但無法清除原復原識別；請重試讀取，勿另行重送。") {
   try {
     const current = stored(id);
     if (current && (!sameSource(current.source, record.source) || current.action !== record.action || current.movementId !== record.movementId)) throw new Error("識別已變更");
-    if (current) sessionStorage.removeItem(key(id)); recovery.value = null; return true;
-  } catch { failStorage("結果已確認，但無法清除原復原識別；請重試讀取，勿另行重送。"); return false; }
+    if (current) sessionStorage.removeItem(key(id));
+    if (stored(id) !== null) throw new Error("復原識別尚未清除。");
+    return true;
+  } catch { failStorage(failureMessage); return false; }
 }
 function active(own) { return live && own === generation; }
 function resetActor() {
@@ -125,7 +129,8 @@ async function lookupResult(record, own, signal) {
   if (!positive(operation?.operationId) || operation.resultType !== "MOVEMENT_GROUP" || typeof operation.resultId !== "string" || !operation.resultId ||
     !Number.isSafeInteger(operation.completedAt) || operation.completedAt < 0) throw new Error("結果尚未可確定，保留原識別等待核對。");
   result.value = operation; resolvedSource.value = record.source; status.value = "RESOLVED"; modal.value = false; error.value = "";
-  removeRecord(record, actorId.value); intent = null; preview.value = null; notifySuccess("已確認原操作過帳，正在重載目前事實。");
+  if (clearStoredRecord(record, actorId.value)) recovery.value = null;
+  intent = null; preview.value = null; notifySuccess("已確認原操作過帳，正在重載目前事實。");
   await reloadFacts(operation, record.source, own, signal); return operation;
 }
 async function queryOriginal() {
@@ -163,8 +168,12 @@ async function submit(password) {
     await lookupResult(owned.record, own, controller.signal);
   } catch (cause) {
     if (!active(own)) return;
-    const definitive = sent && cause.status >= 400 && cause.status < 500 && !/IN_PROGRESS/u.test(cause.code || "");
+    const definitive = sent && cause.status >= 400 && cause.status < 500 && cause.status !== 408 &&
+      cause.code !== "CONCURRENT_OPERATION" && !/IN_PROGRESS/u.test(cause.code || "");
     if (definitive && !owned.unknown) {
+      if (!clearStoredRecord(owned.record, owned.actorId, "操作被拒，但無法清除復原識別；請重試讀取，勿另行重送。")) {
+        owned.unknown = true; status.value = "UNKNOWN"; return;
+      }
       status.value = "REJECTED";
       const costMissing = cause.code === "INVENTORY_COST_SOURCE_MISSING";
       const needsUnitCost = cause.code === "INVENTORY_INPUT_INVALID" && cause.details?.field === "unitCostHkd";
@@ -187,11 +196,14 @@ async function submit(password) {
   } finally { password = null; if (active(own)) busy.value = false; }
 }
 async function prepareFresh() {
-  if (busy.value || status.value !== "REJECTED" || !intent || intent.unknown || !canAdjust.value) return;
+  if (busy.value || status.value !== "REJECTED" || !intent || intent.unknown || !canAdjust.value || storageError.value) return;
   const owned = intent, own = generation; busy.value = true; controller = new AbortController();
   try {
     if (await lookupResult(owned.record, own, controller.signal)) return;
-    if (active(own) && removeRecord(owned.record, owned.actorId)) { intent = null; preview.value = null; status.value = "IDLE"; error.value = "請重新準備確認，以載入目前版本與效果；未自動過帳。"; }
+    if (active(own) && clearStoredRecord(owned.record, owned.actorId)) {
+      recovery.value = null; intent = null; preview.value = null; status.value = "IDLE";
+      error.value = "請重新準備確認，以載入目前版本與效果；未自動過帳。";
+    }
   } catch { if (active(own)) error.value = "原結果查詢未完成，不能建立新的過帳意圖。"; }
   finally { if (active(own)) busy.value = false; }
 }

@@ -46,24 +46,65 @@ describe("TASK040 Stocktake client foundation", () => {
     await expect(intent.retry(send)).rejects.toThrow(); expect(intent.state.status).toBe("UNKNOWN");
     expect(send.mock.calls[0][0]).toEqual(send.mock.calls[1][0]); expect(sessionStorage.getItem(key)).not.toBeNull();
   });
+  it("I4 reload allows a new Stocktake action after a definitive 409 refusal", async () => {
+    const intent = await owner(); intent.prepare("count", 7, body);
+    const execute = vi.fn().mockRejectedValueOnce(Object.assign(new Error("version changed"), { status: 409, code: "VERSION_CONFLICT" }))
+      .mockResolvedValueOnce(result);
+    await expect(intent.send(execute)).rejects.toThrow();
+    expect(intent.state.status).toBe("REJECTED");
+    const event = intent.state.record.source.eventId;
+    intent.dispose();
+    const reloaded = await owner();
+    expect(reloaded.state.status).toBe("IDLE");
+    expect(execute).toHaveBeenCalledTimes(1);
+    reloaded.prepare("count", 7, body);
+    await expect(reloaded.send(execute)).resolves.toEqual(result);
+    expect(execute.mock.calls[1][0].source.eventId).not.toBe(event);
+  });
+  it("I4 restores the same Stocktake reference before retry and keeps a 408 query-only on reload", async () => {
+    const intent = await owner(); intent.prepare("count", 7, body);
+    const reference = sessionStorage.getItem(key);
+    const execute = vi.fn().mockRejectedValueOnce(Object.assign(new Error("version changed"), { status: 409, code: "VERSION_CONFLICT" }))
+      .mockImplementationOnce(async () => {
+        expect(sessionStorage.getItem(key)).toBe(reference);
+        throw Object.assign(new Error("request timeout"), { status: 408 });
+      });
+    await expect(intent.send(execute)).rejects.toThrow();
+    const clearedAfterRefusal = sessionStorage.getItem(key);
+    httpClient.get.mockResolvedValue(null);
+    await expect(intent.retry(execute)).rejects.toThrow();
+    expect(intent.state.status).toBe("UNKNOWN");
+    expect(execute.mock.calls[1][0]).toBe(execute.mock.calls[0][0]);
+    intent.dispose();
+    const reloaded = await owner();
+    expect(reloaded.state.status).toBe("QUERY_ONLY");
+    await expect(reloaded.query()).resolves.toBe(false);
+    await expect(reloaded.retry(execute)).rejects.toThrow();
+    expect(reloaded.state.status).toBe("QUERY_ONLY");
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(clearedAfterRefusal).toBeNull();
+  });
   it.each([
     { label: "failed current refresh", action: "count", parent: 7, payload: body, refreshResult: false },
     { label: "absent Create refresh", action: "create", parent: null, payload: { warehouseId: 1, binIds: [2], reason: "" }, refreshResult: undefined }
   ])("ST040-C20 $label retains a definitive rejection and the exact original retry", async ({ action, parent, payload, refreshResult }) => {
     const intent = await owner(); intent.prepare(action, parent, payload);
     const record = intent.state.record, reference = sessionStorage.getItem(key);
-    const send = vi.fn().mockRejectedValue(Object.assign(new Error("version changed"), { status: 409, code: "VERSION_CONFLICT" }));
+    const send = vi.fn(async () => {
+      expect(sessionStorage.getItem(key)).toBe(reference);
+      throw Object.assign(new Error("version changed"), { status: 409, code: "VERSION_CONFLICT" });
+    });
     await expect(intent.send(send)).rejects.toThrow(); expect(intent.state.status).toBe("REJECTED");
     const original = send.mock.calls[0][0], refresh = vi.fn(async () => refreshResult);
     httpClient.get.mockResolvedValueOnce(null);
     await expect(intent.reprepare(refresh)).rejects.toThrow();
     expect(refresh).toHaveBeenCalledTimes(1); expect(intent.state.status).toBe("REJECTED");
-    expect(intent.state.record).toBe(record); expect(sessionStorage.getItem(key)).toBe(reference);
+    expect(intent.state.record).toBe(record); expect(sessionStorage.getItem(key)).toBeNull();
     httpClient.get.mockResolvedValueOnce(null);
     await expect(intent.retry(send)).rejects.toThrow();
     expect(send).toHaveBeenCalledTimes(2); expect(send.mock.calls[1][0]).toBe(original);
     expect(send.mock.calls[1][0].idempotencyKey).toBe(original.idempotencyKey);
-    expect(sessionStorage.getItem(key)).toBe(reference);
+    expect(sessionStorage.getItem(key)).toBeNull();
   });
   it("ST040-C20 reprepare holds exclusivity through deferred current refresh", async () => {
     const intent = await owner(); intent.prepare("count", 7, body);
@@ -324,13 +365,14 @@ describe("TASK040 actual page and table ownership", () => {
     await field(editor, "實數（Base UOM）").find("input").setValue("6");
     httpClient.post.mockRejectedValue(Object.assign(new Error("version changed"), { status: 409, code: "VERSION_CONFLICT" }));
     await editor.find("form").trigger("submit"); await flushPromises();
-    const reference = sessionStorage.getItem(key), original = httpClient.post.mock.calls[0][1];
-    expect(reference).not.toBeNull(); expect(wrapper.text()).toContain("REJECTED");
+    const original = httpClient.post.mock.calls[0][1];
+    expect(sessionStorage.getItem(key)).toBeNull(); expect(wrapper.text()).toContain("REJECTED");
     const fixture = httpClient.get.getMockImplementation();
     httpClient.get.mockImplementation((path, options) => path.endsWith("/by-source") ? Promise.resolve(null) :
       path.endsWith("/stocktakes/7") ? Promise.reject(Object.assign(new Error("unavailable"), { status: 503 })) : fixture(path, options));
     await button(wrapper, "查詢並重新準備被拒意圖").trigger("click"); await flushPromises();
-    expect(sessionStorage.getItem(key)).toBe(reference); expect(wrapper.text()).toContain("REJECTED");
+    expect(wrapper.text()).toContain(original.body.source.eventId);
+    expect(sessionStorage.getItem(key)).toBeNull(); expect(wrapper.text()).toContain("REJECTED");
     expect(button(wrapper, "新增盤點草稿").attributes("disabled")).toBeDefined();
     expect(httpClient.post).toHaveBeenCalledTimes(1);
     httpClient.get.mockImplementation((path, options) => path.endsWith("/by-source") ? Promise.resolve(null) : fixture(path, options));
@@ -338,7 +380,7 @@ describe("TASK040 actual page and table ownership", () => {
     expect(httpClient.post).toHaveBeenCalledTimes(2);
     expect(httpClient.post.mock.calls[1][1].body).toEqual(original.body);
     expect(httpClient.post.mock.calls[1][1].idempotencyKey).toBe(original.idempotencyKey);
-    expect(sessionStorage.getItem(key)).toBe(reference);
+    expect(sessionStorage.getItem(key)).toBeNull();
   });
   it("ST040-C20 Create without a selected Wizard cannot clear its rejected recovery during reprepare", async () => {
     const { wrapper } = await openPage(undefined, "");
@@ -346,18 +388,19 @@ describe("TASK040 actual page and table ownership", () => {
     const { default: Scope } = await component("StocktakeScopeForm");
     httpClient.post.mockRejectedValue(Object.assign(new Error("scope conflict"), { status: 409, code: "VERSION_CONFLICT" }));
     await expect(wrapper.findComponent(Scope).props("submit")({ warehouseId: 1, binIds: [2], reason: "" })).rejects.toThrow();
-    await flushPromises(); const reference = sessionStorage.getItem(key), original = httpClient.post.mock.calls[0][1];
-    expect(reference).not.toBeNull(); expect(wrapper.text()).toContain("REJECTED");
+    await flushPromises(); const original = httpClient.post.mock.calls[0][1];
+    expect(sessionStorage.getItem(key)).toBeNull(); expect(wrapper.text()).toContain("REJECTED");
     const fixture = httpClient.get.getMockImplementation();
     httpClient.get.mockImplementation((path, options) => path.endsWith("/by-source") ? Promise.resolve(null) : fixture(path, options));
     await button(wrapper, "查詢並重新準備被拒意圖").trigger("click"); await flushPromises();
-    expect(sessionStorage.getItem(key)).toBe(reference); expect(wrapper.text()).toContain("REJECTED");
+    expect(wrapper.text()).toContain(original.body.source.eventId);
+    expect(sessionStorage.getItem(key)).toBeNull(); expect(wrapper.text()).toContain("REJECTED");
     expect(httpClient.post).toHaveBeenCalledTimes(1);
     await button(wrapper, "明確重試原提交").trigger("click"); await flushPromises();
     expect(httpClient.post).toHaveBeenCalledTimes(2);
     expect(httpClient.post.mock.calls[1][1].body).toEqual(original.body);
     expect(httpClient.post.mock.calls[1][1].idempotencyKey).toBe(original.idempotencyKey);
-    expect(sessionStorage.getItem(key)).toBe(reference);
+    expect(sessionStorage.getItem(key)).toBeNull();
   });
   it("ST040-C21 an original-result reload finishing after actor replacement cannot retire the new actor table", async () => {
     active = true; const intent = await owner(); intent.prepare("count", 7, body);
@@ -499,7 +542,10 @@ describe("TASK040 workflow review, field discovery and strong confirmation", () 
     const post = { ...result, version: 3, status: "POSTED", movementGroupId: "12345678-1234-1234-1234-123456789abc" };
     httpClient.post.mockRejectedValueOnce(Object.assign(new Error("cost missing"), {
       status: 400, code: "INVENTORY_INPUT_INVALID", details: { field: "unitCostHkd", lineId: 3, skuId: 2, skuCode: "FIRST-COST" }
-    })).mockResolvedValueOnce(post);
+    })).mockImplementationOnce(async () => {
+      expect(sessionStorage.getItem(key)).not.toMatch(/3\.1250|unitCosts|fresh-password/u);
+      return post;
+    });
     await button(wrapper, "準備 Post").trigger("click"); await flushPromises();
     await field(wizard, "Post／Cancel 原因").find("textarea").setValue("盤點實物對帳");
     await submit();
@@ -508,7 +554,7 @@ describe("TASK040 workflow review, field discovery and strong confirmation", () 
     const cost = field(wizard, "FIRST-COST 每基本單位成本（HKD）").find("input");
     expect(cost.attributes("disabled")).toBeUndefined();
     await cost.setValue("3.1250");
-    expect(sessionStorage.getItem(key)).not.toMatch(/3\.1250|unitCosts|fresh-password/u);
+    expect(sessionStorage.getItem(key)).toBeNull();
     expect(httpClient.post).toHaveBeenCalledTimes(1);
 
     const read = httpClient.get.getMockImplementation();
