@@ -35,7 +35,7 @@ const uncertainCodes = new Set(["TIMEOUT", "NETWORK_ERROR", "TRANSACTION_OUTCOME
 // These 409s are raised after ApCommandRunner checks for a committed result for the same event.
 const definitiveRejections = new Set([
   "AP_CREDIT_EXCEEDS_INVOICE", "AP_CREDIT_EXCEEDS_AVAILABLE", "AP_ALLOCATION_EXCEEDS_OUTSTANDING",
-  "AP_CREDIT_RETURN_MISMATCH", "AP_CREDIT_PARTY_MISMATCH", "AP_CREDIT_HAS_ACTIVITY",
+  "AP_CREDIT_RETURN_MISMATCH", "AP_CREDIT_PARTY_MISMATCH", "AP_CREDIT_HAS_ACTIVITY", "AP_DATE_IN_FUTURE",
   "AP_CREDIT_ORIGIN_ALLOCATION", "AP_STATE_CONFLICT", "VERSION_CONFLICT", "DOCUMENT_SEQUENCE_EXHAUSTED"
 ]);
 let active = true, controller, targetsController;
@@ -126,7 +126,9 @@ async function run(action, payload, allocationId) {
     const rejectedAfterReplayCheck = failure.status === 409 && definitiveRejections.has(failure.code);
     if (rejectedAfterReplayCheck || (!previous && failure.status >= 400 && failure.status < 500 && !uncertainCodes.has(failure.code))) settle();
     if (!stillHere()) return;
-    await showError(failure.message || "貸項操作未能完成。");
+    await showError(failure.code === "AP_DATE_IN_FUTURE"
+      ? "貸項日期不可晚於系統業務日，請修改日期後再試。"
+      : failure.message || "貸項操作未能完成。");
     if (failure.code === "VERSION_CONFLICT" && !pending.value) {
       editing.value = false;
       await load();
