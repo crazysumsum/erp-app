@@ -118,7 +118,7 @@ async function signedActor(f, permissions) {
   };
   const send = async (route, body, headers = credential(route, body)) => {
     const response = await fetch(f.url + route, { method: "POST", headers, body: JSON.stringify(body) });
-    return { status: response.status, body: await response.json() };
+    return { status: response.status, requestId: response.headers.get("x-request-id"), body: await response.json() };
   };
   return { actorId, password, credential, send };
 }
@@ -627,4 +627,73 @@ nativeTest("Inventory opening: persisted row diagnostics, invalid confirmation, 
   assert.equal(after.inventory_movements.length - before.inventory_movements.length, 1);
   assert.equal(after.inventory_operation_requests.length - before.inventory_operation_requests.length, 1);
   assert.equal(after.inventory_movements[0].posted_by, manager.actorId);
+});
+
+nativeTest("FR-119: signed deletion only succeeds for unused locations and counts READY opening references", async t => {
+  const permissions = ["inventory.view", "inventory.mgmt"];
+  const f = await fixture(t, ["warehouseHandlers", "binHandlers", "openingHandlers"], permissions, { costed: true });
+  const { db, s } = f;
+  const manager = await signedActor(f, permissions);
+  const create = async (path, body) => {
+    const result = await manager.send(root + path + "/create", body);
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    return result.body.data.id;
+  };
+  const warehouse = await create("/warehouses", { warehouseCode: "WH77", warehouseName: "Opening" });
+  const path = "/warehouses/" + warehouse;
+  const first = await create(path + "/bins", { binCode: "FIRST" });
+  const second = await create(path + "/bins", { binCode: "SECOND" });
+  const unusedBin = await create(path + "/bins", { binCode: "EMPTY" });
+  const unusedWarehouse = await create("/warehouses", { warehouseCode: "WH78", warehouseName: "Unused" });
+  const [[sku]] = await db.execute("SELECT sku_code FROM item_skus WHERE id=?", [s.skuId]);
+  const file = new FormData();
+  file.set("file", new Blob([[
+    "warehouseCode,binCode,skuCode,lotNumber,expiryDate,stockStatus,baseQuantity,unitCostHkd",
+    `WH77,FIRST,${sku.sku_code},,,AVAILABLE,2,2.05`,
+    `WH77,SECOND,${sku.sku_code},,,AVAILABLE,1,2.05`
+  ].join("\n") + "\n"], { type: "text/csv" }), "opening.csv");
+  const upload = await f.post("/opening/upload", file);
+  assert.equal(upload.status, 201, JSON.stringify(upload.body));
+  const job = upload.body.data;
+  assert.deepEqual([job.status, job.readyRows, job.errors], ["READY", 2, []]);
+
+  const checkDelete = async (type, id, expectedBlockers) => {
+    const route = root + (type === "bin" ? path + "/bins/" : "/warehouses/") + id;
+    const input = { reason: "Retire location", password: manager.password };
+    const inactive = await manager.send(route + "/deactivate", { ...input, version: 1 });
+    assert.equal(inactive.status, 200, JSON.stringify(inactive.body));
+    const result = await manager.send(route + "/delete", { ...input, version: inactive.body.data.version });
+    assert.ok(result.requestId);
+    const [audit] = await db.execute(
+      "SELECT * FROM inventory_audit_logs WHERE request_id=? AND outcome='SUCCEEDED'", [result.requestId]);
+    const table = type === "bin" ? "inventory_bins" : "inventory_warehouses";
+    const [rows] = await db.execute(`SELECT status FROM ${table} WHERE id=?`, [id]);
+    if (expectedBlockers) {
+      assert.equal(result.status, 409, JSON.stringify(result.body));
+      assert.equal(result.body.error.code, type === "bin" ? "BIN_IN_USE" : "WAREHOUSE_IN_USE");
+      for (const [key, count] of Object.entries(expectedBlockers)) {
+        assert.equal(result.body.error.details.blockers[key], count);
+      }
+      assert.deepEqual(rows, [{ status: "INACTIVE" }]);
+      assert.deepEqual(audit, []);
+    } else {
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+      assert.deepEqual([result.body.data.id, result.body.data.deleted], [id, true]);
+      assert.deepEqual(rows, []);
+      assert.equal(audit.length, 1);
+      const [entry] = audit;
+      assert.deepEqual([entry.actor_user_id, entry.action, entry.target_type, entry.target_id, entry.reason_text],
+        [manager.actorId, type + ".delete", type, id, input.reason]);
+      assert.ok(entry.occurred_at >= s.now);
+    }
+  };
+  await checkDelete("bin", unusedBin);
+  await checkDelete("warehouse", unusedWarehouse);
+  await checkDelete("bin", first, { opening_rows: 1 });
+  await checkDelete("bin", second, { opening_rows: 1 });
+  await checkDelete("warehouse", warehouse, { child_bins: 2, opening_jobs: 1 });
+  const [[persisted]] = await db.execute(
+    "SELECT status, (SELECT COUNT(*) FROM inventory_opening_rows WHERE job_id=?) AS row_count FROM inventory_opening_jobs WHERE id=?",
+    [job.id, job.id]);
+  assert.deepEqual(persisted, { status: "READY", row_count: 2 });
 });

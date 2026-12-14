@@ -126,11 +126,14 @@ async function createPrerequisites(connection) {
      ) ENGINE=InnoDB`,
     `CREATE TABLE inventory_opening_jobs (
        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-       warehouse_id BIGINT UNSIGNED NOT NULL
+       status VARCHAR(20) NOT NULL
      ) ENGINE=InnoDB`,
     `CREATE TABLE inventory_opening_rows (
-       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-       bin_id BIGINT UNSIGNED NULL
+       job_id BIGINT UNSIGNED NOT NULL,
+       csv_row_number INT UNSIGNED NOT NULL,
+       normalized_input JSON NOT NULL,
+       movement_id BIGINT UNSIGNED NULL,
+       PRIMARY KEY (job_id, csv_row_number)
      ) ENGINE=InnoDB`
   ];
   for (const ddl of tables) await connection.query(ddl);
