@@ -149,3 +149,25 @@ integrationTest("AR shipment credit keeps operational ledgers unchanged and sepa
   assert.equal((await f.invoiceRow(invoice.id)).outstanding_amount, "0.0000");
   assert.deepEqual(await operationalFacts(), before);
 });
+
+integrationTest("AR FR-065 applies credit to a partially paid invoice and keeps the excess for the same customer and currency", async () => {
+  const f = await arHttpFixture(), credit = await creditFixture(f, ["ar.opening.mgmt", "ar.credit.mgmt"]);
+  const customer = await f.customer();
+  const invoice = f.ok(await f.send("/api/v1/ar-opening-invoices", { token: credit.token, body: {
+    eventId: randomUUID(), customerId: customer.id, currencyCode: "HKD", openingReference: randomUUID(),
+    invoiceDate: f.day(-1), dueDate: f.today, amount: "100.00"
+  } }));
+  const receipt = await f.receipt(customer, "65.00", { reference: "FR-065" });
+  f.ok(await f.post(`/${receipt.id}/allocations`, { version: receipt.version, allocations: [{ invoiceId: invoice.id, amount: "65.00" }] }));
+  assert.equal((await f.invoiceRow(invoice.id)).outstanding_amount, "35.0000");
+
+  const draft = f.ok(await credit.post("", { invoiceId: invoice.id, creditDate: f.today, reason: "Synthetic opening credit", lines: [{ amount: "50.00" }] }));
+  f.ok(await credit.post(`/${draft.id}/confirm`, { version: draft.version }));
+  const note = f.ok(await credit.get(`/${draft.id}`));
+  assert.deepEqual([note.customerId, note.currencyCode, note.invoiceId], [customer.id, "HKD", invoice.id]);
+  assert.deepEqual([note.totalAmount, note.appliedAmount, note.availableAmount], ["50.0000", "35.0000", "15.0000"]);
+  assert.deepEqual(note.applications.map((a) => [a.invoiceId, a.isOrigin, a.status, a.amount]), [[invoice.id, true, "ACTIVE", "35.0000"]]);
+  const settled = await f.invoiceRow(invoice.id);
+  assert.deepEqual([settled.allocated_amount, settled.outstanding_amount], ["100.0000", "0.0000"]);
+  assert.equal((await f.read(receipt.id)).availableAmount, "0.0000");
+});
