@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "Sam, Claude tooling session on 2026-12-14: answered 「全部執行」 to a written list of proposed changes that included A2 (AGENTS.md still says go-live is mid-December and omits the 2026-11-26 and 2026-12-07 PM delegations), A3 (routing still points at a chat id instead of the agentmsg names) and A4 (five working rules that exist only in Claude memory). The text quotes Sam's earlier answers with their dates: 2026-09-30, 2026-11-19, 2026-11-20, 2026-11-23, 2026-11-24, 2026-11-26, 2026-11-30, 2026-12-07 and 2026-12-11. The quotes were copied from the PM, TL and module sessions' records, not from the chats themselves; the CI administrator or PM should check them before registering.",
+  "decision": "DRAFT, NOT YET APPROVED. Do not register. On 2026-12-14 Sam answered 「全部執行」 to a list of tooling changes; that list said the AGENTS.md changes (A2 go-live date and PM delegations, A3 routing names, A4 working rules) would go through a PR and the CI administrator, and Sam has not yet seen this text. Replace this field with Sam's own words once he has read the diff. The quotes in AGENTS.md dated 2026-09-30 to 2026-12-11 were copied from the PM, TL and module sessions' records, not from the chats; check them before registering.",
   "purpose": "Governance text only: state the go-live date Sam chose on 2026-12-11 (Monday 2027-01-04) as the end of the admission suspension, record that routine functional CI questions go to the PM, replace the technical-lead chat id with the agentmsg routing, and add five working rules for all agents.",
-  "data": "No test, fixture, dataset or application file. AGENTS.md: one new section, one sentence and one paragraph reworded, one paragraph added.",
+  "data": "No test, fixture, dataset or application file. AGENTS.md: one new section (routing, PM decides routine CI, five working rules), the technical-lead sentence and the go-live paragraph reworded.",
   "concurrency": "None; no workload is added or changed.",
   "repetitions": "None.",
   "thresholds": "Unchanged. The paragraph listing what stays unchanged (capacity and performance approval, no capacity workload in routine CI, no deleted or skipped tests, no relaxed thresholds or coverage floors, only the CI administrator changes the gate) and the whole CI test admission section are not edited.",
@@ -12,7 +12,7 @@
     {
       "path": "AGENTS.md",
       "mode": "100644",
-      "blob": "05d7e0117622e4dcaa909341b524097a07fac5eb",
+      "blob": "d3076b1f8b83ed84018d71d73525e1a79851fd59",
       "kind": "support"
     }
   ]

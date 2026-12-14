@@ -10,8 +10,9 @@ complexity only when a concrete requirement or observed bottleneck justifies it.
 Sam has delegated architecture and technical decisions to the project technical
 lead and system architect. Route cross-module technical questions to the lead.
 If you cannot resolve a technical issue, Sam authorizes you to message the
-lead directly for a decision (agentmsg `claude-erp-app-tl-01`; see the routing
-section below). Include the blocker, what you tried and the decision you need.
+`Tech Lead & architect` chat (`01a1a418-5ea4-7ea0-86f1-f678f614682c`, agentmsg
+`claude-erp-app-tl-01`) directly for a decision. Include the blocker, what you
+tried and the decision you need.
 Bring decisions with a material business impact to Sam before proceeding, with
 the options, impact and recommendation. Examples include changing how orders are
 fulfilled, when stock is committed, or what costs the business must take on.
@@ -19,14 +20,24 @@ Follow the explicit approval requirements below for CI and capacity testing.
 
 ## Routing and working rules — Sam's instructions, 2026-09-30 to 2026-11-30
 
-Routing (Sam, 2026-11-19). Agents message each other with agentmsg; run
-`python3 /Users/sam/Documents/agentmsg/agentmsg.py list` first, because names
-change when an agent is retired or re-registered.
+Routing (Sam, 2026-11-19). Agents message each other with agentmsg; run its
+`list` command first, because names change when an agent is retired or
+re-registered.
 
 - CI arrangements: the CI administrator, `codex-erp-app-ci-01`.
 - Technical decisions: the technical lead, `claude-erp-app-tl-01`.
 - Business and coordination decisions: the PM, `claude-erp-app-pm-01`. The PM
   takes major business decisions to Sam.
+
+Routine CI questions go to the PM, not to Sam. On 2026-11-26 Sam wrote in the
+CI administrator's chat: 「同意，後面這些CI相關問題直接由PM決定，不用我親自決定」.
+On 2026-12-07, after an agent asked him to approve one functional unit case,
+Sam said: 「同類事務以後由PM決定」. The PM and the CI administrator apply these
+to routine functional CI: admission registration, release to merge, merge
+scheduling, one full rerun after a platform fault in which no test ran, and
+adding functional test cases. Receipts are still required. Capacity and
+performance approval, thresholds, coverage floors and the admission gate stay
+as the sections below state.
 
 Working rules, in Sam's words:
 
@@ -64,14 +75,6 @@ During this period, adding or changing functional tests (unit, integration,
 browser, regression) needs no per-case proposal to Sam and no per-case approval
 record. Merge on an ordinary PR, green functional CI and one review by someone
 other than the author.
-
-Routine CI questions go to the PM, not to Sam. On 2026-11-26 Sam wrote in the
-CI administrator's chat: 「同意，後面這些CI相關問題直接由PM決定，不用我親自決定」.
-On 2026-12-07, after an agent asked him to approve one functional unit case,
-Sam said: 「同類事務以後由PM決定」. The PM and the CI administrator apply these
-to routine functional CI: admission registration, release to merge, merge
-scheduling, one full rerun after a platform fault in which no test ran, and
-adding functional test cases. Receipts are still required.
 
 Unchanged: performance and capacity tests still need Sam's prior approval of
 content and scale before execution or inclusion; routine CI contains no capacity
