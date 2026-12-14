@@ -93,6 +93,59 @@ integrationTest("發票確認取年度流水號；取消只限草稿；作廢須
     ["invoice.voided", confirmed.number, REASON], ["invoice.cancelled", "", ""], ["invoice.cancelled", "", ""]]);
 });
 
+integrationTest("AR FR-052 FR-056 FR-058 invoice confirmation checks ownership, preserves draft pricing and due date, and freezes snapshots through void", async (t) => {
+  const f = await arHttpShipmentFixture(t, { includeSecond: true });
+  const draft = f.ok(await f.invoicePost("", { shipmentIds: f.shipmentIds, dueDate: f.day(30), notes: "Synthetic snapshot" }));
+  const path = `/${draft.id}`;
+  const stored = async () => {
+    const [[header]] = await f.db.query("SELECT * FROM ar_invoices WHERE id = ?", [draft.id]);
+    const [lines] = await f.db.query("SELECT * FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_no", [draft.id]);
+    return { header, lines };
+  };
+  const original = await stored(), otherCustomer = await f.customer();
+  const orderId = original.lines[0].sales_order_id;
+  const confirm = () => f.invoicePost(path + "/confirm", { version: draft.version });
+  await f.db.query("UPDATE sales_orders SET customer_id = ? WHERE id = ?", [otherCustomer.id, orderId]);
+  assert.deepEqual(failure(await confirm()).slice(0, 2), [409, "FULFILLMENT_SOURCE_CONFLICT"]);
+  assert.equal(original.header.invoice_number, null);
+  assert.deepEqual(await stored(), original);
+  await f.db.query("UPDATE sales_orders SET customer_id = ? WHERE id = ?", [f.party.id, orderId]);
+  // Isolated source drift, not a supported edit to a shipped order.
+  const [priceChange] = await f.db.query("UPDATE sales_order_lines SET unit_selling_price = 41, line_amount = 205 WHERE id = ?", [original.lines[0].sales_order_line_id]);
+  assert.equal(priceChange.changedRows, 1);
+  await f.db.query("UPDATE ar_invoices SET due_date = ? WHERE id = ?", [f.day(31), draft.id]);
+  const pending = await stored();
+  assert.notDeepEqual(pending.header.due_date, original.header.due_date);
+  const issued = f.ok(await confirm());
+  const before = await stored();
+  assert.equal(before.header.status, "CONFIRMED");
+  assert.equal(before.lines[0].unit_price_snapshot, "40.0000");
+  assert.deepEqual(before.header.due_date, pending.header.due_date);
+  assert.deepEqual(before.lines, original.lines);
+  assert.ok(before.header.billing_address_snapshot);
+  assert.equal(before.lines.length, 2);
+  for (const line of before.lines) assert.equal(line.active_shipment_line_id, line.shipment_line_id);
+  const edits = {
+    number: "INV-1999-000001", customerId: otherCustomer.id, currencyCode: f.other,
+    invoiceDate: f.day(-1), dueDate: f.day(32), notes: "Changed", totalAmount: "1.00",
+    shipmentIds: [f.shipmentIds[1]], lines: [], quantity: "1", unitPrice: "1.00", lineAmount: "1.00",
+    paymentTermCode: "COD", billingAddress: "Changed", status: "DRAFT"
+  };
+  for (const [field, value] of Object.entries(edits)) {
+    const response = await f.invoicePost(path + "/update", { version: issued.version, [field]: value });
+    assert.equal(response.status, 401, field);
+    const voidEdit = await f.invoicePost(path + "/void", { version: issued.version, reason: REASON, [field]: value });
+    assert.deepEqual(failure(voidEdit), [400, "AR_INPUT_INVALID", "body"], field);
+    assert.deepEqual(await stored(), before, field);
+  }
+  f.ok(await f.invoicePost(path + "/void", { version: issued.version, reason: REASON }));
+  const after = await stored();
+  assert.ok(after.header.voided_at);
+  assert.deepEqual(after.header, { ...before.header, status: "VOID", version: issued.version + 1, void_reason: REASON,
+    voided_by: f.biller.id, voided_by_label: f.biller.username, voided_at: after.header.voided_at, updated_at: after.header.updated_at });
+  assert.deepEqual(after.lines, before.lines.map((line) => ({ ...line, active_shipment_line_id: null })));
+});
+
 integrationTest("發票列表：新到舊、分頁、狀態、客戶、幣別、日期、只列未收及前綴搜尋；已開票出貨查詢及建立草稿的輸入驗證", async () => {
   const f = await fixture(), party = await f.customer();
   const open = await f.invoice(party, "300.0000", { dueOffset: -40 }), paid = await f.invoice(party, "70.0000", { allocated: "70.0000" });
