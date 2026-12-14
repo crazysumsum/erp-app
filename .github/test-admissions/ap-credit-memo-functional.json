@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam extended ordinary functional admission until production go-live in AGENTS.md (PR #395). PM d4ddb65a authorized the AP Credit Memo integration and functional verification. CI administrator codex-erp-app-ci-01 confirmed new scope ownership in f16ef314. The unchanged migration scope was reviewed in e90452ba at f44b9b0d. Program candidate 867bef55958e1dadd381ca6cd029d967101142d8. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "decision": "Sam extended ordinary functional admission until production go-live in AGENTS.md (PR #395). PM d4ddb65a authorized the AP Credit Memo integration and functional verification. CI administrator codex-erp-app-ci-01 confirmed new scope ownership in f16ef314. The unchanged migration scope was reviewed in e90452ba at f44b9b0d. Program candidate 867bef55958e1dadd381ca6cd029d967101142d8. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Eighth batch, 2026-12-14. PM d707a589, 67af27c2 and 6da19dfc under Sam's functional CI delegation. TL a80da75a reviewed AP source 1d1078d99a95ae1b71b93e6dee70645171cc49e2 before replay on fe594ab8.",
   "purpose": "Verify exact supplier credit limits, transactional effects of credit application and reversal, invoice void protection, permissions, cash allocation compatibility, and event replay after a rolled-back draft write.",
-  "data": "Two in-memory cases and four integration cases using one synthetic HTTP/MySQL application, two AP identities, one supplier per integration case, at most two invoices and three invoice lines per case, and one controlled draft write failure. The two migration files define the required disposable schema. Fifth batch delta: AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases.",
+  "data": "Two in-memory cases and five integration cases using one synthetic HTTP/MySQL application, two AP identities, one supplier per integration case, at most two invoices and three invoice lines per case, and one controlled draft write failure. The two migration files define the required disposable schema. Fifth batch delta: AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases. One additional fixed-clock case uses two invoices, one per business time zone, across the Hong Kong and UTC year boundary. Reject future dates at create, update and confirmation without assigning a number, allocating funds or recording a rejected event. Verify same-event replay and acceptance on the valid day.",
   "concurrency": "Existing functional workers. AP cases within a file execute serially; one deterministic failure injection and same-event recovery.",
   "repetitions": "1 per ordinary functional CI execution.",
   "thresholds": "All cases pass and assert exact amounts, permissions, rollback and replay. Existing coverage floors apply.",
   "trigger": "Existing server functional CI discovery on ordinary PR and main workflows. No additional jobs, dispatches or browser jobs.",
-  "cost": "New case timings total about 1.4 seconds locally, excluding shared fixture setup. GitHub runner cost is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
+  "cost": "New case timings total about 1.4 seconds locally, excluding shared fixture setup. GitHub runner cost is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured. Hosted incremental duration for this change is unmeasured. No new job or worker.",
   "files": [
     {
       "path": "server/test/accounts-payable/apCreditDraft.test.js",
@@ -22,13 +22,14 @@
     {
       "path": "server/test/integration/apCreditNotes.integration.test.js",
       "mode": "100644",
-      "blob": "688edce8642ad4f8d53af4bf1290eb21ead39a1e",
+      "blob": "96fd667aa6f3f79805d59843f26a11d45d7e84aa",
       "kind": "functional",
       "cases": [
         "AP credits apply the original cap and reverse only their own invoice effects",
         "AP credit HTTP endpoints separate permissions and keep invoice cash allocations distinct",
         "AP invoice void also detects confirmed credits without an origin allocation",
-        "A deadlock reported while writing AP credit lines rolls back the header and event, allowing retry"
+        "A deadlock reported while writing AP credit lines rolls back the header and event, allowing retry",
+        "AP credit dates follow the Hong Kong and UTC business day on create, update and confirmation"
       ]
     },
     {
