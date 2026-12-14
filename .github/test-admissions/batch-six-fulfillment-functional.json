@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "decision": "Sixth batch, 2026-12-14. PM e8376cf0 under the functional CI delegation from Sam. TL 403e441a reviewed source 3691282a.",
+  "purpose": "Fulfillment queue, create, cancellation, reversal, contacts, allocation, picking and reallocation.",
+  "data": "Seven workflow cases include two cancellation states and two defensive mirrors. One four-lot tie breaker, one pair of invalid pick quantities and three reallocation modes. Existing audit-10, audit-11, fulfillment-5 and fulfillment-6 retain their audited 100-line / 5000-member boundaries and time limits. Classification only. Capacity execution is excluded.",
+  "concurrency": "Existing eight shards, serial per shard. No extra workers.",
+  "repetitions": "Sixth batch: 12 additional functional cases in the existing selection. No extra retries.",
+  "thresholds": "Keep all assertions, per-file coverage floors, 92/83/90 global floors and all existing timeouts.",
+  "trigger": "Existing server functional entry points only. No capacity execution or new trigger.",
+  "cost": "Sixth batch hosted runtime delta is unmeasured. No new job.",
+  "files": [
+    {
+      "path": "server/test/integration/fulfillmentInventoryAllocation.integration.test.js",
+      "mode": "100644",
+      "blob": "e782aa3fa7fa86a44b5a150c263b58668d290705",
+      "kind": "mixed",
+      "cases": [
+        "P0 native allocate, partial release and atomic reallocate retain owner snapshots and exact versions",
+        "P0 candidate pages match the complete owner rank beyond100 same-Lot buckets",
+        "P0 binary Unicode Bin ordering agrees between complete owner rank and SQL candidate pages",
+        "P0 native100x50 allocation and old/new5000 reallocation complete within the configured transaction budget",
+        "P0 native FIFO override preserves5/500 Unicode characters and rejects501 before claims",
+        "P0 native FEFO override requires a fresh specialist permission as well as a reason",
+        "P0 locked Inventory current-state projection proves native quantities, original source and current CAS",
+        "P0 completed allocation replay rejects impossible or internally contradictory owner snapshots",
+        "P0 completed release replay rejects impossible released/outstanding/status facts",
+        "P0 legal5000-Reservation membership does not narrow100-line/5000-leg capacity",
+        "P0 mixed expiry candidates allocate FEFO before no-expiry first-receipt FIFO in the real owner transaction",
+        "P0 actual batch allocator rejects Serial policy and rolls back its complete preclaims before stock effects",
+        "P0 Reallocate final audit tail failure rolls all stock, versions, operations and earlier audit batches back",
+        "B6 FR-014 lot number breaks expiry and undated first-receipt ties"
+      ],
+      "capacityIds": [
+        "audit-10",
+        "audit-11"
+      ]
+    },
+    {
+      "path": "server/test/integration/fulfillmentMust.integration.test.js",
+      "mode": "100644",
+      "blob": "289058c54f4aa6a07ab620a9630f04df533dd614",
+      "kind": "functional",
+      "cases": [
+        "B6 FR-001/002 view-only Queue reports partial shipment, active work and backorder",
+        "B6 FR-004 direct Create rejects unavailable SO states and pure backorder",
+        "B6 FR-031/063 SEC-012 cancellation reason and retained history from ",
+        "B6 FR-070 Reversal rejects defensive mirror for ",
+        "B6 FR-041 Draft rejects a foreign, inactive or non-shipping contact without substitution",
+        "B6 FR-031/063 SEC-012 cancellation reason and retained history from PICKING",
+        "B6 FR-031/063 SEC-012 cancellation reason and retained history from PICKED",
+        "B6 FR-070 Reversal rejects defensive mirror for shipments",
+        "B6 FR-070 Reversal rejects defensive mirror for fulfillments"
+      ]
+    },
+    {
+      "path": "server/test/integration/fulfillmentPickingApi.integration.test.js",
+      "mode": "100644",
+      "blob": "d7893b0a18faf8140f4d9ed67442d8f3f7b11b86",
+      "kind": "mixed",
+      "cases": [
+        "P1 full Pick confirms the exact active set without creating Inventory effects or consuming Sales reservations",
+        "P1 Short Pick releases only actual differences and Claims while retaining OnHand and original Sales quantities",
+        "P1 Pick exact set, zero whole result, missing reason and stale owner version all preserve original work",
+        "P1 late Short Pick audit failure rolls back the complete actual release and permits same-event recovery",
+        "P1 Pick discovered HTTP route validates explicit complete input, dual replay and fresh permission before response cache",
+        "P1 Pick mixed normal and Short legs on one Reservation preserve cumulative Reallocate history and real member versions",
+        "P1 full Pick accepts legitimate quantity-neutral current versions after another real Fulfillment uses the same Reservation and Balance",
+        "P1 late Short Pick Allocation, Claim, Line and Header failure retains all original owner and public effects",
+        "P1 Pick malformed readonly facts, locked guard, posted release and current truth cause one critical503 and full rollback",
+        "P1 Pick actual post-release persisted source proof rejection becomes critical503 and rolls back the release and corruption",
+        "P1 Pick post-release fresh permission denial retains its permission error without a false contract diagnostic",
+        "P1 Pick missing required Bin table or code column refuses503 without surviving effects and recovers the same event",
+        "P1 full5000-member Pick retains20s, releases4999 Short members and restores final projection and audit batches before recovery",
+        "P1 Pick concurrent different events leave one complete pick and no losing release or operation",
+        "P1 full and Short Pick race with Reallocate without scope inversion or surviving loser effects",
+        "P1 concurrent same-event Pick and postcommit inquiry recovery never duplicate releases",
+        "P1 Pick refuses unknown/incomplete own live effects and all-four-counter drift without release",
+        "P1 existing Pick does not add new allocation eligibility for inactive original bins or changed minimum-life metadata",
+        "B6 FR-025 rejects negative and above-allocation picks without writes"
+      ],
+      "capacityIds": [
+        "fulfillment-6"
+      ]
+    },
+    {
+      "path": "server/test/integration/fulfillmentReallocationApi.integration.test.js",
+      "mode": "100644",
+      "blob": "4708d3cf70f94e5b109107bb4dc2eeb6939cc085",
+      "kind": "mixed",
+      "cases": [
+        "P1 Reallocate physical-only preparation differs from the real writer after its own old bucket is released",
+        "P1 owner Reallocate preparation includes a fully allocated own bucket without writing or early domain locks",
+        "P1 Reallocate atomically retains released history, cumulative quantities and original outcome replay",
+        "P1 Reallocate makes a later member's old-bucket credit available before the first new member",
+        "HD020 advisory credits every member before recommending and retains actual shared Balance CAS",
+        "HD020 foreign work sharing a fully allocated Balance grants no foreign release credit",
+        "P1 repeated shared-Balance Reallocate counts every old release before all new increments and retains cumulative history",
+        "P1 Reallocate every late old/new projection, Header and audit failure retains complete original work",
+        "P1 Reallocate rejects omitted/stale old membership and stale selected Balance CAS before effects",
+        "P1 Reallocate second-connection old CAS, Reservation CAS and normal/override changes roll back all private effects",
+        "P1 Reallocate discovered HTTP route enforces exact old versions, dual replay and fresh permission before cache",
+        "P1 Reallocate malformed preparation, posted receipts and complete current owner states cause critical503 and whole rollback",
+        "P1 Reallocate actual post-write owner proof rejection is critical503 and restores every table",
+        "P1 Reallocate post-write permission rejection keeps its original error and rolls back without a contract diagnostic",
+        "P1 Reallocate concurrent different events produce one complete result and no losing effects",
+        "P1 Reallocate postcommit inquiry failure preserves success and old-event replay after a later reallocation",
+        "P1 Reallocate fresh FEFO specialist permission is mandatory and cannot be replaced by a reason",
+        "P1 Reallocate can release an expired or inactive old bucket without making it newly eligible",
+        "P1 Reallocate uses current Reservation minimum life, preserves quantity-neutral CAS and never silently substitutes an ineligible selection",
+        "P1 Reallocate release credit survives candidate pagination beyond100 and preserves actual rank",
+        "P1 Reallocate required candidate table and column absence fail503 and recover without caching",
+        "P1 Reallocate independently rejects unknown/incomplete positive own source effects rather than hiding them",
+        "P1 Reallocate never credits another Fulfillment's real Allocation on a shared Reservation",
+        "P1 full5000-member Reallocate retains20s and restores the final projection batch before same-event recovery",
+        "B6 FR-024 SEC-012 Reallocate traces recommendation, choice and owner result for ",
+        "B6 FR-024 SEC-012 Reallocate traces recommendation, choice and owner result for normal",
+        "B6 FR-024 SEC-012 Reallocate traces recommendation, choice and owner result for FIFO",
+        "B6 FR-024 SEC-012 Reallocate traces recommendation, choice and owner result for FEFO"
+      ],
+      "capacityIds": [
+        "fulfillment-5"
+      ]
+    }
+  ]
+}

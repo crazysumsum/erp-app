@@ -2064,3 +2064,31 @@ integrationTest("NFR-013 供應商與 SKU 停用後仍可讀已批准採購、�
     await f.db.query("UPDATE suppliers SET status = 'active' WHERE id = ?", [f.supplier]);
   }
 });
+
+integrationTest("Returns §7 L100 退供跨收貨明細被拒，同一採購行混入另一張收貨單的明細也不建單", async () => {
+  const f = await fixture(), order = await f.order();
+  const first = await f.draft(order.id), second = await f.draft(order.id);
+  for (const id of [first, second]) {
+    const received = await f.confirm(id, 1, lineABoxes(f, order, 1));
+    assert.equal(received.status, 200, JSON.stringify(received.body));
+  }
+  const actor = await f.person("cross_receipt_return", ["returns.view", "returns.supplier.mgmt"]);
+  const draft = (sourceId, details) => f.send("/api/v1/supplier-returns", { token: actor.token, body: {
+    eventId: randomUUID(), sourceId: String(sourceId), returnDate: RECEIPT_DATE, reason: "核對退供明細歸屬",
+    lines: details.map(row => ({ sourceDetailId: String(row.id), baseQuantity: "1", binId: String(f.b1), stockStatus: "AVAILABLE" }))
+  } });
+  const before = await receiptEffects(f, order.id, first), other = await receiptEffects(f, order.id, second);
+  const [ownDetail] = before.details, [foreignDetail] = other.details;
+  for (const lines of [[foreignDetail], [ownDetail, foreignDetail]]) {
+    const denied = await draft(first, lines);
+    assert.deepEqual(failure(denied).slice(0, 2), [409, "RETURN_SOURCE_CONFLICT"]);
+  }
+  assert.deepEqual(await rowsFor(f, "SELECT id FROM supplier_returns WHERE purchase_order_id = ?", order.id), []);
+  const [savedLines] = await f.db.query("SELECT id FROM supplier_return_lines WHERE goods_receipt_id IN (?, ?)", [first, second]);
+  assert.deepEqual(savedLines, []);
+  assert.deepEqual(await receiptEffects(f, order.id, first), before);
+  assert.deepEqual(await receiptEffects(f, order.id, second), other);
+
+  const valid = await draft(second, [foreignDetail]);
+  assert.deepEqual([valid.status, valid.body.data?.status], [200, "DRAFT"], JSON.stringify(valid.body));
+});

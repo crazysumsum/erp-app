@@ -10,7 +10,7 @@ import {can} from "@/framework/authorization/can.js";
 import {useSessionStore} from "@/stores/session.js";
 import fulfillment,{fulfillmentFailure} from "@/services/fulfillment.js";
 import {useFulfillmentPage} from "@/components/fulfillment/useFulfillmentPage.js";
-import {statusLabels,statusColors} from "@/components/fulfillment/fulfillmentPresentation.js";
+import {statusLabels,statusColors,timestamp} from "@/components/fulfillment/fulfillmentPresentation.js";
 import FulfillmentCreatePanel from "@/components/fulfillment/FulfillmentCreatePanel.vue";
 import {isDefinitiveCreateRejection} from "@/components/fulfillment/fulfillmentCreateRejection.js";
 const {route,data,loading,error,load,apply,changePageSize,next,first}=useFulfillmentPage("queue"),session=useSessionStore(),selected=ref(null),notice=ref(""),pending=ref(null),rejectedDraft=ref(null),journalUnreadable=ref(false),recoveryError=ref(""),recovering=ref(false),writing=ref(false);
@@ -26,7 +26,7 @@ async function save(input){if(!operate.value)throw {status:403,code:"FULFILLMENT
 async function saved(result){selected.value=null;rejectedDraft.value=null;notice.value=`已建立履約工作 ${result.outcome.number}`;await load();}
 async function recover(){recovering.value=true;recoveryError.value="";try{await saved(await save(pending.value));}catch(e){recoveryError.value=fulfillmentFailure(e).message;}finally{recovering.value=false;}}
 async function reloadSource(){const id=selected.value?.id;await load();const current=data.value.items.find(row=>row.id===id);if(current)selected.value=current;else recoveryError.value="目前來源不在此篩選結果，輸入仍保留；請關閉視窗後調整篩選再查詢";}
-const columns=[{name:"number",label:"銷售訂單",field:"salesOrderNumber",align:"left"},{name:"customer",label:"客戶",field:row=>`${row.customerCode} — ${row.customerName}`,align:"left"},{name:"warehouse",label:"倉庫",field:row=>`${row.warehouseCode} — ${row.warehouseName}`,align:"left"},{name:"date",label:"訂單日期",field:"orderDate"},{name:"requested",label:"要求送貨日期",field:row=>row.requestedDeliveryDate??"未設定"},{name:"status",label:"狀態",field:"salesOrderStatus"},{name:"summary",label:"數量／工作",field:"id",align:"left"},{name:"actions",label:"操作",field:"id",align:"right"}];
+const columns=[{name:"number",label:"銷售訂單",field:"salesOrderNumber",align:"left"},{name:"customer",label:"客戶",field:row=>`${row.customerCode} — ${row.customerName}`,align:"left"},{name:"warehouse",label:"倉庫",field:row=>`${row.warehouseCode} — ${row.warehouseName}`,align:"left"},{name:"date",label:"訂單日期",field:"orderDate"},{name:"requested",label:"要求送貨日期",field:row=>row.requestedDeliveryDate??"未設定"},{name:"status",label:"狀態",field:"salesOrderStatus"},{name:"summary",label:"數量／工作",field:"id",align:"left"},{name:"updated",label:"更新時間",field:row=>timestamp(row.updatedAt)},{name:"actions",label:"操作",field:"id",align:"right"}];
 </script>
 <template><div><PageHeader subtitle="從銷售訂單建立履約工作。"><template #actions><q-btn flat label="履約工作列表" to="/fulfillments" /></template></PageHeader>
  <section aria-label="履約工作內容" class="q-px-md q-pb-md" :aria-busy="loading">

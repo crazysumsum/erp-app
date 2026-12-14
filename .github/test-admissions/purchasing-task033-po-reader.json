@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam's explicit decision in PM chat 01a0e71b-fccb-7c81-b9fe-ed817cc58e1f (call_cb2041d1c4bd4425b8747c97b7046ed2, relayed by the PM in agentmsg 7f5cada8) approving ADMISSION_PROPOSAL.md sha256 3e97d26155aafb688e04140cc2073eb0f1de1b69a0fdc2b0aa2567d83ea2663b: 11 new cases (7 unit, 1 table, 3 integration), I1 and I2 rewritten, 3 existing cases with 6 assertion lines changed, at most 6 POs and 5 GR rows per case; enablement policy limited B, with no shared or production 0119 or enablement under this decision. The author does not approve this receipt; the trusted approval administrator must independently verify that answer and these blobs before registering the digest TASK-033 functional-only successor under Sam's Taipei 2026-11-19 to 2026-11-26 instruction. Non-author review and admission administrator approval are pending. Receives the functional-only 2026-11-19 through 2026-11-26 Taipei umbrella decision (Sam: 「暫停 7 天」, PM agentmsg f3f4c3c8); non-author review, green functional CI, and external administrator registration apply to this exact revision. Purchase-order report follows Sam's functional-only suspension through production go-live (PR #395). PM 42e2bc34 and CI aa3997a1 direct preparation after P1 on actual main 3bb47ef2e7e45936f068328897f5ef23a716ff7b with reviewed report source merge 73f653a373118bf43290b64f121d6955677daedd. Independent review and CI administrator registration of the candidate receipts are required before an ordinary PR in the assigned window. FR-LIST-005 (b), PM approval 5fcf3328/b9696ed5 on 2026-12-09 under Sam's delegated functional CI authority: updates 1 existing PO detail unit case and 1 integration contract assertion, adds 1 functional MySQL case (2 draft POs, 22 synthetic audit rows total, 1 worker and 1 execution), and uses the existing Chromium flow for related regression. No new jobs, fixture changes beyond this case, capacity or threshold changes. Purchasing FR-AUDIT-001/002/005 source daf68cf9. PM 34f47bed and aa8fcac9 approve the existing functional assertions; PM 7804ba11 and 44296dd4 assign the existing owner receipts. The existing Purchasing inquiry integration case updates its exact CSV heading assertion. Existing registrations, fixture bounds and coverage apply. PM 6046c64f and 9821b945 approved the Purchasing source. Preserve the dedicated P1 Purchasing spec's one exact named registration and existing functional discovery.",
+  "decision": "Sam's explicit decision in PM chat 01a0e71b-fccb-7c81-b9fe-ed817cc58e1f (call_cb2041d1c4bd4425b8747c97b7046ed2, relayed by the PM in agentmsg 7f5cada8) approving ADMISSION_PROPOSAL.md sha256 3e97d26155aafb688e04140cc2073eb0f1de1b69a0fdc2b0aa2567d83ea2663b: 11 new cases (7 unit, 1 table, 3 integration), I1 and I2 rewritten, 3 existing cases with 6 assertion lines changed, at most 6 POs and 5 GR rows per case; enablement policy limited B, with no shared or production 0119 or enablement under this decision. The author does not approve this receipt; the trusted approval administrator must independently verify that answer and these blobs before registering the digest TASK-033 functional-only successor under Sam's Taipei 2026-11-19 to 2026-11-26 instruction. Non-author review and admission administrator approval are pending. Receives the functional-only 2026-11-19 through 2026-11-26 Taipei umbrella decision (Sam: 「暫停 7 天」, PM agentmsg f3f4c3c8); non-author review, green functional CI, and external administrator registration apply to this exact revision. Purchase-order report follows Sam's functional-only suspension through production go-live (PR #395). PM 42e2bc34 and CI aa3997a1 direct preparation after P1 on actual main 3bb47ef2e7e45936f068328897f5ef23a716ff7b with reviewed report source merge 73f653a373118bf43290b64f121d6955677daedd. Independent review and CI administrator registration of the candidate receipts are required before an ordinary PR in the assigned window. FR-LIST-005 (b), PM approval 5fcf3328/b9696ed5 on 2026-12-09 under Sam's delegated functional CI authority: updates 1 existing PO detail unit case and 1 integration contract assertion, adds 1 functional MySQL case (2 draft POs, 22 synthetic audit rows total, 1 worker and 1 execution), and uses the existing Chromium flow for related regression. No new jobs, fixture changes beyond this case, capacity or threshold changes. Purchasing FR-AUDIT-001/002/005 source daf68cf9. PM 34f47bed and aa8fcac9 approve the existing functional assertions; PM 7804ba11 and 44296dd4 assign the existing owner receipts. The existing Purchasing inquiry integration case updates its exact CSV heading assertion. Existing registrations, fixture bounds and coverage apply. PM 6046c64f and 9821b945 approved the Purchasing source. Preserve the dedicated P1 Purchasing spec's one exact named registration and existing functional discovery. Sixth batch, 2026-12-14. PM e8376cf0 under the functional CI delegation from Sam. TL 11fb5a79 reviewed source 7f776e5c.",
   "purpose": "The production ever-confirmed reader answers exactly true or false from a fully validated goods_receipts rowset under the PO root lock, or throws a typed 503; withdraw confirmation and cancel succeed only when the PO never had a confirmed GR; allowedActions lists cancel and withdrawConfirmation from the has_confirmed_receipt flag Refresh the PO inquiry source pin to account for the purchase UOM projection and operation lookup; existing ever-confirmed tests continue to run. Refresh the inquiry service support pin for the TASK-037 overdue scope and existing PO date fallback. Refresh the range filter for the outstanding route; line delivery dates take precedence over the PO header delivery date. The purchase-order CSV matches list filters, ordering and saved customer-facing fields, protects formula-like values and records successful export counts.",
-  "data": "Per case at most 6 synthetic POs and 5 goods_receipts rows (G6); other integration cases at most 3 POs and 1 GR; unit cases use a fake tx with at most 2 inline rows Existing case registration and fixture counts are unchanged. Reader case registrations and fixture sizes are unchanged. The new HTTP workload is recorded in the receipt-server owner. One functional integration case with four synthetic POs already using the inquiry fixture. It verifies two matching rows, a header-only response, two rejection paths and audit row counts.",
+  "data": "Per case at most 6 synthetic POs and 5 goods_receipts rows (G6); other integration cases at most 3 POs and 1 GR; unit cases use a fake tx with at most 2 inline rows Existing case registration and fixture counts are unchanged. Reader case registrations and fixture sizes are unchanged. The new HTTP workload is recorded in the receipt-server owner. One functional integration case with four synthetic POs already using the inquiry fixture. It verifies two matching rows, a header-only response, two rejection paths and audit row counts. Sixth batch: Purchase-order validation, approvals and stale commands. Synthetic suppliers, currencies, SKU and UOM changes, maker and receiver permissions, reassignment, stale confirmation and two-line close. Cleanup includes all fixture devices.",
   "concurrency": "1",
-  "repetitions": "1",
+  "repetitions": "1 Sixth batch: 5 additional functional cases in the existing selection. No extra retries.",
   "thresholds": "All cases pass; coverage floors unchanged; no timing threshold",
   "trigger": "The existing ci.yml triggers: unit cases in the existing server test job, integration cases in the existing MySQL integration shards; every admitted PR dispatch, every push to main and the weekly schedule; no new job The one purchase-order CSV case runs once through the existing functional server integration discovery.",
-  "cost": "Not measured; no capacity workload No separate job or capacity workload. Incremental CI time unmeasured. Local Chromium CSV proof remains outside routine CI discovery.",
+  "cost": "Not measured; no capacity workload No separate job or capacity workload. Incremental CI time unmeasured. Local Chromium CSV proof remains outside routine CI discovery. Sixth batch hosted runtime delta is unmeasured. No new job.",
   "files": [
     {
       "path": "server/test/purchasing/goodsReceiptFacts.test.js",
@@ -36,7 +36,7 @@
     {
       "path": "server/test/integration/purchasingLifecycle.integration.test.js",
       "mode": "100644",
-      "blob": "facb73d99644110dc5c17c4d8124f4cf8e1efea9",
+      "blob": "a9acb4e8a14c7d2f372bd8b97737541666e901f4",
       "kind": "functional",
       "cases": [
         "TASK-025 I1 撤回確認：從未有 GR 就成功，PO 回 DRAFT，寫一行 history 同 Audit",
@@ -45,7 +45,8 @@
         "TASK-025 I4 Close Remaining 同一 key 同內容再送：回原本嘅 response，唔再關多次",
         "TASK-045 G6 六張 PO 喺 PO lock 之下逐個問 reader：false、false、false、true、true、true",
         "TASK-045 有 CONFIRMED GR 嘅 PO 撤回確認：PO_STATE_CONFLICT，PO 唔變",
-        "TASK-045 CONFIRMED PO 只有 DRAFT GR：撤回確認成功"
+        "TASK-045 CONFIRMED PO 只有 DRAFT GR：撤回確認成功",
+        "FR-059 同版結清兩行，第二次回版本衝突，保留第一行結清及第二行收貨數"
       ]
     },
     {
@@ -69,7 +70,7 @@
     {
       "path": "server/test/integration/purchasingApprovalCommands.integration.test.js",
       "mode": "100644",
-      "blob": "2bb3962eb925a70fe6238d12ac094e3c52edee0a",
+      "blob": "ef25c1535f270bae03ed153626722ce02ab77781",
       "kind": "functional",
       "cases": [
         "審批關閉：建單同確認都寫 status history；帶審批人被拒",
@@ -80,7 +81,11 @@
         "設定：讀要 settings 權限；改要裝置簽署同密碼；只影響之後嘅提交",
         "待我審批：只回指派畀自己嘅 Pending，舊嘅排先；有分頁同篩選；要 view＋approval",
         "詳情：待審批回完整快照；allowedActions 跟操作者；決定之後留歷史",
-        "審批人選項：要 mgmt；只有 approval 權限嘅人，排除自己；requireApproval 跟設定"
+        "審批人選項：要 mgmt；只有 approval 權限嘅人，排除自己；requireApproval 跟設定",
+        "FR-021／027／034 單一供應商及幣別，備註同參考唔可以取代結構化欄位",
+        "FR-042／045 批准重驗 SKU、UOM、幣別及雙方權限，撤權後撤回改派另一人",
+        "SEC-003／007、FR-048 採購管理同設定分權，收貨人只可從已確認 PO 建 GR",
+        "FR-059 同版提交確認後撤回及取消都要用新版，純管理權限可撤回再取消"
       ]
     },
     {

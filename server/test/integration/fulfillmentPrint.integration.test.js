@@ -25,6 +25,8 @@ nativeTest("A failed PRINT audit rolls back without changing any document, origi
  await f.db.query("CREATE TRIGGER test_print_audit_failure BEFORE INSERT ON fulfillment_audit_logs FOR EACH ROW BEGIN IF NEW.action='PRINT' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Synthetic PRINT audit failure'; END IF; END");
  try{
   const refusedPrint=await request("GET",path+"/pick-list");assert.equal(refusedPrint.status,500);
+  assert.ok(refusedPrint.body.error.code);
+  assert.doesNotMatch(JSON.stringify(refusedPrint.body), /SQLSTATE|45000|Synthetic PRINT|fulfillment_audit_logs|INSERT INTO|stack|\.js:\d+|\/Users\/|\/home\/|\/server\/|node_modules/iu);
   assert.deepEqual(await cancellationFacts(f),before);
   const queue=await request("GET","/api/v1/fulfillment-queue");assert.equal(queue.status,200);assert.ok(Array.isArray(queue.body.data.items));
   const allocation=f.allocated.fulfillment.allocations.items[0];

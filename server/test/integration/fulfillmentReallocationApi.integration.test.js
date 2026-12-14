@@ -201,3 +201,56 @@ nativeTest("P1 full5000-member Reallocate retains20s and restores the final proj
  const [[totals]]=await f.db.query("SELECT COUNT(*) AS n,SUM(released_base_quantity) AS released,SUM(allocated_base_quantity-released_base_quantity) AS live FROM fulfillment_allocations WHERE fulfillment_id=?",[created.outcome.id]);assert.deepEqual(Object.values(totals).map(Number),[10000,5000,5000]);const [[reservations]]=await f.db.query("SELECT SUM(outstanding_quantity) AS outstanding,SUM(consumed_quantity) AS consumed,SUM(released_quantity) AS released,MIN(version) AS minVersion,MAX(version) AS maxVersion FROM inventory_reservations");assert.deepEqual(Object.values(reservations).map(Number),[5000,0,0,3,3]);assert.equal(f.database.config.transactionTimeoutMs,20000);
  t.diagnostic(JSON.stringify({scenario:"full-P1-Reallocate100SKU-lines/50Reservations-per-line/5000old+5000new",elapsedMs,stages,metrics,transactionTimeoutMs:20000,singleLocalSample:true}));
 });
+
+for (const mode of ["normal", "FIFO", "FEFO"]) {
+  nativeTest("B6 FR-024 SEC-012 Reallocate traces recommendation, choice and owner result for " + mode, async t => {
+    const expiry = mode === "FEFO", override = mode !== "normal";
+    const f = await fixture(t, { expiry, fefoPermission: expiry });
+    const reason = override ? "Choose alternate stock for dispatch" : "";
+    const body = reallocationBody(f, f.allocated, [override ? "B" : "A"], [2, 1], reason);
+    const result = await f.execute(() => f.service.reallocate(f.created.outcome.id, body));
+    assert.equal(result.outcome.status, "PICKING");
+    const [rows] = await f.db.query(
+      "SELECT a.*, i.create_operation_id, o.source_event_id, o.source_document_id, o.command_type, o.completed_at " +
+      "FROM fulfillment_allocations a JOIN inventory_allocations i ON i.id=a.inventory_allocation_id " +
+      "JOIN inventory_operation_requests o ON o.id=i.create_operation_id WHERE a.status='ACTIVE' AND i.stock_balance_id=a.inventory_balance_id"
+    );
+    assert.equal(rows.length, 1);
+    const [leg] = rows;
+    assert.equal(leg.source_event_id, body.eventId);
+    assert.equal(leg.source_document_id, f.created.outcome.id);
+    assert.equal(leg.command_type, "ALLOCATION_REALLOCATE");
+    assert.ok(Number(leg.create_operation_id) > 0 && Number(leg.completed_at) > 0);
+    assert.equal(String(leg.inventory_balance_id), String(f.balances[Number(override)]));
+    assert.equal(leg.override_reason, reason);
+    assert.equal(Boolean(leg.is_sequence_override), override);
+    const decode = value => typeof value === "string" ? JSON.parse(value) : value;
+    if (override) {
+      assert.equal(decode(leg.recommended_summary).recommendedBalanceId, String(f.balances[0]));
+    } else {
+      assert.equal(Number(leg.recommended_rank_snapshot), 1);
+      assert.equal(leg.recommended_summary, null);
+    }
+    const [audits] = await f.db.query(
+      "SELECT a.*, o.status FROM fulfillment_audit_logs a JOIN fulfillment_operation_requests o " +
+      "ON o.event_id=a.event_id AND o.correlation_id=a.correlation_id AND o.target_id=a.target_id WHERE a.event_id=? ORDER BY a.action", [body.eventId]
+    );
+    assert.deepEqual(audits.map(row => row.action), override ? ["REALLOCATE", "SEQUENCE_OVERRIDE"] : ["REALLOCATE"]);
+    for (const row of audits) {
+      assert.equal(String(row.target_id), f.created.outcome.id);
+      assert.equal(Number(row.actor_user_id), f.userId);
+      assert.equal(Number(row.occurred_at), f.time.nowMs());
+      assert.ok(row.correlation_id);
+      assert.equal(row.status, "SUCCEEDED");
+    }
+    if (override) {
+      const before = decode(audits[1].before_summary), after = decode(audits[1].after_summary);
+      assert.equal(before.inventoryBalanceId, String(f.balances[0]));
+      assert.equal(before.selectionStrategy, mode);
+      assert.equal(after.inventoryBalanceId, String(f.balances[1]));
+      assert.equal(after.inventoryAllocationId, String(leg.inventory_allocation_id));
+      assert.equal(after.allocatedQuantity, "5");
+      assert.equal(after.selectionStrategy, mode);
+    }
+  });
+}

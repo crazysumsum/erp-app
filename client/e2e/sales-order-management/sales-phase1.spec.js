@@ -137,6 +137,45 @@ test("TC-019 Mobile form/detail, dirty route guard and explicit missing Active r
  await page.getByRole("button",{name:"開關側邊欄",exact:true}).click();page.once("dialog",dialog=>dialog.dismiss());await page.getByRole("link",{name:"銷售訂單",exact:true}).click();await page.locator(".q-drawer__backdrop").click({position:{x:340,y:100}});await expect(page.locator(".q-drawer__backdrop")).toBeHidden();await expect(page).toHaveURL(/\/sales\/orders\/new$/u);await expect(page.getByLabel("數量 1 *",{exact:true})).toHaveValue("2.000000");await page.getByRole("button",{name:"儲存 Draft 銷售訂單",exact:true}).click();await expect(page).toHaveURL(/\/sales\/orders\/\d+$/u);await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.getByRole("link",{name:"返回訂單列表",exact:true}).click();await page.getByLabel("訂單編號（精確）",{exact:true}).fill("SO-190001-999999");await page.getByRole("button",{name:"搜尋",exact:true}).click();await expect(page.getByRole("status").filter({hasText:"沒有符合條件的未封存銷售訂單"})).toBeVisible();await page.goto(origin+"/sales/orders/9007199254740991");await expect(page.locator(".q-drawer__backdrop")).toBeHidden();await expect(page.getByRole("alert")).toBeVisible();await expect(page.getByRole("button",{name:"重試",exact:true})).toBeVisible();check.verify();
 });
 
+test("Sales FR-032 searches by SKU name alone, adds the selected line and saves it in a Draft order", async ({ page }) => {
+  const check = monitor(page);
+  const name = "Jasmine tea " + randomUUID().slice(0, 8);
+  const code = "sku-" + randomUUID().slice(0, 8);
+  const skuId = await f.insert("item_skus", {
+    item_id: f.itemId, sku_code: code, sku_name: name, status: "active", sellable: 1,
+    effective_from: f.now - 86400000, effective_to: f.now + 86400000, created_at: f.now, updated_at: f.now
+  });
+  const [[{ uom_id }]] = await f.db.query("SELECT uom_id FROM item_sku_uoms WHERE id=?", [f.skuUomId]);
+  const skuUomId = await f.insert("item_sku_uoms", {
+    sku_id: skuId, uom_id, to_base_factor: 1, is_base: 1, is_default_sale: 1, created_at: f.now, updated_at: f.now
+  });
+
+  await authenticate(page);
+  await page.goto(origin + "/sales/orders/new");
+  await choose(page, "客戶 *", customerCode, customerCode);
+  await choose(page, "履約倉庫 *", warehouseCode, warehouseCode);
+  const lookup = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/v1/sales-lookups/skus" && url.searchParams.get("q") === name &&
+      !url.searchParams.has("barcode") && response.request().method() === "GET";
+  });
+  await page.getByRole("combobox", { name: "搜尋 SKU", exact: true }).fill(name);
+  expect((await lookup).status()).toBe(200);
+  const label = `${code} — ${name}`;
+  await page.getByRole("option", { name: label, exact: true }).click();
+  const lines = page.getByTestId("sales-order-line");
+  await expect(lines).toHaveCount(0);
+  await page.getByRole("button", { name: "新增明細", exact: true }).click();
+  await expect(lines).toHaveCount(1);
+  await expect(lines.getByRole("heading")).toContainText(label);
+  await page.getByLabel("售價 1 *", { exact: true }).fill("3.3333");
+  await page.getByRole("button", { name: "儲存 Draft 銷售訂單", exact: true }).click();
+  await expect(page).toHaveURL(/\/sales\/orders\/\d+$/u);
+  const saved = await command(page, "getOrder", Number(new URL(page.url()).pathname.split("/").at(-1)));
+  expect(saved.lines).toMatchObject([{ skuId, skuUomId, skuCode: code, skuName: name }]);
+  check.verify();
+});
+
 test("Sales Must Draft customer changes refill currency and stale saves preserve the newer version", async ({ page }) => {
   const check = monitor(page, [[409, "/api/v1/sales-orders/"]]);
   const code = "must-order-" + randomUUID().slice(0, 8);

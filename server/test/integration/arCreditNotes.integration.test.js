@@ -237,3 +237,44 @@ integrationTest("AR shipment credit keeps operational ledgers unchanged and sepa
   assert.equal((await f.invoiceRow(invoice.id)).outstanding_amount, "0.0000");
   assert.deepEqual(await operationalFacts(), before);
 });
+
+integrationTest("AR FR-065 applies credit to a partially paid invoice and keeps the excess for the same customer and currency", async () => {
+  const f = await arHttpFixture(), credit = await creditFixture(f, ["ar.opening.mgmt", "ar.credit.mgmt"]);
+  const customer = await f.customer();
+  const invoice = f.ok(await f.send("/api/v1/ar-opening-invoices", { token: credit.token, body: {
+    eventId: randomUUID(), customerId: customer.id, currencyCode: "HKD", openingReference: randomUUID(),
+    invoiceDate: f.day(-1), dueDate: f.today, amount: "100.00"
+  } }));
+  const receipt = await f.receipt(customer, "65.00", { reference: "FR-065" });
+  f.ok(await f.post(`/${receipt.id}/allocations`, { version: receipt.version, allocations: [{ invoiceId: invoice.id, amount: "65.00" }] }));
+  assert.equal((await f.invoiceRow(invoice.id)).outstanding_amount, "35.0000");
+
+  const draft = f.ok(await credit.post("", { invoiceId: invoice.id, creditDate: f.today, reason: "Synthetic opening credit", lines: [{ amount: "50.00" }] }));
+  const eventId = randomUUID();
+  f.ok(await credit.post(`/${draft.id}/confirm`, { version: draft.version }, credit.token, eventId));
+  const [events] = await f.db.query(`SELECT event_id, completed_at FROM ar_operation_requests
+    WHERE command_type = 'CONFIRM_CREDIT_NOTE' AND target_type = 'CREDIT_NOTE' AND target_id = ?`, [draft.id]);
+  assert.deepEqual(events.map((row) => row.event_id), [eventId]);
+  assert.ok(events[0].completed_at);
+  assert.equal(await f.count("ar_audit_logs WHERE action = 'credit_note.confirmed' AND target_id = ? AND outcome = 'SUCCEEDED'", [draft.id]), 1);
+  const note = f.ok(await credit.get(`/${draft.id}`));
+  assert.deepEqual([note.customerId, note.currencyCode, note.invoiceId], [customer.id, "HKD", invoice.id]);
+  assert.deepEqual([note.totalAmount, note.appliedAmount, note.availableAmount], ["50.0000", "35.0000", "15.0000"]);
+  assert.deepEqual(note.applications.map((a) => [a.invoiceId, a.isOrigin, a.status, a.amount]), [[invoice.id, true, "ACTIVE", "35.0000"]]);
+  const settled = await f.invoiceRow(invoice.id);
+  assert.deepEqual([settled.allocated_amount, settled.outstanding_amount], ["100.0000", "0.0000"]);
+  assert.equal((await f.read(receipt.id)).availableAmount, "0.0000");
+
+  const target = await f.invoice(customer, "10.0000");
+  const apply = (version, amount) => credit.post(`/${note.id}/applications`, { version, invoiceId: target, amount });
+  const first = f.ok(await apply(note.version, "5.00"));
+  const restored = f.ok(await credit.post(`/${note.id}/applications/${first.applicationId}/unapply`, { version: first.version }));
+  assert.deepEqual([restored.availableAmount, (await f.invoiceRow(target)).outstanding_amount], ["15.0000", "10.0000"]);
+  assert.deepEqual(failure(await apply(restored.version, "10.01")).slice(0, 2), [409, "AR_ALLOCATION_EXCEEDS_OUTSTANDING"]);
+  assert.equal((await f.invoiceRow(target)).outstanding_amount, "10.0000");
+  const second = f.ok(await apply(restored.version, "10.00"));
+  assert.deepEqual([second.availableAmount, (await f.invoiceRow(target)).outstanding_amount], ["5.0000", "0.0000"]);
+  const history = f.ok(await credit.get(`/${note.id}`)).applications.filter((row) => row.invoiceId === target);
+  assert.deepEqual(history.map((row) => [row.id, row.status, row.amount]),
+    [[first.applicationId, "UNAPPLIED", "5.0000"], [second.applicationId, "ACTIVE", "10.0000"]]);
+});

@@ -240,3 +240,19 @@ integrationTest("TASK-045 CONFIRMED PO 只有 DRAFT GR：撤回確認成功", as
   assert.deepEqual([withdrawn.status, withdrawn.body.data.status, withdrawn.body.data.version], [200, "DRAFT", 2]);
   assert.equal(await f.succeeded(po.id, "purchase_order.confirmation_withdrawn"), 1);
 });
+
+integrationTest("FR-059 同版結清兩行，第二次回版本衝突，保留第一行結清及第二行收貨數", async () => {
+  const f = await fixture();
+  const { id, lines: [first, second] } = await f.order("PARTIALLY_RECEIVED", [1, 1]);
+  const close = (line) => f.command(id, "close-remaining", f.maker.token, { version: 1, reason: REASON, lineIds: [line] });
+  const selected = await close(first);
+  assert.deepEqual([selected.status, selected.body.data.status, selected.body.data.version], [200, "PARTIALLY_RECEIVED", 2]);
+  const stale = await close(second);
+  assert.deepEqual([...failure(stale), stale.body.error.details], [409, "VERSION_CONFLICT", { currentVersion: 2 }]);
+  const detail = await f.read(id);
+  assert.deepEqual([detail.status, detail.version], ["PARTIALLY_RECEIVED", 2]);
+  const [rows] = await f.db.query(`SELECT net_received_base_quantity, closed_remaining_base_quantity, has_outstanding
+    FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY line_number`, [id]);
+  assert.deepEqual(rows.map((row) => [row.net_received_base_quantity, row.closed_remaining_base_quantity, row.has_outstanding]),
+    [[1, 1, 0], [1, 0, 1]]);
+});
