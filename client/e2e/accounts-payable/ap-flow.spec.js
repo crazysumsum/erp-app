@@ -212,20 +212,40 @@ test("AP credit note browser flow applies and reverses invoice credits", async (
   const isCreateResponse = (response) => response.request().method() === "POST" &&
     new URL(response.url()).pathname === "/api/v1/ap-credit-notes";
   const countDrafts = async () => Number((await db.query("SELECT COUNT(*) AS total FROM ap_credit_notes WHERE invoice_id = ?", [origin.id]))[0][0].total);
-  const loseResponse = (status) => async (route) => {
+  const loseResponse = (status, code) => async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     const response = await route.fetch();
     expect(response.status()).toBe(status);
     lostResponseRequest = route.request();
     if (status === 409) {
-      expect((await response.json()).error.code).toBe("AP_CREDIT_EXCEEDS_INVOICE");
+      expect((await response.json()).error.code).toBe(code);
       rejectedEvent = lostResponseRequest.postDataJSON().eventId;
     }
     await route.abort("failed");
   };
 
+  const creditDate = page.getByLabel("貸項日期", { exact: true });
+  const tomorrow = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
+  await creditDate.fill(tomorrow);
+  await amount.fill("0.02");
+  const loseDateRejection = loseResponse(409, "AP_DATE_IN_FUTURE");
+  await page.route(creditEndpoint, loseDateRejection);
+  await submit.click();
+  await expect(retry).toBeVisible();
+  await page.unroute(creditEndpoint, loseDateRejection);
+  const dateResponse = page.waitForResponse(isCreateResponse);
+  await retry.click();
+  const response = await dateResponse;
+  expect(response.status()).toBe(409);
+  expect(response.request().postDataJSON().eventId).toBe(rejectedEvent);
+  expect((await response.json()).error).toMatchObject({ code: "AP_DATE_IN_FUTURE", details: { field: "creditDate" } });
+  await expect(page.getByRole("alert").filter({ hasText: "貸項日期不可晚於系統業務日" })).toBeFocused();
+  await expect(retry).toHaveCount(0);
+  await expect(creditDate).toBeEditable();
+  expect(await countDrafts()).toBe(0);
+  await creditDate.fill(today);
   await amount.fill("0.03");
-  const loseRejection = loseResponse(409);
+  const loseRejection = loseResponse(409, "AP_CREDIT_EXCEEDS_INVOICE");
   await page.route(creditEndpoint, loseRejection);
   await submit.click();
   await expect(retry).toBeVisible();

@@ -116,6 +116,7 @@ export class ApCreditNoteService {
     const fields = creditDraftFields(body);
     return this.commands.run({ claims, permission: PERMISSION, commandType: "CREATE_CREDIT_NOTE", targetType: "CREDIT_NOTE",
       eventId: eventId(body.eventId), payload: { invoiceId, ...fields }, context }, async (tx, { actor, nowMs }) => {
+      this.#notInFuture(fields.creditDate, nowMs);
       const invoice = await lockInvoice(tx, invoiceId);
       const total = await validateAgainstInvoice(tx, invoice, fields.lines, fields.supplierReturnId);
       const values = {
@@ -134,7 +135,8 @@ export class ApCreditNoteService {
   update(command) {
     const body = onlyFields(command.input, ["eventId", "version", ...DRAFT_FIELDS]);
     const fields = creditDraftFields(body);
-    return this.#run(command, "UPDATE_CREDIT_NOTE", "DRAFT", fields, async (tx, credit) => {
+    return this.#run(command, "UPDATE_CREDIT_NOTE", "DRAFT", fields, async (tx, credit, { nowMs }) => {
+      this.#notInFuture(fields.creditDate, nowMs);
       const invoice = await lockInvoice(tx, credit.invoice_id);
       const total = await validateAgainstInvoice(tx, invoice, fields.lines, fields.supplierReturnId);
       await tx.execute("DELETE FROM ap_credit_note_lines WHERE credit_note_id = ?", [credit.id]);
@@ -146,6 +148,7 @@ export class ApCreditNoteService {
   confirm(command) {
     onlyFields(command.input, ["eventId", "version"]);
     return this.#run(command, "CONFIRM_CREDIT_NOTE", "DRAFT", {}, async (tx, credit, facts) => {
+      this.#notInFuture(credit.credit_date_text, facts.nowMs);
       const invoice = await lockInvoice(tx, credit.invoice_id);
       const [stored] = await tx.query(`SELECT invoice_line_id, amount, CAST(supplier_return_line_id AS CHAR) AS supplier_return_line_id
         FROM ap_credit_note_lines WHERE credit_note_id = ? ORDER BY line_no`, [credit.id]);
@@ -232,6 +235,10 @@ export class ApCreditNoteService {
         available_amount: formatUnits(storedUnits(credit.available_amount) + amount)
       } };
     });
+  }
+
+  #notInFuture(creditDate, nowMs) {
+    if (creditDate > this.time.fileDate(this.time.at(nowMs))) throw apError("AP_DATE_IN_FUTURE", { field: "creditDate" });
   }
 
   #run({ claims, creditNoteId, input, context }, commandType, status, fields, work) {
