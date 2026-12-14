@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "decision": "PM 9ed7696a under Sam’s functional CI delegation on 2026-12-14. TL 865841ce diagnosed the request race and 37d8b133 reviewed source ed8eb59b671c1763497ee026ba9c2ae52dec40cc for PR #533.",
+  "purpose": "Ensure TASK-039 observes an actual server-side search after rendering the unfiltered Supplier SKU list.",
+  "data": "Keep the same network-mocked Supplier data and roles. The search scenario waits for the initial TEA-002 row and the request for TEA-001 before checking the filtered list. No injected delays in CI.",
+  "concurrency": "Keep the existing single Playwright worker.",
+  "repetitions": "Eight existing named tests once each. No new cases, retries or repetitions.",
+  "thresholds": "Preserve search, request recording, read-only access and all other assertions, timeouts and coverage floors.",
+  "trigger": "Existing Supplier technical tests in the network-mocked browser job. No routing change.",
+  "cost": "Wait for existing rendering and request events. Hosted time impact unmeasured. No additional jobs or runners.",
+  "files": [
+    {
+      "path": "client/e2e/supplier-management/supplier-sku-relations.spec.js",
+      "mode": "100644",
+      "blob": "98bb1444b4e61255ac30200bb011c9410008df8e",
+      "kind": "functional",
+      "cases": [
+        "@technical TASK-039: an empty tab explains the relation is advisory, and a manager adds one with a purchasable SKU and an active UOM",
+        "@technical TASK-039: an inactive SKU and UOM stay visible as history, and editing keeps the old UOM and sends the version",
+        "@technical TASK-039 (REV-088 M-2): a version conflict keeps the draft, re-reads the list, and the next edit saves",
+        "@technical TASK-039 (REV-088 M-1): a slow unit lookup from an earlier edit does not overwrite the dialog that is open now",
+        "@technical TASK-039 (REV-088 M-3): the SKU picker never sends control characters or more than 190 characters",
+        "@technical TASK-039 (REV-088 M-4 A): reactivating a stopped relation asks for an active purchase UOM",
+        "@technical TASK-039: search goes to the server; viewers and archived Suppliers get no write actions",
+        "@technical TASK-039: editing a relation whose SKU is no longer purchasable keeps its UOM without inventing a conversion"
+      ]
+    }
+  ]
+}
