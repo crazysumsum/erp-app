@@ -30,7 +30,7 @@ async function setup(t) {
     people.push({ id, role });
     const version = await application.services.require("tokenRevocation").currentVersion(String(id));
     const token = await jwt.issue({ roles: [name], permissions, ...(did ? { did } : {}) }, { subject: String(id), version, authTime: Math.floor(now / 1000) });
-    return { id, token };
+    return { id, token, role };
   };
   const maker = await person("maker", ["purchasing.view", "purchasing.mgmt", "purchasing.approval"]);
   const approver = await person("approver", ["purchasing.view", "purchasing.approval"]), other = await person("other", ["purchasing.view", "purchasing.approval", "purchasing.mgmt"]);
@@ -40,8 +40,8 @@ async function setup(t) {
   t.after(async () => {
     try {
       await db.query("UPDATE purchasing_settings SET require_po_approval = 0 WHERE id = 1");
-      await db.query("DELETE FROM user_devices WHERE user_id = ?", [admin.id]);
       for (const { id, role } of people) {
+        await db.query("DELETE FROM user_devices WHERE user_id = ?", [id]);
         await db.query("DELETE FROM user_roles WHERE user_id = ?", [id]);
         await db.query("DELETE FROM role_permissions WHERE role_id = ?", [role]);
         await db.query("DELETE FROM roles WHERE id = ?", [role]);
@@ -79,7 +79,7 @@ async function setup(t) {
   const history = async (id) => (await db.query("SELECT from_status, to_status, action, reason FROM purchase_order_status_history WHERE purchase_order_id = ? ORDER BY sequence_no", [id]))[0].map((row) => [row.from_status, row.to_status, row.action, row.reason]);
   const statusOf = async (id) => (await db.query("SELECT status, version FROM purchase_orders WHERE id = ?", [id]))[0][0];
   const approvals = async (id) => (await db.query("SELECT status, decision_reason, assigned_approver_id, requested_by, purchase_order_version FROM purchase_order_approvals WHERE purchase_order_id = ? ORDER BY id", [id]))[0];
-  return { db, send, command, draft, draftFields, setPolicy, pending, history, statusOf, approvals, maker, approver, other, viewer, admin, device, supplier, url };
+  return { db, person, uom, send, command, draft, draftFields, setPolicy, pending, history, statusOf, approvals, maker, approver, other, viewer, admin, device, supplier, url };
 }
 const failure = (result) => [result.status, result.body.error?.code];
 
@@ -286,4 +286,134 @@ integrationTest("審批人選項：要 mgmt；只有 approval 權限嘅人，排
   assert.equal((await approvers(f.maker.token)).body.data.requireApproval, false);
   assert.equal((await approvers(f.approver.token)).status, 403, "冇 mgmt");
   assert.equal((await f.send("/api/v1/purchasing-lookups/approvers", { method: "GET" })).status, 401);
+});
+
+integrationTest("FR-021／027／034 單一供應商及幣別，備註同參考唔可以取代結構化欄位", async (t) => {
+  const f = await setup(t);
+  const text = "SKU ABC, UOM EA, quantity 2, HKD 1.25, 免費樣品 sample";
+  const create = (header, fields) => f.send("/api/v1/purchase-orders/create", { token: f.maker.token,
+    body: { ...f.draftFields, eventId: randomUUID(), supplierReference: text, ...header,
+      lines: [{ ...f.draftFields.lines[0], lineNote: text, ...fields }] } });
+  for (const [header, fields, field, code = "PURCHASING_INPUT_INVALID"] of [
+    [{ supplierId: [f.supplier, f.supplier + 1] }, {}, "supplierId"],
+    [{ currencyCode: ["HKD", "USD"] }, {}, "currencyCode"],
+    [{}, { supplierId: f.supplier + 1 }, "lines.0"],
+    [{}, { currencyCode: "USD" }, "lines.0"],
+    [{ currencyCode: undefined }, {}, "currencyCode"],
+    [{}, { skuId: undefined }, "lines.0.skuId"],
+    [{}, { purchaseSkuUomId: undefined }, "lines.0.purchaseSkuUomId"],
+    [{}, { orderedQuantity: undefined }, "lines.0.orderedQuantity"],
+    [{}, { unitPrice: undefined }, "lines.0.unitPrice"],
+    [{}, { unitPrice: "-1" }, "lines.0.unitPrice"],
+    [{}, { unitPrice: "0" }, "lines.0.zeroPriceReason", "ZERO_PRICE_REASON_REQUIRED"]
+  ]) {
+    const denied = await create(header, fields);
+    assert.deepEqual([...failure(denied), denied.body.error?.details?.field], [400, code, field], JSON.stringify(denied.body));
+  }
+  const valid = await create({}, {});
+  assert.equal(valid.status, 201, JSON.stringify(valid.body));
+  const [rows] = await f.db.query(`SELECT p.supplier_reference, l.line_note FROM purchase_orders p
+    JOIN purchase_order_lines l ON l.purchase_order_id = p.id WHERE p.supplier_id = ?`, [f.supplier]);
+  assert.deepEqual(rows, [{ supplier_reference: text, line_note: text }]);
+});
+
+integrationTest("FR-042／045 批准重驗 SKU、UOM、幣別及雙方權限，撤權後撤回改派另一人", async (t) => {
+  const f = await setup(t);
+  await f.setPolicy(true);
+  // 唔停用其他案例用緊嘅 HKD。
+  const [existing] = await f.db.query("SELECT code FROM currencies WHERE code LIKE 'X%'");
+  const used = new Set(existing.map((row) => row.code));
+  const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+  f.draftFields.currencyCode = letters.flatMap((a) => letters.map((b) => "X" + a + b)).find((code) => !used.has(code));
+  await f.db.query("INSERT INTO currencies SET ?", [{ code: f.draftFields.currencyCode, name: "Approval currency", decimal_places: 2,
+    status: "ACTIVE", version: 1, created_at: Date.now(), updated_at: Date.now() }]);
+  const po = await f.pending();
+  const approve = () => f.command(po.id, "approval/approve", f.approver.token, { version: 2, password: PASSWORD });
+  const pending = async () => {
+    assert.deepEqual(await f.statusOf(po.id), { status: "PENDING_APPROVAL", version: 2 });
+    assert.deepEqual((await f.approvals(po.id)).map((row) => row.status), ["PENDING"]);
+  };
+  for (const [table, key, value, inactive, active, code, status = 409] of [
+    ["item_skus", "id", f.draftFields.lines[0].skuId, "inactive", "active", "SKU_NOT_PURCHASABLE"],
+    ["item_uoms", "id", f.uom, "inactive", "active", "SKU_NOT_PURCHASABLE"],
+    ["currencies", "code", f.draftFields.currencyCode, "INACTIVE", "ACTIVE", "CURRENCY_NOT_ACTIVE"],
+    ["users", "id", f.approver.id, "inactive", "active", "Unauthorized Access", 401]
+  ]) {
+    const set = (status) => f.db.query(`UPDATE ${table} SET status = ? WHERE ${key} = ?`, [status, value]);
+    await set(inactive);
+    try {
+      assert.deepEqual(failure(await approve()), [status, code], table);
+      await pending();
+    } finally { await set(active); }
+  }
+  for (const actor of [f.maker, f.approver]) {
+    await f.db.query("DELETE FROM user_roles WHERE user_id = ?", [actor.id]);
+    assert.deepEqual(failure(await approve()), actor === f.maker ? [409, "PO_APPROVER_INVALID"] : [403, "PERMISSION_STALE"]);
+    await pending();
+    if (actor === f.maker) await f.db.query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [actor.id, actor.role]);
+  }
+  const withdraw = await f.command(po.id, "approval/withdraw", f.maker.token, { version: 2 });
+  assert.deepEqual([withdraw.status, withdraw.body.data.status], [200, "DRAFT"]);
+  const submitted = await f.command(po.id, "submit", f.maker.token, { version: 3, assignedApproverId: f.other.id });
+  assert.deepEqual([submitted.status, submitted.body.data.status], [200, "PENDING_APPROVAL"]);
+  const approved = await f.command(po.id, "approval/approve", f.other.token, { version: 4, password: PASSWORD });
+  assert.deepEqual([approved.status, approved.body.data.status], [200, "CONFIRMED"]);
+  assert.deepEqual((await f.approvals(po.id)).map((row) => [row.assigned_approver_id, row.status]),
+    [[f.approver.id, "WITHDRAWN"], [f.other.id, "APPROVED"]]);
+});
+
+integrationTest("SEC-003／007、FR-048 採購管理同設定分權，收貨人只可從已確認 PO 建 GR", async (t) => {
+  const f = await setup(t);
+  await f.setPolicy(true);
+  const device = await createTestDevice();
+  const buyer = await f.person("mgmt", ["purchasing.mgmt"], { did: device.deviceId });
+  await f.db.query("INSERT INTO user_devices SET ?", [{ user_id: buyer.id, device_id: device.deviceId, public_key: device.publicKeyDer,
+    label: "", status: "approved", requested_at: Date.now(), requested_ip: "", requested_ua: "", reviewed_at: Date.now() }]);
+  const receiver = await f.person("recv", ["purchasing.view", "receiving.operation"]);
+  const create = (token) => f.send("/api/v1/purchase-orders/create", { token, body: { ...f.draftFields, eventId: randomUUID() } });
+  const denied = [403, "Forbidden"];
+  assert.deepEqual(failure(await create(f.admin.token)), denied);
+  const draft = await create(buyer.token);
+  assert.equal(draft.status, 201, JSON.stringify(draft.body));
+  const { id } = draft.body.data;
+  const receive = (token) => f.send("/api/v1/goods-receipts/create", { token,
+    body: { eventId: randomUUID(), purchaseOrderId: id, businessReceiptDate: today } });
+  assert.deepEqual(failure(await receive(receiver.token)), [409, "PO_STATE_CONFLICT"]);
+  const update = await f.command(id, "update", buyer.token, { ...f.draftFields, version: 1, supplierReference: "updated" });
+  assert.equal(update.status, 200, JSON.stringify(update.body));
+  const submit = await f.command(id, "submit", buyer.token, { version: 2, assignedApproverId: f.approver.id });
+  assert.deepEqual([submit.status, submit.body.data.status], [200, "PENDING_APPROVAL"]);
+  assert.deepEqual(failure(await receive(receiver.token)), [409, "PO_STATE_CONFLICT"]);
+  const [before] = await f.db.query("SELECT id FROM goods_receipts WHERE purchase_order_id = ?", [id]);
+  assert.deepEqual(before, []);
+  for (const token of [buyer.token, f.admin.token]) {
+    assert.deepEqual(failure(await f.command(id, "approval/approve", token, { version: 3, password: PASSWORD })), denied);
+  }
+  assert.deepEqual(failure(await f.send("/api/v1/purchasing-settings", { method: "GET", token: buyer.token })), denied);
+  const policy = await f.send("/api/v1/purchasing-settings", { method: "GET", token: f.admin.token });
+  const body = { eventId: randomUUID(), version: policy.body.data.version, requirePoApproval: false, reason: "採購管理不可改設定", password: PASSWORD };
+  const headers = await device.headers({ method: "POST", path: SETTINGS_PATH, body: JSON.stringify(body), token: buyer.token });
+  assert.deepEqual(failure(await f.send(SETTINGS_PATH, { token: buyer.token, body, headers })), denied);
+  const approved = await f.command(id, "approval/approve", f.approver.token, { version: 3, password: PASSWORD });
+  assert.equal(approved.body.data.status, "CONFIRMED");
+  for (const token of [buyer.token, f.admin.token]) assert.deepEqual(failure(await receive(token)), denied);
+  const created = await receive(receiver.token);
+  assert.deepEqual([created.status, created.body.data.status], [201, "DRAFT"]);
+});
+
+integrationTest("FR-059 同版提交確認後撤回及取消都要用新版，純管理權限可撤回再取消", async (t) => {
+  const f = await setup(t);
+  await f.setPolicy(false);
+  const { token } = await f.person("manage", ["purchasing.mgmt"]);
+  const po = await f.draft();
+  const submit = await f.command(po.id, "submit", token, { version: 1 });
+  assert.deepEqual([submit.status, submit.body.data.status, submit.body.data.version], [200, "CONFIRMED", 2]);
+  const change = (action, version) => f.command(po.id, action, token, { version, reason: "重核採購項目" });
+  for (const action of ["confirmation/withdraw", "cancel"]) {
+    const stale = await change(action, 1);
+    assert.deepEqual([...failure(stale), stale.body.error.details], [409, "VERSION_CONFLICT", { currentVersion: 2 }]);
+    assert.deepEqual(await f.statusOf(po.id), { status: "CONFIRMED", version: 2 });
+  }
+  assert.equal((await change("confirmation/withdraw", 2)).body.data.status, "DRAFT");
+  assert.equal((await change("cancel", 3)).body.data.status, "CANCELLED");
 });
