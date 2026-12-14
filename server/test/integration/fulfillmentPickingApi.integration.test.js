@@ -120,3 +120,11 @@ nativeTest("P1 Pick refuses unknown/incomplete own live effects and all-four-cou
 nativeTest("P1 existing Pick does not add new allocation eligibility for inactive original bins or changed minimum-life metadata",async t=>{
  const f=await fixture(t);await f.db.execute("UPDATE inventory_bins SET status='INACTIVE',version=version+1 WHERE id=(SELECT bin_id FROM inventory_stock_balances WHERE id=?)",[f.balance]);await f.db.execute("UPDATE inventory_reservations SET minimum_remaining_days=999,version=version+1 WHERE id=?",[f.reservationId]);const before=await facts(f);assert.equal((await f.pick(f.body())).outcome.status,"PICKED");const after=await facts(f);for(const key of ["inventory_allocations","inventory_reservations","inventory_stock_balances","inventory_operation_requests"])assert.deepEqual(after[key],before[key]);
 });
+
+nativeTest("B6 FR-025 rejects negative and above-allocation picks without writes", async t => {
+  const f = await fixture(t), before = await facts(f);
+  for (const [quantity, code] of [["-1", "FULFILLMENT_INPUT_INVALID"], ["6", "PICK_RESULT_INVALID"]]) {
+    await assert.rejects(() => f.pick(f.body(quantity)), { code });
+    assert.deepEqual(await facts(f), before);
+  }
+});

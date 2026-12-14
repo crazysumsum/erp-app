@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM 71eaf3b8 and 557b000d approved the corrected Fulfillment feature candidate. Preserve every original test, and keep P2 at two named tests with seven owned setup calls rather than the prototype's nine. Default fixture create/migrate/cleanup semantics and isolation stay unchanged; the common reservation helper also supports the approved owner matrix. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "decision": "PM 71eaf3b8 and 557b000d approved the corrected Fulfillment feature candidate. Preserve every original test, and keep P2 at two named tests with seven owned setup calls rather than the prototype's nine. Default fixture create/migrate/cleanup semantics and isolation stay unchanged; the common reservation helper also supports the approved owner matrix. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Sixth batch, 2026-12-14. PM e8376cf0 under the functional CI delegation from Sam. TL 403e441a reviewed source 3691282a.",
   "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
-  "data": "Existing per-case Sales and Fulfillment synthetic records. P2 retains the existing two cases and their assertions while using seven isolated setup lifecycles; Customer/Inventory read-failure subchecks and the late draft/confirm subchecks reuse their approved scenario setup. The Reversal matrix uses the approved extra synthetic association; other callers keep the default isolation. Fifth batch delta: Fulfillment allocation refusals on damaged, short or stocktake-locked stock, shipment audit, recovery and invoice sources after reversal.",
+  "data": "Existing per-case Sales and Fulfillment synthetic records. P2 retains the existing two cases and their assertions while using seven isolated setup lifecycles; Customer/Inventory read-failure subchecks and the late draft/confirm subchecks reuse their approved scenario setup. The Reversal matrix uses the approved extra synthetic association; other callers keep the default isolation. Fifth batch delta: Fulfillment allocation refusals on damaged, short or stocktake-locked stock, shipment audit, recovery and invoice sources after reversal. Sixth batch: Print failure response. Extend one print rollback case to check its public error code and absence of database or stack details.",
   "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
-  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
+  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery. Sixth batch: 0 additional functional cases in the existing selection. No extra retries.",
   "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
   "trigger": "Current admitted PR and main functional discovery only. The standalone Supplier FR-010 and BM-c browser specs remain developer-local without a CI selector change.",
-  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
+  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured. Sixth batch hosted runtime delta is unmeasured. No new job.",
   "files": [
     {
       "path": "client/src/components/fulfillment/ShipmentCancelPanel.vue",
@@ -60,7 +60,7 @@
     {
       "path": "server/test/integration/fulfillmentPrint.integration.test.js",
       "mode": "100644",
-      "blob": "69ef16edb2ad9203c96f93771a1b337f6c5aeefa",
+      "blob": "26f3511a114f4daca0b00335f2845c7bf5bacae8",
       "kind": "functional",
       "cases": [
         "Pick List uses saved snapshots and current work with PRINT audit only, including view-only authority",

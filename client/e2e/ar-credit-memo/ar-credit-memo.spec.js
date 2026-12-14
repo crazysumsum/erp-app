@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import process from "node:process";
 import { expect, test } from "@playwright/test";
 import "../../../server/test-support/testEnv.js";
@@ -375,6 +376,12 @@ test("selects a regular invoice line, rejects the rounded-up excess and confirms
   const receiptConfirmation = await receiptConfirmed;
   expect(receiptConfirmation.status()).toBe(200);
   const confirmedReceipt = (await receiptConfirmation.json()).data;
+  await expect(heading(page, confirmedReceipt.number)).toBeVisible();
+  const detailResponse = page.waitForResponse((res) => new URL(res.url()).pathname === `/api/v1/ar-receipts/${receipt.id}` && res.ok());
+  await page.reload();
+  const savedReceipt = (await (await detailResponse).json()).data;
+  expect(savedReceipt).toMatchObject({ id: receipt.id, status: "CONFIRMED", paymentMethod: "BANK_TRANSFER", reference: "Synthetic partial receipt" });
+  await expect(page.locator("dl > div").filter({ has: page.getByText("參考號", { exact: true }) }).locator("dd")).toHaveText(savedReceipt.reference);
   await postSetup(data.url, data.operator, "/api/v1/ar-receipts/" + receipt.id + "/allocations", {
     version: confirmedReceipt.version, allocations: [{ invoiceId: data.regularInvoice.id, amount: "0.01" }]
   });
@@ -528,6 +535,18 @@ test("AR invoice confirmation recovers its event after a lost reply and preserve
   await expectExcluded(reversalSource.number);
   const shipped = await source.execute(() => shipping.completeConfirmation(started));
   expect(shipped.outcome).toBe("SHIPPED");
+  const [[{ orderNumber }]] = await data.db.query("SELECT sales_order_number AS orderNumber FROM sales_orders WHERE id = ?", [source.s.orderId]);
+  expect(orderNumber).not.toBe(number);
+  await search.fill(orderNumber);
+  const byOrder = listResponse();
+  await searchShipments.click();
+  const orderResponse = await byOrder;
+  expect(new URL(orderResponse.url()).searchParams.get("q")).toBe(orderNumber);
+  const result = (await orderResponse.json()).data;
+  expect(result.total).toBe(1);
+  expect(result.items[0]).toMatchObject({ id: String(shipment.id), number, salesOrder: { number: orderNumber } });
+  await writeFile(test.info().outputPath("AR087-by-order.json"), await orderResponse.body());
+  await expect(page.getByRole("checkbox", { name: "選擇 " + number, exact: true })).toBeVisible();
   await search.clear();
   const firstPage = listResponse();
   await page.getByRole("button", { name: "搜尋已出貨", exact: true }).click();

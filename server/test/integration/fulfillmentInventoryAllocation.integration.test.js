@@ -275,3 +275,26 @@ nativeTest("P0 Reallocate final audit tail failure rolls all stock, versions, op
   assert.deepEqual({writes,rows,rootCompletions},{writes:2,rows:102,rootCompletions:0});assert.deepEqual(await snapshot(),before);
   await f.invoke("REALLOCATE",moved,52);const [[count]]=await f.db.query("SELECT COUNT(*) AS n FROM inventory_audit_logs");assert.equal(count.n,153);
 });
+
+nativeTest("B6 FR-014 lot number breaks expiry and undated first-receipt ties", async t => {
+  const f = await fixture(t), balances = [];
+  await f.db.execute("UPDATE item_skus SET tracking_policy='batch' WHERE id=?", [f.skuId]);
+  await f.db.execute("UPDATE inventory_stock_balances SET on_hand_quantity=0,fifo_anchor_date=NULL WHERE id=?", [f.balanceId]);
+  for (const [code, expiry, received] of [
+    ["Z", "2026-11-05", "2026-10-01"], ["A", "2026-11-05", "2026-10-02"],
+    ["Y", null, "2026-10-01"], ["B", null, "2026-10-01"]
+  ]) {
+    const lot = await f.insert("INSERT INTO inventory_lots(sku_id,lot_number,normalized_lot_number,expiry_date,first_receipt_date,sku_code_snapshot,created_at) VALUES(?,?,?,?,?,'SYN',1)", [f.skuId, code, code.toLowerCase(), expiry, received]);
+    balances.push(await f.insert("INSERT INTO inventory_stock_balances(warehouse_id,bin_id,sku_id,lot_id,stock_status,on_hand_quantity,fifo_anchor_date,created_at,updated_at) VALUES(?,?,?,?,'AVAILABLE',2,'2026-10-20',1,1)", [f.warehouseId, f.binId, f.skuId, lot]));
+  }
+  const lookup = new InventoryLookupService({ ...f, fulfillment: f.service });
+  await f.withActor(async tx => {
+    const result = await lookup.listAllocationCandidates(tx, {
+      warehouseId: f.warehouseId, asOf: f.time.nowMs(),
+      demands: [{ inventoryReservationId: f.lines[0].reservations[0].inventoryReservationId, skuId: f.skuId, minimumRemainingDays: 0, requestedQuantity: "5" }]
+    });
+    const { candidates } = result.demands[0];
+    assert.deepEqual(candidates.map(c => c.inventoryBalanceId), [balances[1], balances[0], balances[3], balances[2]]);
+    assert.deepEqual(candidates.map(c => c.recommendedQuantity), ["2", "2", "1", "0"]);
+  }, { isolationLevel: "READ COMMITTED" });
+});

@@ -908,3 +908,89 @@ integrationTest("FR-042: a confirmed PO retains its address snapshot when the Su
       [f.primaryAddress, snapshot, "CONFIRMED", confirmed.version]);
   });
 });
+
+integrationTest("FR-020 Draft 改有效幣別同付款條款、取消地址及改用新主要訂購地址", async (t) => {
+  const db = database(t);
+  await inRollback(db, async (tx) => {
+    const f = await masters(tx), orders = service(db, tx);
+    const draft = await orders.create({ claims: f.claims, input: body(f) });
+    const [term] = await tx.query("INSERT INTO payment_terms SET ?", [{ code: `ALT${f.tag}`, code_key: `alt${f.tag}`,
+      name: "Net 7", calculation_type: "NET_DAYS", due_days: 7, status: "ACTIVE", version: 1, created_at: NOW, updated_at: NOW }]);
+    const change = async (current, orderingAddressId) => orders.update({ claims: f.claims, purchaseOrderId: draft.id,
+      input: editable(f, current, await lines(tx, draft.id), { currencyCode: "HKD", paymentTermId: term.insertId, orderingAddressId }) });
+    const cleared = await change(draft, null);
+    const saved = await order(tx, draft.id);
+    assert.deepEqual([saved.status, saved.currency_code, saved.payment_term_id, saved.payment_term_snapshot.dueDays,
+      saved.ordering_address_id, saved.ordering_address_snapshot], ["DRAFT", "HKD", term.insertId, 7, null, null]);
+    await tx.query("UPDATE supplier_address_purposes SET is_primary = 0 WHERE address_id = ?", [f.primaryAddress]);
+    await tx.query("INSERT INTO supplier_address_purposes SET ?", [{ address_id: f.otherAddress, supplier_id: f.supplierA,
+      purpose_code: "ordering", is_primary: 1, created_at: NOW, updated_at: NOW }]);
+    await change(cleared, f.otherAddress);
+    const updated = await order(tx, draft.id);
+    assert.deepEqual([updated.ordering_address_id, updated.ordering_address_snapshot.addressLine1], [f.otherAddress, "2 Side Road"]);
+  });
+});
+
+integrationTest("FR-023 三種停用 SKU 都唔可以新增或確認，歷史單保留快照", async (t) => {
+  const db = database(t);
+  await inRollback(db, async (tx) => {
+    const f = await masters(tx), orders = service(db, tx);
+    const create = () => orders.create({ claims: f.claims, input: body(f) });
+    const submit = (po) => orders.submit({ claims: f.claims, purchaseOrderId: po.id, input: { eventId: randomUUID(), version: 1 } });
+    const history = await submit(await create()), draft = await create();
+    const [lineA, lineB] = body(f).lines;
+    const single = await orders.create({ claims: f.claims, input: body(f, { lines: [lineB] }) });
+    const [saved] = await lines(tx, single.id);
+    const original = await lines(tx, history.id);
+    assert.equal(original[0].sku_code_snapshot, `SKU-${f.tag}-a`);
+    for (const status of ["discontinued", "inactive", "archived"]) {
+      await tx.query("UPDATE item_skus SET status = ?, sku_name = ? WHERE id = ?", [status, status, f.skuA]);
+      await assert.rejects(create(), coded("SKU_NOT_PURCHASABLE", { field: "lines.0.skuId" }));
+      await assert.rejects(orders.update({ claims: f.claims, purchaseOrderId: single.id,
+        input: body(f, { version: 1, lines: [{ ...lineB, id: saved.id }, lineA] }) }), coded("SKU_NOT_PURCHASABLE", { field: "lines.1.skuId" }));
+      await assert.rejects(submit(draft), coded("SKU_NOT_PURCHASABLE", { field: "lines.0.skuId" }));
+      const current = await order(tx, draft.id);
+      assert.deepEqual([current.status, current.version], ["DRAFT", 1], status);
+      assert.deepEqual(await lines(tx, history.id), original, status);
+    }
+  });
+});
+
+integrationTest("FR-024 有供應商貨號、建議 BOX、MOQ 同交期，仍可無貨號少量買 EA 同日交貨", async (t) => {
+  const db = database(t);
+  await inRollback(db, async (tx) => {
+    const f = await masters(tx), orders = service(db, tx);
+    await tx.query("INSERT INTO supplier_sku_refs SET ?", [{ supplier_id: f.supplierA, sku_id: f.skuA,
+      supplier_item_code: "SUP-A", supplier_item_code_key: "sup-a", purchase_sku_uom_id: f.boxA,
+      minimum_order_qty: 10, standard_lead_time_days: 14, created_at: NOW, updated_at: NOW }]);
+    const input = body(f, { expectedDeliveryDate: "2099-11-15", lines: [
+      { skuId: f.skuA, purchaseSkuUomId: f.eachA, orderedQuantity: "1", unitPrice: "1", expectedDeliveryDate: "2099-11-15" }
+    ] });
+    const draft = await orders.create({ claims: f.claims, input });
+    const confirmed = await orders.submit({ claims: f.claims, purchaseOrderId: draft.id, input: { eventId: randomUUID(), version: 1 } });
+    assert.equal(confirmed.status, "CONFIRMED");
+    const [line] = await lines(tx, draft.id);
+    assert.deepEqual([line.purchase_sku_uom_id, line.ordered_base_quantity, line.supplier_item_code_snapshot], [f.eachA, 1, ""]);
+    const [[dates]] = await tx.query("SELECT DATEDIFF(l.expected_delivery_date, p.order_date) AS days FROM purchase_orders p JOIN purchase_order_lines l ON l.purchase_order_id = p.id WHERE p.id = ?", [draft.id]);
+    assert.equal(dates.days, 0);
+  });
+});
+
+integrationTest("FR-025 Base 數量要正整數，接受 1 同上限，拒絕零、負、餘數同超限一件", async (t) => {
+  const db = database(t);
+  await inRollback(db, async (tx) => {
+    const f = await masters(tx), orders = service(db, tx);
+    await tx.query("UPDATE item_sku_uoms SET to_base_factor = 100 WHERE id = ?", [f.boxA]);
+    const create = (orderedQuantity) => orders.create({ claims: f.claims, input: body(f, { lines: [
+      { skuId: f.skuA, purchaseSkuUomId: f.boxA, orderedQuantity, unitPrice: "0", zeroPriceReason: "免費樣品 sample" }
+    ] }) });
+    for (const [quantity, expected] of [["0.01", 1], ["90071992547409.91", Number.MAX_SAFE_INTEGER]]) {
+      const draft = await create(quantity);
+      assert.equal((await lines(tx, draft.id))[0].ordered_base_quantity, expected);
+    }
+    for (const quantity of ["0", "-1", "90071992547409.92"]) {
+      await assert.rejects(create(quantity), coded("PURCHASING_QUANTITY_INVALID", { field: "lines.0.orderedQuantity" }));
+    }
+    await assert.rejects(create("0.001"), coded("UOM_CONVERSION_INVALID", { field: "lines.0.orderedQuantity" }));
+  });
+});

@@ -29,9 +29,30 @@ function safeBrowser(observed,{failed=[],responses=[]}={}){expect(observed.error
 test('BROWSER-SHIPMENT-HAPPY native two-line Draft cancel/recreate, Confirm and two A4 snapshot views at four widths',async({page},info)=>{
  const runtime=await setup(true),{f,draft}=runtime,observed=observe(page);
  try{
+  await f.db.execute("INSERT INTO role_permissions(role_id,permission_id) SELECT ?,id FROM permissions WHERE name IN ('customer.view','customer.mgmt')",[f.roleId]);
   await runtime.login(page);await page.goto(`/shipments/${draft.outcome.id}`);await expect(page.getByText('版本 1',{exact:true})).toBeVisible();
   await page.getByLabel('出貨取消原因（選填）').fill('Replace the synthetic shipping draft');await page.getByRole('button',{name:'取消出貨草稿',exact:true}).click();await page.getByRole('button',{name:'確認取消出貨草稿',exact:true}).click();await expect(page.getByText('已取消',{exact:true})).toBeVisible();
-  await page.getByRole('link',{name:'查看來源履約單',exact:true}).click();await expect(page.getByRole('button',{name:'建立出貨草稿',exact:true})).toBeEnabled();
+  await test.step('FR-039 no shipping address keeps PICKED and links to the correct customer', async()=>{
+   const setAddress=status=>f.db.execute("UPDATE customer_addresses SET status=?,version=version+1,updated_at=? WHERE id=?",[status,Date.now(),f.s.addressId]);
+   await setAddress('inactive');
+   await page.getByRole('link',{name:'查看來源履約單',exact:true}).click();
+   await expect(page.getByText(/沒有可用送貨地址/u)).toBeVisible();
+   await expect(page.getByRole('button',{name:'建立出貨草稿',exact:true})).toBeDisabled();
+   await expect(page.getByRole('button',{name:'提交確認出貨',exact:true})).toHaveCount(0);
+   const source=page.url();
+   await page.getByRole('link',{name:'客戶資料',exact:true}).click();
+   await expect(page).toHaveURL(new RegExp('/customers/'+f.s.customerId+'$'));
+   await page.getByRole('tab',{name:/^地址/u}).click();
+   await expect(page.getByRole('tab',{name:/^地址/u})).toHaveAttribute('aria-selected','true');
+   const [work]=await f.db.query('SELECT status,active_shipment_id FROM fulfillments WHERE id=?',[f.work.outcome.id]);
+   expect(work).toEqual([{status:'PICKED',active_shipment_id:null}]);
+   expect((await f.db.query('SELECT status FROM shipments'))[0]).toEqual([{status:'CANCELLED'}]);
+   expect((await f.db.query('SELECT id FROM shipment_issue_details'))[0]).toEqual([]);
+   expect(observed.commands).toHaveLength(0);
+   await setAddress('active');
+   await page.goto(source);
+  });
+  await expect(page.getByRole('button',{name:'建立出貨草稿',exact:true})).toBeEnabled();
   await page.getByLabel('物流商（選填）').fill('Synthetic browser carrier');await page.getByLabel('總重量（選填）').fill('1.1234567');await page.getByRole('button',{name:'建立出貨草稿',exact:true}).click();await expect(page.getByText('請輸入有效正數，最多14位整數及6位小數',{exact:true})).toBeVisible();
   await page.getByLabel('總重量（選填）').fill('1.25');await page.getByLabel('重量單位').click();await page.getByRole('option',{name:'KG',exact:true}).click();
   const created=page.waitForResponse(response=>response.request().method()==='POST'&&/\/fulfillments\/[^/]+\/shipments\/create$/u.test(new URL(response.url()).pathname));await page.getByRole('button',{name:'建立出貨草稿',exact:true}).click();const createResponse=await created;expect(createResponse.status()).toBe(201);const id=(await createResponse.json()).data.outcome.id;await expect(page).toHaveURL(new RegExp(`/shipments/${id}$`));
@@ -43,7 +64,35 @@ test('BROWSER-SHIPMENT-HAPPY native two-line Draft cancel/recreate, Confirm and 
    const response=page.waitForResponse(value=>new URL(value.url()).pathname===`/api/v1/shipments/${id}/delivery-note`);await page.getByRole('link',{name:label,exact:true}).click();expect((await response).headers()['cache-control'].replaceAll(' ','')).toBe('private,no-store');await expect(page.getByRole('region',{name:`${title}預覽`,exact:true})).toContainText('Synthetic browser carrier');await expect(page.locator('.shipment-document-lines tbody tr')).toHaveCount(2);if(packing)await expect(page.locator('.shipment-document-rows tbody tr')).toHaveCount(2);
    const pdf=await page.pdf({path:info.outputPath(packing?'packing.pdf':'delivery.pdf'),format:'A4',printBackground:true,preferCSSPageSize:true});expect(pdf.toString('latin1').startsWith('%PDF-')).toBe(true);expect(pdf.length).toBeGreaterThan(1000);await page.getByRole('link',{name:'返回出貨單',exact:true}).click();
   }
-  await page.reload();await expect(page.getByText('已出貨',{exact:true})).toBeVisible();const [issues]=await f.db.query('SELECT id FROM shipment_issue_details WHERE shipment_id=?',[id]);expect(issues).toHaveLength(2);safeBrowser(observed);
+  await page.reload();await expect(page.getByText('已出貨',{exact:true})).toBeVisible();const [issues]=await f.db.query('SELECT id FROM shipment_issue_details WHERE shipment_id=?',[id]);expect(issues).toHaveLength(2);
+  await test.step('FR-002 partial shipment Queue summary and source dates', async()=>{
+   await f.db.execute("UPDATE sales_order_lines SET ordered_quantity=6,ordered_base_quantity=6,line_amount=6,backordered_base_quantity=1 WHERE id=?",[f.s.lineId]);
+   await f.db.execute("UPDATE sales_orders SET total_amount=8,has_backorder=1,backorder_line_count=1,requested_delivery_date='2023-11-17',updated_at=? WHERE id=?",[f.time.nowMs(),f.s.orderId]);
+   const response=page.waitForResponse(value=>new URL(value.url()).pathname==='/api/v1/fulfillment-queue');
+   await page.goto('/fulfillment/queue');
+   const queue=await response;
+   expect(queue.status()).toBe(200);
+   const [order]=(await queue.json()).data.items;
+   expect(order.updatedAt).toBe(f.time.nowMs());
+   const row=page.getByRole('row').filter({hasText:order.salesOrderNumber});
+   await expect(row).toHaveCount(1);
+   for(const value of [order.customerCode+' — '+order.customerName,order.warehouseCode+' — '+order.warehouseName,'2023-11-14','2023-11-17','部分履約']){
+    await expect(row).toContainText(value);
+   }
+   const updated=page.getByRole('columnheader',{name:'更新時間',exact:true});
+   await expect(updated).toBeVisible();
+   const updatedCell=row.getByRole('cell').nth(await updated.evaluate(header=>header.cellIndex));
+   await updatedCell.scrollIntoViewIfNeeded();
+   await expect(updatedCell).toBeVisible();
+   const expected=await page.evaluate(value=>new Intl.DateTimeFormat('zh-HK',{timeZone:'Asia/Hong_Kong',dateStyle:'short',timeStyle:'short'}).format(value),order.updatedAt);
+   await expect(updatedCell).toHaveText(expected);
+   await row.getByText(/^查看 \d+ 行數量$/u).click();
+   await expect(row).toContainText('訂購 6／已預留 2／欠貨 1／已履約 3／已計劃 0／可履約 2');
+   await expect(row.getByText(/訂購 6／已預留 2/u)).toBeVisible();
+   await updatedCell.scrollIntoViewIfNeeded();
+   await page.screenshot({path:info.outputPath('queue-partial.png'),fullPage:true});
+  });
+  safeBrowser(observed);
  }finally{await runtime.close();}
 });
 

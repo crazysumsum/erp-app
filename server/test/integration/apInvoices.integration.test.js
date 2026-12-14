@@ -176,6 +176,20 @@ integrationTest("AP reserves full receipts, uses PO payment-term snapshots and r
   denied(replacements.find(({ status }) => status === 409), 409, "AP_RECEIPT_ALREADY_INVOICED");
 });
 
+integrationTest("AP FR-004 cancelling a receipt invoice draft releases the same receipt for a new invoice", async () => {
+  const f = await fixture(), receipt = await f.receipt(await f.supplier());
+  const create = (supplierInvoiceNumber) => f.post("", { goodsReceiptIds: [receipt.id], supplierInvoiceNumber, invoiceDate });
+  const draft = ok(await create("GR-CANCEL"));
+  denied(await create("GR-REOPEN"), 409, "AP_RECEIPT_ALREADY_INVOICED");
+  ok(await f.post(`/${draft.id}/cancel`, { version: draft.version }));
+  assert.equal(ok(await f.read(draft.id)).status, "CANCELLED");
+  assert.deepEqual(ok(await f.linked([receipt.id])).items, []);
+  const reopened = ok(await create("GR-REOPEN"));
+  assert.notEqual(reopened.id, draft.id);
+  assert.deepEqual(ok(await f.read(reopened.id)).lines.map((line) => line.goodsReceiptLineId), [receipt.line]);
+  assert.deepEqual(ok(await f.linked([receipt.id])).items.map((row) => row.invoiceId), [reopened.id]);
+});
+
 integrationTest("AP no-PO expenses preserve supplier number uniqueness and require an active supplier at confirmation", async () => {
   const f = await fixture();
   const party = await f.supplier(), other = await f.supplier();
