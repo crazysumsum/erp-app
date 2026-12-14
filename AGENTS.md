@@ -18,7 +18,7 @@ the options, impact and recommendation. Examples include changing how orders are
 fulfilled, when stock is committed, or what costs the business must take on.
 Follow the explicit approval requirements below for CI and capacity testing.
 
-## Routing and working rules — Sam's instructions, 2026-09-30 to 2026-11-30
+## Routing and working rules — Sam's instructions, 2026-09-30 to 2026-12-07
 
 Routing (Sam, 2026-11-19). Agents message each other with agentmsg; run its
 `list` command first, because names change when an agent is retired or
@@ -29,15 +29,18 @@ re-registered.
 - Business and coordination decisions: the PM, `claude-erp-app-pm-01`. The PM
   takes major business decisions to Sam.
 
-Routine CI questions go to the PM, not to Sam. On 2026-11-26 Sam wrote in the
-CI administrator's chat: 「同意，後面這些CI相關問題直接由PM決定，不用我親自決定」.
-On 2026-12-07, after an agent asked him to approve one functional unit case,
-Sam said: 「同類事務以後由PM決定」. The PM and the CI administrator apply these
-to routine functional CI: admission registration, release to merge, merge
-scheduling, one full rerun after a platform fault in which no test ran, and
-adding functional test cases. Receipts are still required. Capacity and
-performance approval, thresholds, coverage floors and the admission gate stay
-as the sections below state.
+Routine CI questions go to the PM, not to Sam. On 2026-11-26, after approving
+one by one a rerun of #412 following a GitHub API fault in which no test ran
+and then its merge, Sam wrote in the CI administrator's chat: 「同意，後面這些
+CI相關問題直接由PM決定，不用我親自決定」. On 2026-12-07, after an agent asked him
+to approve one functional unit case, Sam said: 「同類事務以後由PM決定」. On that
+basis the PM decides these routine functional CI matters and the CI
+administrator carries them out: admission registration, release to merge,
+merge scheduling, one full rerun (never of the failed jobs only) after a
+platform fault in which no test ran, and adding functional test cases. A rerun
+after a test actually failed is not covered: stop and find the cause. Receipts
+are still required. Capacity and performance approval, thresholds, coverage
+floors and the admission gate stay as the sections below state.
 
 Working rules, in Sam's words:
 

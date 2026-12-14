@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "Sam, Claude tooling session on 2026-12-14. He was shown a summary of this diff (go-live date 2027-01-04 quoting his 2026-12-11 answer; a new routing and working-rules section with the three agentmsg routes, the PM deciding routine CI questions with no end date, and five working rules; the technical-lead chat id kept with its agentmsg name added) and was told that every quotation of his words was copied from the PM, TL and module sessions' records, not from the original chats. Asked 「你是否同意這份 AGENTS.md 修訂稿，由我把你的回覆寫入收據，並登記 agentmsg 角色通知 PM 排入合併隊列？」, Sam answered 「同意，通知 PM」. Earlier the same day he answered 「全部執行」 to the audit list that proposed these changes (A2, A3, A4).",
+  "decision": "Sam, Claude tooling session on 2026-12-14. He was shown a summary of this diff (go-live date 2027-01-04 quoting his 2026-12-11 answer; a new routing and working-rules section with the three agentmsg routes, the PM deciding routine CI questions with no end date, and five working rules; the technical-lead chat id kept with its agentmsg name added) and was told that every quotation of his words was copied from the PM, TL and module sessions' records, not from the original chats. Asked 「你是否同意這份 AGENTS.md 修訂稿，由我把你的回覆寫入收據，並登記 agentmsg 角色通知 PM 排入合併隊列？」, Sam answered 「同意，通知 PM」. Earlier the same day he answered 「全部執行」 to the audit list that proposed these changes (A2, A3, A4). After Sam's approval the TL's non-author review (agentmsg c18a4a43) narrowed the routine-CI paragraph: the PM decides and the CI administrator carries out, the #412 context of the 2026-11-26 sentence is stated, and a rerun after a real test failure is excluded. The section heading's end date was corrected to 2026-12-07. These edits only reduce what the paragraph grants; Sam has not been shown the narrowed wording.",
   "purpose": "Governance text only: state the go-live date Sam chose on 2026-12-11 (Monday 2027-01-04) as the end of the admission suspension, record that routine functional CI questions go to the PM, replace the technical-lead chat id with the agentmsg routing, and add five working rules for all agents.",
   "data": "No test, fixture, dataset or application file. AGENTS.md: one new section (routing, PM decides routine CI, five working rules), the technical-lead sentence and the go-live paragraph reworded.",
   "concurrency": "None; no workload is added or changed.",
@@ -12,7 +12,7 @@
     {
       "path": "AGENTS.md",
       "mode": "100644",
-      "blob": "d3076b1f8b83ed84018d71d73525e1a79851fd59",
+      "blob": "4535df8aa2c95d8de0abf2a752140f47f1e76601",
       "kind": "support"
     }
   ]
