@@ -7,6 +7,7 @@ const props = defineProps({ invoice: { type: Object, required: true }, credit: {
 const emit = defineEmits(["save", "cancel"]);
 const blankLine = () => ({ key: crypto.randomUUID(), invoiceLineId: null, supplierReturnLineId: "", baseQuantity: "", amount: "", description: "" });
 const draft = props.initialDraft ?? props.credit;
+// 正式及 UAT 環境以 Asia/Hong_Kong 預填今日。送出時由伺服器按 APP_TIME_ZONE 驗證。
 const form = reactive({
   creditDate: draft?.creditDate ?? today(), reason: draft?.reason ?? "", notes: draft?.notes ?? "",
   supplierCreditReference: draft?.supplierCreditReference ?? "", supplierReturnId: draft?.supplierReturnId ?? ""
@@ -49,7 +50,8 @@ async function save() {
     <fieldset :disabled="locked" class="draft-fields">
       <legend class="text-subtitle1">貸項資料</legend>
       <div class="row q-col-gutter-md q-mb-md">
-        <q-input v-model="form.creditDate" name="creditDate" type="date" label="貸項日期" stack-label required outlined class="col-12 col-sm-4" />
+        <q-input v-model="form.creditDate" name="creditDate" type="date" label="貸項日期" hint="請選擇系統業務日或更早的日期"
+          stack-label required outlined class="col-12 col-sm-4" />
         <q-input v-model="form.supplierCreditReference" name="supplierCreditReference" label="供應商貸項單號（選填）" maxlength="100" outlined class="col-12 col-sm-4" />
         <q-input v-if="invoice.lines.some((line) => line.lineType === 'RECEIPT')" v-model.trim="form.supplierReturnId" name="supplierReturnId"
           label="退回供應商單 ID（選填）" inputmode="numeric" maxlength="20" outlined class="col-12 col-sm-4" />

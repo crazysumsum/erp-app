@@ -57,6 +57,7 @@ caption { text-align: left; }
  html:has(.fulfillment-pick-print), body:has(.fulfillment-pick-print) { overflow: visible !important; height: auto !important; }
  html:has(.fulfillment-pick-print) body { position: static !important; page: fulfillment-pick-list; }
  body:has(.fulfillment-pick-print) .q-header, body:has(.fulfillment-pick-print) .q-drawer, body:has(.fulfillment-pick-print) .q-drawer__backdrop { display: none !important; }
+ .q-layout:has(.fulfillment-pick-print) { min-height: 0 !important; }
  body:has(.fulfillment-pick-print) .q-page-container { padding: 0 !important; }
  body:has(.fulfillment-pick-print) .q-page { min-height: 0 !important; background: white; }
 }

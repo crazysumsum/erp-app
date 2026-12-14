@@ -4,6 +4,7 @@ import test, { after, before } from "node:test";
 import { ApCommandRunner } from "../../src/modules/accounts-payable/apCommand.js";
 import { ApCreditNoteService } from "../../src/modules/accounts-payable/ApCreditNoteService.js";
 import { apInvoiceService } from "../../src/handlers/accounts-payable/apSchemas.js";
+import { SystemTimeService } from "../../src/services/time/SystemTimeService.js";
 import { createSupplierHarness } from "./supplierHttpHarness.js";
 
 const enabled = process.env.DB_INTEGRATION_TESTS === "1";
@@ -22,8 +23,8 @@ before(async () => {
 });
 after(() => h.stop());
 
-function makeService(database) {
-  return new ApCreditNoteService({ commands: new ApCommandRunner({ database, time }), time });
+function makeService(database, clock = time) {
+  return new ApCreditNoteService({ commands: new ApCommandRunner({ database, time: clock }), time: clock });
 }
 
 function command(input, creditNoteId, extra = {}) {
@@ -31,10 +32,9 @@ function command(input, creditNoteId, extra = {}) {
   return { claims, input: { eventId: randomUUID(), ...input }, creditNoteId, ...extra };
 }
 
-async function fixture(t) {
+async function fixture(t, today = time.fileDate(time.at(time.nowMs()))) {
   const code = `APC-${randomUUID().slice(0, 8)}`;
   const supplierId = await h.seedSupplier(code, code);
-  const today = time.fileDate(time.at(time.nowMs()));
   t.after(async () => {
     await h.db.query("DELETE FROM ap_credit_applications WHERE credit_note_id IN (SELECT id FROM ap_credit_notes WHERE supplier_id = ?)", [supplierId]);
     await h.db.query("DELETE FROM ap_credit_note_lines WHERE credit_note_id IN (SELECT id FROM ap_credit_notes WHERE supplier_id = ?)", [supplierId]);
@@ -67,6 +67,47 @@ async function fixture(t) {
   const draft = (invoiceId, lines) => ({ invoiceId, creditDate: today, reason: why, lines });
   return { invoice, line, draft, balances, today, supplierId };
 }
+
+integrationTest("AP credit dates follow the Hong Kong and UTC business day on create, update and confirmation", async (t) => {
+  const f = await fixture(t, "2026-12-31");
+  const tomorrow = "2027-01-01";
+  const future = { code: "AP_DATE_IN_FUTURE", statusCode: 409, publicDetails: { field: "creditDate" } };
+  for (const timeZone of ["Asia/Hong_Kong", "UTC"]) {
+    const midnight = Date.parse(`${tomorrow}T00:00:00${timeZone === "UTC" ? "Z" : "+08:00"}`);
+    let now = midnight - 1;
+    const api = makeService(h.db, new SystemTimeService({
+      config: { application: { timeZone } }, options: { clock: () => new Date(now) }
+    }));
+    const invoiceId = await f.invoice();
+    const lines = [{ invoiceLineId: await f.line(invoiceId, 1, "0.03"), amount: "0.01" }];
+    const draft = f.draft(invoiceId, lines);
+    const create = command({ ...draft, creditDate: tomorrow });
+    await assert.rejects(api.create(create), future);
+    const { id, version } = await api.create(command(draft));
+    const update = command({ version, creditDate: tomorrow, reason: why, lines }, id);
+    await assert.rejects(api.update(update), future);
+    const [rows] = await h.db.query("SELECT DATE_FORMAT(credit_date, '%Y-%m-%d') AS day FROM ap_credit_notes WHERE invoice_id = ?", [invoiceId]);
+    assert.deepEqual(rows.map((row) => row.day), [f.today]);
+
+    now = midnight;
+    const changed = await api.update(update);
+    // At 00:30 in Hong Kong the same saved date is still in the future in UTC.
+    const hongKong0030 = Date.parse("2026-12-31T16:30:00Z");
+    now = timeZone === "UTC" ? hongKong0030 : midnight - 1;
+    assert.equal((await api.update(update)).replayed, true);
+    const issue = command({ version: changed.version }, id);
+    await assert.rejects(api.confirm(issue), future);
+    const [[saved]] = await h.db.query("SELECT status, credit_note_number, version FROM ap_credit_notes WHERE id = ?", [id]);
+    assert.deepEqual([saved.status, saved.credit_note_number, Number(saved.version)], ["DRAFT", null, changed.version]);
+    const [events] = await h.db.query("SELECT event_id FROM ap_operation_requests WHERE event_id IN (?, ?)", [create.input.eventId, issue.input.eventId]);
+    assert.equal(events.length, 0);
+    assert.deepEqual(await f.balances(invoiceId), ["0.0200", "0.0100"]);
+    now = timeZone === "UTC" ? midnight : hongKong0030;
+    assert.equal((await api.confirm(issue)).appliedAmount, "0.0100");
+    assert.equal((await api.confirm(issue)).replayed, true);
+    assert.deepEqual(await f.balances(invoiceId), ["0.0300", "0.0000"]);
+  }
+});
 
 integrationTest("AP credits apply the original cap and reverse only their own invoice effects", async (t) => {
   const f = await fixture(t);
