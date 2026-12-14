@@ -469,6 +469,9 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
     };
     page.on("request", recordWrite);
     try {
+      // A closing Quasar menu can still focus its field after the listbox disappears.
+      // Wait for portal teardown so that queued focus cannot steal focus after Cancel.
+      await expect(page.locator('[id^="q-portal--menu--"]')).toHaveCount(0);
       await openConfirmation.click();
       await expect(receiptSummary).toBeVisible();
       await checkSummary();
