@@ -116,9 +116,9 @@ async function saveDraft(page) {
   const response = await posted; expect(response.status()).toBe(200); const result = (await response.json()).data;
   await expect(page.getByRole("dialog")).toBeHidden(); return result.id;
 }
-async function api(path, body) {
+async function api(path, body, accessToken = managerToken) {
   await pace(); const response = await fetch(`${origin}/api/v1/inventory/transfers${path}`, { method: body ? "POST" : "GET",
-    headers: { Authorization: `Bearer ${managerToken}`, "Content-Type": "application/json", "Idempotency-Key": randomUUID() }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", "Idempotency-Key": randomUUID() }, ...(body ? { body: JSON.stringify(body) } : {}) });
   expect(response.status).toBe(200); return (await response.json()).data;
 }
 const source = () => ({ module: "INVENTORY", documentType: "TRANSFER", documentId: randomUUID(), lineId: "", eventId: randomUUID() });
@@ -233,4 +233,41 @@ test("TASK-029 @technical keyboard lookup, unsaved close, responsive and URL ref
   page.once("dialog", dialog => dialog.dismiss()); await page.getByRole("button", { name: "取消編輯", exact: true }).click(); await expect(page.getByRole("dialog")).toBeVisible();
   page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "取消編輯", exact: true }).click(); await expect(page.getByRole("dialog")).toBeHidden();
   await pick(page, "調撥狀態", "草稿"); await expect(page).toHaveURL(/status=DRAFT/u); await page.reload(); await expect(page.getByLabel("調撥狀態", { exact: true })).toHaveValue("草稿");
+});
+
+test("FR-081 @technical Transfer history shows only completed stages with their actors and Hong Kong times", async ({ page }) => {
+  const draft = await seededDraft(), duplicate = await seededDraft();
+  const now = Date.now();
+  const [dispatcher] = await db.execute("INSERT INTO users(username,password_hash,display_name,created_at,updated_at) VALUES (?,'synthetic-disabled-login','Dispatcher',?,?)",
+    [randomUUID(), now, now]);
+  await db.execute("INSERT INTO user_roles(user_id,role_id) VALUES (?,?)", [dispatcher.insertId, fixture.manager.roleId]);
+  const dispatchToken = await token({ ...fixture.manager, id: dispatcher.insertId });
+  const stages = { created: "建立草稿", dispatched: "出庫", received: "收貨", cancelled: "取消草稿" };
+  const check = async (id, status, label, completed) => {
+    const detail = await api(`/${id}`);
+    expect(detail.status).toBe(status);
+    const [[row]] = await db.query("SELECT * FROM inventory_transfers WHERE id=?", [id]);
+    const expected = completed.map(stage => {
+      const actor = Number(row[stage + "_by"]), time = Number(row[stage + "_at"]);
+      expect(actor).toBe(stage === "dispatched" ? dispatcher.insertId : fixture.manager.id);
+      expect(time).toBeGreaterThan(0);
+      expect([detail[stage + "By"], detail[stage + "At"]]).toEqual([actor, time]);
+      const hk = new Date(time).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong", dateStyle: "short", timeStyle: "medium" });
+      return `${stages[stage]} · 操作者 ID ${actor} · ${hk}`;
+    });
+    await page.goto(`/inventory/transfers?id=${id}`);
+    const region = page.getByRole("region", { name: "調撥詳情" });
+    await expect(region.getByRole("heading", { name: `${detail.number} · ${label}`, exact: true })).toBeVisible();
+    const history = region.getByRole("list", { name: "調撥歷程（香港時間）" });
+    await expect.soft(history.getByRole("listitem")).toHaveText(expected);
+    return detail;
+  };
+  await check(draft.id, "DRAFT", "草稿", ["created"]);
+  const dispatch = await api(`/${draft.id}/dispatch`, { source: source(), version: draft.version }, dispatchToken);
+  const transit = await check(draft.id, "IN_TRANSIT", "在途", ["created", "dispatched"]);
+  await api(`/${draft.id}/receive`, { source: source(), version: dispatch.version,
+    lines: [{ id: transit.lines[0].id, quantity: 3, destinationBinId: fixture.destination.binId }] });
+  await check(draft.id, "RECEIVED", "已收貨", ["created", "dispatched", "received"]);
+  await api(`/${duplicate.id}/cancel`, { source: source(), version: duplicate.version, reason: "Duplicate draft" });
+  await check(duplicate.id, "CANCELLED", "已取消", ["created", "cancelled"]);
 });

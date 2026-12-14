@@ -28,6 +28,18 @@ const sourceWarehouseId = ref(positive(route.query.sourceWarehouseId)), destinat
 const selectedId = ref(positive(route.query.id)), selected = ref(null), detailLoading = ref(false), detailError = ref("");
 const table = ref(null), editor = ref(null), receiver = ref(null), mode = ref(""), busy = ref(false), operationError = ref("");
 const receiveHeadingId = useId();
+const historyHeadingId = useId();
+const historyTime = new Intl.DateTimeFormat("zh-HK", { timeZone: "Asia/Hong_Kong", dateStyle: "short", timeStyle: "medium" });
+const transferHistory = computed(() => {
+  const detail = selected.value;
+  if (!detail) return [];
+  return [
+    { label: "建立草稿", actor: detail.createdBy, time: detail.createdAt },
+    { label: "出庫", actor: detail.dispatchedBy, time: detail.dispatchedAt },
+    { label: "收貨", actor: detail.receivedBy, time: detail.receivedAt },
+    { label: "取消草稿", actor: detail.cancelledBy, time: detail.cancelledAt }
+  ].filter(stage => stage.time != null);
+});
 const receiveTrigger = ref(null), detailHeading = ref(null);
 const wrapReceiveTab = useInventoryDialogFocus(() => mode.value === "receive");
 const summaries = ref([]), summaryLoading = ref(false), commandId = ref("");
@@ -192,6 +204,12 @@ onUnmounted(() => { detailGeneration++; binLookupController?.abort(); });
       <template v-if="selected">
         <h2 ref="detailHeading" tabindex="-1" class="text-h6">{{ selected.number }} · {{ statusLabels[selected.status] }}</h2>
         <p>{{ warehouseName(selected.sourceWarehouseId) }} → {{ warehouseName(selected.destinationWarehouseId) }} · 在途 {{ selected.inTransitQuantity }}</p>
+        <h3 :id="historyHeadingId" class="text-subtitle1 q-mb-xs">調撥歷程（香港時間）</h3>
+        <ol :aria-labelledby="historyHeadingId" class="q-my-sm">
+          <li v-for="stage in transferHistory" :key="stage.label">
+            {{ stage.label }} · 操作者 ID {{ stage.actor ?? '—' }} · {{ historyTime.format(stage.time) }}
+          </li>
+        </ol>
         <q-banner v-if="selected.status === 'IN_TRANSIT'" role="status" class="bg-warning q-mb-md">來源已扣、目的未入；在途不可修改／取消。</q-banner>
         <div v-if="canOperate" class="row q-gutter-sm q-mb-md">
           <template v-if="selected.status === 'DRAFT'">
