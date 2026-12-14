@@ -922,8 +922,11 @@ const TRANSFER_LINE = Object.freeze({
     quantity: ID, inTransitQuantity: NONNEGATIVE, skuCode: { type: "string" }, lotNumber: { type: "string" }, expiryDate: DATE_ONLY,
     dispatchMovementGroupId: { type: ["string", "null"] }, receiveMovementGroupId: { type: ["string", "null"] }, version: VERSION }
 });
+const TRANSFER_ACTOR_LABELS = ["createdByLabel", "dispatchedByLabel", "receivedByLabel", "cancelledByLabel"];
 export const TRANSFER_DETAIL_RESPONSE = Object.freeze({
-  ...TRANSFER, required: [...TRANSFER.required, "lines", "movements"],
-  properties: { ...TRANSFER.properties, lines: { type: "array", minItems: 1, maxItems: 100, items: TRANSFER_LINE },
+  ...TRANSFER, required: [...TRANSFER.required, ...TRANSFER_ACTOR_LABELS, "lines", "movements"],
+  properties: { ...TRANSFER.properties,
+    ...Object.fromEntries(TRANSFER_ACTOR_LABELS.map(field => [field, { type: ["string", "null"] }])),
+    lines: { type: "array", minItems: 1, maxItems: 100, items: TRANSFER_LINE },
     movements: { type: "array", items: MOVEMENT } }
 });

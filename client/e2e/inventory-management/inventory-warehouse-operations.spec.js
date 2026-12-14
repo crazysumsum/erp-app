@@ -242,18 +242,25 @@ test("FR-081 @technical Transfer history shows only completed stages with their 
     [randomUUID(), now, now]);
   await db.execute("INSERT INTO user_roles(user_id,role_id) VALUES (?,?)", [dispatcher.insertId, fixture.manager.roleId]);
   const dispatchToken = await token({ ...fixture.manager, id: dispatcher.insertId });
+  const [users] = await db.execute("SELECT id, username FROM users WHERE id IN (?, ?)", [fixture.manager.id, dispatcher.insertId]);
+  const names = new Map(users.map(user => [Number(user.id), user.username]));
+  expect(names.size).toBe(2);
   const stages = { created: "建立草稿", dispatched: "出庫", received: "收貨", cancelled: "取消草稿" };
   const check = async (id, status, label, completed) => {
     const detail = await api(`/${id}`);
     expect(detail.status).toBe(status);
     const [[row]] = await db.query("SELECT * FROM inventory_transfers WHERE id=?", [id]);
+    for (const stage of Object.keys(stages)) {
+      const expectedName = completed.includes(stage) ? names.get(Number(row[stage + "_by"])) : null;
+      expect.soft(detail[stage + "ByLabel"]).toBe(expectedName);
+    }
     const expected = completed.map(stage => {
       const actor = Number(row[stage + "_by"]), time = Number(row[stage + "_at"]);
       expect(actor).toBe(stage === "dispatched" ? dispatcher.insertId : fixture.manager.id);
       expect(time).toBeGreaterThan(0);
       expect([detail[stage + "By"], detail[stage + "At"]]).toEqual([actor, time]);
       const hk = new Date(time).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong", dateStyle: "short", timeStyle: "medium" });
-      return `${stages[stage]} · 操作者 ID ${actor} · ${hk}`;
+      return `${stages[stage]} · 操作者 ${names.get(actor)} · ${hk}`;
     });
     await page.goto(`/inventory/transfers?id=${id}`);
     const region = page.getByRole("region", { name: "調撥詳情" });

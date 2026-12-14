@@ -34,10 +34,10 @@ const transferHistory = computed(() => {
   const detail = selected.value;
   if (!detail) return [];
   return [
-    { label: "建立草稿", actor: detail.createdBy, time: detail.createdAt },
-    { label: "出庫", actor: detail.dispatchedBy, time: detail.dispatchedAt },
-    { label: "收貨", actor: detail.receivedBy, time: detail.receivedAt },
-    { label: "取消草稿", actor: detail.cancelledBy, time: detail.cancelledAt }
+    { label: "建立草稿", actor: detail.createdByLabel, time: detail.createdAt },
+    { label: "出庫", actor: detail.dispatchedByLabel, time: detail.dispatchedAt },
+    { label: "收貨", actor: detail.receivedByLabel, time: detail.receivedAt },
+    { label: "取消草稿", actor: detail.cancelledByLabel, time: detail.cancelledAt }
   ].filter(stage => stage.time != null);
 });
 const receiveTrigger = ref(null), detailHeading = ref(null);
@@ -205,9 +205,9 @@ onUnmounted(() => { detailGeneration++; binLookupController?.abort(); });
         <h2 ref="detailHeading" tabindex="-1" class="text-h6">{{ selected.number }} · {{ statusLabels[selected.status] }}</h2>
         <p>{{ warehouseName(selected.sourceWarehouseId) }} → {{ warehouseName(selected.destinationWarehouseId) }} · 在途 {{ selected.inTransitQuantity }}</p>
         <h3 :id="historyHeadingId" class="text-subtitle1 q-mb-xs">調撥歷程（香港時間）</h3>
-        <ol :aria-labelledby="historyHeadingId" class="q-my-sm">
+        <ol :aria-labelledby="historyHeadingId" class="transfer-history q-my-sm">
           <li v-for="stage in transferHistory" :key="stage.label">
-            {{ stage.label }} · 操作者 ID {{ stage.actor ?? '—' }} · {{ historyTime.format(stage.time) }}
+            {{ stage.label }} · 操作者 {{ stage.actor ?? '—' }} · {{ historyTime.format(stage.time) }}
           </li>
         </ol>
         <q-banner v-if="selected.status === 'IN_TRANSIT'" role="status" class="bg-warning q-mb-md">來源已扣、目的未入；在途不可修改／取消。</q-banner>
@@ -253,5 +253,6 @@ onUnmounted(() => { detailGeneration++; binLookupController?.abort(); });
   </div>
 </template>
 <style scoped>
+.transfer-history { overflow-wrap: anywhere; }
 .transfer-dialog { width: 840px; max-width: 100%; }
 </style>

@@ -186,6 +186,9 @@ integrationTest("TASK-027 Draft cancellation retains lines and records actor/tim
   assert.equal(Number(stored.cancelled_by), 7);
   assert.equal(Number(stored.cancelled_at), time.nowMs());
   assert.equal(stored.reason, "No longer required");
+  const detail = await inquiry.getTransfer(header.id);
+  assert.deepEqual([detail.createdByLabel, detail.dispatchedByLabel, detail.receivedByLabel, detail.cancelledByLabel],
+    ["synthetic-operator", null, null, "synthetic-operator"]);
   assert.deepEqual(await rows(header.id), old);
   await rejectsUnchanged(() => service.cancel(command("cancel", { transferId: header.id, expectedVersion: 2, reason: "again" })), "TRANSFER_STATE_CONFLICT");
 });
@@ -205,6 +208,7 @@ integrationTest("TASK-027 read queries expose versions, stable paging and four s
     const list = await inquiry.listTransfers({ number: detail.number, status, sourceWarehouseId: 1,
       destinationWarehouseId: 2, createdFrom: time.nowMs(), createdTo: time.nowMs() });
     assert.deepEqual(list.items.map((item) => item.id), [header.id]);
+    assert.equal(Object.hasOwn(list.items[0], "createdByLabel"), false);
     assert.equal(list.pageSize, 20);
     assert.deepEqual(await snapshot(), before);
   }
@@ -375,6 +379,9 @@ integrationTest("TASK-028 real whole Dispatch/Receive conserves stock and persis
   const [[header]] = await pool.query("SELECT * FROM inventory_transfers WHERE id = ?", [f.draft.id]);
   assert.equal(Number(header.dispatched_by), 7);
   assert.equal(Number(header.received_by), 7);
+  const detail = await inquiry.getTransfer(f.draft.id);
+  assert.deepEqual([detail.createdByLabel, detail.dispatchedByLabel, detail.receivedByLabel, detail.cancelledByLabel],
+    ["synthetic-operator", "synthetic-operator", "synthetic-operator", null]);
   const [[auditCount]] = await pool.query("SELECT COUNT(*) AS count FROM inventory_audit_logs WHERE target_type = 'transfer' AND target_id = ?", [f.draft.id]);
   assert.equal(Number(auditCount.count), 3);
 });
