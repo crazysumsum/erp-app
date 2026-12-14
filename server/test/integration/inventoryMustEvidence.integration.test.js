@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { up as installCost } from "../../database/migrations/0130_create_inventory_cost.js";
 import { createApplication } from "../../src/framework/application/createApplication.js";
+import { hashPassword } from "../../src/modules/user/passwordHash.js";
 import { salesFulfillmentFixture } from "../sales/phase4/salesFulfillmentFixtures.js";
 
 const nativeTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
@@ -216,5 +217,129 @@ nativeTest("FR-123 Opening CSV precheck excludes raw content and Bearer credenti
     for (const privateValue of [f.token, marker, ...rows, contents]) {
       assert.ok(!value.includes(privateValue), `private upload value found in ${channel}`);
     }
+  }
+});
+
+async function masterFixture(t) {
+  const f = await fixture(t, ["warehouseHandlers", "binHandlers", "stocktakeHandlers"],
+    ["inventory.view", "inventory.mgmt", "inventory.operation"]);
+  const password = randomUUID();
+  await f.db.execute("UPDATE users SET password_hash=? WHERE id=?", [await hashPassword(password), f.userId]);
+  const deactivate = path => f.post(path + "/deactivate", { version: 1, reason: "Retire location", password });
+
+  async function location(code) {
+    const wh = await f.post("/warehouses/create", { warehouseCode: code, warehouseName: code });
+    assert.equal(wh.status, 201, JSON.stringify(wh.body));
+    const warehouseId = wh.body.data.id;
+    const bin = await f.post(`/warehouses/${warehouseId}/bins/create`, { binCode: "A" });
+    assert.equal(bin.status, 201, JSON.stringify(bin.body));
+    return { warehouseId, binId: bin.body.data.id };
+  }
+
+  async function blocked({ warehouseId, binId }, counts) {
+    const path = `/warehouses/${warehouseId}` + (binId ? `/bins/${binId}` : "");
+    const result = await deactivate(path);
+    assert.equal(result.status, 409, JSON.stringify(result.body));
+    assert.equal(result.body.error.code, binId ? "BIN_IN_USE" : "WAREHOUSE_IN_USE");
+    const empty = binId
+      ? { currentOnHand: 0, activeAllocations: 0, openTransfers: 0, activeStocktakeLocks: 0 }
+      : { currentOnHand: 0, activeReservations: 0, activeAllocations: 0, openTransfers: 0, activeStocktakes: 0, activeBinLocks: 0 };
+    assert.deepEqual(result.body.error.details.blockers, { ...empty, ...counts });
+    const table = binId ? "inventory_bins" : "inventory_warehouses";
+    const [rows] = await f.db.execute(`SELECT status,version FROM ${table} WHERE id=?`, [binId ?? warehouseId]);
+    assert.deepEqual(rows, [{ status: "ACTIVE", version: 1 }]);
+    assert.ok(result.requestId);
+    const [audit] = await f.db.execute("SELECT id FROM inventory_audit_logs WHERE request_id=? AND outcome='SUCCEEDED'", [result.requestId]);
+    assert.deepEqual(audit, []);
+  }
+  return { ...f, deactivate, location, blocked };
+}
+
+nativeTest("FR-002 inactive Warehouse retains its trimmed case-insensitive code", async t => {
+  const { post, deactivate, location, db } = await masterFixture(t);
+  const { warehouseId } = await location("Depot-02");
+  const retired = await deactivate(`/warehouses/${warehouseId}`);
+  assert.equal(retired.status, 200, JSON.stringify(retired.body));
+  const duplicate = await post("/warehouses/create", { warehouseCode: "  dEPOT-02  ", warehouseName: "Other" });
+  assert.deepEqual([duplicate.status, duplicate.body.error?.code], [409, "WAREHOUSE_CODE_TAKEN"]);
+  const [rows] = await db.query("SELECT id,status,version FROM inventory_warehouses WHERE UPPER(TRIM(warehouse_code))='DEPOT-02'");
+  assert.deepEqual(rows, [{ id: warehouseId, status: "INACTIVE", version: 2 }]);
+});
+
+nativeTest("FR-006 FR-007 nonzero On Hand alone in a Bin blocks both deactivations", async t => {
+  const { location, blocked, s } = await masterFixture(t);
+  const place = await location("OnHand");
+  await s.insert("inventory_stock_balances", { warehouse_id: place.warehouseId, bin_id: place.binId,
+    sku_id: s.skuId, stock_status: "DAMAGED", on_hand_quantity: 1, fifo_anchor_date: "2026-01-01",
+    created_at: s.now, updated_at: s.now });
+  await blocked({ warehouseId: place.warehouseId }, { currentOnHand: 1 });
+  await blocked(place, { currentOnHand: 1 });
+});
+
+nativeTest("FR-006 FR-007 active and partially consumed Reservations and Allocations block deactivation", async t => {
+  const { db, s, reservationId, bins, blocked } = await masterFixture(t);
+  const { warehouseId, now } = s;
+  await blocked({ warehouseId }, { activeReservations: 1 });
+  const balanceId = await s.insert("inventory_stock_balances", { warehouse_id: warehouseId, bin_id: bins[0],
+    sku_id: s.skuId, stock_status: "AVAILABLE", on_hand_quantity: 5, allocated_quantity: 5,
+    fifo_anchor_date: "2026-01-01", created_at: now, updated_at: now });
+  const allocationId = await s.insert("inventory_allocations", {
+    create_operation_id: await masterOperation(s, "ALLOCATION"), reservation_id: reservationId,
+    stock_balance_id: balanceId, allocated_quantity: 5, outstanding_quantity: 5, selection_strategy: "FIFO",
+    status: "ACTIVE", created_at: now, updated_at: now });
+  async function check() {
+    await blocked({ warehouseId }, { currentOnHand: 1, activeReservations: 1, activeAllocations: 1 });
+    await blocked({ warehouseId, binId: bins[0] }, { currentOnHand: 1, activeAllocations: 1 });
+  }
+  await check();
+  await db.execute("UPDATE inventory_reservations SET status='PARTIALLY_CONSUMED',consumed_quantity=1,outstanding_quantity=4 WHERE id=?", [reservationId]);
+  await db.execute("UPDATE inventory_allocations SET status='PARTIALLY_CONSUMED',consumed_quantity=1,outstanding_quantity=4 WHERE id=?", [allocationId]);
+  await db.execute("UPDATE inventory_stock_balances SET on_hand_quantity=4,allocated_quantity=4 WHERE id=?", [balanceId]);
+  await check();
+});
+
+function masterOperation(s, type) {
+  return s.insert("inventory_operation_requests", { command_type: type + "_CREATE", source_module: "INVENTORY",
+    source_document_type: type, source_document_id: randomUUID(), source_event_id: randomUUID(),
+    request_hash: "a".repeat(64), actor_label: "Synthetic", created_at: s.now });
+}
+
+nativeTest("FR-006 FR-007 DRAFT and IN_TRANSIT Transfer block both Warehouses and referenced Bins", async t => {
+  const { location, blocked, s, db } = await masterFixture(t);
+  const from = await location("Source"), to = await location("Destination");
+  const id = await s.insert("inventory_transfers", { transfer_number: "MOVE-6", source_warehouse_id: from.warehouseId,
+    destination_warehouse_id: to.warehouseId, create_operation_id: await masterOperation(s, "TRANSFER"),
+    created_at: s.now, updated_at: s.now });
+  await s.insert("inventory_transfer_lines", { transfer_id: id, line_number: 1, sku_id: s.skuId,
+    source_bin_id: from.binId, dispatch_stock_status: "AVAILABLE", quantity: 1, sku_code_snapshot: "SKU" });
+  async function check() {
+    await blocked({ warehouseId: from.warehouseId }, { openTransfers: 1 });
+    await blocked({ warehouseId: to.warehouseId }, { openTransfers: 1 });
+    await blocked(from, { openTransfers: 1 });
+  }
+  await check();
+  await db.execute("UPDATE inventory_transfers SET status='IN_TRANSIT' WHERE id=?", [id]);
+  await db.execute("UPDATE inventory_transfer_lines SET in_transit_quantity=1 WHERE transfer_id=?", [id]);
+  await check();
+  // Exercise the destination guard separately with a stored Bin reference.
+  await db.execute("UPDATE inventory_transfer_lines SET destination_bin_id=? WHERE transfer_id=?", [to.binId, id]);
+  await blocked(to, { openTransfers: 1 });
+});
+
+nativeTest("FR-006 FR-007 Stocktake Draft blocks Warehouse and started scopes block both through Ready", async t => {
+  const { location, blocked, post } = await masterFixture(t);
+  const place = await location("Count");
+  const created = await post("/stocktakes/create", { source: source("STOCKTAKE"), warehouseId: place.warehouseId, binIds: [place.binId] });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  let header = created.body.data;
+  assert.equal(header.status, "DRAFT");
+  await blocked({ warehouseId: place.warehouseId }, { activeStocktakes: 1 });
+  for (const [action, status] of [["start", "COUNTING"], ["ready", "READY_TO_POST"]]) {
+    const result = await post(`/stocktakes/${header.id}/${action}`, { source: source("STOCKTAKE"), expectedVersion: header.version });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    header = result.body.data;
+    assert.equal(header.status, status);
+    await blocked({ warehouseId: place.warehouseId }, { activeStocktakes: 1, activeBinLocks: 1 });
+    await blocked(place, { activeStocktakeLocks: 1 });
   }
 });
