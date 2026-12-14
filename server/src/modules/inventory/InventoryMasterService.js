@@ -231,6 +231,7 @@ export class InventoryMasterService {
       )
     ]);
     return warehouseProjection(row, {
+      canDelete: row.status === "INACTIVE" && !blockersPresent(await this.#warehouseDeleteBlockers(this.database, id)),
       blockers,
       binSummary: {
         total: Number(bins.total ?? 0),
@@ -297,7 +298,8 @@ export class InventoryMasterService {
       this.#binCurrentBlockers(this.database, id),
       this.#binCurrentLock(id)
     ]);
-    return binProjection(row, { blockers, currentLock });
+    const canDelete = row.status === "INACTIVE" && !blockersPresent(await this.#binDeleteBlockers(this.database, id));
+    return binProjection(row, { blockers, currentLock, canDelete });
   }
 
   async createWarehouse(input) {
@@ -684,7 +686,8 @@ export class InventoryMasterService {
          (SELECT COUNT(*) FROM inventory_transfers
            WHERE source_warehouse_id = ? OR destination_warehouse_id = ?) AS transfers,
          (SELECT COUNT(*) FROM inventory_stocktakes WHERE warehouse_id = ?) AS stocktakes,
-         (SELECT COUNT(*) FROM inventory_opening_jobs WHERE warehouse_id = ?) AS opening_jobs`,
+         (SELECT COUNT(DISTINCT job_id) FROM inventory_opening_rows
+           WHERE CAST(normalized_input->>'$.warehouseId' AS UNSIGNED) = ?) AS opening_jobs`,
       [warehouseId, warehouseId, warehouseId, warehouseId, warehouseId,
         warehouseId, warehouseId, warehouseId, warehouseId]
     );
@@ -700,7 +703,8 @@ export class InventoryMasterService {
            WHERE source_bin_id = ? OR destination_bin_id = ?) AS transfer_lines,
          (SELECT COUNT(*) FROM inventory_stocktake_bins WHERE bin_id = ?) AS stocktake_bins,
          (SELECT COUNT(*) FROM inventory_bin_locks WHERE bin_id = ?) AS bin_locks,
-         (SELECT COUNT(*) FROM inventory_opening_rows WHERE bin_id = ?) AS opening_rows`,
+         (SELECT COUNT(*) FROM inventory_opening_rows
+           WHERE CAST(normalized_input->>'$.binId' AS UNSIGNED) = ?) AS opening_rows`,
       [binId, binId, binId, binId, binId, binId, binId]
     );
     return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Number(value)]));

@@ -7,6 +7,11 @@ const PERMISSION = "ar.receipt.mgmt";
 const invalid = (field) => arError("AR_INPUT_INVALID", { field });
 const placeholders = (values) => values.map(() => "?").join(",");
 
+function requireMethodEvidence(method, reference, notes) {
+  if ((method === "BANK_TRANSFER" || method === "CHEQUE") && !reference.trim()) throw invalid("reference");
+  if (method === "OTHER" && !notes.trim()) throw invalid("notes");
+}
+
 /**
  * 收款登記、核銷及解除（SCOPE §1、§3；TABLES §5、§6）。每個命令一個交易，流程在 ArCommandRunner。
  * 取鎖次序固定：操作列 → 發票（ID 升序）→ 收款 → 核銷 → 編號。未核銷的餘額留在收款的 available_amount 上。
@@ -31,6 +36,7 @@ export class ArReceiptService {
     return this.commands.run({ claims, permission: PERMISSION, commandType: "CREATE_RECEIPT", targetType: "RECEIPT", eventId: eventId(body.eventId), payload: request, context },
       async (tx, { actor, nowMs }) => {
         this.#notInFuture(request.receiptDate, nowMs);
+        requireMethodEvidence(request.paymentMethod, request.reference, request.notes);
         // 收款可以來自已停用的客戶或幣別（舊發票仍要收），所以只要求存在。
         const customer = await this.customers(tx).findById(request.customerId, { purpose: "ar_existing_document" });
         if (!customer) throw arError("AR_CUSTOMER_NOT_FOUND");
@@ -53,6 +59,7 @@ export class ArReceiptService {
   confirm(command) {
     return this.#transition(command, { commandType: "CONFIRM_RECEIPT", from: "DRAFT", action: "receipt.confirmed" }, async (tx, receipt, { actor, nowMs }) => {
       this.#notInFuture(receipt.receipt_date, nowMs);
+      requireMethodEvidence(receipt.payment_method, receipt.reference, receipt.notes);
       const number = await nextDocumentNumber(tx, { documentType: "RECEIPT", time: this.time, nowMs });
       return { number, changes: { status: "CONFIRMED", receipt_number: number, confirmed_by: actor.id, confirmed_by_label: actor.username, confirmed_at: nowMs } };
     });
@@ -148,7 +155,7 @@ export class ArReceiptService {
   /** 鎖收款並驗版本及狀態。 */
   async #lock(tx, id, version, status) {
     const [[receipt]] = await tx.query(`SELECT id, receipt_number, status, version, customer_id, currency_code, currency_decimal_places, allocated_amount, available_amount,
-      DATE_FORMAT(receipt_date, '%Y-%m-%d') AS receipt_date FROM ar_receipts WHERE id = ? FOR UPDATE`, [id]);
+      payment_method, reference, notes, DATE_FORMAT(receipt_date, '%Y-%m-%d') AS receipt_date FROM ar_receipts WHERE id = ? FOR UPDATE`, [id]);
     if (!receipt) throw arError("AR_RECEIPT_NOT_FOUND");
     if (Number(receipt.version) !== version) throw arError("VERSION_CONFLICT", { currentVersion: Number(receipt.version) });
     if (receipt.status !== status) throw arError("AR_STATE_CONFLICT");

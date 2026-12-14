@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam's temporary 2026-11-19 through Taipei day-end 2026-11-26 ordinary functional CI arrangement, PM e8ec7fc9 and b9ea7a97 for shipmentDate, and non-author Claude TL ACCEPT agentmsg 195cbb52 on exact two-file patch SHA256 b9bdab5f68c3358f6c3c57d194403380541e61daf10f08bbbb129e4eaea1054a. The CI administrator independently verifies and registers the digest.",
+  "decision": "Sam's temporary 2026-11-19 through Taipei day-end 2026-11-26 ordinary functional CI arrangement, PM e8ec7fc9 and b9ea7a97 for shipmentDate, and non-author Claude TL ACCEPT agentmsg 195cbb52 on exact two-file patch SHA256 b9bdab5f68c3358f6c3c57d194403380541e61daf10f08bbbb129e4eaea1054a. The CI administrator independently verifies and registers the digest. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Expose canonical saved shipmentDate for FR-INV-008 in the existing transaction-local reader. Reject the entire source set if a selected shipment has no valid date.",
-  "data": "The single existing real MySQL case uses the same one SO, one SKU, one line and five units split between two shipments. Confirm with distinct calendar dates and inject one NULL read value into this same test for fail-closed behavior. Existing fixture structure, migrations and triggers are unchanged.",
+  "data": "The single existing real MySQL case uses the same one SO, one SKU, one line and five units split between two shipments. Confirm with distinct calendar dates and inject one NULL read value into this same test for fail-closed behavior. Existing fixture structure, migrations and triggers are unchanged. Fifth batch delta: Fulfillment allocation refusals on damaged, short or stocktake-locked stock, shipment audit, recovery and invoice sources after reversal.",
   "concurrency": "Single case, sequential. Existing CI jobs, shard and test concurrency unchanged.",
   "repetitions": "Same existing functional test registration. No new discovery, repetition or capacity case.",
   "thresholds": "Assert each saved date is returned unchanged as YYYY-MM-DD and an invalid source date fails with FULFILLMENT_DEPENDENCY_UNAVAILABLE. Existing history, amounts, quantities, lock order, permissions, coverage and 20-second limit unchanged.",
   "trigger": "Ordinary functional PR and applicable main or schedule. No changes to workflows, triggers or capacity routing.",
-  "cost": "Same case and data. With the date assertions it ran in 1.45 to 1.48 seconds on the two local timezone configurations. No additional CI job. Incremental critical-path impact not measured.",
+  "cost": "Same case and data. With the date assertions it ran in 1.45 to 1.48 seconds on the two local timezone configurations. No additional CI job. Incremental critical-path impact not measured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "inheritance": {
     "receipt": ".github/test-admissions/fulfillment-invoice-source-reader.json",
     "sha256": "75ee3e5f9ba4bb1aeead52df3c59fd78122588c566bc40a861ce407abc77b6b9",
@@ -19,10 +19,11 @@
     {
       "path": "server/test/integration/shipmentInvoiceSources.integration.test.js",
       "mode": "100644",
-      "blob": "9d52840f0674196450f66ff72e2adb8cac0a432c",
+      "blob": "60f766bfb7319d649106d3f842a913cd80e9f065",
       "kind": "functional",
       "cases": [
-        "invoice sources keep exact Sales facts and use original confirmation order within a split shipment"
+        "invoice sources keep exact Sales facts and use original confirmation order within a split shipment",
+        "invoice amounts consume only effective shipments in the original confirmation order after reversal"
       ]
     }
   ]

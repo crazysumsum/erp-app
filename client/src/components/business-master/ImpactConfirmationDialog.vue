@@ -25,6 +25,12 @@ const hasCompleteResults = computed(() => {
   const checkerIds = new Set((props.preview?.results ?? []).map((result) => result.checkerId));
   return REQUIRED_CONSUMER_CHECKER_IDS.every((checkerId) => checkerIds.has(checkerId));
 });
+const affectedDefaults = computed(() => {
+  if (props.preview?.operation !== "DEACTIVATE" || !hasCompleteResults.value || unsafeResults.value.length) return 0;
+  return props.preview.results
+    .filter(result => result.checkerId === "supplier" || result.checkerId === "customer")
+    .reduce((total, result) => total + result.activeDefaultCount, 0);
+});
 const canConfirm = computed(() =>
   !!props.preview && !props.loading && !props.submitting && hasCompleteResults.value && unsafeResults.value.length === 0
 );
@@ -69,6 +75,9 @@ async function submit() {
           </dl>
 
           <h3 class="text-subtitle1 q-mb-sm">Consumer 影響</h3>
+          <p v-if="affectedDefaults > 0" class="q-mb-sm">
+            停用後，請為 {{ affectedDefaults }} 個仍使用此預設值的供應商或客戶改選其他值。
+          </p>
           <div class="impact-table-wrap">
             <table class="impact-table full-width">
               <thead>

@@ -272,8 +272,9 @@ test("刪除 Item：Draft Item 連同其 Draft SKU、UOM 一齊消失，audit �
   });
 
   const { url } = await application.start();
+  const reason = "整合測試：刪除草稿商品";
   const { status, body } = await post(`${url}/api/v1/items/${fixture.itemId}/delete`, token, {
-    reason: "整合測試：刪除草稿商品",
+    reason,
     version: 1,
     password: PASSWORD
   });
@@ -289,10 +290,11 @@ test("刪除 Item：Draft Item 連同其 Draft SKU、UOM 一齊消失，audit �
   assert.equal(uomGone.c, 0);
 
   const [auditRows] = await db.query(
-    "SELECT detail FROM item_audit_logs WHERE target_type='item' AND target_id=? AND action='item.delete'",
+    "SELECT reason, detail FROM item_audit_logs WHERE target_type='item' AND target_id=? AND action='item.delete'",
     [fixture.itemId]
   );
   assert.equal(auditRows.length, 1);
+  assert.equal(auditRows[0].reason, reason);
   assert.equal(auditRows[0].detail.deletedSkuCount, 1);
 });
 
@@ -504,8 +506,9 @@ test("刪除 SKU：Draft SKU，Item 仲有第二個 SKU，成功刪除", { skip 
   });
 
   const { url } = await application.start();
+  const reason = "整合測試：刪除多餘 SKU";
   const { status, body } = await post(`${url}/api/v1/skus/${fixture.skus[0].id}/delete`, token, {
-    reason: "整合測試：刪除多餘 SKU",
+    reason,
     version: 1,
     password: PASSWORD
   });
@@ -515,6 +518,11 @@ test("刪除 SKU：Draft SKU，Item 仲有第二個 SKU，成功刪除", { skip 
   assert.equal(gone.c, 0);
   const [[remaining]] = await db.query("SELECT COUNT(*) AS c FROM item_skus WHERE id = ?", [fixture.skus[1].id]);
   assert.equal(remaining.c, 1);
+  const [auditRows] = await db.query(
+    "SELECT reason FROM item_audit_logs WHERE target_type='sku' AND target_id=? AND action='sku.delete'",
+    [fixture.skus[0].id]
+  );
+  assert.deepEqual(auditRows.map(row => row.reason), [reason]);
 });
 
 test("刪除 SKU：係 Item 最後一個 SKU：409 SKU_IS_LAST_IN_ITEM", { skip }, async (t) => {

@@ -109,7 +109,11 @@ function startEdit() {
 }
 
 function cancelEdit() {
-  loadFormFrom(item.value);
+  if (staleNotice.value) {
+    load();
+  } else {
+    loadFormFrom(item.value);
+  }
   fieldErrors.value = {};
   errorMessage.value = "";
   staleNotice.value = false;
@@ -136,7 +140,7 @@ function buildPayload() {
 }
 
 async function save() {
-  if (submitting.value) {
+  if (submitting.value || staleNotice.value) {
     return;
   }
   submitting.value = true;
@@ -151,14 +155,7 @@ async function save() {
     notifySuccess(`商品「${updated.name}」已更新`);
   } catch (error) {
     if (error.code === "VERSION_CONFLICT") {
-      // 唔自動覆蓋、唔自動重送：攞返最新資料嚟顯示畀用戶比較，使用者自己
-      // 嗰份輸入留喺 form 度冇動過，撳「重新載入最新資料」先會覆蓋。
       staleNotice.value = true;
-      try {
-        item.value = await itemService.getItem(itemId.value);
-      } catch {
-        // 重新載入本身失敗都唔緊要，stale notice 已經話咗用戶而家個版本舊。
-      }
       errorMessage.value = "呢個商品喺你編輯期間已經被人改過，你嘅輸入仍然保留喺畫面上。";
     } else {
       fieldErrors.value = mapValidationDetailsToFieldErrors(error.details);
@@ -172,10 +169,17 @@ async function save() {
   }
 }
 
-function reloadLatest() {
-  loadFormFrom(item.value);
-  staleNotice.value = false;
-  errorMessage.value = "";
+async function reloadLatest() {
+  if (submitting.value) return;
+  submitting.value = true;
+  try {
+    item.value = await itemService.getItem(itemId.value);
+    startEdit();
+  } catch (error) {
+    errorMessage.value = error.message || "重新載入失敗，請再試。";
+  } finally {
+    submitting.value = false;
+  }
 }
 
 function goToSku(skuId) {
@@ -496,7 +500,7 @@ async function submitCopy() {
           <q-banner class="bg-negative text-white">
             <div>{{ errorMessage || "請檢查以下標示錯誤的欄位。" }}</div>
             <template v-if="staleNotice">
-              <q-btn flat color="white" label="重新載入最新資料（會捨棄你嘅輸入）" class="q-mt-sm" @click="reloadLatest" />
+              <q-btn flat color="white" label="重新載入最新資料（會捨棄你嘅輸入）" class="q-mt-sm" :loading="submitting" @click="reloadLatest" />
             </template>
           </q-banner>
         </div>
@@ -506,7 +510,7 @@ async function submitCopy() {
         <AttributeValueList title="商品屬性" :values="item.attributeValues" />
 
         <div v-if="editing" class="row q-gutter-sm q-mt-md">
-          <q-btn color="primary" label="儲存" :loading="submitting" @click="save" />
+          <q-btn color="primary" label="儲存" :disable="staleNotice" :loading="submitting" @click="save" />
           <q-btn flat label="取消" :disable="submitting" @click="cancelEdit" />
         </div>
 

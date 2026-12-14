@@ -17,7 +17,7 @@ import { page as createPage } from "./ArInvoiceCreatePage.vue";
 const route = useRoute(), router = useRouter(), session = useSessionStore();
 const canCreate = computed(() => can(session, createPage.requires));
 const SELECTS = ["status", "outstandingOnly"];
-const filters = reactive({ q: "", status: null, currencyCode: "", invoiceDateFrom: "", invoiceDateTo: "", outstandingOnly: null });
+const filters = reactive({ q: "", status: null, currencyCode: "", invoiceDateFrom: "", invoiceDateTo: "", dueDateFrom: "", dueDateTo: "", outstandingOnly: null });
 const statusOptions = Object.entries(invoiceStatusLabels).map(([value, label]) => ({ value, label }));
 const outstandingOptions = [{ value: "true", label: "只列仍有未收額" }];
 const filterQuery = computed(() => Object.fromEntries(Object.entries(route.query).filter(([key, value]) => key in filters && value !== "")));
@@ -32,7 +32,10 @@ const columns = [
   { name: "invoiceDate", label: "發票日期", field: "invoiceDate", align: "left" },
   { name: "dueDate", label: "到期日", field: "dueDate", align: "left" },
   { name: "totalAmount", label: "總額", field: "totalAmount", align: "right" },
+  { name: "receiptAllocatedAmount", label: "已收款", field: "receiptAllocatedAmount", align: "right" },
+  { name: "creditAllocatedAmount", label: "已貸項", field: "creditAllocatedAmount", align: "right" },
   { name: "outstandingAmount", label: "未收額", field: "outstandingAmount", align: "right" },
+  { name: "overdueDays", label: "逾期日數", field: "overdueDays", align: "right" },
   { name: "updatedAt", label: "更新時間", field: "updatedAt", align: "left" },
   { name: "actions", label: "操作", align: "right" }
 ];
@@ -47,6 +50,9 @@ async function fetchRows(params) {
 }
 function apply() { router.replace({ query: Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== null && value !== "")) }); }
 function reset() { router.replace({ query: {} }); }
+function settlementAmount(row, value) {
+  return value == null ? "—" : row.currencyCode + " " + money(value, row.currencyDecimalPlaces);
+}
 </script>
 
 <template>
@@ -62,6 +68,8 @@ function reset() { router.replace({ query: {} }); }
         <div class="col-12 col-md-4"><q-input v-model="filters.currencyCode" label="貨幣代碼" hint="例如 HKD" mask="AAA" outlined dense @keyup.enter="apply" /></div>
         <div class="col-6 col-md-4"><q-input v-model="filters.invoiceDateFrom" label="發票日期由" type="date" stack-label outlined dense /></div>
         <div class="col-6 col-md-4"><q-input v-model="filters.invoiceDateTo" label="發票日期至" type="date" stack-label outlined dense /></div>
+        <div class="col-6 col-md-4"><q-input v-model="filters.dueDateFrom" label="到期日由" type="date" stack-label outlined dense /></div>
+        <div class="col-6 col-md-4"><q-input v-model="filters.dueDateTo" label="到期日至" type="date" stack-label outlined dense /></div>
       </div>
       <div class="row q-gutter-sm q-mt-md"><q-btn label="搜尋" color="primary" @click="apply" /><q-btn flat label="清除篩選" @click="reset" /></div>
     </div>
@@ -72,7 +80,10 @@ function reset() { router.replace({ query: {} }); }
         <template #body-cell-customer="{ row }"><EllipsisCell :text="`${row.customerCode} — ${row.customerName}`" max-width="160px" /></template>
         <template #body-cell-dueDate="{ row }"><q-td>{{ row.dueDate || "—" }}</q-td></template>
         <template #body-cell-totalAmount="{ row }"><q-td class="text-right">{{ row.currencyCode }} {{ money(row.totalAmount, row.currencyDecimalPlaces) }}<div v-if="row.openingReference" class="text-caption">截數餘額</div></q-td></template>
+        <template #body-cell-receiptAllocatedAmount="{ row }"><q-td class="text-right">{{ settlementAmount(row, row.receiptAllocatedAmount) }}</q-td></template>
+        <template #body-cell-creditAllocatedAmount="{ row }"><q-td class="text-right">{{ settlementAmount(row, row.creditAllocatedAmount) }}</q-td></template>
         <template #body-cell-outstandingAmount="{ row }"><q-td class="text-right">{{ invoiceOutstandingText(row) }}</q-td></template>
+        <template #body-cell-overdueDays="{ row }"><q-td class="text-right">{{ row.overdueDays ?? "—" }}</q-td></template>
         <template #body-cell-updatedAt="{ row }"><q-td>{{ timestamp(row.updatedAt) }}</q-td></template>
         <template #body-cell-actions="{ row }"><q-td class="text-right"><q-btn flat dense label="查看" :aria-label="`查看 ${row.number || `草稿 ${row.id}`}`" :to="`/ar/invoices/${row.id}`" /></q-td></template>
         <template #no-data><p role="status" class="q-ma-none">沒有符合條件的發票；請調整搜尋條件。</p></template>

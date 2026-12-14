@@ -121,7 +121,30 @@ integrationTest("TASK-027 FK：detail 嘅 Bin 唔屬於佢個 Warehouse 就拒�
   await inRollback(db, async () => {
     const f = await fixture(db);
     const line = await f.grLine();
-    await rejects(f.detail(line, { bin_id: f.other.bin }), "ER_NO_REFERENCED_ROW_2", "fk_gr_details_bin");
+    const bucket = { warehouse_id: f.main.warehouse, bin_id: f.other.bin, sku_id: f.skuA.id, stock_status: "AVAILABLE" };
+    await rejects(f.detail(line, { bin_id: bucket.bin_id }), "ER_NO_REFERENCED_ROW_2", "fk_gr_details_bin");
+
+    const operation = await f.insert("inventory_operation_requests", {
+      command_type: "RECEIPT_POST", source_module: "PURCHASING", source_document_type: "GOODS_RECEIPT",
+      source_document_id: String(f.gr), source_event_id: randomUUID(), request_hash: "a".repeat(64),
+      actor_user_id: f.user, actor_label: "gr", created_at: f.now
+    });
+    await rejects(f.insert("inventory_movements", {
+      ...bucket, movement_group_id: randomUUID(), operation_request_id: operation, movement_type: "RECEIPT", location_kind: "BIN",
+      direction: "IN", quantity: 2, balance_before: 0, balance_after: 2, balance_version_after: 1,
+      sku_code_snapshot: "S", sku_name_snapshot: "S", warehouse_code_snapshot: "W1", bin_code_snapshot: "B2",
+      posted_at: f.now, posted_by: f.user, posted_by_label: "gr"
+    }), "ER_NO_REFERENCED_ROW_2", "fk_inventory_movements_bin");
+    await rejects(f.insert("inventory_stock_balances", {
+      ...bucket, on_hand_quantity: 2, fifo_anchor_date: "2097-09-02", created_at: f.now, updated_at: f.now
+    }), "ER_NO_REFERENCED_ROW_2", "fk_inventory_stock_balances_bin");
+
+    const [[persisted]] = await db.query(`SELECT
+      (SELECT COUNT(*) FROM goods_receipt_details WHERE goods_receipt_id = ?) AS details,
+      (SELECT COUNT(*) FROM inventory_movements WHERE operation_request_id = ?) AS movements,
+      (SELECT COUNT(*) FROM inventory_stock_balances WHERE sku_id = ?) AS balances`, [f.gr, operation, f.skuA.id]);
+    assert.deepEqual(Object.values(persisted).map(Number), [0, 0, 0]);
+    t.diagnostic("FR-107: the three warehouse/Bin foreign keys rejected inserts; details=0, movements=0, balances=0");
   });
 });
 

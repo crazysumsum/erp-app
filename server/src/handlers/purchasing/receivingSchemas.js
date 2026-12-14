@@ -102,7 +102,7 @@ const strict = (properties, optional = {}) => ({ type: "object", required: Objec
   properties: { ...properties, ...optional } });
 const GR_DETAIL = strict({ id: ID, detailNumber: ID, inputUomId: ID, inputUomCode: TEXT, receivedQuantity: TEXT, receivedBaseQuantity: BASE, warehouseId: ID,
   binId: ID, warehouseCode: TEXT, binCode: TEXT, lotNumber: TEXT, expiryDate: NTEXT, manufactureDate: NTEXT, stockStatus: TEXT, expiryOverrideReason: TEXT,
-  inventoryMovementId: NINT, reversedBaseQuantity: BASE });
+  minimumLifeDaysApplied: NINT, actualRemainingLifeDays: { type: ["integer", "null"] }, inventoryMovementId: NINT, reversedBaseQuantity: BASE });
 const GR_LINE = strict({ id: ID, purchaseOrderLineId: ID, lineNumber: ID, skuId: ID, skuCode: TEXT, skuName: TEXT, receivedBaseQuantity: BASE,
   overReceivedBaseQuantity: BASE, overReceiptReason: TEXT, skuExceptionReason: TEXT, skuWarningCodes: { type: "array", items: TEXT },
   details: { type: "array", items: GR_DETAIL } });
@@ -111,6 +111,8 @@ export const GOODS_RECEIPT_LIST_RESPONSE = strict({ items: { type: "array", item
 export const GOODS_RECEIPT_DETAIL_RESPONSE = strict({ ...HEADER_PROPERTIES, notes: TEXT, supplierStatusAtConfirm: TEXT, supplierExceptionReason: TEXT,
   createdByLabel: TEXT, updatedByLabel: TEXT, createdAt: INT, cancelledAt: NINT, cancelReason: TEXT,
   totalReversedBaseQuantity: BASE,
+  expiryPreview: { anyOf: [{ type: "null" }, strict({ date: TEXT,
+    lines: { type: "array", items: strict({ purchaseOrderLineId: ID, minimumLifeDays: INT }) } })] },
   reversals: { type: "array", items: strict({ id: ID, number: TEXT, reason: TEXT, confirmedAt: INT, totalReversedBaseQuantity: BASE }, { confirmedByLabel: TEXT }) },
   allowedActions: { type: "array", items: { enum: ["update", "cancel", "confirm", "reverse"] } }, lines: { type: "array", items: GR_LINE }
 }, { confirmedByLabel: NTEXT });

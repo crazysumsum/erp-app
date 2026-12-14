@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -111,6 +111,17 @@ integrationTest("Customer attachment upload is encrypted, durable, replay-safe a
   await assert.rejects(storage.stage({ ...unrestricted, originalFilename: "unsupported.txt" }), /file type is invalid/u);
   await assert.rejects(storage.stage({ ...unrestricted, content: Buffer.alloc(513) }), /file size is invalid/u);
 
+  await assert.rejects(storage.stage({ ...unrestricted, mimeType: "text/plain" }), /file type is invalid/u);
+  await assert.rejects(storage.stage({ ...unrestricted, content: Buffer.from("ordinary invalid document") }), /file type is invalid/u);
+  const invalidRoot = path.join(root, "not-a-directory");
+  await writeFile(invalidRoot, "synthetic irregular storage root");
+  const wrongRoot = new CustomerAttachmentStorage({
+    config: { ...config.attachment, tempRoot: invalidRoot }, encryption: config.bankEncryption,
+    scanner: { async scan() { return { status: "clean" }; } }, fileTypes: new FileTypeService()
+  });
+  await assert.rejects(wrongRoot.stage(unrestricted), /not a regular directory|already exists/u);
+  const [[untouched]] = await connection.execute("SELECT COUNT(*) AS total FROM customer_attachments WHERE customer_id=?", [customerId]);
+  assert.equal(Number(untouched.total), 0);
   const sensitive = {
     ...request, idempotencyKey: randomUUID(), requestId: randomUUID(), displayName: "Synthetic bank attachment",
     documentType: "bank_proof", sensitivity: "bank_sensitive", originalFilename: "synthetic-bank.pdf",

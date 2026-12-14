@@ -42,9 +42,19 @@ async function loadDownstream(salesOrderId, signal) {
 }
 const dialog=ref(false),credit=ref(null),creditLoading=ref(false),creditError=ref(""),notice=ref(""),failed=ref(false);
 const warningLabels={PARTIAL_BACKORDER:"部分商品欠貨。",CREDIT_LIMIT_ADVISORY:"信用額度只供參考。",MASTER_DATA_CHANGED:"資料已有變更，訂單已儲存確認時的最新資料。"};
+async function reloadVersionConflict(label){
+ notice.value="";
+ const reloaded=await load();
+ if(reloaded===null)return;
+ notice.value=reloaded
+  ?`${label}未完成：訂單已被其他人更新。系統已重新載入，請核對最新內容後再${label}。`
+  :`${label}未完成：訂單已被其他人更新。重新載入失敗，請重新載入訂單後再${label}。`;
+}
 const command=useSalesCommandEvent({userId:()=>session.user?.id,onTerminal:async operation=>{
  failed.value=["FAILED","REJECTED"].includes(operation.status);
- const refusal=operation.errorCode==="CUSTOMER_NOT_SALEABLE"?ERROR_CODE_MESSAGES.CUSTOMER_NOT_SALEABLE:`確認未完成：${operation.errorCode}`;
+ if(failed.value&&operation.errorCode==="VERSION_CONFLICT")return reloadVersionConflict("確認");
+ const refusal=Object.hasOwn(ERROR_CODE_MESSAGES,operation.errorCode)
+  ?ERROR_CODE_MESSAGES[operation.errorCode]:`確認未完成：${operation.errorCode}`;
  notice.value=failed.value?refusal:
   `訂單已確認。 ${(operation.warnings??[]).map(code=>warningLabels[code]??code).join(" ")}`;
  await load();}});
@@ -52,7 +62,11 @@ const {pending,busy,submitting,error:commandError,retryable}=command;
 const lifecycleDialog=ref(false),lifecycleAction=ref(""),reason=ref("");
 const lifecycleLabels={withdraw:"撤回確認",cancel:"取消訂單",closeRemaining:"關閉剩餘數量"};
 const lifecycle=useSalesCommandEvent({userId:()=>session.user?.id,commandType:"lifecycle",onTerminal:async operation=>{
- failed.value=["FAILED","REJECTED"].includes(operation.status);notice.value=failed.value?(operation.message??`操作未完成：${operation.errorCode}`):"訂單操作已完成。";await load();}});
+ failed.value=["FAILED","REJECTED"].includes(operation.status);
+ if(failed.value&&operation.errorCode==="VERSION_CONFLICT")return reloadVersionConflict("操作");
+ const refusal=Object.hasOwn(ERROR_CODE_MESSAGES,operation.errorCode)
+  ?ERROR_CODE_MESSAGES[operation.errorCode]:(operation.message??`操作未完成：${operation.errorCode}`);
+ notice.value=failed.value?refusal:"訂單操作已完成。";await load();}});
 const {pending:lifecyclePending,busy:lifecycleBusy,error:lifecycleError,retryable:lifecycleRetryable}=lifecycle;
 const allocationDialog=ref(false);
 const canWake=computed(()=>session.permissions.includes("sales.mgmt")&&!pending.value&&!lifecyclePending.value&&document.value?.hasBackorder&&["CONFIRMED","PARTIALLY_FULFILLED"].includes(document.value?.status));
@@ -68,7 +82,9 @@ const masterChanged=computed(()=>{const value=document.value;if(!value)return fa
   value.lines.some(line=>{const sku=value.currentMaster.skus.find(row=>row.skuId===line.skuId);return !sku||sku.skuName!==line.skuName||sku.skuCode!==line.skuCode;});});
 async function load(){command.stop();lifecycle.stop();controller?.abort();creditController?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";showAudit.value=false;document.value=null;downstream.value=null;dialog.value=false;lifecycleDialog.value=false;allocationDialog.value=false;
  try{const value=await sales.getOrder(Number(route.params.id),{signal});if(!signal.aborted){document.value=value;if(canViewFulfillment.value)void loadDownstream(value.id,signal);if(session.permissions.includes("sales.mgmt")){await command.resume(value.id);if(!signal.aborted)await lifecycle.resume(value.id);}}}
- catch(e){if(!signal.aborted)error.value=e.message||"載入銷售訂單失敗";}finally{if(!signal.aborted)loading.value=false;}}
+ catch(e){if(!signal.aborted)error.value=e.message||"載入銷售訂單失敗";}finally{if(!signal.aborted)loading.value=false;}
+ return signal.aborted?null:document.value!==null&&!error.value;
+}
 watch([()=>route.params.id,()=>session.user?.id,()=>session.permissions.join("|")],()=>{notice.value="";load();},{immediate:true});
 onBeforeUnmount(()=>{controller?.abort();creditController?.abort();});
 async function openConfirm(){

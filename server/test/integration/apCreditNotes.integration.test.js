@@ -125,10 +125,24 @@ integrationTest("AP credits apply the original cap and reverse only their own in
   await assert.rejects(service.void(command({ version: applied.version, reason: why }, credit.id)), { code: "AP_CREDIT_HAS_ACTIVITY" });
   const unapplied = await service.unapply(command({ version: applied.version }, credit.id, { allocationId: applied.allocationId }));
   assert.deepEqual(await f.balances(target), ["0.0000", "5.0000"]);
+  const smallTarget = await f.invoice();
+  const reallocate = (invoiceId, amount) => service.allocate(command({ version: unapplied.version, invoiceId, amount }, credit.id));
+  await assert.rejects(reallocate(target, "0.03"), { code: "AP_CREDIT_EXCEEDS_AVAILABLE" });
+  await assert.rejects(reallocate(smallTarget, "0.02"), { code: "AP_ALLOCATION_EXCEEDS_OUTSTANDING" });
+  assert.deepEqual(await f.balances(target), ["0.0000", "5.0000"]);
+  assert.deepEqual(await f.balances(smallTarget), ["0.0200", "0.0100"]);
+  const reapplied = await reallocate(target, "0.01");
+  assert.deepEqual(await f.balances(target), ["0.0100", "4.9900"]);
+  assert.equal(reapplied.availableAmount, "0.0100");
+  const [history] = await h.db.query(
+    "SELECT amount, status FROM ap_credit_applications WHERE credit_note_id = ? AND is_origin = 0 ORDER BY id", [credit.id]
+  );
+  assert.deepEqual(history.map(({ amount, status }) => [amount, status]), [["0.0200", "UNAPPLIED"], ["0.0100", "ACTIVE"]]);
+  const restored = await service.unapply(command({ version: reapplied.version }, credit.id, { allocationId: reapplied.allocationId }));
   await h.db.execute("UPDATE ap_credit_notes SET refunded_amount = available_amount, available_amount = 0 WHERE id = ?", [credit.id]);
-  await assert.rejects(service.void(command({ version: unapplied.version, reason: why }, credit.id)), { code: "AP_CREDIT_HAS_ACTIVITY" });
+  await assert.rejects(service.void(command({ version: restored.version, reason: why }, credit.id)), { code: "AP_CREDIT_HAS_ACTIVITY" });
   await h.db.execute("UPDATE ap_credit_notes SET available_amount = refunded_amount, refunded_amount = 0 WHERE id = ?", [credit.id]);
-  const voided = await service.void(command({ version: unapplied.version, reason: why }, credit.id));
+  const voided = await service.void(command({ version: restored.version, reason: why }, credit.id));
   assert.deepEqual([voided.status, voided.appliedAmount, voided.availableAmount], ["VOID", "0.0000", "0.0000"]);
   assert.deepEqual(await f.balances(origin), ["0.0200", "0.0100"]);
   assert.equal((await service.confirm(command({ version: other.version }, other.id))).status, "CONFIRMED");
@@ -147,7 +161,8 @@ integrationTest("AP credit HTTP endpoints separate permissions and keep invoice 
     });
     return { status: response.status, data: await response.json() };
   };
-  const body = { eventId: randomUUID(), ...f.draft(invoiceId, [{ invoiceLineId: lineId, amount: "2.00" }]) };
+  const supplierCreditReference = `Credit_%!-${randomUUID().slice(0, 8)}`;
+  const body = { eventId: randomUUID(), supplierCreditReference, ...f.draft(invoiceId, [{ invoiceLineId: lineId, amount: "2.00" }]) };
   assert.equal((await call(base, { user: viewer, body })).status, 403);
   assert.equal((await call(base, { body, key: randomUUID() })).status, 400);
   const created = await call(base, { body });
@@ -163,6 +178,16 @@ integrationTest("AP credit HTTP endpoints separate permissions and keep invoice 
   const list = await call(`${base}?invoiceId=${invoiceId}&status=CONFIRMED`, { user: viewer });
   assert.equal(list.status, 200, JSON.stringify(list.data));
   assert.deepEqual(list.data.data.items.map(({ id: creditId }) => creditId), [id]);
+  const search = async (q, supplierId = f.supplierId) => {
+    const result = await call(`${base}?${new URLSearchParams({ q, supplierId, status: "CONFIRMED" })}`, { user: viewer });
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+    assert.equal(result.data.data.total, result.data.data.items.length);
+    return result.data.data.items.map(({ id }) => id);
+  };
+  assert.deepEqual(await search(detail.data.data.number), [id]);
+  assert.deepEqual(await search(supplierCreditReference), [id]);
+  assert.deepEqual(await search("Credit%"), []);
+  assert.deepEqual(await search(supplierCreditReference, f.supplierId + 1), []);
   const invoice = await call(`/api/v1/ap-invoices/${invoiceId}`, { user: viewer });
   assert.equal(invoice.status, 200, JSON.stringify(invoice.data));
   assert.deepEqual(invoice.data.data.allocations, []);

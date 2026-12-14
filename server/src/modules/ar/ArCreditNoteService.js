@@ -36,7 +36,8 @@ function draftInput(body) {
 }
 
 async function confirmedInvoice(tx, id) {
-  const [[invoice]] = await tx.query("SELECT * FROM ar_invoices WHERE id = ? FOR UPDATE", [id]);
+  const [[invoice]] = await tx.query(
+    "SELECT ar_invoices.*, DATE_FORMAT(invoice_date, '%Y-%m-%d') AS invoice_date_ymd FROM ar_invoices WHERE id = ? FOR UPDATE", [id]);
   if (!invoice) throw arError("AR_INVOICE_NOT_FOUND");
   if (invoice.status !== "CONFIRMED") throw arError("AR_STATE_CONFLICT");
   return invoice;
@@ -183,7 +184,7 @@ export class ArCreditNoteService {
     return this.#change(command, "CONFIRM", "DRAFT", {}, async (tx, credit, { actor, nowMs }) => {
       const invoice = await confirmedInvoice(tx, credit.invoice_id);
       await this.#currency(tx, credit);
-      this.#checkDate(credit.credit_date, nowMs);
+      this.#checkDate(credit.credit_date, invoice.invoice_date_ymd, nowMs);
       const [rows] = await tx.query("SELECT invoice_line_id, customer_return_line_id, amount FROM ar_credit_note_lines WHERE credit_note_id = ? ORDER BY line_no", [credit.id]);
       const lines = rows.map((row) => ({ invoiceLineId: row.invoice_line_id === null ? null : Number(row.invoice_line_id),
         customerReturnLineId: row.customer_return_line_id === null ? null : Number(row.customer_return_line_id), amount: row.amount }));
@@ -260,8 +261,9 @@ export class ArCreditNoteService {
     });
   }
 
-  #checkDate(date, nowMs) {
+  #checkDate(date, invoiceDate, nowMs) {
     if (date > this.time.fileDate(this.time.at(nowMs))) throw arError("AR_DATE_IN_FUTURE", { field: "creditDate" });
+    if (date < invoiceDate) throw arError("AR_CREDIT_BEFORE_INVOICE_DATE", { field: "creditDate" });
   }
 
   #currency(tx, row) {
@@ -269,7 +271,7 @@ export class ArCreditNoteService {
   }
 
   async #draft(tx, invoice, request, nowMs) {
-    this.#checkDate(request.creditDate, nowMs);
+    this.#checkDate(request.creditDate, invoice.invoice_date_ymd, nowMs);
     const total = await validateSource(tx, invoice, request.customerReturnId, request.lines);
     return { credit_date: request.creditDate, reason: request.reason, customer_return_id: request.customerReturnId, notes: request.notes,
       total_amount: total, available_amount: total };

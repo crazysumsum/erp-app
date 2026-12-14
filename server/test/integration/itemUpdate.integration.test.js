@@ -357,6 +357,48 @@ test("FR-040／030 無效包裝換算或缺操作原因不得改商品、SKU、�
   }
 });
 
+test("FR-029 非草稿 SKU 更新效期須重驗期限且拒絕時不改資料，草稿可待補", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSku(db, catalog);
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const { url } = await application.start();
+  const update = overrides => post(`${url}/api/v1/skus/${fixture.skuId}/update`, token,
+    baseSkuPayload(fixture, catalog, {
+      skuName: "效期追蹤更新", trackingPolicy: "batch_expiry", reason: "整合測試：更新效期追蹤", ...overrides
+    }));
+  const snapshot = async () => {
+    const [sku] = await db.query("SELECT * FROM item_skus WHERE id = ?", [fixture.skuId]);
+    const [uoms] = await db.query("SELECT * FROM item_sku_uoms WHERE sku_id = ?", [fixture.skuId]);
+    const [barcodes] = await db.query("SELECT * FROM item_sku_barcodes WHERE sku_id = ?", [fixture.skuId]);
+    const [audit] = await db.query("SELECT id FROM item_audit_logs WHERE target_type = 'sku' AND target_id = ?", [fixture.skuId]);
+    return { sku, uoms, barcodes, audit };
+  };
+  const before = await snapshot();
+  for (const [fields, expected] of [
+    [{}, ["shelfLifeDays"]],
+    [{ shelfLifeDays: 30, minReceiptLifeDays: 31, minSaleLifeDays: 32 }, ["minReceiptLifeDays", "minSaleLifeDays"]]
+  ]) {
+    const { status, body } = await update(fields);
+    assert.equal(status, 400, JSON.stringify(body));
+    assert.equal(body.error.code, "SKU_SHELF_LIFE_INVALID");
+    assert.deepEqual(body.error.details.issues.map(issue => issue.field), expected);
+    assert.deepEqual(await snapshot(), before);
+  }
+
+  await db.execute("UPDATE item_skus SET status = 'draft' WHERE id = ?", [fixture.skuId]);
+  const draft = await update({});
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  assert.equal(draft.body.data.shelfLifeDays, null);
+  assert.equal(draft.body.data.trackingPolicy, "batch_expiry");
+});
+
 test("FR-062 Item／SKU 更新的稽核寫入失敗，資料、版本及稽核紀錄全部回滾", { skip }, async (t) => {
   const application = await startApplication();
   const { db, token, actorId } = await withManager(t, application);
@@ -506,11 +548,22 @@ test("FR-059 新增和移除包裝換算會記錄 SKU 單位稽核前後值", { 
   const { db, token } = await withManager(t, application);
   const catalog = await seedCatalog(db);
   const fixture = await seedItemWithSku(db, catalog);
+  const extraUoms = [];
   t.after(async () => {
     await fixture.cleanup();
+    if (extraUoms.length) await db.execute("DELETE FROM item_uoms WHERE id = ?", extraUoms);
     await catalog.cleanup();
     await application.shutdown("integration_test_complete");
   });
+
+  const now = Date.now();
+  const cartonCode = `ITC${randomUUID().slice(0, 8)}`;
+  const [carton] = await db.execute(
+    "INSERT INTO item_uoms (code, name, status, created_at, updated_at) VALUES (?, 'Integration Test Carton', 'active', ?, ?)",
+    [cartonCode, now, now]
+  );
+  const cartonId = carton.insertId;
+  extraUoms.push(cartonId);
 
   const { url } = await application.start();
   const skuUrl = `${url}/api/v1/skus/${fixture.skuId}/update`;
@@ -518,10 +571,17 @@ test("FR-059 新增和移除包裝換算會記錄 SKU 單位稽核前後值", { 
   const added = await post(skuUrl, token, {
     ...base,
     reason: "新增包裝換算",
-    uoms: [...base.uoms, { uomId: catalog.uomIdB, toBaseFactor: 12 }]
+    uoms: [...base.uoms, { uomId: catalog.uomIdB, toBaseFactor: 12 }, { uomId: cartonId, toBaseFactor: 24 }]
   });
   assert.equal(added.status, 200, JSON.stringify(added.body));
   assert.ok(added.body.data.uoms.some(uom => uom.uomId === catalog.uomIdB && uom.toBaseFactor === 12));
+  const persisted = await fetch(skuUrl.replace(/\/update$/u, ""), { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(persisted.status, 200);
+  const { data } = await persisted.json();
+  const factors = data.uoms.map(({ uomId, toBaseFactor, isBase }) => [uomId, toBaseFactor, isBase]);
+  assert.deepEqual(factors, [
+    [catalog.uomId, 1, true], [catalog.uomIdB, 12, false], [cartonId, 24, false]
+  ]);
 
   const removed = await post(skuUrl, token, {
     ...base,
@@ -538,9 +598,10 @@ test("FR-059 新增和移除包裝換算會記錄 SKU 單位稽核前後值", { 
   );
   const each = `${catalog.uomCode}×1(Base/預設銷售)`;
   const box = `${catalog.uomCodeB}×12`;
+  const largePack = `${cartonCode}×24`;
   assert.deepEqual(audits.map(row => ({ reason: row.reason, uoms: row.detail.uoms })), [
-    { reason: "新增包裝換算", uoms: { before: [each], after: [each, box] } },
-    { reason: "移除包裝換算", uoms: { before: [each, box], after: [each] } }
+    { reason: "新增包裝換算", uoms: { before: [each], after: [each, box, largePack] } },
+    { reason: "移除包裝換算", uoms: { before: [each, box, largePack], after: [each] } }
   ]);
 });
 

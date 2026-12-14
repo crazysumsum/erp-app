@@ -12,5 +12,5 @@ test("Customer approval submit and withdraw routes use management authority, clo
     for (const schema of Object.values(Handler.api.requestSchema)) assert.equal(schema.additionalProperties, false);
   }
   assert.deepEqual(SubmitCustomerApprovalHandler.api.requestSchema.body.required, ["approverUserId", "requestNote"]);
-  assert.deepEqual(WithdrawCustomerApprovalHandler.api.requestSchema.body.required, ["approvalRequestId", "version"]);
+  assert.deepEqual(WithdrawCustomerApprovalHandler.api.requestSchema.body.required, ["approvalRequestId", "version", "reason"]);
 });

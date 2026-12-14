@@ -18,7 +18,7 @@ const route = useRoute(), router = useRouter(), session = useSessionStore();
 const canCreate = computed(() => can(session, createPage.requires));
 const canPay = computed(() => session.permissions.includes("ap.payment.mgmt"));
 const SELECTS = ["status", "outstandingOnly"];
-const filters = reactive({ q: "", status: null, currencyCode: "", invoiceDateFrom: "", invoiceDateTo: "", outstandingOnly: null });
+const filters = reactive({ q: "", status: null, currencyCode: "", invoiceDateFrom: "", invoiceDateTo: "", dueDateFrom: "", dueDateTo: "", outstandingOnly: null });
 const statusOptions = Object.entries(invoiceStatusLabels).map(([value, label]) => ({ value, label }));
 const outstandingOptions = [{ value: "true", label: "只列仍有未付額" }];
 const filterQuery = computed(() => Object.fromEntries(Object.entries(route.query).filter(([key, value]) => key in filters && value !== "")));
@@ -64,6 +64,8 @@ function reset() { router.replace({ query: {} }); }
         <div class="col-12 col-md-4"><q-input v-model="filters.currencyCode" label="貨幣代碼" hint="例如 HKD" mask="AAA" outlined dense /></div>
         <div class="col-6 col-md-4"><q-input v-model="filters.invoiceDateFrom" label="發票日期由" type="date" stack-label outlined dense /></div>
         <div class="col-6 col-md-4"><q-input v-model="filters.invoiceDateTo" label="發票日期至" type="date" stack-label outlined dense /></div>
+        <div class="col-6 col-md-4"><q-input v-model="filters.dueDateFrom" label="到期日由" type="date" stack-label outlined dense /></div>
+        <div class="col-6 col-md-4"><q-input v-model="filters.dueDateTo" label="到期日至" type="date" stack-label outlined dense /></div>
       </div>
       <div class="row q-gutter-sm q-mt-md"><q-btn label="搜尋" color="primary" type="submit" /><q-btn flat label="清除篩選" @click="reset" /></div>
     </form>

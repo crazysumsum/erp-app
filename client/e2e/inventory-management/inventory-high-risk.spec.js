@@ -293,3 +293,79 @@ test("TASK-033 @technical keyboard, cleared cancellation, XSS escaping, responsi
   await expect(page.getByText(`${fixture.plain.code} · Widget`, { exact: false })).toHaveCount(0);
   expect(await operationCount()).toBe(0);
 });
+
+test("I1-13 @technical only unused inactive Bins and Warehouses offer signed deletion from detail", async ({ page }) => {
+  const { warehouse, adjuster } = fixture;
+  for (const sku of [fixture.plain, fixture.batch]) {
+    await db.execute(`INSERT INTO inventory_cost_entries
+      (sku_id,entry_kind,quantity_delta,value_delta_hkd,unit_cost_source,pool_quantity_after,pool_value_after_hkd,posted_at)
+      VALUES (?,'ENABLEMENT',100,100,'ENABLEMENT_FILE',100,100,?)`, [sku.id, Date.now()]);
+    await db.execute("INSERT INTO inventory_cost_pools(sku_id,costed_quantity,value_hkd,updated_at) VALUES (?,100,100,?)", [sku.id, Date.now()]);
+    await form(page, "OUT", sku, "100");
+    await review(page); await confirm(page); await resolved(page);
+    expect(Number((await stock(sku))[0].on_hand_quantity)).toBe(0);
+    await page.getByRole("button", { name: "開始新操作", exact: true }).click();
+  }
+  const [history] = await db.query("SELECT id FROM inventory_movements WHERE bin_id=? ORDER BY id", [warehouse.binId]);
+  expect(history).toHaveLength(2);
+  const now = Date.now();
+  const [empty] = await db.execute(`INSERT INTO inventory_bins
+    (warehouse_id,bin_code,normalized_code,status,created_at,updated_at) VALUES (?,'EMPTY','empty','INACTIVE',?,?)`, [warehouse.id, now, now]);
+  await db.execute("INSERT INTO role_permissions(role_id,permission_id) SELECT ?,id FROM permissions WHERE name='inventory.mgmt'", [adjuster.roleId]);
+  await switchActor(page, { ...adjuster, permissions: [...adjuster.permissions, "inventory.mgmt"] });
+  await page.goto("/inventory/warehouses");
+  await page.getByRole("button", { name: `查看倉庫 ${warehouse.code} 的庫位` }).click();
+  await expect(page.getByRole("button", { name: "停用庫位 SAME", exact: true })).toBeVisible();
+  const removeWarehouse = page.getByRole("button", { name: /^永久刪除倉庫 /u });
+  expect.soft(await removeWarehouse.count()).toBe(0);
+  const submit = async (action, code, type = "庫位") => {
+    await page.getByRole("button", { name: `${action}${type} ${code}`, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: `${action}${type}`, exact: true });
+    await dialog.getByLabel("原因").fill("清理未用庫位");
+    await dialog.getByLabel("你的密碼").fill(password);
+    await dialog.getByRole("button", { name: action, exact: true }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await submit("停用", "SAME");
+  await expect(page.getByText("庫位「SAME」已停用")).toBeVisible();
+  const bins = page.getByRole("region", { name: new RegExp(warehouse.code) });
+  await bins.getByLabel("狀態", { exact: true }).click();
+  await page.getByRole("option", { name: "已停用", exact: true }).click();
+  await expect(page.getByRole("button", { name: "重新啟用庫位 SAME" })).toBeVisible();
+  const remove = page.getByRole("button", { name: /^永久刪除庫位 /u });
+  expect.soft(await remove.count()).toBe(0);
+  await page.getByRole("button", { name: "查看庫位 SAME 詳情" }).click();
+  await expect(page.getByRole("heading", { name: "庫位 SAME 詳情" })).toBeVisible();
+  expect.soft(await remove.count()).toBe(0);
+  await expect(page.getByText("此庫位已有庫存或歷史引用，不能永久刪除。")).toBeVisible();
+  await page.getByRole("button", { name: "查看庫位 EMPTY 詳情" }).click();
+  await expect(page.getByRole("heading", { name: "庫位 EMPTY 詳情" })).toBeVisible();
+  await expect(remove).toHaveCount(1);
+  await submit("永久刪除", "EMPTY");
+  await expect(page.getByRole("button", { name: "查看庫位 EMPTY 詳情" })).toHaveCount(0);
+  expect((await db.query("SELECT id,status FROM inventory_bins WHERE warehouse_id=?", [warehouse.id]))[0])
+    .toEqual([{ id: warehouse.binId, status: "INACTIVE" }]);
+  expect((await db.query("SELECT id FROM inventory_movements WHERE bin_id=? ORDER BY id", [warehouse.binId]))[0]).toEqual(history);
+  expect((await db.query("SELECT target_id FROM inventory_audit_logs WHERE actor_user_id=? AND action='bin.delete' AND outcome='SUCCEEDED'",
+    [adjuster.id]))[0]).toEqual([{ target_id: empty.insertId }]);
+
+  const unusedCode = "EMPTY-" + randomUUID().slice(0, 8);
+  const [unused] = await db.execute(`INSERT INTO inventory_warehouses
+    (warehouse_code,normalized_code,warehouse_name,status,created_at,updated_at) VALUES (?,?,?,'INACTIVE',?,?)`,
+    [unusedCode, unusedCode.toLowerCase(), unusedCode, now, now]);
+  await submit("停用", warehouse.code, "倉庫");
+  await expect(page.getByText(`倉庫「${warehouse.code}」已停用`)).toBeVisible();
+  await page.getByRole("region", { name: "倉庫", exact: true }).getByLabel("狀態", { exact: true }).click();
+  await page.getByRole("option", { name: "已停用", exact: true }).click();
+  await expect(page.getByRole("button", { name: `重新啟用倉庫 ${warehouse.code}` })).toBeVisible();
+  await expect(page.getByText("此倉庫已有庫位或歷史引用，不能永久刪除。")).toBeVisible();
+  await expect(removeWarehouse).toHaveCount(0);
+  await page.getByRole("button", { name: `查看倉庫 ${unusedCode} 的庫位` }).click();
+  await expect(removeWarehouse).toHaveCount(1);
+  await submit("永久刪除", unusedCode, "倉庫");
+  await expect(page.getByRole("button", { name: `查看倉庫 ${unusedCode} 的庫位` })).toHaveCount(0);
+  expect((await db.query("SELECT id,status FROM inventory_warehouses WHERE id IN (?,?)", [warehouse.id, unused.insertId]))[0])
+    .toEqual([{ id: warehouse.id, status: "INACTIVE" }]);
+  expect((await db.query("SELECT target_id FROM inventory_audit_logs WHERE actor_user_id=? AND action='warehouse.delete' AND outcome='SUCCEEDED'",
+    [adjuster.id]))[0]).toEqual([{ target_id: unused.insertId }]);
+});

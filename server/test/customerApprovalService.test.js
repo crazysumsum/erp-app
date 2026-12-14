@@ -87,11 +87,16 @@ test("concurrent second submit is a stable conflict and never changes Customer s
 
 test("withdraw is scoped to the Customer and only the requester can return the pending request to Draft", async () => {
   const { service, events, request } = harness({ customerStatus: "pending_approval" });
-  const result = await service.withdraw({ ...input, approvalRequestId: 8, version: 1 });
+  const reason = "更正前先撤回本次申請";
+  await assert.rejects(() => service.withdraw({ ...input, approvalRequestId: 8, version: 1, reason: "    " }), { publicCode: "APPROVAL_REASON_REQUIRED" });
+  assert.equal(events.some(([kind]) => kind === "execute"), false);
+  const result = await service.withdraw({ ...input, approvalRequestId: 8, version: 1, reason });
   assert.deepEqual(result, { id: 8, customerId: 4, customerStatus: "draft", status: "withdrawn", version: 2 });
-  assert.equal(events.find(([kind]) => kind === "audit")[1].action, "approval.withdraw");
+  const audit = events.find(([kind]) => kind === "audit")[1];
+  assert.equal(audit.action, "approval.withdraw");
+  assert.equal(audit.reason, reason);
   request.customer_id = 5;
-  await assert.rejects(() => service.withdraw({ ...input, approvalRequestId: 8, version: 1 }), (error) => error.publicCode === "CUSTOMER_NOT_FOUND");
+  await assert.rejects(() => service.withdraw({ ...input, approvalRequestId: 8, version: 1, reason }), (error) => error.publicCode === "CUSTOMER_NOT_FOUND");
 });
 
 test("critical edits invalidate the only pending request and return the locked Customer to Draft", async () => {

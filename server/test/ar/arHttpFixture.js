@@ -87,7 +87,7 @@ async function setup(database = {}, company) {
     const post = (path, fields, token = clerk.token, eventId = randomUUID()) => send(`/api/v1/ar-receipts${path}`, { token, body: { eventId, ...fields } });
     const invoicePost = (path, fields, token = biller.token, eventId = randomUUID()) => send(`/api/v1/ar-invoices${path}`, { token, body: { eventId, ...fields } });
     const ok = (result) => { assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.data; };
-    const draft = async (party, amount, fields = {}) => ok(await post("", { customerId: party.id, currencyCode: "HKD", receiptDate: today, amount, paymentMethod: "BANK_TRANSFER", ...fields }));
+    const draft = async (party, amount, fields = {}) => ok(await post("", { customerId: party.id, currencyCode: "HKD", receiptDate: today, amount, paymentMethod: "BANK_TRANSFER", reference: "AR-test-transfer", ...fields }));
     /** 一筆已確認的收款（version 2）。 */
     const receipt = async (party, amount, fields) => {
       const created = await draft(party, amount, fields);

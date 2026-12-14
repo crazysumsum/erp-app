@@ -1,10 +1,11 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import FormPanel from "@/framework/ui/FormPanel.vue";
-import { confirm } from "@/framework/ui/confirm.js";
 import purchasing from "@/services/purchasing.js";
+import { expiryLifePreviewText, expiryLifeRule } from "./goodsReceiptPresentation.js";
+import GoodsReceiptConfirmDialog from "./GoodsReceiptConfirmDialog.vue";
 import ReceiptLineEditor from "./ReceiptLineEditor.vue";
-import { newLine, toForm, toPayload, withFieldDetails } from "./receiptForm.js";
+import { baseReceiptQuantity, newLine, receiptTotals, toForm, toPayload, withFieldDetails } from "./receiptForm.js";
 
 /**
  * 收貨單 Draft 編輯及確認（設計 §7.5～7.7；TASK-030）。只負責編輯同組 body：儲存同確認由頁面（command owner）用
@@ -15,7 +16,8 @@ const props = defineProps({
   onSave: { type: Function, required: true }, onConfirm: { type: Function, required: true }, locked: { type: Boolean, default: false }
 });
 const form = reactive({ businessReceiptDate: "", supplierDeliveryNote: "", notes: "", supplierExceptionReason: "", lines: [] });
-const warehouses = ref([]), optionsError = ref(""), adding = ref(null);
+const warehouses = ref([]), optionsError = ref(""), lineSearch = ref("");
+const confirmation = ref(null), confirmButton = ref(null);
 const intent = ref("save");
 const FIELD_LABELS = {
   businessReceiptDate: "收貨日期", supplierDeliveryNote: "供應商送貨單號", notes: "備註",
@@ -35,12 +37,27 @@ const poLines = computed(() => new Map(props.purchaseOrder.lines.map((line) => [
 // 只可以加入仲有未收數量而且未關閉嘅 PO line；已經喺表單嘅唔再出現。
 const addable = computed(() => props.purchaseOrder.lines.filter((line) => line.closedRemainingBaseQuantity === "0" && line.outstandingBaseQuantity !== "0"
   && !form.lines.some((current) => current.purchaseOrderLineId === line.id)));
+const searchTerm = computed(() => (lineSearch.value ?? "").trim().toUpperCase());
+const matchingLines = computed(() => {
+  const query = searchTerm.value;
+  if (!query) return addable.value;
+  const lineNumber = /^\d+$/u.test(query);
+  return addable.value.filter((line) => {
+    const code = line.skuCode.toUpperCase();
+    return lineNumber ? String(line.lineNumber) === query || code === query : code.includes(query);
+  });
+});
 const defaultWarehouse = computed(() => props.purchaseOrder.defaultReceivingWarehouseId ?? null);
 
 function addLine(line) {
-  if (!line) return;
+  if (!line || !addable.value.some((candidate) => candidate.id === line.id)) return;
   form.lines.push(newLine(line, defaultWarehouse.value));
-  adding.value = null;
+  lineSearch.value = "";
+}
+function locateLine(event) {
+  if (event.isComposing) return;
+  event.preventDefault();
+  if (searchTerm.value && matchingLines.value.length === 1) addLine(matchingLines.value[0]);
 }
 function formatFieldError(path, message) {
   const match = /^lines\.(\d+)(?:\.details\.(\d+))?(?:\.(\w+))?$/u.exec(path);
@@ -56,17 +73,51 @@ function formatFieldError(path, message) {
   const position = [`第 ${line.number} 行`, detail, label].filter(Boolean).join(" ");
   return `${position}：${message}`;
 }
+function confirmationSummary(body) {
+  return {
+    orderNumber: props.purchaseOrder.number,
+    supplier: `${props.document.supplierCode} — ${props.document.supplierName}`,
+    supplierExceptionReason: body.supplierExceptionReason,
+    lines: body.lines.map((line, index) => {
+      const poLine = poLines.value.get(line.purchaseOrderLineId);
+      const expiryRule = expiryLifeRule(props.document, line.purchaseOrderLineId, body.businessReceiptDate);
+      return {
+        ...line,
+        lineNumber: poLine.lineNumber,
+        skuCode: poLine.skuCode,
+        skuName: poLine.skuName,
+        baseUomCode: poLine.baseUomCode,
+        over: receiptTotals(line.details, poLine).over,
+        details: line.details.map((detail, at) => {
+          const location = form.lines[index].details[at];
+          return {
+            ...detail,
+            warehouseCode: warehouses.value.find((warehouse) => warehouse.id === detail.warehouseId)?.code ?? location.warehouseCode,
+            binCode: location.binCode,
+            baseQuantity: baseReceiptQuantity(detail, poLine),
+            expiryLifeText: expiryLifePreviewText(expiryRule, detail.expiryDate)
+          };
+        })
+      };
+    })
+  };
+}
+
 async function submit() {
   const body = toPayload(form, props.document.version);
   // 確認會即時入庫；事後更正須另外過帳沖銷單（TL 8a852727）。
-  if (intent.value === "confirm" && !(await confirm({ title: "確認收貨並入庫", okLabel: "確認入庫",
-    message: "確認後會即時增加庫存並更新採購單收貨進度。日後如需更正，請另開沖銷單。要繼續嗎？" }))) return null;
+  const confirming = intent.value === "confirm";
+  if (confirming && !(await confirmation.value.review(confirmationSummary(body)))) {
+    // FormPanel unlocks the fieldset when this submission returns.
+    requestAnimationFrame(() => confirmButton.value?.$el.focus({ preventScroll: true }));
+    return null;
+  }
   // 錯誤路徑指向已提交的資料，移除或修改表單行後仍須顯示原來的行號。
   submittedLines = body.lines.map((line, index) => ({
     number: poLines.value.get(line.purchaseOrderLineId)?.lineNumber ?? index + 1, detailCount: line.details.length
   }));
   try {
-    return await (intent.value === "confirm" ? props.onConfirm(body) : props.onSave(body));
+    return await (confirming ? props.onConfirm(body) : props.onSave(body));
   } catch (error) {
     throw withFieldDetails(error);
   }
@@ -97,16 +148,28 @@ async function submit() {
         <p v-if="!form.lines.length" class="text-body2">尚未加入任何採購單行；請從下方選擇。</p>
         <template v-for="(line, index) in form.lines" :key="line.purchaseOrderLineId">
           <ReceiptLineEditor v-if="poLines.get(line.purchaseOrderLineId)" v-model="form.lines[index]" :po-line="poLines.get(line.purchaseOrderLineId)"
-            :warehouses="warehouses" :index="index" :field-error="fieldError" @remove="form.lines.splice(index, 1)" />
+            :warehouses="warehouses" :expiry-rule="expiryLifeRule(document, line.purchaseOrderLineId, form.businessReceiptDate)"
+            :index="index" :field-error="fieldError" @remove="form.lines.splice(index, 1)" />
         </template>
-        <q-select v-model="adding" label="加入採購單行" :options="addable" :option-label="row => `第 ${row.lineNumber} 行：${row.skuCode} — ${row.skuName}（未收 ${row.outstandingBaseQuantity} ${row.baseUomCode}）`"
-          outlined dense clearable :disable="!addable.length" class="q-mt-sm" @update:model-value="addLine" />
+        <q-input v-model="lineSearch" label="搜尋 SKU Code 或行號" outlined dense clearable :disable="!addable.length" class="q-mt-sm"
+          @keydown.enter="locateLine">
+          <template #append>
+            <q-btn type="button" flat dense label="定位" :disable="!searchTerm" @click="locateLine" />
+          </template>
+        </q-input>
+        <p v-if="searchTerm && matchingLines.length !== 1" role="status" class="q-my-sm">
+          {{ matchingLines.length ? `找到 ${matchingLines.length} 個可收貨採購單行，請手動選擇。` : "找不到符合條件的可收貨採購單行，請修改搜尋或清除後手動選擇。" }}
+        </p>
+        <q-select :model-value="null" label="加入採購單行" :options="matchingLines"
+          :option-label="row => `第 ${row.lineNumber} 行：${row.skuCode} — ${row.skuName}（未收 ${row.outstandingBaseQuantity} ${row.baseUomCode}）`"
+          outlined dense :disable="!matchingLines.length" class="q-mt-sm" @update:model-value="addLine" />
       </section>
 
       <div class="row q-gutter-sm q-mt-lg">
         <q-btn type="submit" color="primary" outline label="儲存草稿" :loading="submitting" @click="intent = 'save'" />
-        <q-btn type="submit" color="primary" label="確認收貨並入庫" :loading="submitting" :disable="!form.lines.length" @click="intent = 'confirm'" />
+        <q-btn ref="confirmButton" type="submit" color="primary" label="確認收貨並入庫" :loading="submitting" :disable="!form.lines.length" @click="intent = 'confirm'" />
       </div>
     </fieldset>
   </FormPanel>
+  <GoodsReceiptConfirmDialog ref="confirmation" />
 </template>

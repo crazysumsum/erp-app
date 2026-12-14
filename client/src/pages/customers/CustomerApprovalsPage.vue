@@ -7,7 +7,7 @@ import PageHeader from "@/framework/layout/PageHeader.vue";
 import { CREDIT_LABEL } from "@/components/customers/customerPresentation.js";
 import DataTable from "@/framework/ui/DataTable.vue";
 import { can } from "@/framework/authorization/can.js";
-import { promptPassword } from "@/framework/ui/confirm.js";
+import { promptPassword, promptReason } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import customerApprovalService from "@/services/customerApproval.js";
 import customerService from "@/services/customer.js";
@@ -45,7 +45,12 @@ async function run(action, success) { busy.value = true; try { await action(); n
 async function approve() { const password = await promptPassword({ title: "批准客戶啟用", message: `批准後 ${detail.value.customerCode} 會立即啟用。`, okLabel: "批准" }); if (password) await run(() => customerApprovalService.approve(detail.value.id, { password, version: detail.value.version }), "已批准並啟用"); }
 async function reject() { const confirmation = await promptPassword({ title: "拒絕客戶啟用", message: "拒絕後客戶回到草稿。", okLabel: "拒絕", requireReason: true }); if (confirmation) await run(() => customerApprovalService.reject(detail.value.id, { ...confirmation, version: detail.value.version }), "已拒絕並回到草稿"); }
 async function reassign() { if (!reassignTarget.value) return notifyError("請先選擇新的審批人"); const confirmation = await promptPassword({ title: "重新指派", message: "原審批人將不再負責這個申請。", okLabel: "重新指派", requireReason: true }); if (confirmation) await run(() => customerApprovalService.reassign(detail.value.id, { ...confirmation, approverUserId: reassignTarget.value, version: detail.value.version }), "已重新指派"); }
-async function withdraw() { await run(() => customerService.withdrawApproval(detail.value.customerId, { approvalRequestId: detail.value.id, version: detail.value.version }), "已撤回申請"); }
+async function withdraw() {
+  const request = detail.value;
+  const reason = await promptReason({ title: "撤回啟用審批", message: "撤回後客戶回到草稿。請輸入 5–190 字元的撤回原因。", okLabel: "確認撤回" });
+  if (!reason || detail.value?.id !== request.id || detail.value.version !== request.version) return;
+  await run(() => customerService.withdrawApproval(request.customerId, { approvalRequestId: request.id, version: request.version, reason }), "已撤回申請");
+}
 </script>
 
 <template><div><PageHeader subtitle="檢視提交快照與目前資料後處理客戶啟用審批。" /><main class="q-pa-md"><q-btn-toggle :model-value="scope" :options="SCOPES" no-caps unelevated toggle-color="primary" aria-label="審批清單範圍" class="q-mb-md" @update:model-value="changeScope" /><DataTable ref="table" :fetch="fetchQueue" :columns="columns" row-key="id" sticky-actions><template #body-cell-actions="{ row }"><q-td class="text-right"><q-btn flat dense icon="visibility" :aria-label="`查看 ${row.customerCode} 的審批詳情`" @click="openDetail(row.id)" /></q-td></template></DataTable><q-spinner-dots v-if="loading" size="2em" aria-label="載入審批詳情" /><q-card v-else-if="detail" flat bordered class="q-mt-md"><q-card-section><h2 class="text-h6 q-ma-none">{{ detail.customerCode }} — {{ detail.legalName }}</h2></q-card-section><q-card-section v-if="detail.stale" class="q-pt-none"><q-banner class="bg-warning text-dark">客戶資料在提交後已變更；這份申請不能批准，必須重新提交。</q-banner></q-card-section><q-card-section class="q-pt-none"><table class="q-table q-table--dense approval-comparison" aria-label="提交時快照與目前資料比較">
@@ -57,7 +62,7 @@ async function withdraw() { await run(() => customerService.withdrawApproval(det
       <td>{{ row.current }}</td>
     </tr>
   </tbody>
-</table></q-card-section><q-card-section class="q-pt-none">提交人：{{ detail.requester?.displayName || detail.requester?.username || '—' }} ・審批人：{{ detail.assignedApprover?.displayName || detail.assignedApprover?.username || '未指派' }} ・提交時間：{{ formatDate(detail.requestedAt) }}<div v-if="detail.requestNote">備註：{{ detail.requestNote }}</div></q-card-section><q-card-actions align="left"><q-btn color="positive" label="批准" :disable="!canApprove || busy" @click="approve" /><q-btn color="negative" label="拒絕" :disable="!canDecide || busy" @click="reject" /><q-btn v-if="isRequester" flat label="撤回" :disable="busy" @click="withdraw" /></q-card-actions><q-card-section v-if="detail.status === 'pending'" class="row items-center q-gutter-sm"><q-select v-model="reassignTarget" :options="approvers" emit-value map-options clearable label="改派給" style="min-width:240px" /><q-btn flat color="primary" label="重新指派" :disable="busy" @click="reassign" /></q-card-section></q-card></main></div></template>
+</table></q-card-section><q-card-section class="q-pt-none">提交人：{{ detail.requester?.displayName || detail.requester?.username || '—' }} ・審批人：{{ detail.assignedApprover?.displayName || detail.assignedApprover?.username || '未指派' }} ・提交時間：{{ formatDate(detail.requestedAt) }}<div v-if="detail.requestNote">備註：{{ detail.requestNote }}</div><div v-if="detail.status === 'withdrawn' && detail.decisionReason">撤回原因：{{ detail.decisionReason }}</div></q-card-section><q-card-actions align="left"><q-btn color="positive" label="批准" :disable="!canApprove || busy" @click="approve" /><q-btn color="negative" label="拒絕" :disable="!canDecide || busy" @click="reject" /><q-btn v-if="isRequester" flat label="撤回" :disable="busy" @click="withdraw" /></q-card-actions><q-card-section v-if="detail.status === 'pending'" class="row items-center q-gutter-sm"><q-select v-model="reassignTarget" :options="approvers" emit-value map-options clearable label="改派給" style="min-width:240px" /><q-btn flat color="primary" label="重新指派" :disable="busy" @click="reassign" /></q-card-section></q-card></main></div></template>
 
 <style scoped>
 @media (max-width: 599.98px) {

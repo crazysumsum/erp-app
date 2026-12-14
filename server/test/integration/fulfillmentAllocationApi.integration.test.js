@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { up as createStocktakes } from "../../database/migrations/0065_create_inventory_stocktakes.js";
 import { p1Fixture } from "../fulfillment/p1Fixture.js";
 import { FulfillmentAllocationService } from "../../src/modules/fulfillment/FulfillmentAllocationService.js";
 const nativeTest=process.env.DB_INTEGRATION_TESTS==="1"?test:test.skip;
@@ -8,10 +9,32 @@ async function fixture(t,quantity=5){
  const f=await p1Fixture(t,quantity),created=await f.create(f.body(String(quantity))),bin=await f.s.insert("inventory_bins",{warehouse_id:f.s.warehouseId,bin_code:"ALLOCATE",normalized_code:"allocate",status:"ACTIVE",created_at:f.s.now,updated_at:f.s.now});
  const balance=await f.s.insert("inventory_stock_balances",{warehouse_id:f.s.warehouseId,bin_id:bin,sku_id:f.s.skuId,stock_status:"AVAILABLE",on_hand_quantity:quantity,allocated_quantity:0,fifo_anchor_date:"2023-11-13",created_at:f.s.now,updated_at:f.s.now}),allocations=new FulfillmentAllocationService({database:f.database,time:{...f.time,fileDate:()=>"2023-11-14"},logger:{error(){}}});
  const body=()=>({eventId:randomUUID(),version:1,lines:[{fulfillmentLineId:Number(created.fulfillment.lines[0].id),allocations:[{inventoryReservationId:Number(f.reservationId),inventoryBalanceId:Number(balance),balanceVersion:1,baseQuantity:String(quantity)}],overrideReason:""}]});
- return {...f,created,balance,allocations,allocate:input=>f.execute(()=>allocations.allocate(created.outcome.id,input)),allocationBody:body};
+ return {...f,created,bin,balance,allocations,allocate:input=>f.execute(()=>allocations.allocate(created.outcome.id,input)),allocationBody:body};
 }
 nativeTest("P1 Allocate atomically posts the complete native batch and projections, then replays the original outcome",async t=>{
- const f=await fixture(t),body=f.allocationBody(),before={};for(const table of ["sales_orders","sales_order_lines","sales_order_line_reservations"])before[table]=(await f.db.query(`SELECT * FROM ${table} ORDER BY id`))[0];
+ const f=await fixture(t),body=f.allocationBody(),before={};
+ const refuse=async label=>{
+  const facts=await allocationFacts(f);
+  await assert.rejects(()=>f.allocate(f.allocationBody()),{statusCode:409},label);
+  assert.deepEqual(await allocationFacts(f),facts,label);
+ };
+ await f.db.execute("UPDATE inventory_stock_balances SET stock_status='DAMAGED' WHERE id=?",[f.balance]);
+ await refuse("damaged cannot be selected for allocation");
+ await f.db.execute("UPDATE inventory_stock_balances SET stock_status='AVAILABLE',on_hand_quantity=4 WHERE id=?",[f.balance]);
+ await refuse("a selected balance below the original demand cannot be allocated");
+ await f.db.execute("UPDATE inventory_stock_balances SET on_hand_quantity=5 WHERE id=?",[f.balance]);
+ await createStocktakes(f.db);
+ const now=f.s.now,operation=await f.s.insert("inventory_operation_requests",{
+  source_module:"INVENTORY",source_document_type:"STOCKTAKE",source_document_id:"ST-ALLOC-1",
+  source_event_id:randomUUID(),request_hash:"b".repeat(64),command_type:"STOCKTAKE_CREATE",actor_label:f.label,created_at:now
+ });
+ const stocktakeId=await f.s.insert("inventory_stocktakes",{
+  stocktake_number:"ST-ALLOC-1",warehouse_id:f.s.warehouseId,status:"COUNTING",create_operation_id:operation,version:2,created_at:now,updated_at:now
+ });
+ const scope=await f.s.insert("inventory_stocktake_bins",{stocktake_id:stocktakeId,bin_id:f.bin,bin_code_snapshot:"ALLOCATE",created_at:now});
+ await f.s.insert("inventory_bin_locks",{stocktake_id:stocktakeId,stocktake_bin_id:scope,bin_id:f.bin,lock_type:"STOCKTAKE",locked_at:now});
+ await refuse("a bin under active stocktake cannot be allocated");
+ await f.db.execute("DELETE FROM inventory_bin_locks WHERE stocktake_id=?",[stocktakeId]);for(const table of ["sales_orders","sales_order_lines","sales_order_line_reservations"])before[table]=(await f.db.query(`SELECT * FROM ${table} ORDER BY id`))[0];
  const result=await f.allocate(body);assert.deepEqual(result.outcome,{id:f.created.outcome.id,number:f.created.outcome.number,status:"PICKING",version:2});assert.equal(result.fulfillment.status,"PICKING");assert.equal(result.fulfillment.lines[0].allocatedBaseQuantity,"5");assert.equal(result.fulfillment.allocations.items.length,1);
  const [[reservation]]=await f.db.query("SELECT original_quantity,consumed_quantity,released_quantity,outstanding_quantity,version FROM inventory_reservations WHERE id=?",[f.reservationId]);assert.deepEqual(Object.values(reservation).map(Number),[5,0,0,5,2]);
  const [[balance]]=await f.db.query("SELECT on_hand_quantity,allocated_quantity FROM inventory_stock_balances WHERE id=?",[f.balance]);assert.deepEqual(Object.values(balance).map(Number),[5,5]);

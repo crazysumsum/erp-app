@@ -231,13 +231,30 @@ test("TC-002 GET /items：q 搜 Item 名稱及其 SKU 的 Code／名稱／條碼
   await fixture.seedBarcode(skuB, skuUomB);
 
   const { url } = await application.start();
-  const { status, body } = await get(`${url}/api/v1/items?q=${encodeURIComponent(marker)}`, token);
+  const search = `${url}/api/v1/items?q=${encodeURIComponent(marker)}`;
+  const { status, body } = await get(search, token);
 
   assert.equal(status, 200, JSON.stringify(body));
   assert.equal(body.data.total, 1, "一個 Item 就算兩個 SKU 都命中都只可以係一個 total");
   assert.equal(body.data.items.length, 1);
   assert.equal(body.data.items[0].id, itemId);
   assert.equal(body.data.items[0].skuCount, 2);
+  assert.deepEqual([body.data.page, body.data.pageSize], [1, 20]);
+
+  const maxPage = await get(`${search}&pageSize=100`, token);
+  assert.equal(maxPage.status, 200, JSON.stringify(maxPage.body));
+  assert.deepEqual([maxPage.body.data.pageSize, maxPage.body.data.total], [100, 1]);
+  assert.deepEqual(maxPage.body.data.items.map(row => row.id), [itemId]);
+  const tooLarge = await get(`${search}&pageSize=101`, token);
+  assert.equal(tooLarge.status, 400, JSON.stringify(tooLarge.body));
+
+  const firstPage = await get(`${search}&page=1&pageSize=1`, token);
+  assert.equal(firstPage.status, 200, JSON.stringify(firstPage.body));
+  assert.deepEqual(firstPage.body.data.items.map(row => row.id), [itemId]);
+  const secondPage = await get(`${search}&page=2&pageSize=1`, token);
+  assert.equal(secondPage.status, 200, JSON.stringify(secondPage.body));
+  assert.deepEqual([secondPage.body.data.page, secondPage.body.data.pageSize, secondPage.body.data.total], [2, 1, 1]);
+  assert.deepEqual(secondPage.body.data.items, []);
 });
 
 test("GET /items：LIKE 萬用字元被跳脫，唔會被當成 % 或 _ 解讀", { skip }, async (t) => {

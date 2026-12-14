@@ -77,8 +77,11 @@ export class ApInquiryService {
     for (const [field, column] of [["status", "status"], ["supplierId", "supplier_id"], ["currencyCode", "currency_code"]]) {
       if (query[field] !== undefined) { where.push(`${column} = ?`); values.push(query[field]); }
     }
-    for (const [field, operator] of [["invoiceDateFrom", ">="], ["invoiceDateTo", "<="]]) {
-      if (query[field] !== undefined) { where.push(`invoice_date ${operator} ?`); values.push(localDate(query[field], field)); }
+    for (const [field, column, operator] of [
+      ["invoiceDateFrom", "invoice_date", ">="], ["invoiceDateTo", "invoice_date", "<="],
+      ["dueDateFrom", "due_date", ">="], ["dueDateTo", "due_date", "<="]
+    ]) {
+      if (query[field] !== undefined) { where.push(`${column} ${operator} ?`); values.push(localDate(query[field], field)); }
     }
     if (query.outstandingOnly) where.push("status = 'CONFIRMED'", "outstanding_amount > 0");
     if (query.q) {

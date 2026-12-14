@@ -5,17 +5,20 @@ import { shipmentDraftFixture } from "../fulfillment/p1CancellationFixture.js";
 import { startP1Http,ownerQuantities } from "../fulfillment/p1Fixture.js";
 const nativeTest=process.env.DB_INTEGRATION_TESTS==="1"?test:test.skip;
 nativeTest("P2 actual HTTP Draft supports strict create/update/detail/cancel and original event replay",async t=>{
- const f=await shipmentDraftFixture(t),request=await startP1Http(t,f),path=`/api/v1/fulfillments/${f.created.outcome.id}/shipments/create`,body=f.body(),before=await ownerQuantities(f),key=randomUUID();
- const created=await request("POST",path,body,{key});assert.equal(created.status,201,JSON.stringify(created.body));const id=created.body.data.outcome.id;assert.equal(created.body.data.shipment.totalWeight,"1.25");assert.equal(created.headers.cacheControl,"no-store");
+ const f=await shipmentDraftFixture(t),request=await startP1Http(t,f),path=`/api/v1/fulfillments/${f.created.outcome.id}/shipments/create`,body={...f.body(),packageCount:2},before=await ownerQuantities(f),key=randomUUID();
+ const created=await request("POST",path,body,{key});assert.equal(created.status,201,JSON.stringify(created.body));const id=created.body.data.outcome.id;assert.equal(created.body.data.shipment.totalWeight,"1.25");assert.equal(created.body.data.shipment.packageCount,2);assert.equal(created.headers.cacheControl,"no-store");
  assert.deepEqual((await request("POST",path,body,{key})).body.data,created.body.data);assert.deepEqual((await request("POST",path,body)).body.data.outcome,created.body.data.outcome);
+ const duplicate=await request("POST",path,{...body,eventId:randomUUID()});
+ assert.equal(duplicate.status,409);assert.equal(duplicate.body.error.code,"SHIPMENT_ALREADY_EXISTS");
+ assert.deepEqual(duplicate.body.error.details,{shipmentId:id,shipmentNumber:created.body.data.shipment.number});
  const detail=await request("GET",`/api/v1/shipments/${id}`);assert.equal(detail.status,200);assert.equal(detail.body.data.shipment.id,id);
- const changed=await request("POST",`/api/v1/shipments/${id}/update`,{...f.body(),version:1,totalWeight:null,weightUom:"",notes:"Synthetic update"});assert.equal(changed.status,200,JSON.stringify(changed.body));assert.equal(changed.body.data.shipment.version,2);assert.equal(changed.body.data.shipment.totalWeight,null);
+ const changed=await request("POST",`/api/v1/shipments/${id}/update`,{...f.body(),version:1,totalWeight:null,weightUom:"",notes:"Synthetic update"});assert.equal(changed.status,200,JSON.stringify(changed.body));assert.equal(changed.body.data.shipment.version,2);assert.equal(changed.body.data.shipment.totalWeight,null);assert.equal(changed.body.data.shipment.packageCount,null);
  const cancelled=await request("POST",`/api/v1/shipments/${id}/cancel`,{eventId:randomUUID(),version:2});assert.equal(cancelled.status,200,JSON.stringify(cancelled.body));assert.equal(cancelled.body.data.shipment.status,"CANCELLED");assert.deepEqual(await ownerQuantities(f),before);
 });
 nativeTest("P2 actual HTTP rejects weight Number coercion, unknown fields, stale address and missing permission",async t=>{
  const f=await shipmentDraftFixture(t),request=await startP1Http(t,f),path=`/api/v1/fulfillments/${f.created.outcome.id}/shipments/create`;
  assert.equal((await request("POST",path,f.body(),{auth:false})).status,401);assert.equal((await request("POST",path,f.body(),{auth:"denied"})).status,403);
- for(const patch of [{totalWeight:1.25},{totalWeight:1},{status:"DRAFT"},{skuId:1},{shippingAddressId:String(f.s.addressId)},{totalWeight:"1.0000000"},{weightUom:"LB"},{shippingContactId:4},{notes:null}]){
+ for(const patch of [{totalWeight:1.25},{totalWeight:1},{status:"DRAFT"},{skuId:1},{shippingAddressId:String(f.s.addressId)},{totalWeight:"1.0000000"},{weightUom:"LB"},{shippingContactId:4},{notes:null},{packageCount:0},{packageCount:-1},{packageCount:1.5},{totalWeight:"0"},{totalWeight:"-1"},{weightUom:""},{shippingAddress:"Synthetic free text"}]){
   const response=await request("POST",path,{...f.body(),...patch});assert.equal(response.status,400,JSON.stringify({patch,response:response.body}));
  }
  const stale=await request("POST",path,{...f.body(),shippingAddressVersion:2});assert.equal(stale.status,409);assert.equal(stale.body.error.code,"SHIPPING_ADDRESS_CHANGED");

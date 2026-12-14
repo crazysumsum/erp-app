@@ -1,3 +1,4 @@
+import { asciiPredicate } from "../../services/mysqldatabase/asciiPredicate.js";
 import { storedUnits } from "./apCommand.js";
 import { apError } from "./apErrors.js";
 
@@ -35,6 +36,12 @@ export class ApCreditNoteInquiry {
     const { page = 1, pageSize = 20 } = query, fields = [], values = [];
     for (const [field, column] of [["status", "status"], ["invoiceId", "invoice_id"], ["supplierId", "supplier_id"], ["currencyCode", "currency_code"]]) {
       if (query[field] !== undefined) { fields.push(`c.${column} = ?`); values.push(query[field]); }
+    }
+    if (query.q) {
+      const pattern = `${query.q.replaceAll("!", "!!").replaceAll("%", "!%").replaceAll("_", "!_")}%`;
+      const number = asciiPredicate("c.credit_note_number LIKE ? ESCAPE '!'", pattern);
+      fields.push(`(${number.sql} OR c.supplier_credit_reference LIKE ? ESCAPE '!')`);
+      values.push(...number.params, pattern);
     }
     const where = fields.length ? `WHERE ${fields.join(" AND ")}` : "";
     const [[{ total }]] = await this.database.query(`SELECT COUNT(*) AS total FROM ap_credit_notes c ${where}`, values);

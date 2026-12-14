@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM R7-F02 e03e2a4e and Claude TL repeated status key decision 11dd7cdb. Sam's functional-only suspension through production go-live applies (AGENTS.md, PR #395). Registration belongs to the CI administrator. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain.",
+  "decision": "PM R7-F02 e03e2a4e and Claude TL repeated status key decision 11dd7cdb. Sam's functional-only suspension through production go-live applies (AGENTS.md, PR #395). Registration belongs to the CI administrator. PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Keep partially reversed goods receipts selectable in AP invoice creation and preserve repeated status query keys.",
-  "data": "One Vitest page case with three synthetic receipt rows and a stubbed fetch response. No database or real traffic.",
+  "data": "One Vitest page case with three synthetic receipt rows and a stubbed fetch response. No database or real traffic. Fifth batch delta: AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases.",
   "concurrency": "One case with existing routine client workers.",
   "repetitions": "1",
   "thresholds": "Confirmed and partially reversed receipts appear, reversed receipt is excluded, and one GET sends two exact status keys. Existing coverage gates remain.",
   "trigger": "Existing routine client functional test discovery.",
-  "cost": "One page mount and one stubbed HTTP read. No new job or worker.",
+  "cost": "One page mount and one stubbed HTTP read. No new job or worker. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "client/test/pages/ap/apInvoiceCreatePage.test.js",
@@ -21,7 +21,7 @@
     {
       "path": "client/src/pages/ap/ApInvoiceCreatePage.vue",
       "mode": "100644",
-      "blob": "73bfc8a8f197300803553d49aa9af0bbd3d2e79c",
+      "blob": "901a75a9e2385cf6e51cd5037e613edb29af3bac",
       "kind": "support"
     }
   ]

@@ -231,6 +231,9 @@ nativeTest("Public Reversal conflicts preserve both Customer and Warehouse owner
  }),{isolationLevel:"READ COMMITTED"})),{code:"INVENTORY_SOURCE_CONFLICT"});
  assert.deepEqual(await facts(f),bothBefore);
  const original=`/api/v1/shipments/${f.shipmentId}/reverse`,other=`/api/v1/shipments/${otherId}/reverse`;
+ for(const field of ["goodsUnderCompanyControl","goodsReturnedToOriginalBins"]){
+  await reject(original,{...f.command,eventId:randomUUID(),[field]:false},400,["REQUEST_VALIDATION_FAILED"],{signed:true});
+ }
  const reversed=await request(original,f.command,{signed:true});
  assert.equal(reversed.status,200,JSON.stringify(reversed.body));assert.equal(reversed.body.data.outcome,"REVERSED");
  const committed=await facts(f);
@@ -239,6 +242,7 @@ nativeTest("Public Reversal conflicts preserve both Customer and Warehouse owner
  for(const [endpoint,intent] of [[other,f.command],[original,{...f.command,reason:"Different synthetic dispatch reason"}],[original,{...f.command,version:f.command.version-1}]]){
   await reject(endpoint,intent,409,["IDEMPOTENCY_CONFLICT","FULFILLMENT_SOURCE_CONFLICT"],{signed:true});
  }
+ await reject(original,{...f.command,eventId:randomUUID()},409,["SHIPMENT_ALREADY_REVERSED"],{signed:true});
  const [[savedReversal]]=await f.db.query("SELECT id FROM shipment_reversals WHERE shipment_id=? AND event_id=?",[f.shipmentId,f.command.eventId]);
  assert.ok(savedReversal);
  await reject(other,{...f.command,eventId:randomUUID(),reversalId:Number(savedReversal.id)},400,["REQUEST_VALIDATION_FAILED"],{signed:true});

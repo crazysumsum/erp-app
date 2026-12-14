@@ -145,8 +145,6 @@ describe("pages/items/ItemDetailPage.vue", () => {
   it("TC-011 VERSION_CONFLICT：唔會自動覆蓋用戶輸入，顯示提示，撳「重新載入」先攞新資料", async () => {
     const conflict = Object.assign(new Error("版本衝突"), { code: "VERSION_CONFLICT" });
     itemService.updateItem.mockRejectedValue(conflict);
-    itemService.getItem.mockResolvedValueOnce(ITEM).mockResolvedValueOnce({ ...ITEM, name: "被人改咗", version: 5 });
-
     const { body } = await mountPage();
     await body.findAll(".q-btn").find((btn) => btn.text() === "編輯").trigger("click");
     await flushPromises();
@@ -159,10 +157,26 @@ describe("pages/items/ItemDetailPage.vue", () => {
     expect(body.text()).toContain("已經被人改過");
     // 用戶自己打緊嘅輸入應該仲喺個 input 度，未俾「被人改咗」蓋咗。
     expect(nameInput.element.value).toBe("我自己打緊嘅名");
+    const save = body.findAll(".q-btn").find(btn => btn.text() === "儲存");
+    expect(save.element.disabled).toBe(true);
+    await save.trigger("click");
+    expect(itemService.updateItem).toHaveBeenCalledTimes(1);
+    expect(itemService.getItem).toHaveBeenCalledTimes(1);
+    itemService.getItem.mockRejectedValueOnce(new Error("連線中斷"))
+      .mockResolvedValueOnce({ ...ITEM, name: "被人改咗", version: 5 });
+    await body.findAll(".q-btn").find(btn => btn.text().includes("重新載入")).trigger("click");
+    await flushPromises();
+    expect(save.element.disabled).toBe(true);
+    expect(nameInput.element.value).toBe("我自己打緊嘅名");
 
     await body.findAll(".q-btn").find((btn) => btn.text().includes("重新載入")).trigger("click");
     await flushPromises();
     expect(nameInput.element.value).toBe("被人改咗");
+    expect(save.element.disabled).toBe(false);
+    itemService.updateItem.mockResolvedValueOnce({ ...ITEM, name: "被人改咗", version: 6 });
+    await save.trigger("click");
+    await flushPromises();
+    expect(itemService.updateItem.mock.calls[1][1]).toMatchObject({ version: 5, name: "被人改咗" });
   });
 
   it("撳 SKU 列表其中一行會導去 SkuDetailPage", async () => {

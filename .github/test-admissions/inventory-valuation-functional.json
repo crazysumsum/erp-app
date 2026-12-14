@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "Sam 12-02 A to deliver valuation before go-live, PM agentmsg 9df2fc23 and e1501920; functional per-case approval suspension through go-live recorded in AGENTS.md. TL 8fd68320 approved the consistent read and required the overlapping commit case. Inventory REPORT-007 source 60a405f5. PM c773f926 and 776a8233 approve the existing functional cases and the TASK-005 compatibility assertion. Existing valuation HTTP case verifies dual authorization, loss of permission using the existing session, and unchanged quantity-report access.",
+  "decision": "Sam 12-02 A to deliver valuation before go-live, PM agentmsg 9df2fc23 and e1501920; functional per-case approval suspension through go-live recorded in AGENTS.md. TL 8fd68320 approved the consistent read and required the overlapping commit case. Inventory REPORT-007 source 60a405f5. PM c773f926 and 776a8233 approve the existing functional cases and the TASK-005 compatibility assertion. Existing valuation HTTP case verifies dual authorization, loss of permission using the existing session, and unchanged quantity-report access. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Prevent cross-warehouse pool misreconciliation, mixed read snapshots and unauthorized or unsafe valuation downloads.",
-  "data": "Three isolated tiny schemas, each with two warehouses, two lots, one SKU, one transit row and three physical units; one concurrent case changes one balance and its matching pool. HTTP case uses one synthetic actor before and after role grants.",
+  "data": "Three isolated tiny schemas, each with two warehouses, two lots, one SKU, one transit row and three physical units; one concurrent case changes one balance and its matching pool. HTTP case uses one synthetic actor before and after role grants. Fifth batch delta: Inventory role and signature refusals, valuation, ATP, expiry, stage history, recovery and location deletion. One role-boundary case and seven signoff cases use private MySQL data. The status race issues two writes on one version and expects one success and one conflict.",
   "concurrency": "Sequential HTTP; one controlled reader, writer and MySQL test-barrier connection in one scenario. Existing CI workers do not change.",
   "repetitions": "Once per existing native functional discovery. The private Playwright probe is local only.",
   "thresholds": "Exact fixed-precision values and scoped totals; reconciled SKU totals, stable paging, an observed concurrent commit with one statement snapshot, current permission and literal CSV protection.",
   "trigger": "Existing routine server native functional discovery; no new job, schedule or capacity suite.",
-  "cost": "Three cases locally about 1.05 seconds including schema fixture setup, excluding disposable MySQL daemon startup; CI critical-path effect unmeasured.",
+  "cost": "Three cases locally about 1.05 seconds including schema fixture setup, excluding disposable MySQL daemon startup; CI critical-path effect unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "server/test/integration/inventoryValuation.integration.test.js",
       "mode": "100644",
-      "blob": "910f5fd28c9546af67f3297f2004c55fa0a08284",
+      "blob": "a25e78e519ba95b92fd85619dddefff3ef54f9c5",
       "kind": "functional",
       "cases": [
         "Inventory valuation uses company unit cost, includes transit and reconciles only without warehouse or lot filters",

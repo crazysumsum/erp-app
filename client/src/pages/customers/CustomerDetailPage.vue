@@ -17,6 +17,7 @@ import CustomerHistoryPanel from "@/components/customers/CustomerHistoryPanel.vu
 import CustomerIdentifierPanel from "@/components/customers/CustomerIdentifierPanel.vue";
 import CustomerStatusActions from "@/components/customers/CustomerStatusActions.vue";
 import { can } from "@/framework/authorization/can.js";
+import { promptReason } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import customerService from "@/services/customer.js";
 import { useSessionStore } from "@/stores/session.js";
@@ -91,7 +92,9 @@ async function withdrawApproval() {
   const id = customer.value.id;
   withdrawing.value = true;
   try {
-    await customerService.withdrawApproval(id, { approvalRequestId: request.id, version: request.version });
+    const reason = await promptReason({ title: "撤回啟用審批", message: "撤回後客戶回到草稿。請輸入 5–190 字元的撤回原因。", okLabel: "確認撤回" });
+    if (!reason || id !== Number(route.params.id)) return;
+    await customerService.withdrawApproval(id, { approvalRequestId: request.id, version: request.version, reason });
     notifySuccess("已撤回啟用審批");
     if (id === Number(route.params.id)) await load();
   } catch (error) {

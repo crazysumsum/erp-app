@@ -200,7 +200,7 @@ integrationTest("TC-112 (AUTH-002): the route-by-role matrix grants exactly the 
   assert.deepEqual(await h.snapshot(), before, "no Supplier table changed");
 });
 
-integrationTest("TC-113 (AUTH-003): a Purchasing caller gets only the minimal provider projection and no Supplier admin, reveal or Settings access", async () => {
+integrationTest("TC-113 (AUTH-003): a Purchasing caller gets only the minimal provider projection and no Supplier admin, reveal or Settings access", async (t) => {
   const purchasing = h.users["U-PO"];
   const fixture = existingIds();
   for (const key of ["GET /api/v1/suppliers/:id", "POST /api/v1/suppliers/:id/update", "POST /api/v1/suppliers/create",
@@ -219,6 +219,53 @@ integrationTest("TC-113 (AUTH-003): a Purchasing caller gets only the minimal pr
   }
   // 用過 provider 之後，佢嘅 token 都冇多咗任何 Supplier 權限：
   assert.equal((await h.send(purchasing, h.route("GET /api/v1/suppliers"))).status, 403);
+
+  const buyer = await h.makeUser("buy-without-supplier", ["purchasing.mgmt"]);
+  const inactiveId = await h.seedSupplier(`SEC-${h.fixture.tag}-OFF`, "Unavailable Supplier", "suspended");
+  const lookup = { method: "GET", path: `/api/v1/purchasing-lookups/suppliers?q=SEC-${h.fixture.tag}` };
+  const baseline = await h.send(buyer, lookup);
+  assert.equal(baseline.status, 200, baseline.text);
+  assert.deepEqual(baseline.json.data.items.map(({ supplierId }) => supplierId), [h.fixture.supplierId]);
+  assert.deepEqual(Object.keys(baseline.json.data.items[0]).sort(),
+    ["defaultCurrencyCode", "defaultPaymentTermId", "displayName", "supplierCode", "supplierId", "supplierName"]);
+
+  const finance = await h.makeUser("finance-ap-only", ["ap.view", "ap.invoice.mgmt"]);
+  const supplierCode = `SEC-${h.fixture.tag}`;
+  const supplierName = `Security Fixture ${h.fixture.tag}`;
+  const now = Date.now();
+  const [invoice] = await h.db.query("INSERT INTO ap_invoices SET ?", [{
+    supplier_id: h.fixture.supplierId, supplier_code_snapshot: supplierCode, supplier_name_snapshot: supplierName,
+    currency_code: "HKD", currency_decimal_places: 2, supplier_invoice_number: h.fixture.tag,
+    invoice_date: "2026-11-24", due_date: "2026-11-24", status: "DRAFT",
+    total_amount: "5.0000", outstanding_amount: "5.0000", created_by_label: "SEC-008 fixture", created_at: now, updated_at: now
+  }]);
+  t.after(() => h.db.execute("DELETE FROM ap_invoices WHERE id = ?", [invoice.insertId]));
+  const financeView = await h.send(finance, { method: "GET", path: `/api/v1/ap-invoices/${invoice.insertId}` });
+  assert.equal(financeView.status, 200, financeView.text);
+  const supplierFields = Object.entries(financeView.json.data)
+    .filter(([field]) => field.startsWith("supplier") && !["supplierInvoiceNumber", "supplierTotalAmount"].includes(field));
+  assert.deepEqual(Object.fromEntries(supplierFields), { supplierId: h.fixture.supplierId, supplierCode, supplierName });
+  for (const secret of [h.fixture.account, `Holder ${h.fixture.tag}`, `Bank ${h.fixture.tag}`]) {
+    assert.ok(!financeView.text.includes(secret), "AP returns no Bank data");
+  }
+  const financeWrite = await h.send(finance, h.route("POST /api/v1/suppliers/:id/update"), { ids: fixture });
+  assert.equal(financeWrite.status, 403, financeWrite.text);
+
+  // Make the real Bank row unreadable using a key outside this isolated app's ring.
+  await h.db.execute("UPDATE supplier_bank_accounts SET encryption_key_id = 'nfr-010-unavailable' WHERE id = ?", [h.fixture.bankId]);
+  try {
+    const bank = await h.send(h.users["U-BANK-R"], h.route("POST /api/v1/suppliers/:id/bank-accounts/:bankAccountId/reveal"),
+      { ids: fixture, body: { reason: "NFR-010 isolated Bank read" } });
+    assert.deepEqual([bank.status, bank.code], [503, "BANK_KEY_UNAVAILABLE"], bank.text);
+    const response = await h.send(buyer, lookup);
+    assert.equal(response.status, 200, response.text);
+    assert.deepEqual(response.json.data, baseline.json.data);
+    assert.ok(!response.text.includes(h.fixture.account));
+    const unavailable = await h.send(buyer, { ...lookup, path: `/api/v1/purchasing-lookups/suppliers/${inactiveId}/defaults` });
+    assert.equal(unavailable.code, "SUPPLIER_NOT_PURCHASABLE", unavailable.text);
+  } finally {
+    await h.db.execute("UPDATE supplier_bank_accounts SET encryption_key_id = ? WHERE id = ?", [h.fixture.stored.keyId, h.fixture.bankId]);
+  }
 });
 
 integrationTest("TC-116 (AUTH-006): authType is fixed in metadata as specified, and a weaker credential or a payload cannot lower it", async () => {

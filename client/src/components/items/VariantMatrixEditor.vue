@@ -8,8 +8,8 @@ import { notifyError } from "@/framework/ui/notify.js";
  * docs/items_management/design_spec.md §4.4、§7.4。
  *
  * v-model 形狀：`[{ variantValues: [{attributeId, optionId}], skuCode,
- * skuName }]`——每個組合完整嘅 SKU Code／名稱（唔係前綴，使用者可以自己
- * 喺自動建議值前後加字）。UOM、barcode、追蹤政策呢啲全部組合共用嘅欄位由
+ * skuName }]`——SKU Code 由使用者填寫，名稱預設用選項標籤。
+ * UOM、barcode、追蹤政策呢啲全部組合共用嘅欄位由
  * 呼叫端（ItemCreatePage.vue）自己嗰個 SkuEditor 負責，兩者喺提交時先
  * 合併成完整嘅 skus[]（T23 已開放 createItem() 接受多個 SKU）。本期只
  * 支援 single_option 型別嘅 attribute（同後端 T23 嘅範圍一致），因為
@@ -78,13 +78,6 @@ function optionLabel(attributeId, optionId) {
   return attribute?.options.find((option) => option.id === optionId)?.label ?? String(optionId);
 }
 
-/** SKU Code 建議用 `value`（穩定、多數係 ASCII），唔用 `label`（顯示用，
- * 好多時係中文）——避免自動建議出嚟嘅 code 一開波就唔係一個好用嘅代碼。 */
-function optionValue(attributeId, optionId) {
-  const attribute = attributes.value.find((a) => a.id === attributeId);
-  return attribute?.options.find((option) => option.id === optionId)?.value ?? String(optionId);
-}
-
 function describeRow(row) {
   return row.variantValues
     .map((entry) => {
@@ -95,8 +88,8 @@ function describeRow(row) {
 }
 
 /** 笛卡兒積：跨已選屬性嘅已選選項組合成全部規格組合。已存在嘅組合（用
- * attributeId:optionId 簽名比對）保留使用者手動改過嘅 code／name 後綴，
- * 唔再存在嘅組合先移除，新出現嘅先套用自動建議值。 */
+ * attributeId:optionId 簽名比對）保留使用者手動輸入嘅 code／name，
+ * 唔再存在嘅組合先移除，新出現嘅組合留空 code。 */
 function generateCombinations() {
   const checkedAttributes = attributes.value.filter((attribute) => selection.value[attribute.id].checked);
   const axes = checkedAttributes
@@ -121,11 +114,10 @@ function generateCombinations() {
     if (existing) {
       return existing;
     }
-    const values = variantValues.map((entry) => optionValue(entry.attributeId, entry.optionId));
     const labels = variantValues.map((entry) => optionLabel(entry.attributeId, entry.optionId));
     return {
       variantValues,
-      skuCode: values.join("-").toUpperCase().replace(/\s+/g, ""),
+      skuCode: "",
       skuName: labels.join("、")
     };
   });

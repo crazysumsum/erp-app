@@ -18,6 +18,7 @@ vi.mock("@/framework/ui/notify.js", () => ({ notifySuccess: vi.fn(), notifyError
 
 import inventoryService from "@/services/inventory.js";
 import { promptPassword } from "@/framework/ui/confirm.js";
+import { notifyError } from "@/framework/ui/notify.js";
 import WarehousesPage, { page as pageDefinition } from "@/pages/inventory/WarehousesPage.vue";
 import { useSessionStore } from "@/stores/session.js";
 
@@ -123,5 +124,69 @@ describe("TASK-011 Warehouse / Bin 管理頁", () => {
     expect(inventoryService.deactivateWarehouse).toHaveBeenCalledWith(1, {
       password: "secret", reason: "倉庫已停止使用", version: 2
     });
+  });
+
+  it("I1-13 只有檢視權限時，空白已停用的倉庫及庫位也沒有刪除入口", async () => {
+    inventoryService.getWarehouse.mockResolvedValueOnce({ ...WAREHOUSE_DETAIL, status: "INACTIVE", canDelete: true });
+    inventoryService.getBin.mockResolvedValueOnce({ ...BIN_DETAIL, status: "INACTIVE", canDelete: true });
+    const { body } = await mountPage(["inventory.view"]);
+    await body.get('button[aria-label="查看倉庫 MAIN 的庫位"]').trigger("click");
+    await flushPromises();
+    await body.get('button[aria-label="查看庫位 A-01 詳情"]').trigger("click");
+    await flushPromises();
+    expect(body.text()).toContain("庫位 A-01 詳情");
+    expect(body.find('button[aria-label^="永久刪除"]').exists()).toBe(false);
+  });
+
+  it("I1-13 倉庫確認後出現引用，顯示拒絕原因並刷新資格", async () => {
+    const detail = { ...WAREHOUSE_DETAIL, status: "INACTIVE", canDelete: true };
+    inventoryService.getWarehouse.mockResolvedValueOnce(detail).mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce({ ...detail, canDelete: false });
+    promptPassword.mockResolvedValue({ password: "secret", reason: "未曾使用" });
+    inventoryService.deleteWarehouse.mockRejectedValueOnce(Object.assign(new Error("倉庫仍在使用中"), { status: 409 }));
+    const { body } = await mountPage();
+    await body.get('button[aria-label="查看倉庫 MAIN 的庫位"]').trigger("click");
+    await flushPromises();
+    await body.get('button[aria-label="永久刪除倉庫 MAIN"]').trigger("click");
+    await flushPromises();
+    expect(inventoryService.deleteWarehouse).toHaveBeenCalledTimes(1);
+    expect(notifyError).toHaveBeenCalledWith("倉庫仍在使用中");
+    expect(inventoryService.getWarehouse).toHaveBeenCalledTimes(3);
+    expect(body.find('button[aria-label="永久刪除倉庫 MAIN"]').exists()).toBe(false);
+  });
+
+  it("I1-13 重新核對時已不可刪，不開密碼框或送出刪除", async () => {
+    const detail = { ...BIN_DETAIL, status: "INACTIVE", canDelete: true, currentLock: null };
+    inventoryService.getBin.mockResolvedValueOnce(detail).mockResolvedValueOnce({ ...detail, canDelete: false });
+    const { body } = await mountPage();
+    await body.get('button[aria-label="查看倉庫 MAIN 的庫位"]').trigger("click");
+    await flushPromises();
+    await body.get('button[aria-label="查看庫位 A-01 詳情"]').trigger("click");
+    await flushPromises();
+    await body.get('button[aria-label="永久刪除庫位 A-01"]').trigger("click");
+    await flushPromises();
+    expect(promptPassword).not.toHaveBeenCalled();
+    expect(inventoryService.deleteBin).not.toHaveBeenCalled();
+    expect(body.find('button[aria-label="永久刪除庫位 A-01"]').exists()).toBe(false);
+    expect(body.text()).toContain("歷史引用");
+  });
+
+  it.each(["BIN_IN_USE", "VERSION_CONFLICT"])("I1-13 刪除遭 %s 拒絕，顯示錯誤並重讀庫位", async code => {
+    const detail = { ...BIN_DETAIL, status: "INACTIVE", canDelete: true, currentLock: null };
+    inventoryService.getBin.mockResolvedValueOnce(detail).mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce({ ...detail, version: 5, canDelete: false });
+    promptPassword.mockResolvedValue({ password: "secret", reason: "未曾使用" });
+    inventoryService.deleteBin.mockRejectedValueOnce(Object.assign(new Error(code), { status: 409, code }));
+    const { body } = await mountPage();
+    await body.get('button[aria-label="查看倉庫 MAIN 的庫位"]').trigger("click");
+    await flushPromises();
+    await body.get('button[aria-label="查看庫位 A-01 詳情"]').trigger("click");
+    await flushPromises();
+    await body.get('button[aria-label="永久刪除庫位 A-01"]').trigger("click");
+    await flushPromises();
+    expect(inventoryService.deleteBin).toHaveBeenCalledTimes(1);
+    expect(notifyError).toHaveBeenCalledWith(code);
+    expect(inventoryService.getBin).toHaveBeenCalledTimes(3);
+    expect(body.find('button[aria-label="永久刪除庫位 A-01"]').exists()).toBe(false);
   });
 });

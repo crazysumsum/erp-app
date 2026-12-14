@@ -224,7 +224,16 @@ test("@uat UAT-015 turning approval off leaves an existing Pending waiting, whil
   expect(clerkProblems).toEqual([]);
 });
 
-test("@uat UAT-040 a CLERK without settings permission is refused by the page and the API, and the value does not change", async ({ as }, testInfo) => {
+test("@uat UAT-040 a CLERK without settings permission is refused by the page and the API, and the value does not change", async ({ as, browser }, testInfo) => {
+  const anonymous = await browser.newPage();
+  try {
+    for (const path of ["/suppliers", "/suppliers/new", "/suppliers/1", "/suppliers/approvals", "/suppliers/imports", "/suppliers/audit", "/suppliers/settings"]) {
+      await anonymous.goto(path);
+      await expect(anonymous, path).toHaveURL(/\/login(?:[?#]|$)/u);
+    }
+  } finally {
+    await anonymous.close();
+  }
   const { page, account: clerk } = await as("CLERK");
   const problems = watchProblems(page, { allow: [{ status: 403, path: "/supplier-settings/update" }] });
   const [[before]] = await (await db()).query("SELECT require_activation_approval, version FROM supplier_settings WHERE id = 1");
@@ -247,6 +256,12 @@ test("@uat UAT-041 SETTINGS-ADMIN turns approval on with a reason; the next subm
 
   await page.goto("/suppliers/settings");
   await page.getByRole("switch", { name: "啟用供應商前需要另一名使用者審批" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("之後提交的啟用操作需要另一名具審批權限的使用者批准");
+  await expect(dialog).toContainText("已在審批中的申請不受影響");
+  await dialog.getByLabel("你的密碼").fill(admin.password);
+  await dialog.getByRole("button", { name: "確認儲存" }).click();
+  await expect(dialog.getByText("請輸入 5–190 字元，說明進行此操作的原因")).toBeVisible();
   await confirmReason(page, "確認儲存", "UAT-041 dual control from today", admin.password);
   await expect(page.getByText("已開啟啟用審批")).toBeVisible();
   await evidence(page, testInfo, "on");

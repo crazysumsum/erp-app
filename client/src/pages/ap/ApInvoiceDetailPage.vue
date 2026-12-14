@@ -18,6 +18,7 @@ const dialog = ref(null), invoice = ref(null), error = ref(null), loadError = re
 const id = computed(() => String(route.params.id));
 const scope = computed(() => `${session.user?.id}:ap-invoice:${id.value}:`);
 const actions = computed(() => invoice.value?.allowedActions ?? []);
+const mayViewPurchasing = computed(() => session.permissions.includes("purchasing.view"));
 const mayOverride = computed(() => session.permissions.includes("ap.invoice.price.override"));
 const mayPay = computed(() => session.permissions.includes("ap.payment.mgmt") && invoice.value?.status === "CONFIRMED" && toUnits(invoice.value.outstandingAmount) > 0n);
 const mayCredit = computed(() => session.permissions.includes("ap.credit.mgmt") && invoice.value?.status === "CONFIRMED" && toUnits(invoice.value.totalAmount) > 0n);
@@ -204,7 +205,20 @@ async function ask(action) {
             <thead><tr><th scope="col">來源／費用</th><th scope="col">數量</th><th scope="col">採購單價</th><th scope="col">採購金額</th><th scope="col">發票單價</th><th scope="col">發票金額</th><th scope="col">改價原因</th></tr></thead>
             <tbody>
               <tr v-for="line in invoice.lines" :key="line.id">
-                <th scope="row" class="text-left">{{ line.lineType === 'EXPENSE' ? line.description : `${line.goodsReceiptNumber} · ${line.skuCode}` }}</th>
+                <th scope="row" class="text-left">
+                  <template v-if="line.lineType === 'EXPENSE'">{{ line.description }}</template>
+                  <template v-else>
+                    <router-link v-if="mayViewPurchasing && line.goodsReceiptId && line.purchaseOrderId"
+                      :to="{ name: 'goods-receipt-detail', params: { id: line.goodsReceiptId } }">{{ line.goodsReceiptNumber }}</router-link>
+                    <span v-else>{{ line.goodsReceiptNumber }}</span>
+                    <template v-if="line.purchaseOrderNumber">
+                      · <router-link v-if="mayViewPurchasing && line.purchaseOrderId"
+                        :to="{ name: 'purchase-order-detail', params: { id: line.purchaseOrderId } }">{{ line.purchaseOrderNumber }}</router-link>
+                      <span v-else>{{ line.purchaseOrderNumber }}</span>
+                    </template>
+                    · {{ line.skuCode }}
+                  </template>
+                </th>
                 <td>{{ line.lineType === 'RECEIPT' ? `${line.quantity} ${line.baseUomCode}` : '—' }}</td>
                 <td>{{ line.lineType === 'RECEIPT' ? `${amount(line.poUnitPrice)}／${line.purchaseUomCode}` : '—' }}</td>
                 <td>{{ line.lineType === 'RECEIPT' ? amount(line.poLineAmount) : '—' }}</td>

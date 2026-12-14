@@ -2,12 +2,21 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { up as seedPurchasingPermissions } from "../../database/migrations/0100_seed_purchasing_permissions.js";
+import { up as installShipmentIssues } from "../../database/migrations/0097_create_shipment_issues_and_reversals.js";
+import { FulfillmentAllocationService } from "../../src/modules/fulfillment/FulfillmentAllocationService.js";
+import { FulfillmentPickingService } from "../../src/modules/fulfillment/FulfillmentPickingService.js";
+import { ShipmentConfirmationService } from "../../src/modules/fulfillment/ShipmentConfirmationService.js";
+import { ShipmentService } from "../../src/modules/fulfillment/ShipmentService.js";
 import { InventoryReturnPostingService } from "../../src/modules/inventory/InventoryReturnPostingService.js";
+import { InventoryPostingService } from "../../src/modules/inventory/InventoryPostingService.js";
+import { normalizeAdjustmentCommand } from "../../src/modules/inventory/inventoryAdjustmentPosting.js";
+import { issueInventoryHighRiskContext } from "../../src/modules/inventory/inventoryHighRiskContext.js";
+import { createTestDevice } from "../../test-support/testDevice.js";
 import { up as seedReturnsPermissions } from "../../database/migrations/0132_seed_returns_permissions.js";
 import { ReturnService } from "../../src/modules/returns/ReturnService.js";
 import { createShipmentReversalService } from "../../src/services/fulfillment/createShipmentReversalService.js";
 import { reversalFixture } from "../fulfillment/shipmentReversalFixture.js";
-import { startP1Http } from "../fulfillment/p1Fixture.js";
+import { p1Fixture, startP1Http } from "../fulfillment/p1Fixture.js";
 import { findShipmentReturnsInTransaction } from "../../src/modules/returns/findShipmentReturnsInTransaction.js";
 import { installOpeningCost } from "../returns/returnShipmentCostFixture.js";
 import { confirmedSupplierReceipt } from "../returns/supplierReturnFixture.js";
@@ -21,8 +30,8 @@ async function stockFacts(f, kind) {
   return rows;
 }
 
-async function returnPostingFixture(t) {
-  const f = await reversalFixture(t, { beforeConfirm: installOpeningCost });
+async function returnPostingFixture(t, f = null) {
+  f ??= await reversalFixture(t, { beforeConfirm: installOpeningCost });
   const permissions = ["returns.view", "returns.customer.mgmt", "returns.supplier.mgmt", "purchasing.view", "receiving.operation"];
   const role = f.claims.roles[0];
   // startP1Http installs the registered migrations into this fixture's private schema.
@@ -42,6 +51,96 @@ async function returnPostingFixture(t) {
   });
   const post = (path, payload) => api("POST", path, payload, { key: payload.eventId });
   return { f, api, post, issue, otherBin };
+}
+
+async function shippedReturnLot(t) {
+  const f = await p1Fixture(t, 5);
+  await installShipmentIssues(f.db);
+  const [[sku]] = await f.db.query("SELECT sku_code FROM item_skus WHERE id = ?", [f.s.skuId]);
+  const lot = await f.s.insert("inventory_lots", { sku_id: f.s.skuId, lot_number: "RET-BATCH", normalized_lot_number: "ret-batch",
+    sku_code_snapshot: sku.sku_code, first_receipt_date: "2023-11-13", created_at: f.s.now });
+  await f.db.execute("UPDATE item_skus SET tracking_policy = 'batch' WHERE id = ?", [f.s.skuId]);
+  const bin = await f.s.insert("inventory_bins", { warehouse_id: f.s.warehouseId, bin_code: "RET-BATCH", normalized_code: "ret-batch",
+    status: "ACTIVE", created_at: f.s.now, updated_at: f.s.now });
+  const balance = await f.s.insert("inventory_stock_balances", { warehouse_id: f.s.warehouseId, bin_id: bin, sku_id: f.s.skuId,
+    lot_id: lot, stock_status: "AVAILABLE", on_hand_quantity: 5, fifo_anchor_date: "2023-11-13", created_at: f.s.now, updated_at: f.s.now });
+  await f.s.insert("customer_address_purposes", { address_id: f.s.addressId, customer_id: f.s.customerId, purpose_code: "shipping",
+    is_default: 1, created_at: f.s.now, updated_at: f.s.now });
+  const options = { database: f.database, time: { ...f.time, fileDate: () => "2023-11-14" }, logger: { error() {} } };
+  const fulfillment = await f.create(f.body("5"));
+  const fulfillmentId = fulfillment.outcome.id, line = Number(fulfillment.fulfillment.lines[0].id);
+  const allocation = await f.execute(() => new FulfillmentAllocationService(options).allocate(fulfillmentId, {
+    eventId: randomUUID(), version: 1, lines: [{ fulfillmentLineId: line, allocations: [{
+      inventoryReservationId: Number(f.reservationId), inventoryBalanceId: Number(balance), balanceVersion: 1, baseQuantity: "5"
+    }] }]
+  }));
+  await f.execute(() => new FulfillmentPickingService(options).confirmPick(fulfillmentId, { eventId: randomUUID(), version: 2,
+    lines: [{ fulfillmentLineId: line, shortPickReason: "Synthetic missing units", allocations: [{
+      fulfillmentAllocationId: Number(allocation.fulfillment.allocations.items[0].id), inventoryAllocationVersion: 1, pickedBaseQuantity: "3"
+    }] }] }));
+  const draft = await f.execute(() => new ShipmentService(options).createDraft(fulfillmentId, {
+    eventId: randomUUID(), shippingAddressId: f.s.addressId, shippingAddressVersion: 1, totalWeight: "1.250000", weightUom: "KG"
+  }));
+  await installOpeningCost(f);
+  const shipmentId = String(draft.outcome.id), confirmation = new ShipmentConfirmationService(options);
+  const started = await f.execute(() => confirmation.startConfirmation(shipmentId, { eventId: randomUUID(), version: 1 }));
+  assert.equal((await f.execute(() => confirmation.completeConfirmation(started))).outcome, "SHIPPED");
+  const [[shipment]] = await f.db.query("SELECT shipment_number FROM shipments WHERE id = ?", [shipmentId]);
+  return { ...f, options, shipment, shipmentId };
+}
+
+async function assertCustomerReturnRelease(f, issue) {
+  assert.ok(issue.lot_id);
+  const buckets = async () => (await f.db.query(`SELECT id, stock_status, on_hand_quantity, version
+    FROM inventory_stock_balances WHERE sku_id = ? AND bin_id = ? AND lot_id = ?`,
+  [f.s.skuId, issue.bin_id, issue.lot_id]))[0];
+  const rowsBefore = await buckets();
+  const bucket = (rows, status) => rows.find(row => row.stock_status === status);
+  const source = bucket(rowsBefore, "QUARANTINED"), destination = bucket(rowsBefore, "AVAILABLE");
+  assert.equal(Number(source.on_hand_quantity), 3);
+  const readCost = async () => {
+    const [pools] = await f.db.query("SELECT * FROM inventory_cost_pools WHERE sku_id = ?", [f.s.skuId]);
+    const [entries] = await f.db.query("SELECT * FROM inventory_cost_entries WHERE sku_id = ? ORDER BY id", [f.s.skuId]);
+    return { pools, entries };
+  };
+  const costBefore = await readCost();
+  const available = Number(destination.on_hand_quantity);
+  assert.deepEqual(costBefore.pools.map(row => [Number(row.costed_quantity), row.value_hkd]), [[available + 3, "6.2500"]]);
+
+  await f.db.query(`INSERT IGNORE INTO role_permissions (role_id, permission_id)
+    SELECT r.id, p.id FROM roles r JOIN permissions p ON p.name IN ('inventory.view', 'inventory.adjust') WHERE r.name = ?`,
+  [f.claims.roles[0]]);
+  const [grants] = await f.db.query(`SELECT p.name FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+    JOIN permissions p ON p.id = rp.permission_id WHERE r.name = ?`, [f.claims.roles[0]]);
+  const device = await createTestDevice();
+  const binding = await f.s.insert("user_devices", { user_id: f.userId, device_id: device.deviceId,
+    public_key: device.publicKeyDer, status: "approved", requested_at: f.s.now });
+  const eventId = randomUUID();
+  const permissions = grants.map(row => row.name), action = "status_transfer.post";
+  const command = normalizeAdjustmentCommand(f.db, {
+    actor: { userId: Number(f.userId), serviceName: "", claimedRoles: f.claims.roles, claimedPermissions: permissions },
+    authorization: { purpose: action, requiredCallerPermission: "inventory.adjust" },
+    source: { module: "INVENTORY", documentType: "STATUS_TRANSFER", documentId: eventId, lineId: "", eventId }, correlationId: eventId,
+    payload: { sourceBalanceId: Number(source.id), destinationStatus: "AVAILABLE", expectedSourceVersion: Number(source.version),
+      expectedDestinationVersion: Number(destination.version), quantity: 3, uomId: Number(f.s.uomId), reasonText: "Synthetic customer return inspection" }
+  }, action);
+  const time = f.options.time, now = time.nowMs(), authTime = Math.floor(now / 1000);
+  const [[tokenVersion]] = await f.db.query("SELECT version FROM fr_token_versions WHERE subject = ?", [String(f.userId)]);
+  const authType = "jwt-device-password";
+  const req = { method: "POST", apiRoute: { authType, path: "/api/v1/inventory/status-transfers" }, get: () => String(now),
+    auth: { type: authType, claims: { sub: String(f.userId), roles: f.claims.roles, permissions, did: device.deviceId,
+      exp: authTime + 900, auth_time: authTime, ver: Number(tokenVersion?.version ?? 0) },
+    deviceBinding: { id: binding, user_id: f.userId, device_id: device.deviceId, public_key: device.publicKeyDer, status: "approved" } } };
+  const proof = issueInventoryHighRiskContext(req, command, { time, signatureMaxSkewSeconds: 60, sessionMaxAgeSeconds: 900, clockToleranceSeconds: 5 });
+  const posted = await f.execute(() => new InventoryPostingService(f.options).postStatusTransfer(command, proof));
+  const rowsAfter = await buckets();
+  assert.deepEqual(["AVAILABLE", "QUARANTINED"].map(status => Number(bucket(rowsAfter, status).on_hand_quantity)), [available + 3, 0]);
+  const [legs] = await f.db.query(`SELECT direction, stock_status, quantity, sku_id, bin_id, lot_id FROM inventory_movements
+    WHERE operation_request_id = ? ORDER BY id`, [posted.operationId]);
+  assert.deepEqual(legs.map(row => [row.direction, row.stock_status, ...[row.quantity, row.sku_id, row.bin_id, row.lot_id].map(Number)]),
+    [["OUT", "QUARANTINED", 3, Number(f.s.skuId), Number(issue.bin_id), Number(issue.lot_id)],
+      ["IN", "AVAILABLE", 3, Number(f.s.skuId), Number(issue.bin_id), Number(issue.lot_id)]]);
+  assert.deepEqual(await readCost(), costBefore);
 }
 
 async function assertShipmentReturnLockOrder(t, first) {
@@ -132,7 +231,13 @@ async function assertShipmentReturnLockOrder(t, first) {
 }
 
 integrationTest("customer returns link every movement before posting and roll back a failed batch", async t => {
-  const { f, api, post, issue, otherBin } = await returnPostingFixture(t);
+  const { f, api, post, issue, otherBin } = await returnPostingFixture(t, await shippedReturnLot(t));
+  const customerDocuments = async () => (await f.db.query(`SELECT
+    (SELECT COUNT(*) FROM ar_invoices WHERE customer_id = ?) AS invoices,
+    (SELECT COUNT(*) FROM ar_credit_notes WHERE customer_id = ?) AS credits,
+    (SELECT COUNT(*) FROM ar_refunds WHERE customer_id = ?) AS refunds`,
+  [f.s.customerId, f.s.customerId, f.s.customerId]))[0][0];
+  const documentsBefore = await customerDocuments();
   const source = await api("GET", `/api/v1/customer-returns/sources/${f.shipment.shipment_number}`);
   assert.equal(source.status, 200, JSON.stringify(source.body));
   assert.equal(source.body.data.details[0].id, String(issue.id));
@@ -180,6 +285,7 @@ integrationTest("customer returns link every movement before posting and roll ba
     return response.body.data.id;
   };
   const twoLines = await newCustomerDraft(["1", "1"]);
+  assert.deepEqual(await customerDocuments(), documentsBefore);
   const customerPath = `/api/v1/customer-returns/${twoLines}/post`;
   await f.db.execute("UPDATE customer_return_lines SET bin_id = ? WHERE return_id = ? AND line_no = 2", [otherBin, twoLines]);
   const blockedCustomer = await post(customerPath, { eventId: randomUUID(), version: 1 });
@@ -213,6 +319,7 @@ integrationTest("customer returns link every movement before posting and roll ba
   const postedCustomer = await post(customerPath, customerCommand);
   assert.equal(postedCustomer.status, 200, JSON.stringify(postedCustomer.body));
   assert.equal(postedCustomer.body.data.status, "POSTED");
+  assert.deepEqual(await customerDocuments(), documentsBefore);
   assert.deepEqual((await post(customerPath, customerCommand)).body, postedCustomer.body);
   const customerFacts = await stockFacts(f, "CUSTOMER_RETURN");
   const [[issueCost]] = await f.db.query(
@@ -234,6 +341,9 @@ integrationTest("customer returns link every movement before posting and roll ba
   assert.deepEqual(customerRace.map(response => response.status).sort(), [200, 409]);
   assert.equal(customerRace.find(response => response.status === 409).body.error?.code, "RETURN_QUANTITY_EXCEEDED");
   assert.equal((await stockFacts(f, "CUSTOMER_RETURN")).length, 3);
+  assert.deepEqual(await customerDocuments(), documentsBefore);
+  await assertCustomerReturnRelease(f, issue);
+  t.diagnostic("§7 L90/L96: customer return adds no financial documents; the returned lot moves to AVAILABLE with identical stock total, cost pool and ledger");
   // A prior draft would always block reversal, so race CREATE against Phase A before posting the winner.
   for (const first of ["customer", "reversal"]) await assertShipmentReturnLockOrder(t, first);
 });

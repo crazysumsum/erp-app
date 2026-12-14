@@ -249,7 +249,16 @@ integrationTest("two payments competing for the same open invoice cannot allocat
   assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
   error(results.find(({ status }) => status === 409), 409, "AP_ALLOCATION_EXCEEDS_OUTSTANDING");
   assert.deepEqual(ok(await f.aging(party)).items, []);
-  const [[{ allocations }]] = await f.db.query("SELECT COUNT(*) AS allocations FROM ap_payment_allocations WHERE invoice_id = ?", [invoiceId]);
+  const [[stored]] = await f.db.query("SELECT id, payment_id FROM ap_payment_allocations WHERE invoice_id = ?", [invoiceId]);
+  const withoutAllocation = [first, second].find(({ id }) => id !== Number(stored.payment_id));
+  const before = ok(await f.read(withoutAllocation.id));
+  const unapply = (allocationId) => f.post("/" + withoutAllocation.id + "/allocations/" + allocationId + "/unapply", { version: before.version });
+  const foreign = await unapply(stored.id);
+  const missing = await unapply(Number.MAX_SAFE_INTEGER);
+  error(foreign, 404, "AP_ALLOCATION_NOT_FOUND");
+  assert.deepEqual([missing.status, missing.body.error], [foreign.status, foreign.body.error]);
+  assert.deepEqual(ok(await f.read(withoutAllocation.id)), before);
+  const [[{ allocations }]] = await f.db.query("SELECT COUNT(*) AS allocations FROM ap_payment_allocations WHERE invoice_id = ? AND status = 'ACTIVE'", [invoiceId]);
   assert.equal(Number(allocations), 1);
 });
 
@@ -332,7 +341,7 @@ integrationTest("AP aging CSV matches the two filters and protects supplier name
   const f = await fixture(), party = await f.supplier();
   const other = await f.supplier();
   const invoice = await f.invoice(party, "100.0000", { due: -45 });
-  await f.db.query("UPDATE ap_invoices SET supplier_name_snapshot = ? WHERE id = ?", ["@TEST(1,2)", invoice]);
+  await f.db.query("UPDATE ap_invoices SET supplier_name_snapshot = ? WHERE id = ?", ["\t@TEST(1,2)", invoice]);
   await f.db.query("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES ('XAP', 'AP synthetic FX', 2, 'ACTIVE', 1, 1, 1) ON DUPLICATE KEY UPDATE code = code");
   await f.invoice(party, "15.0000", { currency: "XAP" });
   await f.invoice(other, "325.0000");
@@ -347,7 +356,7 @@ integrationTest("AP aging CSV matches the two filters and protects supplier name
   assert.match(response.headers.get("cache-control"), /no-store/u);
   assert.deepEqual(parse(await response.text(), { bom: true }), [
     ["asOfDate", "rowType", "supplierCode", "supplierName", "currencyCode", "invoiceCount", "notDue", "days1To30", "days31To60", "days61To90", "over90", "total"],
-    [f.today, "detail", party.code, "'@TEST(1,2)", "HKD", "1", "0.0000", "0.0000", "100.0000", "0.0000", "0.0000", "100.0000"],
+    [f.today, "detail", party.code, "'\t@TEST(1,2)", "HKD", "1", "0.0000", "0.0000", "100.0000", "0.0000", "0.0000", "100.0000"],
     [f.today, "currencyTotal", "", "", "HKD", "1", "0.0000", "0.0000", "100.0000", "0.0000", "0.0000", "100.0000"]
   ]);
   for (const [token, status] of [[f.invoiceManager, 403], [undefined, 401]]) {

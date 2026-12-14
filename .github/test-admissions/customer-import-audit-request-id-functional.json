@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM 0bf56f8f approved the Customer FR-AUDIT-002 functional correction; PM 231fdd3e assigned the combined PR. Independent TL review b2fe68d9. Preserve all existing registrations and bind the approved import request ID correction. PM e0856a9a and 0dfeee45 approved the Customer functional supplement; independent TL 4a2247a7. Combine the two new transactional scenarios with the already merged request-ID assertions under the existing owner. Preservation and independent accepted result require both sets of assertions.",
+  "decision": "PM 0bf56f8f approved the Customer FR-AUDIT-002 functional correction; PM 231fdd3e assigned the combined PR. Independent TL review b2fe68d9. Preserve all existing registrations and bind the approved import request ID correction. PM e0856a9a and 0dfeee45 approved the Customer functional supplement; independent TL 4a2247a7. Combine the two new transactional scenarios with the already merged request-ID assertions under the existing owner. Preservation and independent accepted result require both sets of assertions. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Preserve a stable import job request ID across recovery, worker-run writes, activation, approval submission and invalidation; preserve the original HTTP upload request ID.",
-  "data": "Reuse the original synthetic unit fixtures and the existing real MySQL import batch. The execution and precheck tests read audit rows within those existing fixtures.",
+  "data": "Reuse the original synthetic unit fixtures and the existing real MySQL import batch. The execution and precheck tests read audit rows within those existing fixtures. Fifth batch delta: Customer withdrawal reason, access, audit, attachment and import behavior, including the four-row precheck fixture.",
   "concurrency": "Existing serial functional tests per shard with unchanged transaction, lease and replay checks.",
   "repetitions": "Retain the previously registered cases. No additional execution or repetition.",
   "thresholds": "Exact import-<jobId> attribution for background audit rows, original HTTP request ID for upload, and existing functional assertions and coverage gates.",
   "trigger": "Existing functional server discovery on admitted PRs and main functional runs.",
-  "cost": "No new test file or case for Customer. Existing MySQL cases each add a single bounded audit query; incremental GitHub runner time is unmeasured.",
+  "cost": "No new test file or case for Customer. Existing MySQL cases each add a single bounded audit query; incremental GitHub runner time is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "server/src/modules/customer/CustomerImportService.js",
@@ -37,7 +37,7 @@
     {
       "path": "server/test/integration/customerImportExecution.integration.test.js",
       "mode": "100644",
-      "blob": "5fa394571a172bd561fb14d371abd614973dede2",
+      "blob": "a80b276a3f51f738cf7c250006afd52d332bef2e",
       "kind": "functional",
       "cases": [
         "TC-060..063 import execution atomically resumes commit-unknown and publishes a safe result",

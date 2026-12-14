@@ -203,10 +203,12 @@ integrationTest("TC-031 (STATE-002): reactivate makes a complete Supplier Active
 
 integrationTest("TC-034 (STATE-005): an archived Supplier is hidden by default, found by explicit filter, restores to Suspended, and stays unusable for new purchases", async () => {
   const t = tag();
-  const made = await create({ supplierCode: `ARC-${t}`, supplierName: `Archive ${t}`, activate: true });
+  const made = await create({ supplierCode: `ARC-${t}`, supplierName: `Archive ${t}` });
   const id = made.json.data.id;
-  assert.equal(made.json.data.status, "active");
-  const archived = await lifecycle("archive", id, { version: made.json.data.version, reason: REASON });
+  const activated = await lifecycle("activate", id, { version: made.json.data.version });
+  assert.equal(activated.status, 200, activated.text);
+  assert.equal(activated.json.data.status, "active");
+  const archived = await lifecycle("archive", id, { version: activated.json.data.version, reason: REASON });
   assert.equal(archived.status, 200, archived.text);
 
   const list = (search) => h.send(h.users.mgmt, { ...h.route("GET /api/v1/suppliers"), path: `/api/v1/suppliers?q=${encodeURIComponent(`ARC-${t}`)}${search}` });
@@ -223,7 +225,21 @@ integrationTest("TC-034 (STATE-005): an archived Supplier is hidden by default, 
   assert.equal((await row(id)).status, "suspended", "restore lands on Suspended, not Active");
   await assert.rejects(provider.assertUsable(id, { purpose: "purchase" }), (error) => error.publicCode === "SUPPLIER_NOT_USABLE");
   assert.ok((await list("")).json.data.items.some((item) => item.id === id), "back in the default list");
-  assert.deepEqual((await audits(id)).slice(-2), ["supplier.archive", "supplier.restore"]);
+  const history = await audits(id);
+  assert.deepEqual(history.slice(-3), ["supplier.activate", "supplier.archive", "supplier.restore"]);
+  const deleteInput = { version: restored.json.data.version, reason: REASON };
+  const suspended = await lifecycle("delete", id, deleteInput);
+  assert.deepEqual([suspended.status, suspended.code, suspended.json.error.details.status],
+    [409, "SUPPLIER_DELETE_NOT_ALLOWED", "suspended"], suspended.text);
+
+  // Simulate a legacy Draft with activation history to isolate the history guard.
+  await h.db.execute("UPDATE suppliers SET status = 'draft' WHERE id = ?", [id]);
+  const legacy = await lifecycle("delete", id, deleteInput);
+  assert.deepEqual([legacy.status, legacy.code], [409, "SUPPLIER_DELETE_NOT_ALLOWED"], legacy.text);
+  assert.match(legacy.json.error.message, /曾經啟用/u);
+  const persisted = await row(id);
+  assert.deepEqual([persisted.status, Number(persisted.version)], ["draft", deleteInput.version]);
+  assert.deepEqual(await audits(id), history);
 });
 
 integrationTest("TC-036 (STATE-007): a purchase transaction's FOR UPDATE serialises a concurrent status change in either order, a stale screen is re-checked, and an unknown status fails the impact check closed", async () => {

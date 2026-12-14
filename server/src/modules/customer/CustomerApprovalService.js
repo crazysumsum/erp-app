@@ -153,6 +153,7 @@ export class CustomerApprovalService {
   }
 
   async withdraw(input) {
+    const reason = this.#reason(input.reason);
     if (!Number.isSafeInteger(input.approvalRequestId) || input.approvalRequestId < 1) {
       throw customerApprovalInvalid("APPROVAL_REQUEST_ID_INVALID", "審批申請編號不正確", { field: "requestId" });
     }
@@ -176,8 +177,8 @@ export class CustomerApprovalService {
       if (Number(request.version) !== Number(input.version)) throw versionConflict(request.version);
       const nowMs = this.time.nowMs();
       const [updatedRequest] = await connection.execute(
-        "UPDATE customer_activation_requests SET status = 'withdrawn', decided_at = ?, decided_by = ?, version = version + 1 WHERE id = ? AND status = 'pending' AND version = ?",
-        [nowMs, input.actorId, request.id, input.version]
+        "UPDATE customer_activation_requests SET status = 'withdrawn', decision_reason = ?, decided_at = ?, decided_by = ?, version = version + 1 WHERE id = ? AND status = 'pending' AND version = ?",
+        [reason, nowMs, input.actorId, request.id, input.version]
       );
       if (updatedRequest.affectedRows !== 1) throw versionConflict(request.version);
       const [updatedCustomer] = await connection.execute(
@@ -188,7 +189,7 @@ export class CustomerApprovalService {
       await this.audit.record(connection, {
         occurredAt: nowMs, actorUserId: input.actorId, actorUsername: actor.username, action: "approval.withdraw",
         targetType: "approval", targetId: Number(request.id), customerId: Number(customer.id), targetLabel: customer.customer_code,
-        detail: { before: { status: PENDING }, after: { status: "withdrawn" } }, requestId: input.requestId, ip: input.ip
+        reason, detail: { before: { status: PENDING }, after: { status: "withdrawn" } }, requestId: input.requestId, ip: input.ip
       });
       return { id: Number(request.id), customerId: Number(customer.id), customerStatus: "draft", status: "withdrawn", version: Number(request.version) + 1 };
     });

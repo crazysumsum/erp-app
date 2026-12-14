@@ -196,9 +196,10 @@ export const CUSTOMER_APPROVAL_SUBMIT = Object.freeze({
   properties: { approverUserId: POSITIVE_SAFE_INTEGER, requestNote: { type: "string", trim: true, maxLength: 500 } }
 });
 
+const REASON = Object.freeze({ type: "string", trim: true, minLength: 5, maxLength: 500 });
 export const CUSTOMER_APPROVAL_WITHDRAW = Object.freeze({
-  type: "object", additionalProperties: false, required: ["approvalRequestId", "version"],
-  properties: { approvalRequestId: POSITIVE_SAFE_INTEGER, version: POSITIVE_SAFE_INTEGER }
+  type: "object", additionalProperties: false, required: ["approvalRequestId", "version", "reason"],
+  properties: { approvalRequestId: POSITIVE_SAFE_INTEGER, version: POSITIVE_SAFE_INTEGER, reason: REASON }
 });
 
 const APPROVAL_USER = Object.freeze({ type: ["object", "null"], additionalProperties: false, required: ["id", "username", "displayName"], properties: { id: POSITIVE_SAFE_INTEGER, username: { type: "string" }, displayName: { type: "string" } } });
@@ -221,14 +222,13 @@ export const CUSTOMER_APPROVAL_DETAIL = Object.freeze({
 });
 const APPROVAL_DECISION_FIELDS = Object.freeze({ password: { type: "string", minLength: 1, maxLength: 1024 }, version: POSITIVE_SAFE_INTEGER });
 export const CUSTOMER_APPROVAL_APPROVE = Object.freeze({ type: "object", additionalProperties: false, required: ["password", "version"], properties: { ...APPROVAL_DECISION_FIELDS, reason: { type: "string", trim: true, maxLength: 500 } } });
-export const CUSTOMER_APPROVAL_REJECT = Object.freeze({ type: "object", additionalProperties: false, required: ["password", "version", "reason"], properties: { ...APPROVAL_DECISION_FIELDS, reason: { type: "string", trim: true, minLength: 5, maxLength: 500 } } });
+export const CUSTOMER_APPROVAL_REJECT = Object.freeze({ type: "object", additionalProperties: false, required: ["password", "version", "reason"], properties: { ...APPROVAL_DECISION_FIELDS, reason: REASON } });
 export const CUSTOMER_APPROVAL_REASSIGN = Object.freeze({ type: "object", additionalProperties: false, required: ["password", "version", "approverUserId", "reason"], properties: { ...APPROVAL_DECISION_FIELDS, approverUserId: POSITIVE_SAFE_INTEGER, reason: { type: "string", trim: true, minLength: 5, maxLength: 500 } } });
 export const CUSTOMER_APPROVAL_DECISION_RESPONSE = Object.freeze({ type: "object", additionalProperties: false, required: ["id", "customerId", "customerStatus", "status", "version", "replayed"], properties: { id: POSITIVE_SAFE_INTEGER, customerId: POSITIVE_SAFE_INTEGER, customerStatus: { type: "string", enum: ["draft", "active", "pending_approval"] }, status: APPROVAL_STATUS, version: POSITIVE_SAFE_INTEGER, replayed: { type: "boolean" } } });
 export const CUSTOMER_APPROVAL_REASSIGN_RESPONSE = Object.freeze({ type: "object", additionalProperties: false, required: ["id", "assignedApproverId", "version", "replayed"], properties: { id: POSITIVE_SAFE_INTEGER, assignedApproverId: POSITIVE_SAFE_INTEGER, version: POSITIVE_SAFE_INTEGER, replayed: { type: "boolean" } } });
 export const CUSTOMER_APPROVER_QUERY = Object.freeze({ type: "object", additionalProperties: false, properties: { q: TEXT(190), excludeUserId: POSITIVE_SAFE_INTEGER } });
 export const CUSTOMER_APPROVER_RESPONSE = Object.freeze({ type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", maxItems: 100, items: { type: "object", additionalProperties: false, required: ["id", "username", "displayName"], properties: { id: POSITIVE_SAFE_INTEGER, username: { type: "string" }, displayName: { type: "string" } } } } } });
 
-const REASON = Object.freeze({ type: "string", trim: true, minLength: 5, maxLength: 500 });
 const PASSWORD = Object.freeze({ type: "string", minLength: 1, maxLength: 1024 });
 
 export const CUSTOMER_ACTIVATE = Object.freeze({

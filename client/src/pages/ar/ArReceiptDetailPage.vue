@@ -156,6 +156,8 @@ const locked = computed(() => busy.value || uncertain.value.length > 0);
 
 // 錯誤 field 係 "allocations.N.amount"：指返係邊張發票。
 function failureText(failure, payload) {
+  if (failure.code === "AR_INPUT_INVALID" && failure.details?.field === "reference") return "缺少轉帳參考或支票號。請取消草稿後重新登記。";
+  if (failure.code === "AR_INPUT_INVALID" && failure.details?.field === "notes") return "缺少收款方式說明。請取消草稿後重新登記。";
   const index = /^allocations\.(\d+)\./u.exec(failure.details?.field ?? "")?.[1];
   const invoice = index === undefined ? null : selected.get(payload?.allocations?.[Number(index)]?.invoiceId)?.row;
   return `${failure.message || "操作失敗"}${invoice ? `（${invoice.number}）` : ""}`;

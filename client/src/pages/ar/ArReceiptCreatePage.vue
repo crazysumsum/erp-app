@@ -36,7 +36,12 @@ onMounted(async () => {
 });
 const party = computed(() => parties.value.find((option) => option.value === form.party) ?? null);
 const amountError = computed(() => (form.amount && party.value && !amountInputValid(form.amount, party.value.decimalPlaces) ? `請輸入大於零、最多 ${party.value.decimalPlaces} 位小數的金額` : ""));
-const ready = computed(() => party.value && form.receiptDate && form.amount && !amountError.value);
+const referenceRequired = computed(() => form.paymentMethod === "BANK_TRANSFER" || form.paymentMethod === "CHEQUE");
+const referenceLabel = computed(() => form.paymentMethod === "CHEQUE" ? "支票號（必填）"
+  : form.paymentMethod === "BANK_TRANSFER" ? "轉帳參考（必填）" : "參考號");
+const notesRequired = computed(() => form.paymentMethod === "OTHER");
+const ready = computed(() => party.value && form.receiptDate && form.amount && !amountError.value
+  && (!referenceRequired.value || form.reference.trim()) && (!notesRequired.value || form.notes.trim()));
 
 async function submit() {
   submitError.value = "";
@@ -66,8 +71,8 @@ async function submit() {
         <div class="col-12 col-sm-6 col-md-3"><q-input v-model="form.receiptDate" label="收款日期" type="date" stack-label :max="today()" :disable="locked" outlined dense /></div>
         <div class="col-12 col-sm-6 col-md-3"><q-input v-model="form.amount" label="金額" inputmode="decimal" :error="Boolean(amountError)" :error-message="amountError" :disable="locked" outlined dense /></div>
         <div class="col-12 col-sm-6 col-md-3"><q-select v-model="form.paymentMethod" label="收款方式" :options="methodOptions" emit-value map-options :disable="locked" outlined dense /></div>
-        <div class="col-12 col-sm-6 col-md-9"><q-input v-model="form.reference" label="參考號" maxlength="190" :disable="locked" outlined dense /></div>
-        <div class="col-12"><q-input v-model="form.notes" label="備註" type="textarea" maxlength="2000" autogrow :disable="locked" outlined dense /></div>
+        <div class="col-12 col-sm-6 col-md-9"><q-input v-model="form.reference" :label="referenceLabel" :required="referenceRequired" maxlength="190" :disable="locked" outlined dense /></div>
+        <div class="col-12"><q-input v-model="form.notes" :label="notesRequired ? '收款方式說明（必填）' : '備註'" :required="notesRequired" type="textarea" maxlength="2000" autogrow :disable="locked" outlined dense /></div>
       </div>
       <q-banner v-if="submitError" role="alert" class="bg-negative text-white q-mt-md">{{ submitError }}</q-banner>
       <div class="row q-gutter-sm q-mt-md">

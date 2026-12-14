@@ -36,6 +36,7 @@ async function seed() {
   const [sku] = await db.execute("INSERT INTO item_skus (item_id,sku_code,sku_name,tracking_policy,purchasable,sellable,inventory_tracked,status,created_at,updated_at) VALUES (?,?,?,'none',1,1,1,'active',?,?)", [item.insertId, `PW-${code}`, "=SUM(1,2) 中文", now, now]);
   await db.execute("INSERT INTO item_sku_uoms (sku_id,uom_id,to_base_factor,is_base,created_at,updated_at) VALUES (?,?,1,1,?,?)", [sku.insertId, uom.insertId, now, now]);
   await db.execute("INSERT INTO inventory_stock_balances (warehouse_id,bin_id,sku_id,stock_status,on_hand_quantity,fifo_anchor_date,created_at,updated_at) VALUES (?,?,?,'AVAILABLE',5,'2026-01-01',?,?)", [warehouse.insertId, bins[0], sku.insertId, now, now]);
+  await db.execute("INSERT INTO inventory_cost_pools (sku_id,costed_quantity,value_hkd,updated_at) VALUES (?,5,'5.0000',?)", [sku.insertId, now]);
   return { warehouseId: warehouse.insertId, warehouseCode: `PW-${code}`, bins, skuId: sku.insertId, skuCode: `PW-${code}`, uomId: uom.insertId, uomCode: `EA${code}` };
 }
 async function startOwnedApplication() {

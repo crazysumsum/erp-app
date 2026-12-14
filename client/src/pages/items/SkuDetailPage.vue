@@ -136,7 +136,11 @@ function startEdit() {
 }
 
 function cancelEdit() {
-  loadFormFrom(sku.value);
+  if (staleNotice.value) {
+    load();
+  } else {
+    loadFormFrom(sku.value);
+  }
   fieldErrors.value = {};
   errorMessage.value = "";
   staleNotice.value = false;
@@ -168,7 +172,7 @@ function buildPayload() {
 }
 
 async function save() {
-  if (submitting.value) {
+  if (submitting.value || staleNotice.value) {
     return;
   }
   submitting.value = true;
@@ -184,11 +188,6 @@ async function save() {
   } catch (error) {
     if (error.code === "VERSION_CONFLICT") {
       staleNotice.value = true;
-      try {
-        sku.value = await itemService.getSku(skuId.value);
-      } catch {
-        // 重新載入本身失敗都唔緊要，stale notice 已經話咗用戶而家個版本舊。
-      }
       errorMessage.value = "呢個 SKU 喺你編輯期間已經被人改過，你嘅輸入仍然保留喺畫面上。";
     } else if (error.code === "CRITICAL_CHANGE_REASON_REQUIRED") {
       errorMessage.value = error.message;
@@ -204,10 +203,17 @@ async function save() {
   }
 }
 
-function reloadLatest() {
-  loadFormFrom(sku.value);
-  staleNotice.value = false;
-  errorMessage.value = "";
+async function reloadLatest() {
+  if (submitting.value) return;
+  submitting.value = true;
+  try {
+    sku.value = await itemService.getSku(skuId.value);
+    startEdit();
+  } catch (error) {
+    errorMessage.value = error.message || "重新載入失敗，請再試。";
+  } finally {
+    submitting.value = false;
+  }
 }
 
 // --- 生命週期（T18 後端；design_spec §4.2、§6.3、§7.7） ---------------------
@@ -417,7 +423,7 @@ async function releaseBarcodeFlow({ id, barcode, version }) {
           <q-banner class="bg-negative text-white">
             <div>{{ errorMessage || "請檢查以下標示錯誤的欄位。" }}</div>
             <template v-if="staleNotice">
-              <q-btn flat color="white" label="重新載入最新資料（會捨棄你嘅輸入）" class="q-mt-sm" @click="reloadLatest" />
+              <q-btn flat color="white" label="重新載入最新資料（會捨棄你嘅輸入）" class="q-mt-sm" :loading="submitting" @click="reloadLatest" />
             </template>
           </q-banner>
         </div>
@@ -458,7 +464,7 @@ async function releaseBarcodeFlow({ id, barcode, version }) {
         />
 
         <div v-if="editing" class="row q-gutter-sm q-mt-md">
-          <q-btn color="primary" label="儲存" :loading="submitting" @click="save" />
+          <q-btn color="primary" label="儲存" :disable="staleNotice" :loading="submitting" @click="save" />
           <q-btn flat label="取消" :disable="submitting" @click="cancelEdit" />
         </div>
 

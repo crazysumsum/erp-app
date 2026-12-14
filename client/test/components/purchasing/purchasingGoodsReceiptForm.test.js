@@ -1,8 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { QSelect, Quasar } from "quasar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/framework/ui/confirm.js", () => ({ confirm: vi.fn() }));
-import { confirm } from "@/framework/ui/confirm.js";
 vi.mock("@/services/purchasing.js", () => ({ default: { lookupReceivingWarehouses: vi.fn(), lookupReceivingBins: vi.fn() } }));
 import purchasing from "@/services/purchasing.js";
 import GoodsReceiptForm from "@/components/purchasing/GoodsReceiptForm.vue";
@@ -11,14 +9,15 @@ import { toPayload } from "@/components/purchasing/receiptForm.js";
 const poLine = (id, fields = {}) => ({ id, lineNumber: id - 10, skuCode: `SKU${id}`, skuName: `貨品${id}`, trackingPolicy: "none", baseUomId: 1, baseUomCode: "EA",
   purchaseSkuUomId: 50, purchaseUomId: 2, purchaseUomCode: "BOX", uomToBaseFactor: 12, orderedBaseQuantity: "24", netReceivedBaseQuantity: "0",
   outstandingBaseQuantity: "24", closedRemainingBaseQuantity: "0", ...fields });
-const purchaseOrder = { id: 5, defaultReceivingWarehouseId: 3, lines: [poLine(11), poLine(12, { trackingPolicy: "batch_expiry", purchaseUomId: 1, purchaseUomCode: "EA", uomToBaseFactor: 1,
+const purchaseOrder = { id: 5, number: "PO-005", defaultReceivingWarehouseId: 3, lines: [poLine(11), poLine(12, { trackingPolicy: "batch_expiry", purchaseUomId: 1, purchaseUomCode: "EA", uomToBaseFactor: 1,
   orderedBaseQuantity: "10", outstandingBaseQuantity: "10" }), poLine(13, { outstandingBaseQuantity: "0" })] };
-const draft = { id: 8, version: 2, businessReceiptDate: "2026-11-20", supplierDeliveryNote: "", notes: "", supplierExceptionReason: "", lines: [] };
+const draft = { id: 8, supplierCode: "SUP-1", supplierName: "供應商一", version: 2, businessReceiptDate: "2026-11-20", supplierDeliveryNote: "", notes: "", supplierExceptionReason: "", lines: [] };
 
 let wrapper;
 async function mountForm(props = {}) {
   const onSave = vi.fn().mockResolvedValue({ status: "DRAFT" }), onConfirm = vi.fn().mockResolvedValue({ status: "CONFIRMED" });
   wrapper = mount(GoodsReceiptForm, { props: { document: draft, purchaseOrder, onSave, onConfirm, ...props }, global: { plugins: [Quasar] }, attachTo: document.body });
+  wrapper.get("dialog").element.showModal = vi.fn();
   await flushPromises();
   return { onSave, onConfirm };
 }
@@ -30,11 +29,24 @@ const type = async (label, value, at = 0) => {
   await fields[at].find("input, textarea").setValue(value); await flushPromises();
 };
 
+async function answerConfirmation(value) {
+  await button("確認收貨並入庫").trigger("click");
+  await wrapper.find("form").trigger("submit");
+  await flushPromises();
+  const dialog = wrapper.get("dialog");
+  expect(dialog.element.showModal).toHaveBeenCalled();
+  const summary = dialog.text();
+  expect(summary).toContain("日後如需更正，請另開沖銷單");
+  dialog.element.returnValue = value;
+  await dialog.trigger("close");
+  await flushPromises();
+  return summary;
+}
+
 describe("GoodsReceiptForm（TASK-030）", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     purchasing.lookupReceivingWarehouses.mockResolvedValue([{ id: 3, code: "W3", name: "主倉" }, { id: 4, code: "W4", name: "副倉" }]);
-    confirm.mockResolvedValue(true);
     purchasing.lookupReceivingBins.mockImplementation(async (id) => (id === 3 ? [{ id: 31, code: "A1" }] : [{ id: 41, code: "B1" }]));
   });
   afterEach(() => wrapper?.unmount());
@@ -72,8 +84,7 @@ describe("GoodsReceiptForm（TASK-030）", () => {
     expect(wrapper.text()).toContain("預計超收 2");
     await type("超收原因", "整箱多送");
     await pick(select("庫位 *")[0], 31);
-    await button("確認收貨並入庫").trigger("click"); await wrapper.find("form").trigger("submit"); await flushPromises();
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("日後如需更正，請另開沖銷單") }));
+    await answerConfirmation("confirm");
     expect(wrapper.vm.$.props.onConfirm).toHaveBeenCalledTimes(1);
     const lot = wrapper.findAll(".q-field").find((field) => field.find(".q-field__label").text().startsWith("批號"));
     expect(lot.text()).toContain("這個貨品必須填寫批號");
@@ -81,12 +92,16 @@ describe("GoodsReceiptForm（TASK-030）", () => {
   });
 
   it("確認前彈出更正方式提示；取消就唔送", async () => {
-    const { onConfirm, onSave } = await mountForm();
-    await pick(select("加入採購單行")[0], purchaseOrder.lines[0]);
-    await type("數量", "1");
+    const line = poLine(11, { uomToBaseFactor: 100, orderedBaseQuantity: "7", outstandingBaseQuantity: "7" });
+    const { onConfirm, onSave } = await mountForm({ purchaseOrder: { ...purchaseOrder, lines: [line] } });
+    await pick(select("加入採購單行")[0], line);
+    await type("數量", "0.07");
     await pick(select("庫位 *")[0], 31);
-    confirm.mockResolvedValueOnce(false);
-    await button("確認收貨並入庫").trigger("click"); await wrapper.find("form").trigger("submit"); await flushPromises();
+    expect(wrapper.get('[data-testid="receipt-line-0"]').text()).toContain("本次 7（EA）");
+    expect(wrapper.get('[data-testid="receipt-line-0"]').text()).not.toContain("預計超收");
+    const summary = await answerConfirmation("cancel");
+    expect(summary).toContain("基本單位數量7 EA");
+    expect(summary).not.toContain("預計超收");
     expect([onConfirm.mock.calls.length, onSave.mock.calls.length]).toEqual([0, 0]);
   });
 

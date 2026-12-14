@@ -302,6 +302,16 @@ integrationTest("TC-058 (APR-010): turning the approval policy off does not deci
     const approved = await approvals.approveRequest({ ...decision, actorId: seeded.approverId });
     assert.equal(approved.status, "approved");
     assert.equal(approved.replayed, false);
+
+    const readRequest = async () => (await connection.query(
+      "SELECT * FROM supplier_activation_requests WHERE id = ?", [seeded.requestId]))[0][0];
+    const terminal = await readRequest();
+    assert.equal(terminal.status, "approved");
+    const on = await settings.updateSettings({ ...actor, version: off.version, requireActivationApproval: true });
+    assert.equal(on.requireActivationApproval, true);
+    assert.deepEqual(await readRequest(), terminal, "a completed approval keeps its decision, snapshot and version");
+    const [[active]] = await connection.query("SELECT status FROM suppliers WHERE id = ?", [seeded.supplierId]);
+    assert.equal(active.status, "active");
   } finally {
     await connection.rollback();
   }

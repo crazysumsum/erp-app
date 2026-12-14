@@ -4,7 +4,15 @@ import { Quasar } from "quasar";
 import { h } from "vue";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/framework/ui/confirm.js", () => ({ confirm: vi.fn().mockResolvedValue(true), promptReason: vi.fn() }));
+vi.mock("@/framework/ui/confirm.js", () => ({ promptReason: vi.fn() }));
+vi.mock("@/components/purchasing/GoodsReceiptConfirmDialog.vue", () => ({
+  default: {
+    setup(_props, { expose }) {
+      expose({ review: () => Promise.resolve(true) });
+      return () => null;
+    }
+  }
+}));
 vi.mock("@/framework/ui/notify.js", () => ({ notifySuccess: vi.fn(), notifyError: vi.fn() }));
 vi.mock("@/services/purchasing.js", () => ({ default: Object.fromEntries(["getGoodsReceipt", "getPurchaseOrder", "lookupReceivingWarehouses", "lookupReceivingBins",
   "updateGoodsReceipt", "confirmGoodsReceipt", "listGoodsReceipts"].map((name) => [name, vi.fn()])) }));

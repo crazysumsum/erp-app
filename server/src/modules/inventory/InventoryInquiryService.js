@@ -623,14 +623,27 @@ export class InventoryInquiryService {
     if (typeof this.database.withTransaction !== "function") throw new TypeError("Transfer detail requires transactional database");
     // Read header, full child set and history from the same consistent transaction snapshot.
     return this.database.withTransaction(async (tx) => {
-      const [[header]] = await tx.query("SELECT * FROM inventory_transfers WHERE id = ?", [id]);
+      const [[header]] = await tx.query(`SELECT t.*, creator.username AS created_by_label,
+          dispatcher.username AS dispatched_by_label, receiver.username AS received_by_label,
+          canceller.username AS cancelled_by_label
+        FROM inventory_transfers t
+        LEFT JOIN users creator ON creator.id = t.created_by
+        LEFT JOIN users dispatcher ON dispatcher.id = t.dispatched_by
+        LEFT JOIN users receiver ON receiver.id = t.received_by
+        LEFT JOIN users canceller ON canceller.id = t.cancelled_by
+        WHERE t.id = ?`, [id]);
       if (!header) throw notFound();
       const [rows] = await tx.query(`SELECT *, DATE_FORMAT(expiry_date_snapshot, '%Y-%m-%d') AS expiry_date_snapshot
         FROM inventory_transfer_lines WHERE transfer_id = ? ORDER BY line_number, id`, [id]);
       const lines = rows.map(projectTransferLine);
       const inTransitQuantity = nonNegativeInteger(lines.reduce((sum, line) => sum + line.inTransitQuantity, 0), "inTransitQuantity");
       const [movements] = await tx.query(`${MOVEMENT_SELECT} WHERE m.transfer_id = ? ORDER BY m.posted_at, m.id`, [id]);
-      return { ...projectTransfer({ ...header, in_transit_quantity: inTransitQuantity }), lines, movements: movements.map(projectMovement) };
+      return {
+        ...projectTransfer({ ...header, in_transit_quantity: inTransitQuantity }),
+        createdByLabel: header.created_by_label ?? null, dispatchedByLabel: header.dispatched_by_label ?? null,
+        receivedByLabel: header.received_by_label ?? null, cancelledByLabel: header.cancelled_by_label ?? null,
+        lines, movements: movements.map(projectMovement)
+      };
     });
   }
 

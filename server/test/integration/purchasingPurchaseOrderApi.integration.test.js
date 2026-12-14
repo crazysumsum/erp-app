@@ -105,6 +105,19 @@ integrationTest("Create 經 HTTP 回 201；同 key 同內容 replay、同 key �
   assert.equal(total.status, 400);
   assert.equal(total.body.error.code, "PURCHASING_INPUT_INVALID");
 
+  for (const unitPrice of ["-1.25", "1,25", "1.23456"]) {
+    const invalid = body({ lines: [{ ...input.lines[0], unitPrice }] });
+    const rejected = await request(create, { token, key: invalid.eventId, body: invalid });
+    assert.deepEqual([rejected.status, rejected.body.error.code, rejected.body.error.details],
+      [400, "PURCHASING_INPUT_INVALID", { field: "lines.0.unitPrice" }], JSON.stringify(rejected.body));
+  }
+  for (const [field, value] of [["currencyCode", "HK1"], ["supplierReference", "R".repeat(191)], ["notes", "字".repeat(2001)]]) {
+    const invalid = body({ [field]: value });
+    const rejected = await request(create, { token, key: invalid.eventId, body: invalid });
+    assert.deepEqual([rejected.status, rejected.body.error.code, rejected.body.error.details],
+      [400, "PURCHASING_INPUT_INVALID", { field }], JSON.stringify(rejected.body));
+  }
+
   const [[{ count }]] = await db.query("SELECT COUNT(*) count FROM purchase_orders WHERE created_by = ?", [created.buyer]);
   assert.equal(Number(count), 1);
   const [operations] = await db.query("SELECT command_type FROM purchasing_operation_requests WHERE actor_user_id = ?", [created.buyer]);
@@ -163,6 +176,12 @@ integrationTest("List 同 Detail 經 HTTP：view 讀到過咗 response schema �
 
   const bad = await get("?sortBy=password_hash", { token: viewToken });
   assert.deepEqual([bad.status, bad.body.error.code, bad.body.error.details], [400, "PURCHASING_INPUT_INVALID", { field: "sortBy" }]);
+  const search = await get("?q=" + "a".repeat(191), { token: viewToken });
+  assert.deepEqual([search.status, search.body.error.code, search.body.error.details],
+    [400, "PURCHASING_INPUT_INVALID", { field: "q" }], JSON.stringify(search.body));
+  const invalidId = await get("/PO-invalid", { token: viewToken });
+  assert.deepEqual([invalidId.status, invalidId.body.error.code, invalidId.body.error.details[0].path],
+    [400, "REQUEST_VALIDATION_FAILED", "/id"], JSON.stringify(invalidId.body));
   const missing = await get(`/${Number.MAX_SAFE_INTEGER}`, { token: viewToken });
   assert.deepEqual([missing.status, missing.body.error.code], [404, "PURCHASE_ORDER_NOT_FOUND"]);
   assert.equal((await get(`/${po.id}`, { token })).status, 403, "六個權限互不繼承：mgmt 唔包 view");

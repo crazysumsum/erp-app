@@ -10,7 +10,7 @@ import { formatQuantity } from "@/framework/ui/numberFormat.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import purchasing from "@/services/purchasing.js";
-import { receiptStatusColors, receiptStatusLabels } from "@/components/purchasing/goodsReceiptPresentation.js";
+import { expiryLifePreviewText, expiryLifeRule, expiryLifeText, receiptStatusColors, receiptStatusLabels } from "@/components/purchasing/goodsReceiptPresentation.js";
 import GoodsReceiptReversalDialog from "@/components/purchasing/GoodsReceiptReversalDialog.vue";
 
 const route = useRoute(), cancelCommand = useCommandEvent();
@@ -19,6 +19,13 @@ const id = computed(() => Number(route.params.id));
 const STATUS = { AVAILABLE: "可用", QUARANTINED: "隔離", DAMAGED: "損壞" };
 const timestamp = (value) => new Date(value).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" });
 let controller = null;
+
+function detailExpiryLife(purchaseOrderLineId, detail) {
+  if (receipt.value.status === "DRAFT") {
+    return expiryLifePreviewText(expiryLifeRule(receipt.value, purchaseOrderLineId), detail.expiryDate);
+  }
+  return expiryLifeText(detail.minimumLifeDaysApplied, detail.actualRemainingLifeDays);
+}
 
 async function load() {
   controller?.abort(); controller = new AbortController();
@@ -97,6 +104,9 @@ async function reversalPosted(result) {
                   <q-item-section>
                     <q-item-label>{{ formatQuantity(detail.receivedQuantity) }} {{ detail.inputUomCode }}（基本 {{ detail.receivedBaseQuantity }}）→ {{ detail.warehouseCode }} / {{ detail.binCode }}・{{ STATUS[detail.stockStatus] ?? detail.stockStatus }}</q-item-label>
                     <q-item-label v-if="detail.lotNumber" caption>批號 {{ detail.lotNumber }}<template v-if="detail.expiryDate">・到期 {{ detail.expiryDate }}</template><template v-if="detail.expiryOverrideReason">・放行原因：{{ detail.expiryOverrideReason }}</template></q-item-label>
+                    <q-item-label v-if="detailExpiryLife(line.purchaseOrderLineId, detail)" caption>
+                      {{ detailExpiryLife(line.purchaseOrderLineId, detail) }}
+                    </q-item-label>
                     <q-item-label v-if="detail.inventoryMovementId" caption>庫存異動 #{{ detail.inventoryMovementId }}</q-item-label>
                     <q-item-label v-if="detail.reversedBaseQuantity !== '0'" caption>已沖銷基本數量 {{ detail.reversedBaseQuantity }}</q-item-label>
                   </q-item-section>

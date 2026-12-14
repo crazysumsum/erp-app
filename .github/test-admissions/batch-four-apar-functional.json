@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. PM e142e199 retains the fourth-PR scope. After TL 43da69b8 required a naming correction, AP/AR replacement 2dc746caa4ab2775d52407118345d05899f61641 renames only the five rejection-audit handler properties to rejectedAction. Preserve the AP audit actions, test registrations, filters, fixtures and thresholds.",
+  "decision": "PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. PM e142e199 retains the fourth-PR scope. After TL 43da69b8 required a naming correction, AP/AR replacement 2dc746caa4ab2775d52407118345d05899f61641 renames only the five rejection-audit handler properties to rejectedAction. Preserve the AP audit actions, test registrations, filters, fixtures and thresholds. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Retain the approved functional regression and its exact support inputs.",
-  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. Fifth batch delta: AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases.",
   "concurrency": "Keep existing functional workers and local browser configuration.",
   "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
   "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
   "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
-  "cost": "Additional hosted runner and critical-path time are unmeasured.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "client/src/pages/ap/ApInvoiceDetailPage.vue",
       "mode": "100644",
-      "blob": "97e60533936f470ad2b0209201c4dc736e8e1f8e",
+      "blob": "e552f94f1b1f958e63d464604e200542f374426a",
       "kind": "support"
     },
     {

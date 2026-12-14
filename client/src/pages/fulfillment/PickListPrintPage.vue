@@ -42,6 +42,7 @@ caption { text-align: left; }
  .pick-table-scroll { overflow: visible; }
  table { table-layout: fixed; }
  th, td { padding: 2mm; }
+ h3 { break-after: avoid; }
  thead { display: table-header-group; }
  tr { break-inside: avoid; }
 }

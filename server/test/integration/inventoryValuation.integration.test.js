@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import mysql from "mysql2/promise";
+import { parse } from "csv-parse/sync";
 import { up as createTransfers } from "../../database/migrations/0064_create_inventory_transfers.js";
 import { up as createCosts } from "../../database/migrations/0130_create_inventory_cost.js";
 import { createApplication } from "../../src/framework/application/createApplication.js";
@@ -46,7 +48,7 @@ async function valuationFixture(t) {
     (transfer_id,line_number,sku_id,lot_id,source_bin_id,dispatch_stock_status,quantity,in_transit_quantity,sku_code_snapshot,lot_number_snapshot)
     VALUES (?,1,?,?,?,'AVAILABLE',1,1,'SYN','=LOT')`, [transfer, f.skuId, lot, f.binId]);
   await f.db.execute("INSERT INTO inventory_cost_pools(sku_id,costed_quantity,value_hkd,updated_at) VALUES (?,3,'1.0000',1)", [f.skuId]);
-  return f;
+  return { ...f, firstLot, lot, secondWarehouse, secondBin };
 }
 
 nativeTest("Inventory valuation uses company unit cost, includes transit and reconciles only without warehouse or lot filters", async t => {
@@ -134,6 +136,104 @@ nativeTest("Inventory valuation page, totals and rounding use one statement snap
   assert.equal(after.items.find(row => row.warehouseCode === "SECOND").valueHkd, "0.5000");
 });
 
+async function assertQuantityReports(f, get, today, t) {
+  const { skuId, lot, firstLot, secondWarehouse, secondBin } = f;
+  const day = offset => new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+  await f.db.execute("UPDATE inventory_lots SET expiry_date = ? WHERE id = ?", [day(2), lot]);
+  await f.db.execute("UPDATE inventory_lots SET expiry_date = ? WHERE id = ?", [day(3), firstLot]);
+  await f.db.execute("UPDATE item_skus SET sku_name = '=Literal' WHERE id = ?", [skuId]);
+  await f.db.execute(`INSERT INTO inventory_stock_balances
+    (warehouse_id, bin_id, sku_id, lot_id, stock_status, on_hand_quantity, fifo_anchor_date, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'AVAILABLE', 7, '2026-10-01', 1, 1), (?, ?, ?, ?, 'QUARANTINED', 2, NULL, 1, 1)`,
+  [secondWarehouse, secondBin, skuId, lot, secondWarehouse, secondBin, skuId, lot]);
+  await f.reservation("reports");
+  const postedAt = Date.parse("2026-10-21T16:59:00Z");
+  const insertMovement = async (timestamp, qty, sourceId) => {
+    const { operationId } = await f.operations.claim(f.db, {
+      commandType: "ADJUSTMENT_POST", source: { module: "INVENTORY", documentType: "ADJUSTMENT",
+        documentId: sourceId, lineId: "1", eventId: randomUUID() },
+      payload: { qty }, actorUserId: f.actor.userId, actorLabel: "Synthetic", createdAt: timestamp
+    });
+    const movementId = await f.insert(`INSERT INTO inventory_movements
+      (movement_group_id,operation_request_id,movement_type,location_kind,warehouse_id,bin_id,sku_id,lot_id,stock_status,
+       direction,quantity,balance_before,balance_after,balance_version_after,sku_code_snapshot,sku_name_snapshot,
+       warehouse_code_snapshot,bin_code_snapshot,lot_number_snapshot,expiry_date_snapshot,posted_at,posted_by_label)
+      VALUES (?,?,'ADJUSTMENT','BIN',?,?,?,?,'DAMAGED','IN',?,0,?,1,'SYN','=Literal','SECOND','B','=LOT',?,?,'Synthetic')`,
+    [randomUUID(), operationId, secondWarehouse, secondBin, skuId, lot, qty, qty, day(2), timestamp]);
+    await f.operations.complete(f.db, { operationId, resultType: "MOVEMENT_GROUP", resultId: movementId,
+      resultSummary: { movementId }, completedAt: timestamp });
+    return movementId;
+  };
+  const movementId = await insertMovement(postedAt, 1, "REPORT-1");
+  await insertMovement(postedAt + 86_400_000, 3, "REPORT-2");
+  const json = async (path, query) => {
+    const response = await get(path, query);
+    const body = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(body));
+    return body.data;
+  };
+  const csv = async (path, query) => {
+    const response = await get(`/reports/${path}`, query);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-disposition"), new RegExp(`inventory-${path}\\.csv`));
+    return parse(await response.text(), { bom: true });
+  };
+  const stockFilter = { warehouseId: secondWarehouse, binId: secondBin, skuId, lot: "=LOT", expiryTo: day(2), status: "DAMAGED" };
+  const stock = await json("/stocks", { ...stockFilter, pageSize: 1 });
+  assert.equal(stock.total, 1);
+  assert.deepEqual((await json("/stocks", { ...stockFilter, pageSize: 1, page: 2 })).items, []);
+  assert.equal((await json("/stocks", { ...stockFilter, status: "ALL" })).total, 3);
+  assert.equal((await json("/stocks", { ...stockFilter, expiryTo: day(1) })).total, 0);
+  const [bucket] = stock.items;
+  assert.deepEqual(Object.keys(bucket).sort(), ["allocated", "balanceId", "baseUom", "bin", "bucketFree", "isExpired",
+    "lot", "onHand", "sku", "stockStatus", "version", "warehouse"]);
+  assert.deepEqual([bucket.sku.name, bucket.lot.number, bucket.stockStatus, bucket.onHand], ["=Literal", "=LOT", "DAMAGED", 1]);
+  assert.deepEqual(await csv("stocks", stockFilter), [
+    ["warehouseCode", "binCode", "skuCode", "skuName", "lotNumber", "expiryDate", "stockStatus", "baseUomCode", "onHand", "allocated", "bucketFree"],
+    ["SECOND", "B", "SYN", "'=Literal", "'=LOT", day(2), "DAMAGED", "EA", "1", "0", String(bucket.bucketFree)]
+  ]);
+  const lots = await json("/lots", { skuId, expiryState: "WITHIN_DAYS", withinDays: 2 });
+  assert.deepEqual(lots.items.map(row => [row.lotNumber, row.expiryDate, row.remainingLifeDays,
+    row.availableOnHand, row.quarantined, row.damaged, row.totalOnHand]), [["=LOT", day(2), 2, 7, 2, 1, 10]]);
+  assert.equal((await json("/lots", { skuId, expiryState: "WITHIN_DAYS", withinDays: 3 })).total, 2);
+  const movementFilter = { skuId, warehouseId: secondWarehouse, lotId: lot, postedFrom: postedAt, postedTo: postedAt };
+  const movements = await json("/movements", movementFilter);
+  assert.deepEqual(movements.items.map(row => [row.movementId, row.stockStatus, row.quantity, row.postedAt, row.sku.name]),
+    [[Number(movementId), "DAMAGED", 1, postedAt, "=Literal"]]);
+  assert.deepEqual(Object.keys(movements.items[0]).sort(), ["balanceAfter", "balanceBefore", "balanceVersionAfter", "bin",
+    "direction", "groupId", "locationKind", "lot", "movementId", "movementType", "operationId", "postedAt", "postedBy",
+    "quantity", "sku", "source", "stockStatus", "warehouse"]);
+  assert.deepEqual(await csv("movements", movementFilter), [
+    ["movementId", "postedAtUtc", "movementType", "locationKind", "warehouseCode", "binCode", "skuCode", "skuName",
+      "lotNumber", "expiryDate", "stockStatus", "direction", "baseQuantity", "balanceBefore", "balanceAfter",
+      "sourceModule", "sourceDocumentType", "sourceDocumentId", "sourceLineId"],
+    [movementId, "2026-10-21T16:59:00.000Z", "ADJUSTMENT", "BIN", "SECOND", "B", "SYN", "'=Literal", "'=LOT",
+      day(2), "DAMAGED", "IN", "1", "0", "1", "INVENTORY", "ADJUSTMENT", "REPORT-1", "1"]
+  ]);
+  for (const path of ["/movements", "/reports/movements"]) {
+    const reversed = await get(path, { postedFrom: postedAt + 1, postedTo: postedAt });
+    assert.equal(reversed.status, 400);
+    assert.equal((await reversed.json()).error.details.field, "postedFrom");
+  }
+  for (const path of ["/stocks", "/lots", "/movements", "/reservations"]) {
+    const first = await json(path);
+    assert.equal(first.page, 1);
+    assert.equal(first.pageSize, 20);
+    assert.ok(first.items.length > 0);
+    const max = await json(path, { pageSize: 100 });
+    assert.deepEqual(max, { ...first, pageSize: 100 });
+    const oversized = await get(path, { pageSize: 101 });
+    assert.equal(oversized.status, 400);
+    assert.match((await oversized.json()).error.code, /VALIDATION|INVALID/u);
+  }
+  const [privateFields] = await f.db.query(`SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name IN ('inventory_stock_balances','inventory_lots','inventory_movements',
+      'inventory_operation_requests','inventory_reservations','inventory_transfers')
+      AND column_name REGEXP '(^|_)(credential|password|jwt|token|bank|iban|swift|payment|forecast)(_|$)'`);
+  assert.deepEqual(privateFields, []);
+  t.diagnostic("FR-111/115/116/117, SEC-009/014, NFR-002/013: native stock and movement CSV round-trip, lot boundary, paging and disclosure");
+}
+
 nativeTest("Inventory valuation HTTP enforces inventory.view and CSV matches the filtered report without executing label formulas", async t => {
   const runtime = {};
   t.after(async () => { await runtime.app?.shutdown("inventory_valuation_test_complete"); });
@@ -156,7 +256,8 @@ nativeTest("Inventory valuation HTTP enforces inventory.view and CSV matches the
       ...config, application: { ...config.application, host: "127.0.0.1", port: 0 },
       database: { ...config.database, ...f.options, database: f.name }
     },
-    handlerRegistryOptions: { moduleUrls: [new URL("../../src/handlers/inventory/reportHandlers.js", import.meta.url).href] }
+    handlerRegistryOptions: { moduleUrls: ["reportHandlers", "inquiryHandlers", "reservationInquiryHandlers"].map(name =>
+      new URL(`../../src/handlers/inventory/${name}.js`, import.meta.url).href) }
   });
   runtime.app = app;
   const { url } = await app.start();
@@ -166,6 +267,10 @@ nativeTest("Inventory valuation HTTP enforces inventory.view and CSV matches the
     subject, version: 0, authTime: Math.floor(Date.now() / 1000)
   });
   const denied = await issue(f.actor.claimedPermissions);
+  const inventoryGet = (path, token, query = {}) => fetch(`${url}/api/v1/inventory${path}?${new URLSearchParams(query)}`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  for (const path of ["/stocks", "/movements/1"]) assert.equal((await inventoryGet(path)).status, 401);
+  for (const path of ["/reports/stocks", "/reports/movements"]) assert.equal((await inventoryGet(path, denied)).status, 403);
   const get = (suffix, token, query = {}) => fetch(`${url}/api/v1/inventory/valuation${suffix}?${new URLSearchParams(query)}`, {
     headers: { Authorization: `Bearer ${token}` }
   });
@@ -204,4 +309,6 @@ nativeTest("Inventory valuation HTTP enforces inventory.view and CSV matches the
   assert.match(await fullCsv.text(), /ROUNDING,SYN,,,,,-0\.0001\r\n/u);
   await f.db.execute("DELETE rp FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE r.name=? AND p.name='inventory.cost.view'", [f.actor.claimedRoles[0]]);
   for (const suffix of ["", "/export"]) assert.equal((await get(suffix, allowed)).status, 403);
+  const time = app.services.require("time");
+  await assertQuantityReports(f, (path, query) => inventoryGet(path, viewer, query), time.fileDate(time.at(time.nowMs())), t);
 });

@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam, PM session on 2026-11-19: 「暫停 7 天」 to the PM's question 「是否暫停逐案測試准入 7 天，功能測試改為普通 PR 加功能 CI 加一次評審？」 (AGENTS.md, in force until the end of 2026-11-26), so these functional tests carry no per-case approval. Work item: PM work list ccea29fb of 2026-11-20 (Sam's instruction relayed), item 3c, AR client receipt, allocation and aging pages by claude-erp-app-supplier-01, stacked on the AR invoice client PR (receipt ar-client-invoices.json). No shared path changes. The author does not approve this receipt. G1 uses Sam's 2026-11-24 extension 「延續到上線」 in AGENTS.md (#395). G1 functional candidate c0b02259763ec798ec67f644c1643da95e867797 was independently reviewed by codex-erp-app-tl-01 (agentmsg df386a3a); codex-erp-app-ci-01 confirmed the four affected receipts and test scope (agentmsg 30df4073). The author supplies the updated pins for external registration. AR aging CSV follows Sam's extension 「延續到上線」 in AGENTS.md (#395). CI administrator confirmed pin ownership (620c4d86). Codex TL independently reviewed functional candidate 27e6963a59b7ba157ac53e5fa7fa4f758be2e489 (40bc380c).",
+  "decision": "Sam, PM session on 2026-11-19: 「暫停 7 天」 to the PM's question 「是否暫停逐案測試准入 7 天，功能測試改為普通 PR 加功能 CI 加一次評審？」 (AGENTS.md, in force until the end of 2026-11-26), so these functional tests carry no per-case approval. Work item: PM work list ccea29fb of 2026-11-20 (Sam's instruction relayed), item 3c, AR client receipt, allocation and aging pages by claude-erp-app-supplier-01, stacked on the AR invoice client PR (receipt ar-client-invoices.json). No shared path changes. The author does not approve this receipt. G1 uses Sam's 2026-11-24 extension 「延續到上線」 in AGENTS.md (#395). G1 functional candidate c0b02259763ec798ec67f644c1643da95e867797 was independently reviewed by codex-erp-app-tl-01 (agentmsg df386a3a); codex-erp-app-ci-01 confirmed the four affected receipts and test scope (agentmsg 30df4073). The author supplies the updated pins for external registration. AR aging CSV follows Sam's extension 「延續到上線」 in AGENTS.md (#395). CI administrator confirmed pin ownership (620c4d86). Codex TL independently reviewed functional candidate 27e6963a59b7ba157ac53e5fa7fa4f758be2e489 (40bc380c). Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "AR client, receipts and aging: receipt list with URL-restored filters; receipt create whose customer and currency come from the unpaginated aging report including customers missing from the latest invoice page and whose amount is limited to the currency's decimals; receipt detail with confirm, cancel, void, allocate and unapply through the existing useCommandEvent (an uncertain outcome retries the same eventId), allocation amounts checked in BigInt ten-thousandths against each invoice's outstanding and the receipt's available amount, and a server rejection that names the invoice from error.details.field; and the aging report with one row per customer and currency and per-currency totals only. Allocation can search by invoice-number prefix, page through the total and keep entered allocations visible across pages. G1 refreshes the receipt-detail page pin for the opening invoice reference display. The receipt and aging case set and test data are unchanged. The AR aging page also downloads CSV for its applied filters. Existing Vitest cases and fixtures keep their scope.",
-  "data": "No database or network: mocked services and real discovered pages, with inline objects of at most 2 invoices, 1 receipt, 1 allocation and 2 aging rows. No fixture files. The receipt-party regression uses one aging row and one simulated invoice page missing that customer; it does not generate additional rows. The new pagination case stubs a total of 102 using only two inline invoice rows.",
+  "data": "No database or network: mocked services and real discovered pages, with inline objects of at most 2 invoices, 1 receipt, 1 allocation and 2 aging rows. No fixture files. The receipt-party regression uses one aging row and one simulated invoice page missing that customer; it does not generate additional rows. The new pagination case stubs a total of 102 using only two inline invoice rows. Fifth batch delta: AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases.",
   "concurrency": "Within a case: 1, no concurrent requests. Runner workers unchanged: the existing client job keeps Vitest's default file workers.",
   "repetitions": "1",
   "thresholds": "All 18 new cases pass. The client coverage configuration is unchanged (it sets no numeric floor); server floors are untouched. No timing threshold.",
   "trigger": "Existing ci.yml triggers and discovery only, in the existing client test job: admitted PR dispatch, push to main and the existing weekly schedule. No new job, step, schedule or dispatch. No capacity or performance workload.",
-  "cost": "Local run of the 2 new files: 18 cases, under 1 s of test time. Not measured in CI. No new job. Browser evidence is a private Playwright run outside CI discovery (2 flows, mocked AR API because the receipt endpoints of #372 are not in main), kept in .worktrees/ci-pm-handoffs/ar-client-receipts-browser-20261120; it adds nothing to CI. The aging party lookup and real receipt form were also verified once in a private Playwright/MySQL environment outside CI. The 102-invoice reproduction and allocation were verified separately in private Playwright and are outside CI.",
+  "cost": "Local run of the 2 new files: 18 cases, under 1 s of test time. Not measured in CI. No new job. Browser evidence is a private Playwright run outside CI discovery (2 flows, mocked AR API because the receipt endpoints of #372 are not in main), kept in .worktrees/ci-pm-handoffs/ar-client-receipts-browser-20261120; it adds nothing to CI. The aging party lookup and real receipt form were also verified once in a private Playwright/MySQL environment outside CI. The 102-invoice reproduction and allocation were verified separately in private Playwright and are outside CI. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "client/test/services/arReceipts.test.js",
@@ -24,7 +24,7 @@
     {
       "path": "client/test/pages/ar/arReceiptPages.test.js",
       "mode": "100644",
-      "blob": "1e3a5a2bab392e0dd192d8fd4f9075b56acffffe",
+      "blob": "f1fd1ffa8f485071d42b8dc846ab7dec91cca7b6",
       "kind": "functional",
       "cases": [
         "列表要 ar.view；顯示可核銷額同方式；登記按鈕要 ar.receipt.mgmt",
@@ -52,13 +52,13 @@
     {
       "path": "client/src/pages/ar/ArReceiptCreatePage.vue",
       "mode": "100644",
-      "blob": "ec9a828116af23ee04419f04034a5d638f39f454",
+      "blob": "9dd4d1f1088925d58b4c61f4eae33f48f6aaf9f2",
       "kind": "support"
     },
     {
       "path": "client/src/pages/ar/ArReceiptDetailPage.vue",
       "mode": "100644",
-      "blob": "c3dcbb75367aa12d5c2eb464328004f5d4ae31a0",
+      "blob": "3bfa14238f14f9bacce100335882add55138db7f",
       "kind": "support"
     },
     {

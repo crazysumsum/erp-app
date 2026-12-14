@@ -14,6 +14,7 @@ import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import itemAuditService from "@/services/itemAudit.js";
+import { formatItemDateTime } from "./formatItemDateTime.js";
 
 const ACTION_LABELS = {
   "category.create": "新增分類",
@@ -94,10 +95,10 @@ const actionFilter = ref(null);
 const targetTypeFilter = ref(null);
 
 const fromMs = computed(() =>
-  fromDate.value ? new Date(`${fromDate.value}T00:00:00`).getTime() : undefined
+  fromDate.value ? new Date(`${fromDate.value}T00:00:00+08:00`).getTime() : undefined
 );
 const toMs = computed(() =>
-  toDate.value ? new Date(`${toDate.value}T23:59:59.999`).getTime() : undefined
+  toDate.value ? new Date(`${toDate.value}T23:59:59.999+08:00`).getTime() : undefined
 );
 
 function fetchAuditLogs({ page, rowsPerPage }) {
@@ -117,8 +118,13 @@ function reload() {
   tableRef.value?.reload();
 }
 
-function formatTime(epochMs) {
-  return new Date(epochMs).toLocaleString();
+function formatChangeValue(key, value) {
+  if (value == null || value === "") return "（空）";
+  if (key === "suggestedRetailPrice" && value.amount != null && value.currency && value.taxBasis) {
+    const taxBasis = value.taxBasis === "tax_not_applicable" ? "不適用稅務口徑" : value.taxBasis;
+    return `${value.currency} ${value.amount}（${taxBasis}）`;
+  }
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
 function detailSegments(detail) {
@@ -163,8 +169,8 @@ function detailSegments(detail) {
         continue;
       }
 
-      const beforeText = value.before === "" || value.before == null ? "（空）" : String(value.before);
-      const afterText = value.after === "" || value.after == null ? "（空）" : String(value.after);
+      const beforeText = formatChangeValue(key, value.before);
+      const afterText = formatChangeValue(key, value.after);
       segments.push({ kind: "change", text: `${key}：${beforeText} → ${afterText}` });
       continue;
     }
@@ -202,7 +208,7 @@ const SEGMENT_COLOUR = { add: "positive", remove: "negative", change: "grey-8", 
     <div class="q-px-md q-pb-md">
       <DataTable :ref="(el) => (tableRef = el)" :fetch="fetchAuditLogs" :columns="columns" row-key="id">
         <template #body-cell-occurredAt="{ value }">
-          <q-td class="text-left">{{ formatTime(value) }}</q-td>
+          <q-td class="text-left">{{ formatItemDateTime(value, { seconds: true }) }}</q-td>
         </template>
         <template #body-cell-actorUsername="{ value }">
           <q-td class="text-left">{{ value }}</q-td>

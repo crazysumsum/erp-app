@@ -75,9 +75,9 @@ async function fixture(t) {
     return { id, name, device, token, roleId };
   }
 
-  async function request(user, path, value) {
+  async function request(user, path, value, { includePassword = true } = {}) {
     const method = value === undefined ? "GET" : "POST";
-    const body = value === undefined ? undefined : JSON.stringify({ ...value, password });
+    const body = value === undefined ? undefined : JSON.stringify({ ...value, ...(includePassword && { password }) });
     const signed = body !== undefined && user.device ? await user.device.headers({ method, path, body, token: user.token }) : {};
     const response = await fetch(new URL(path, url), {
       method, headers: { ...signed, ...(body && { "Idempotency-Key": randomUUID() }), Authorization: `Bearer ${user.token}` }, body
@@ -192,4 +192,38 @@ integration("FR-057/079 reauthenticated users cannot write outside their Custome
   }
   const [[saved]] = await db.execute("SELECT COUNT(*) AS total FROM customer_bank_accounts WHERE customer_id = ?", [customer.insertId]);
   assert.equal(Number(saved.total), 0);
+  const bankManager = await actor("bank-full-manager", ["customer.view", "customer.bank.view", "customer.bank.mgmt"], { signed: true });
+  const bankPath = `/api/v1/customers/${customer.insertId}/bank-accounts`;
+  const created = await request(bankManager, bankPath + "/create", bank);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bankId = created.body.data.id;
+  rows.push(["customer_bank_accounts", "id", bankId]);
+  const readBank = async () => (await db.execute("SELECT version,status,account_holder_name FROM customer_bank_accounts WHERE id=?", [bankId]))[0][0];
+  const beforeBank = await readBank();
+  for (const action of ["update", "deactivate", "default"]) {
+    const body = { version: Number(beforeBank.version), reason: "synthetic denied bank maintenance" };
+    if (action === "update") body.accountHolderName = "Rejected holder";
+    const denied = await request(bankView, bankPath + "/" + bankId + "/" + action, body);
+    assert.equal(denied.status, 403, JSON.stringify(denied.body));
+    assert.equal(denied.body.error.code, "Forbidden");
+    assert.deepEqual(await readBank(), beforeBank);
+  }
+
+  const customerPath = bankPath.replace(/\/bank-accounts$/u, "");
+  const readLifecycle = async () => (await db.execute("SELECT status,version FROM customers WHERE id=?", [customer.insertId]))[0][0];
+  await db.execute("UPDATE customers SET status='active' WHERE id=?", [customer.insertId]);
+  const activeState = await readLifecycle();
+  const block = await request(manager, customerPath + "/block", { version: Number(activeState.version), reason: "Synthetic unauthorized block" });
+  assert.equal(block.status, 403, JSON.stringify(block.body));
+  assert.equal(block.body.error.code, "Forbidden");
+  assert.deepEqual(await readLifecycle(), activeState);
+
+  await db.execute("UPDATE customers SET status='blocked' WHERE id=?", [customer.insertId]);
+  const blockedState = await readLifecycle();
+  const version = Number(blockedState.version);
+  const missingReason = await request(approver, customerPath + "/unblock", { version });
+  const missingPassword = await request(approver, customerPath + "/unblock", { version, reason: "Synthetic unblock reason" }, { includePassword: false });
+  assert.equal(missingReason.status, 400, JSON.stringify(missingReason.body));
+  assert.equal(missingPassword.status, 400, JSON.stringify(missingPassword.body));
+  assert.deepEqual(await readLifecycle(), blockedState);
 });

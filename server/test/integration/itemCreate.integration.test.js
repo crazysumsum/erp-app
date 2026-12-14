@@ -250,8 +250,13 @@ test("建立 Standard Item＋SKU（唔啟用）：狀態係 draft，UOM／Barcod
 
   const { url } = await application.start();
   const payload = basePayload(catalog, {
-    sku: { barcodes: [{ barcode: "IT-BARCODE-1", barcodeType: "internal", uomId: catalog.uomId, isPrimary: true }] }
+    sku: {
+      skuCode: randomUUID().replaceAll("-", ""),
+      barcodes: [{ barcode: "IT-BARCODE-1", barcodeType: "internal", uomId: catalog.uomId, isPrimary: true }]
+    }
   });
+  delete payload.skus[0].suggestedPriceAmount;
+  assert.equal(payload.skus[0].sellable, true);
   const { status, body } = await post(`${url}/api/v1/items/create`, token, payload);
 
   assert.equal(status, 201, JSON.stringify(body));
@@ -260,6 +265,15 @@ test("建立 Standard Item＋SKU（唔啟用）：狀態係 draft，UOM／Barcod
   assert.equal(body.data.skus.length, 1);
   assert.equal(body.data.skus[0].status, "draft");
   assert.equal(body.data.skus[0].skuCode, payload.skus[0].skuCode);
+
+  const [[storedSku]] = await db.query(
+    "SELECT sku_code, sellable, suggested_price_amount FROM item_skus WHERE id = ?",
+    [body.data.skus[0].id]
+  );
+  assert.equal(storedSku.sku_code, payload.skus[0].skuCode);
+  assert.equal(Boolean(storedSku.sellable), true);
+  assert.equal(storedSku.suggested_price_amount, null);
+  assert.equal(body.data.skus[0].suggestedRetailPrice, null);
 
   const [skuUomRows] = await db.query("SELECT is_base FROM item_sku_uoms WHERE sku_id = ?", [
     body.data.skus[0].id

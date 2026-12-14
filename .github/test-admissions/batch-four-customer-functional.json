@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM 6046c64f approved the Customer source with TL 7bf309b3. Preserve the 23 existing conditional browser registrations and the synthetic functional fixtures.",
+  "decision": "PM 6046c64f approved the Customer source with TL 7bf309b3. Preserve the 23 existing conditional browser registrations and the synthetic functional fixtures. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Retain the approved functional regression and its exact support inputs.",
-  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. Fifth batch delta: Customer withdrawal reason, access, audit, attachment and import behavior, including the four-row precheck fixture.",
   "concurrency": "Keep existing functional workers and local browser configuration.",
   "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
   "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
   "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
-  "cost": "Additional hosted runner and critical-path time are unmeasured.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "client/src/components/customers/CustomerStatusActions.vue",
@@ -28,7 +28,7 @@
     {
       "path": "server/test/integration/customerAttachment.integration.test.js",
       "mode": "100644",
-      "blob": "6db9a610d2fcc53c20487927929ad6a9b70e6999",
+      "blob": "8fe65a79ae554028c2aeb73586dbc1ddb83e39a9",
       "kind": "functional",
       "cases": [
         "Customer attachment upload is encrypted, durable, replay-safe and operation-complete"
@@ -37,7 +37,7 @@
     {
       "path": "server/test/integration/customerIdentifierCredit.integration.test.js",
       "mode": "100644",
-      "blob": "ad574517f4d06d81d191d975dddf4ad179a8dc9c",
+      "blob": "55e5033fb9b8488f3894c2b9391ab954773a46c3",
       "kind": "functional",
       "cases": [
         "TC-021..025 real MySQL and HTTP preserve Identifier uniqueness and Credit semantics"

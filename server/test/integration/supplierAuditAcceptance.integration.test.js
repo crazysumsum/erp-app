@@ -719,6 +719,20 @@ integrationTest("a pending Supplier's detail names its request, requester and ap
       { ids: { id }, body: { version: after.version, approverUserId: h.users.approver2.userId } });
     assert.equal(resubmitted.status, 200, resubmitted.text);
     const second = (await detail()).pendingApproval;
+
+    const replayed = await h.send(h.users.mgmt, h.route("POST /api/v1/suppliers/:id/activate"),
+      { ids: { id }, body: { version: after.version, approverUserId: h.users.approver2.userId } });
+    assert.equal(replayed.status, 200, replayed.text);
+    assert.deepEqual([replayed.json.data.status, replayed.json.data.version, replayed.json.data.pendingApproval],
+      ["pending_approval", resubmitted.json.data.version, second]);
+    assert.deepEqual(await auditsFor(replayed.json.meta.requestId), []);
+    const [submissions] = await h.db.query("SELECT id, status FROM supplier_activation_requests WHERE supplier_id = ? ORDER BY id", [id]);
+    assert.deepEqual(submissions.map(({ id: requestId, status }) => [Number(requestId), status]),
+      [[pending.requestId, "withdrawn"], [second.requestId, "pending"]]);
+    const [submissionAudits] = await h.db.query(
+      "SELECT id FROM supplier_audit_logs WHERE supplier_id = ? AND action = 'approval.submit' AND target_id = ?", [id, second.requestId]);
+    assert.equal(submissionAudits.length, 1);
+
     const [[open]] = await h.db.query("SELECT id, version FROM supplier_activation_requests WHERE supplier_id = ? AND status = 'pending'", [id]);
     assert.equal(second.requestId, Number(open.id));
     assert.notEqual(second.requestId, pending.requestId);

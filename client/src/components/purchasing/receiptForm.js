@@ -1,3 +1,5 @@
+import { previewBaseQuantity } from "./purchasingEditorMath.js";
+
 // 收貨表單同 API body 之間嘅轉換（設計 §5.3：完整 replace，detail 唔帶 id）。
 let next = 0;
 const key = () => { next += 1; return `detail-${Date.now()}-${next}`; };
@@ -18,9 +20,26 @@ export function toForm(document) {
     supplierExceptionReason: document.supplierExceptionReason ?? "",
     lines: (document.lines ?? []).map((line) => ({ purchaseOrderLineId: line.purchaseOrderLineId, overReceiptReason: line.overReceiptReason ?? "",
       skuExceptionReason: line.skuExceptionReason ?? "", details: line.details.map((detail) => ({ key: key(), inputUomId: detail.inputUomId,
-        receivedQuantity: detail.receivedQuantity, warehouseId: detail.warehouseId, binId: detail.binId, lotNumber: detail.lotNumber ?? "",
+        receivedQuantity: detail.receivedQuantity, warehouseId: detail.warehouseId, warehouseCode: detail.warehouseCode, binId: detail.binId, binCode: detail.binCode, lotNumber: detail.lotNumber ?? "",
         expiryDate: detail.expiryDate, manufactureDate: detail.manufactureDate, stockStatus: detail.stockStatus, expiryOverrideReason: detail.expiryOverrideReason ?? "" })) }))
   };
+}
+
+export const RECEIPT_STOCK_STATUSES = [
+  { value: "AVAILABLE", label: "可用" }, { value: "QUARANTINED", label: "隔離" }, { value: "DAMAGED", label: "損壞" }
+];
+
+export function baseReceiptQuantity(detail, poLine) {
+  const factor = detail.inputUomId === poLine.purchaseUomId ? poLine.uomToBaseFactor : 1;
+  const entered = String(detail.receivedQuantity ?? "").trim().replace(/^0+(?=\d)/u, "");
+  const exact = previewBaseQuantity(entered, factor);
+  const quantity = Number(exact);
+  return exact !== null && Number.isSafeInteger(quantity) ? quantity : null;
+}
+
+export function receiptTotals(details, poLine) {
+  const received = details.reduce((sum, detail) => sum + (baseReceiptQuantity(detail, poLine) ?? 0), 0);
+  return { received, over: Math.max(0, received - Number(poLine.outstandingBaseQuantity)) };
 }
 
 const optional = (value) => (value === "" || value === null || value === undefined ? undefined : value);

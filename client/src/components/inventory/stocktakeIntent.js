@@ -111,7 +111,19 @@ export function createStocktakeIntent({ actorId, storage, active, lookup }) {
   let original = null, everUnknown = false, disposed = false;
   const current = () => !disposed && active();
   const stored = () => storage.getItem(key);
-  const matches = () => stored() === JSON.stringify(state.record);
+  // A definitive refusal keeps the original intent only in this tab's memory.
+  const matches = () => stored() === (state.status === "REJECTED" ? null : JSON.stringify(state.record));
+  function persistPending() {
+    if (!matches()) fail("復原識別已變更。");
+    const raw = JSON.stringify(state.record);
+    storage.setItem(key, raw);
+    if (stored() !== raw) fail("無法保存復原識別。");
+  }
+  function clearPending() {
+    if (!matches()) fail("復原識別已變更。");
+    storage.removeItem(key);
+    if (stored() !== null) fail("復原識別尚未清除。");
+  }
   try {
     if (!positive(actorId)) fail("登入身份不正確。");
     const raw = stored();
@@ -139,8 +151,8 @@ export function createStocktakeIntent({ actorId, storage, active, lookup }) {
   function resolved(receipt) {
     if (!current()) return;
     if (!receiptFor(receipt, state.record, original)) { everUnknown = true; state.status = "UNKNOWN"; fail("原回執身份不一致，結果未知。"); }
-    state.receipt = frozen({ ...receipt }); state.status = "RESOLVED"; original = null;
-    try { if (!matches()) fail("復原識別已變更。"); storage.removeItem(key); state.record = null; }
+    state.receipt = frozen({ ...receipt }); original = null;
+    try { clearPending(); state.record = null; state.status = "RESOLVED"; }
     catch { state.status = "BLOCKED"; fail("結果已確認，但復原識別未能安全清除。"); }
   }
   async function query() {
@@ -150,19 +162,25 @@ export function createStocktakeIntent({ actorId, storage, active, lookup }) {
       const response = await lookup(state.record.source);
       if (!current()) return false;
       if (response === null) { if (state.status !== "REJECTED" || everUnknown) { everUnknown = true; state.status = original ? "UNKNOWN" : "QUERY_ONLY"; } return false; }
+      if (state.status === "REJECTED") {
+        // A returned result contradicts the refusal. Restore the reference before validating it.
+        try { persistPending(); }
+        catch { state.status = "BLOCKED"; fail("無法安全保存復原識別。"); }
+        everUnknown = true; state.status = "UNKNOWN";
+      }
       const parent = state.record.action === "add_line" ? response?.resultSummary?.stocktakeId : response?.resultSummary?.id;
       if (!plain(response) || response.resultType !== "STOCKTAKE" || !positive(parent) || typeof response.resultId !== "string" || response.resultId !== String(parent) ||
           !positive(response.operationId) || response.operationId !== response.resultSummary?.operationId || !positive(response.completedAt))
         fail("原結果未能確認。");
       resolved(response.resultSummary); return true;
-    } catch (error) { if (current() && state.status !== "BLOCKED") { everUnknown = true; state.status = original ? "UNKNOWN" : "QUERY_ONLY"; } throw stocktakeError(error); }
+    } catch (error) { if (current() && !["BLOCKED", "REJECTED"].includes(state.status)) { everUnknown = true; state.status = original ? "UNKNOWN" : "QUERY_ONLY"; } throw stocktakeError(error); }
     finally { if (current()) state.busy = false; }
   }
   async function send(execute, password) {
     if (!current() || !original || state.busy || !["PREPARED", "UNKNOWN", "REJECTED"].includes(state.status)) fail("只能查詢原結果，不能重建提交。");
-    try { if (!matches()) fail("復原識別已變更。"); } catch { state.status = "BLOCKED"; fail("無法核對復原識別，尚未送出。"); }
     const action = state.record.action;
     if (["post", "cancel"].includes(action) && (!password || password.length > 1024)) fail("每次嘗試必須重新輸入密碼。");
+    try { persistPending(); } catch { state.status = "BLOCKED"; fail("無法保存復原識別，尚未送出。"); }
     state.busy = true; state.status = "SENDING";
     try {
       const response = await execute(password ? { ...original, password } : original);
@@ -172,7 +190,10 @@ export function createStocktakeIntent({ actorId, storage, active, lookup }) {
       if (current() && state.status !== "BLOCKED") {
         const rejected = !everUnknown && error.status >= 400 && error.status < 500 && error.status !== 408 &&
           !["CONCURRENT_OPERATION", "IDEMPOTENCY_IN_PROGRESS"].includes(error.code);
-        everUnknown ||= !rejected; state.status = rejected ? "REJECTED" : "UNKNOWN";
+        if (rejected) {
+          try { clearPending(); state.status = "REJECTED"; }
+          catch { everUnknown = true; state.status = "BLOCKED"; fail("無法清除復原識別；請核對原結果，勿另行重送。"); }
+        } else { everUnknown = true; state.status = "UNKNOWN"; }
       }
       throw stocktakeError(error, action);
     } finally { password = null; if (current()) state.busy = false; }
@@ -185,8 +206,9 @@ export function createStocktakeIntent({ actorId, storage, active, lookup }) {
     state.busy = true;
     try {
       if (await refresh() !== true) fail("目前狀態未能確認，原意圖與識別仍保留。");
-      if (!current() || everUnknown || state.status !== "REJECTED" || !matches()) fail("身份已變更。");
-      storage.removeItem(key); original = null; state.record = null; state.status = "IDLE";
+      if (!current() || everUnknown || state.status !== "REJECTED") fail("身份已變更。");
+      try { clearPending(); } catch { state.status = "BLOCKED"; fail("無法清除復原識別。"); }
+      original = null; state.record = null; state.status = "IDLE";
     } finally { if (current()) state.busy = false; }
   }
   function dispose() { disposed = true; original = null; state.record = null; state.receipt = null; state.status = "IDLE"; state.busy = false; }

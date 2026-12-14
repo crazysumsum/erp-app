@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam 2026-11-24 continued ordinary functional PRs through go-live (#395). Item cutover fixes requested by PM ad1f726e; CUT-02 decision TL 254a5316; independent review by TL ad06d0be at 51572ea7d0f9417662914cb07fbd908e1317c1d1; the 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee integration preserves all five pinned blobs. PM e336ea11 assigned Item X-8 alignment to f70077ac. Renew only the Item display or selector pins below for that change under the 2026-11-24 functional test decision. PM 0e45f1bf authorized four D-ITEM-AUDIT functional cases based on TL 5ce02a37 under the same through-go-live decision. Independent review and CI administrator registration still apply. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507. PM d8cf6b60 and 557b000d approved the Item functional supplement in four existing integration files. Use the existing small synthetic fixture and routine server-only discovery. PM 7a0af640 authorized repair of the FR-062 fixture after #528 attempt 1 stopped at MySQL error 1419. PM 7dfa227c approved the exact test-only repair. Use the existing isolated CI MySQL admin only for fixture trigger creation and cleanup; the application and original rollback assertions continue through the regular test account. No CI settings or test registrations change. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point.",
+  "decision": "Sam 2026-11-24 continued ordinary functional PRs through go-live (#395). Item cutover fixes requested by PM ad1f726e; CUT-02 decision TL 254a5316; independent review by TL ad06d0be at 51572ea7d0f9417662914cb07fbd908e1317c1d1; the 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee integration preserves all five pinned blobs. PM e336ea11 assigned Item X-8 alignment to f70077ac. Renew only the Item display or selector pins below for that change under the 2026-11-24 functional test decision. PM 0e45f1bf authorized four D-ITEM-AUDIT functional cases based on TL 5ce02a37 under the same through-go-live decision. Independent review and CI administrator registration still apply. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507. PM d8cf6b60 and 557b000d approved the Item functional supplement in four existing integration files. Use the existing small synthetic fixture and routine server-only discovery. PM 7a0af640 authorized repair of the FR-062 fixture after #528 attempt 1 stopped at MySQL error 1419. PM 7dfa227c approved the exact test-only repair. Use the existing isolated CI MySQL admin only for fixture trigger creation and cleanup; the application and original rollback assertions continue through the regular test account. No CI settings or test registrations change. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Accept ordinary CSV price precision exactly, activate draft Items with their draft SKUs atomically, and prevent updates from removing the base unit of an active SKU. Record before and after values when an ordinary SKU update changes barcodes, a purchase flag, or UOM conversion, and when CSV updates the sales flag.",
-  "data": "One parser case with seven valid/blank and six invalid prices. One existing one-row import lifecycle case now uses a two-decimal price. Three bulk activation cases use respectively one Item with two SKUs, two Items with three SKUs in total, and one inactive Item with one SKU. One existing-fixture HTTP update case uses one active SKU, one base UOM and one barcode. D-ITEM-AUDIT uses one synthetic SKU per case, one added internal barcode, one second UOM mapping for conversion, and one single-row CSV upsert.",
+  "data": "One parser case with seven valid/blank and six invalid prices. One existing one-row import lifecycle case now uses a two-decimal price. Three bulk activation cases use respectively one Item with two SKUs, two Items with three SKUs in total, and one inactive Item with one SKU. One existing-fixture HTTP update case uses one active SKU, one base UOM and one barcode. D-ITEM-AUDIT uses one synthetic SKU per case, one added internal barcode, one second UOM mapping for conversion, and one single-row CSV upsert. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records.",
   "concurrency": "Existing functional shard topology and execution. The new test actions issue one request at a time. No workers, concurrency, fixtures or scale across jobs changed.",
   "repetitions": "Once per case in existing functional CI discovery. The private negative-control mutation and Chrome journey are not registered in CI.",
   "thresholds": "Exact normalized price and invalid-format checks. Require exact status and audit rows on success; 409 with specific reasons and no state/version/audit writes on rollback; 400 with unchanged base UOM, barcode, SKU version and audit on invalid update. Existing tests and coverage floors are preserved; the old exact-four-decimal expectation is superseded by the new CSV input contract and four decimals are still tested. D-ITEM-AUDIT requires exact before and after values, unchanged fields omitted, one audit entry per command, and the existing critical-change marker for conversion.",
   "trigger": "Existing routine functional CI discovery. No new CI jobs, changes to triggers or capacity work.",
-  "cost": "No new job. The four added HTTP cases totaled about 4.3 seconds in one isolated UTC functional run including fixture/application setup. Changed CSV unit case took under 1 ms in that run. CI critical-path increase is unmeasured. Four D-ITEM-AUDIT cases using current MySQL fixtures. No extra job; CI critical-path impact is unmeasured.",
+  "cost": "No new job. The four added HTTP cases totaled about 4.3 seconds in one isolated UTC functional run including fixture/application setup. Changed CSV unit case took under 1 ms in that run. CI critical-path increase is unmeasured. Four D-ITEM-AUDIT cases using current MySQL fixtures. No extra job; CI critical-path impact is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "client/src/pages/items/ItemsPage.vue",
@@ -40,7 +40,7 @@
     {
       "path": "server/test/integration/itemUpdate.integration.test.js",
       "mode": "100644",
-      "blob": "f2883eb61e469e1e31ae8e4f5261a9e69919837c",
+      "blob": "dfa806e53fcd418cabf1cbbede9a6d737223951a",
       "kind": "functional",
       "cases": [
         "CUT-04 啟用中的 SKU 更新不得移除基本單位，資料與稽核不變",
@@ -49,16 +49,54 @@
         "D-ITEM-AUDIT 改 UOM 換算會記錄前後值及保留關鍵變更標記",
         "FR-040／030 無效包裝換算或缺操作原因不得改商品、SKU、單位或稽核",
         "FR-062 Item／SKU 更新的稽核寫入失敗，資料、版本及稽核紀錄全部回滾",
-        "FR-059 新增和移除包裝換算會記錄 SKU 單位稽核前後值"
+        "FR-059 新增和移除包裝換算會記錄 SKU 單位稽核前後值",
+        "更新 Item：改名同分類，version 遞增，audit 記低 before/after",
+        "更新 Item：version 唔啱：409 VERSION_CONFLICT，唔寫資料唔寫 audit",
+        "更新 Item：唔存在嘅 id：404 ITEM_NOT_FOUND",
+        "FR-029 非草稿 SKU 更新效期須重驗期限且拒絕時不改資料，草稿可待補",
+        "TC-007 更新 SKU：淨係改 RRP，唔使填 reason，audit 保存前後 amount／HKD／tax_not_applicable",
+        "Sales UOM references permit price/default swaps but protect conversion/removal and rollback",
+        "更新 SKU：改追蹤政策（關鍵變更）冇填 reason：400 CRITICAL_CHANGE_REASON_REQUIRED，UOM／Barcode 完全冇被刪重插",
+        "更新 SKU：改追蹤政策連同 reason：成功，audit 記低 reason 同 criticalUomOrTrackingChange",
+        "更新 SKU：換 Base UOM（換去另一個 uomId）都算關鍵變更，一樣要 reason",
+        "更新 SKU：UOM 陣列帶另一個 SKU 嘅 child id：400 SKU_CHILD_MISMATCH",
+        "更新 SKU：Barcode 陣列帶另一個 SKU 嘅 child id：400 SKU_CHILD_MISMATCH",
+        "更新 SKU：撞另一個 SKU 已用緊嘅條碼：409 BARCODE_TAKEN",
+        "更新 SKU：version 唔啱：409 VERSION_CONFLICT，UOM／Barcode 完全冇被刪重插",
+        "更新 SKU：淨係 item.view 冇 item.mgmt：403，PERMISSION_STALE"
       ]
     },
     {
       "path": "server/test/itemImportProcessor.test.js",
       "mode": "100644",
-      "blob": "c1916507f15d78eab27dba9bf576daf865a20270",
+      "blob": "df42258234c6ae291329509fc0ba510cddbfdf6f",
       "kind": "functional",
       "cases": [
-        "CUT-01 CSV 建議零售價接受 0 至 4 位小數，並保留精確值和格式限制"
+        "CUT-01 CSV 建議零售價接受 0 至 4 位小數，並保留精確值和格式限制",
+        "BOM 會被移除，唔會混入第一個欄位名",
+        "quoted comma／換行喺欄位值入面會原樣保留",
+        "Unicode 內容原樣通過",
+        "未知欄位唔會令解析或驗證失敗，已知欄位一樣讀得到",
+        "完全解析唔到嘅 CSV 回 job-level error，唔係拋錯",
+        "冇任何資料列回 CSV_EMPTY",
+        "超過 maxRows 回 CSV_TOO_MANY_ROWS，唔會逐列驗證",
+        "Create 列缺必填欄位：REQUIRED_FIELD，status invalid",
+        "欄位超過長度上限：FIELD_TOO_LONG，但值會截斷唔會整份 crash",
+        "Create 列 skuCode 含 ASCII 控制字元：沿用 API 的 SKU_CODE_INVALID domain 規則",
+        "categoryName／brandName／baseUomCode 查唔到：對應嘅 NOT_FOUND",
+        "categoryName 對應多過一個分類（同名唔同 parent）：CATEGORY_NAME_AMBIGUOUS",
+        "skuCode 已經存在於 DB：SKU_CODE_TAKEN",
+        "同一份 CSV 入面兩列用相同 skuCode：SKU_CODE_DUPLICATED_IN_FILE",
+        "FR-029 匯入轉效期追蹤時按現有 SKU 的期限檢查，草稿可留空",
+        "FR-029 已預檢的匯入在寫入時仍須檢查現行 SKU 期限",
+        "Update 列：mode 係 create_only 就 MODE_MISMATCH",
+        "Update 列：skuId 唔存在，SKU_NOT_FOUND",
+        "Update 列：冇提供 expectedSkuVersion，REQUIRED_FIELD",
+        "Update 列：skuCode 同配對到嘅 SKU 現況唔一致，係 warning 唔係 error，唔會擋住成列",
+        "Update 列合法：operation=update，match_sku_id／expectedSkuVersion 填好，唔驗 Item 相關欄位",
+        "defaultTrackingPolicy 唔識嘅值：TRACKING_POLICY_INVALID；空白預設 none",
+        "purchasable／sellable 只接受 true／false 字面值；空白預設 true",
+        "counts 正確反映 valid／warning／invalid 列數"
       ]
     }
   ]

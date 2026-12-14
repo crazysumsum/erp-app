@@ -3,9 +3,9 @@ import {computed,onBeforeUnmount,reactive,ref,watch} from "vue";
 import FormPanel from "@/framework/ui/FormPanel.vue";
 import {confirm} from "@/framework/ui/confirm.js";
 import {useSessionStore} from "@/stores/session.js";
-import shipment,{shipmentFailure,shipmentReadFailure,shipmentOriginalReference,missingOriginalShipmentOperation,readPendingShipmentOperation,savePendingShipmentOperation} from "@/services/shipment.js";
+import shipment,{shipmentDocumentId,shipmentFailure,shipmentReadFailure,shipmentOriginalReference,missingOriginalShipmentOperation,readPendingShipmentOperation,savePendingShipmentOperation} from "@/services/shipment.js";
 const props=defineProps({fulfillmentId:{type:String,required:true},customerId:{type:String,required:true},draft:{type:Object,default:null},disabled:Boolean}),emit=defineEmits(["saved","pending","permissionLost","dirty"]),session=useSessionStore();
-const intent=ref(null),canResend=ref(false);
+const intent=ref(null),canResend=ref(false),existingShipment=ref(null);
 const addresses=ref([]),contacts=ref([]),loading=ref(false),busy=ref(false),error=ref(""),pending=ref(null),unreadable=ref(false),baseVersion=ref(null);
 const formFields=draft=>({address:draft?`${draft.shippingAddressId}:${draft.shippingAddressVersion}`:null,contact:draft?.shippingContactId?`${draft.shippingContactId}:${draft.shippingContactVersion}`:null,carrierName:draft?.carrierName??"",trackingNumber:draft?.trackingNumber??"",packageCount:draft?.packageCount===null||!draft?"":String(draft.packageCount),totalWeight:draft?.totalWeight??"",weightUom:draft?.weightUom??"",notes:draft?.notes??""});
 const fields=reactive(formFields(null));let controller,generation=0;
@@ -16,7 +16,7 @@ const operation=()=>props.draft?"update":"create";
 const storageKey=()=>`shipment.${props.draft?'update':'create'}:${session.user?.id}:${props.draft?.id??props.fulfillmentId}`;
 const addressOptions=computed(()=>addresses.value.map(row=>({value:`${row.addressId}:${row.version}`,label:[row.label,row.addressLine1,row.city,row.countryCode].filter(Boolean).join(" · ")}))),contactOptions=computed(()=>contacts.value.map(row=>({value:`${row.contactId}:${row.version}`,label:[row.name,row.phone||row.mobile,row.email].filter(Boolean).join(" · ")})));
 async function choices(initial=false){
- controller?.abort();controller=new AbortController();const signal=controller.signal,current=++generation;loading.value=true;error.value="";
+ controller?.abort();controller=new AbortController();const signal=controller.signal,current=++generation;loading.value=true;error.value="";existingShipment.value=null;
  try{const [a,c]=await Promise.all([shipment.listShippingAddresses(props.customerId,props.fulfillmentId,{signal}),shipment.listShippingContacts(props.customerId,props.fulfillmentId,{signal})]);if(signal.aborted||current!==generation)return;
   if(!Array.isArray(a?.items)||!Array.isArray(c?.items))throw {status:503};addresses.value=a.items;contacts.value=c.items;
   if(initial&&!props.draft){const address=a.items.find(row=>row.isDefault),contact=c.items.find(row=>row.isDefault);fields.address=address?`${address.addressId}:${address.version}`:null;fields.contact=contact?`${contact.contactId}:${contact.version}`:null;}
@@ -51,17 +51,25 @@ async function resend(){
  if(!canResend.value||!intent.value||!pending.value||busy.value||loading.value||!operate.value||props.disabled)return;
  try{await send(intent.value);}catch{/* The form banner already shows the failure. */}
 }
+function showExistingShipment(error){
+ const {shipmentId,shipmentNumber}=error?.details??{};
+ if(props.draft||error?.status!==409||error.code!=="SHIPMENT_ALREADY_EXISTS"||
+    typeof shipmentNumber!=="string"||!/^SHP-[0-9]{6}-[0-9]{6,13}$/u.test(shipmentNumber))return false;
+ try{existingShipment.value={id:shipmentDocumentId(shipmentId),number:shipmentNumber};}catch{return false;}
+ return true;
+}
 async function send(body){
- const current=generation,key=storageKey();busy.value=true;canResend.value=false;error.value="";
+ const current=generation,key=storageKey();busy.value=true;canResend.value=false;error.value="";existingShipment.value=null;
  try{const reference=shipmentOriginalReference(body.eventId);try{savePendingShipmentOperation(key,reference,body);}catch{throw new Error("無法保存原操作識別碼，請允許分頁儲存後再試。");}intent.value=Object.freeze({...body});pending.value=reference;
   const value=props.draft?await shipment.updateDraft(props.draft.id,body):await shipment.createDraft(props.fulfillmentId,body);if(current!==generation)return;
   sessionStorage.removeItem(key);pending.value=null;if(props.draft){baseVersion.value=value.shipment.version;Object.assign(fields,formFields(value.shipment));}emit("saved",value);
- }catch(cause){if(current!==generation)return;const failure=shipmentFailure(cause);if([401,403].includes(cause?.status))emit("permissionLost");if(failure.action!=="recover"){sessionStorage.removeItem(key);pending.value=null;}error.value=cause instanceof Error&&cause.message.startsWith("無法保存原操作")?cause.message:failure.message;throw new Error(error.value);}
+ }catch(cause){if(current!==generation)return;const failure=shipmentFailure(cause);if([401,403].includes(cause?.status))emit("permissionLost");if(failure.action!=="recover"){sessionStorage.removeItem(key);pending.value=null;}if(showExistingShipment(cause)){error.value="此履約單已有出貨單。";return;}
+  error.value=cause instanceof Error&&cause.message.startsWith("無法保存原操作")?cause.message:failure.message;throw new Error(error.value);}
  finally{if(current===generation)busy.value=false;}
 }
 </script>
 <template><section v-if="operate" aria-label="出貨草稿資料" class="q-mt-lg"><h2 class="text-h6">{{ draft?'編輯出貨草稿':'建立出貨草稿' }}</h2><p>出貨數量取自已保存的實揀數量。地址及聯絡人須從目前有效的送貨資料選擇。</p>
- <q-banner v-if="error" role="alert" class="bg-warning text-dark q-mb-md">{{ error }}</q-banner>
+ <q-banner v-if="error" role="alert" class="bg-warning text-dark q-mb-md">{{ error }}<template v-if="existingShipment" #action><q-btn flat :label="`開啟既有出貨單 ${existingShipment.number}`" :to="`/shipments/${existingShipment.id}`" /></template></q-banner>
  <q-banner v-if="pending" role="status" class="bg-warning text-dark q-mb-md">原操作 {{ pending.eventId }} 的結果尚未確認。<template #action><q-btn flat label="查詢原草稿操作" :loading="busy" @click="recover" /><q-btn v-if="canResend" flat label="以原操作重新提交" :disable="disabled||loading||busy" @click="resend" /></template></q-banner>
  <p v-if="!loading&&!error&&!addresses.length">沒有可用送貨地址，請先在<router-link :to="`/customers/${customerId}`">客戶資料</router-link>新增有效送貨地址。</p>
  <q-btn flat label="重新載入有效地址及聯絡人" :disable="busy||!!pending" :loading="loading" @click="choices(false)" />

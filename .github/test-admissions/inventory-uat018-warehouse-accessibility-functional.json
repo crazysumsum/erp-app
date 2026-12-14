@@ -1,28 +1,35 @@
 {
   "version": 1,
-  "decision": "PM f68d3fdf authorizes the UAT-018/110 Inventory functional regression delta under Sam’s pre-go-live delegation. TL d7cc9799 requires the Warehouses page support source to be bound. Exact non-author review and trusted CI registration precede the PR.",
+  "decision": "PM f68d3fdf authorizes the UAT-018/110 Inventory functional regression delta under Sam’s pre-go-live delegation. TL d7cc9799 requires the Warehouses page support source to be bound. Exact non-author review and trusted CI registration precede the PR. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Verify the accessible name and next keyboard focus in the existing Inventory Warehouse interface.",
-  "data": "Two client unit cases reuse the existing in-memory Warehouse and Bin fixtures.",
+  "data": "Two client unit cases reuse the existing in-memory Warehouse and Bin fixtures. Fifth batch delta: Inventory role and signature refusals, valuation, ATP, expiry, stage history, recovery and location deletion. One role-boundary case and seven signoff cases use private MySQL data. The status race issues two writes on one version and expects one success and one conflict.",
   "concurrency": "Existing client functional runner and workers.",
   "repetitions": "Run each case once through existing discovery.",
   "thresholds": "Mobile Warehouse selection moves focus to the Bin heading. The Add Bin dialog uses its existing heading as its accessible name.",
   "trigger": "Existing routine client functional discovery. No workflow, browser job, or capacity changes.",
-  "cost": "No new runner or job. Incremental CI duration is unmeasured.",
+  "cost": "No new runner or job. Incremental CI duration is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "client/test/pages/inventory/inventoryWarehouses.test.js",
       "mode": "100644",
-      "blob": "0417cedb476d51080b08f2bf3023ef2e7cf1aaf5",
+      "blob": "edaff62c65512913baabdc97231bcc3ebd35f282",
       "kind": "functional",
       "cases": [
         "UAT-018 moves keyboard focus to the Bin heading after a mobile Warehouse selection",
-        "UAT-018 names the Add Bin dialog using its existing heading"
+        "UAT-018 names the Add Bin dialog using its existing heading",
+        "掛在獨立 Inventory menu 並以 view permission 保護",
+        "view-only 可選 Warehouse、查看 Bin 與 owner-safe blocker，但沒有管理動作",
+        "409 保留編輯內容並提示重新核對",
+        "停用前顯示 blocker 摘要並以 password + reason + version 提交",
+        "I1-13 只有檢視權限時，空白已停用的倉庫及庫位也沒有刪除入口",
+        "I1-13 倉庫確認後出現引用，顯示拒絕原因並刷新資格",
+        "I1-13 重新核對時已不可刪，不開密碼框或送出刪除"
       ]
     },
     {
       "path": "client/src/pages/inventory/WarehousesPage.vue",
       "mode": "100644",
-      "blob": "55aed88d8854caf75c12c49d949af9af268b32f8",
+      "blob": "47922224528e718b390f655d363167ebf028a4ba",
       "kind": "support"
     }
   ]
