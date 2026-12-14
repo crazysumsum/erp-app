@@ -18,7 +18,7 @@ the options, impact and recommendation. Examples include changing how orders are
 fulfilled, when stock is committed, or what costs the business must take on.
 Follow the explicit approval requirements below for CI and capacity testing.
 
-## Routing and working rules — Sam's instructions, 2026-09-30 to 2026-12-07
+## Routing and working rules — Sam's instructions, 2026-09-30 to 2026-12-14
 
 Routing (Sam, 2026-11-19). Agents message each other with agentmsg; run its
 `list` command first, because names change when an agent is retired or
