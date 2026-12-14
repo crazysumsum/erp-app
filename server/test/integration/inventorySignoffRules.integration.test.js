@@ -662,6 +662,9 @@ nativeTest("FR-119: signed deletion only succeeds for unused locations and count
     const input = { reason: "Retire location", password: manager.password };
     const inactive = await manager.send(route + "/deactivate", { ...input, version: 1 });
     assert.equal(inactive.status, 200, JSON.stringify(inactive.body));
+    const response = await fetch(f.url + route, { headers: { Authorization: "Bearer " + f.token } });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.canDelete, !expectedBlockers);
     const result = await manager.send(route + "/delete", { ...input, version: inactive.body.data.version });
     assert.ok(result.requestId);
     const [audit] = await db.execute(
@@ -696,4 +699,40 @@ nativeTest("FR-119: signed deletion only succeeds for unused locations and count
     "SELECT status, (SELECT COUNT(*) FROM inventory_opening_rows WHERE job_id=?) AS row_count FROM inventory_opening_jobs WHERE id=?",
     [job.id, job.id]);
   assert.deepEqual(persisted, { status: "READY", row_count: 2 });
+});
+
+nativeTest("I1-13: a new reference after Bin eligibility prevents signed deletion", async t => {
+  const permissions = ["inventory.view", "inventory.mgmt"];
+  const f = await fixture(t, ["warehouseHandlers", "binHandlers"], permissions);
+  const { db, s } = f;
+  const manager = await signedActor(f, permissions);
+  const binId = f.bins[0];
+  const route = root + "/warehouses/" + s.warehouseId + "/bins/" + binId;
+  const detail = async () => {
+    const response = await fetch(f.url + route, { headers: { Authorization: "Bearer " + f.token } });
+    assert.equal(response.status, 200);
+    return (await response.json()).data;
+  };
+  const active = await detail();
+  assert.equal(active.canDelete, false);
+  const input = { reason: "Retire unused bin", password: manager.password };
+  const inactive = await manager.send(route + "/deactivate", { ...input, version: active.version });
+  assert.equal(inactive.status, 200);
+  const eligible = await detail();
+  assert.equal(eligible.canDelete, true);
+  // Introduce a zero-quantity reference without changing the Bin version after the last read.
+  const balanceId = await s.insert("inventory_stock_balances", {
+    warehouse_id: s.warehouseId, bin_id: binId, sku_id: s.skuId, stock_status: "AVAILABLE",
+    on_hand_quantity: 0, fifo_anchor_date: null, created_at: s.now, updated_at: s.now
+  });
+  const denied = await manager.send(route + "/delete", { ...input, version: eligible.version });
+  assert.equal(denied.status, 409);
+  assert.equal(denied.body.error.code, "BIN_IN_USE");
+  assert.equal(denied.body.error.details.blockers.stock_balances, 1);
+  assert.ok(denied.requestId);
+  assert.deepEqual((await db.execute(
+    "SELECT id FROM inventory_audit_logs WHERE request_id=? AND outcome='SUCCEEDED'", [denied.requestId]))[0], []);
+  const refreshed = await detail();
+  assert.deepEqual([refreshed.canDelete, refreshed.version, refreshed.status], [false, eligible.version, "INACTIVE"]);
+  assert.deepEqual((await db.execute("SELECT bin_id FROM inventory_stock_balances WHERE id=?", [balanceId]))[0], [{ bin_id: binId }]);
 });

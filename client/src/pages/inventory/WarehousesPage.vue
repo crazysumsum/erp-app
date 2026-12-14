@@ -33,6 +33,8 @@ const lockStatus = ref(null);
 const selectedWarehouse = ref(null);
 const selectedBin = ref(null);
 const detailLoading = ref(false);
+let detailGeneration = 0;
+const deletable = detail => detail.status === "INACTIVE" && detail.canDelete === true;
 const detailError = ref("");
 
 const statusOptions = [
@@ -70,12 +72,14 @@ watch(warehouseStatus, () => warehouseTable.value?.reload());
 watch([binStatus, lockStatus], () => binTable.value?.reload());
 
 async function selectWarehouse(row, trigger) {
+  const generation = ++detailGeneration;
   const replacingSelection = selectedWarehouse.value !== null;
   selectedBin.value = null;
   detailLoading.value = true;
   detailError.value = "";
   try {
     const warehouse = await inventoryService.getWarehouse(row.id);
+    if (generation !== detailGeneration) return;
     const moveFocus = trigger && trigger.ownerDocument.activeElement === trigger &&
       window.matchMedia("(max-width: 767px)").matches;
     selectedWarehouse.value = warehouse;
@@ -83,23 +87,30 @@ async function selectWarehouse(row, trigger) {
     if (moveFocus) binHeading.value?.focus();
     if (replacingSelection) await binTable.value?.reload();
   } catch (error) {
+    if (generation !== detailGeneration) return;
+    selectedWarehouse.value = null;
     detailError.value = error.message || "無法載入倉庫詳情";
   } finally {
-    detailLoading.value = false;
+    if (generation === detailGeneration) detailLoading.value = false;
   }
 }
 async function selectBin(row) {
+  const generation = ++detailGeneration;
+  selectedBin.value = null;
   detailLoading.value = true;
   detailError.value = "";
   try {
-    selectedBin.value = await inventoryService.getBin(selectedWarehouse.value.id, row.id);
+    const bin = await inventoryService.getBin(selectedWarehouse.value.id, row.id);
+    if (generation === detailGeneration) selectedBin.value = bin;
   } catch (error) {
-    detailError.value = error.message || "無法載入庫位詳情";
+    if (generation === detailGeneration) detailError.value = error.message || "無法載入庫位詳情";
   } finally {
-    detailLoading.value = false;
+    if (generation === detailGeneration) detailLoading.value = false;
   }
 }
 function backToWarehouses() {
+  detailGeneration++;
+  detailLoading.value = false;
   selectedWarehouse.value = null;
   selectedBin.value = null;
 }
@@ -190,6 +201,11 @@ async function afterSubmit(result) {
 async function warehouseLifecycle(row, action) {
   try {
     const fresh = await inventoryService.getWarehouse(row.id);
+    if (action === "delete") {
+      if (selectedWarehouse.value !== row || detailLoading.value) return;
+      selectedWarehouse.value = fresh;
+      if (!deletable(fresh)) return;
+    }
     const labels = { deactivate: "停用", reactivate: "重新啟用", delete: "永久刪除" };
     const credentials = await promptPassword({
       title: `${labels[action]}倉庫`,
@@ -204,11 +220,22 @@ async function warehouseLifecycle(row, action) {
     await warehouseTable.value?.reload();
   } catch (error) {
     notifyError(error.message || "操作失敗");
+    if (action === "delete" && error.status === 409) {
+      await selectWarehouse(row);
+      await warehouseTable.value?.reload();
+    }
   }
 }
 async function binLifecycle(row, action) {
+  const warehouseId = selectedWarehouse.value.id;
   try {
-    const fresh = await inventoryService.getBin(selectedWarehouse.value.id, row.id);
+    const fresh = await inventoryService.getBin(warehouseId, row.id);
+    if (selectedWarehouse.value?.id !== warehouseId) return;
+    if (action === "delete") {
+      if (selectedBin.value !== row || detailLoading.value) return;
+      selectedBin.value = fresh;
+      if (!deletable(fresh)) return;
+    }
     const labels = { deactivate: "停用", reactivate: "重新啟用", delete: "永久刪除" };
     const credentials = await promptPassword({
       title: `${labels[action]}庫位`,
@@ -216,12 +243,16 @@ async function binLifecycle(row, action) {
       okLabel: labels[action], requireReason: true
     });
     if (!credentials) return;
-    await inventoryService[`${action}Bin`](selectedWarehouse.value.id, fresh.id, { ...credentials, version: fresh.version });
+    await inventoryService[`${action}Bin`](warehouseId, fresh.id, { ...credentials, version: fresh.version });
     notifySuccess(`庫位「${fresh.code}」已${labels[action]}`);
     selectedBin.value = null;
     await selectWarehouse(selectedWarehouse.value);
   } catch (error) {
     notifyError(error.message || "操作失敗");
+    if (action === "delete" && error.status === 409 && selectedWarehouse.value?.id === warehouseId) {
+      await selectBin(row);
+      await binTable.value?.reload();
+    }
   }
 }
 </script>
@@ -247,7 +278,6 @@ async function binLifecycle(row, action) {
             <q-btn v-if="canManage" flat round dense icon="edit" :aria-label="`編輯倉庫 ${row.code}`" @click="openWarehouseForm(row)" />
             <q-btn v-if="canManage && row.status === 'ACTIVE'" flat round dense icon="block" :aria-label="`停用倉庫 ${row.code}`" @click="warehouseLifecycle(row, 'deactivate')" />
             <q-btn v-if="canManage && row.status === 'INACTIVE'" flat round dense icon="play_arrow" :aria-label="`重新啟用倉庫 ${row.code}`" @click="warehouseLifecycle(row, 'reactivate')" />
-            <q-btn v-if="canManage" flat round dense color="negative" icon="delete" :aria-label="`永久刪除倉庫 ${row.code}`" @click="warehouseLifecycle(row, 'delete')" />
           </q-td></template>
         </DataTable>
       </section>
@@ -259,6 +289,11 @@ async function binLifecycle(row, action) {
             <div>
               <h2 id="bin-heading" ref="binHeading" tabindex="-1" class="text-h6 q-ma-none">{{ selectedWarehouse.code }} — {{ selectedWarehouse.name }} 的庫位</h2>
               <div class="text-caption text-grey-8">{{ blockerText(selectedWarehouse, warehouseBlockerLabels) }}</div>
+              <template v-if="canManage && selectedWarehouse.status === 'INACTIVE'">
+                <q-btn v-if="deletable(selectedWarehouse)" flat color="negative" icon="delete" label="永久刪除倉庫"
+                  :aria-label="`永久刪除倉庫 ${selectedWarehouse.code}`" :disable="detailLoading" @click="warehouseLifecycle(selectedWarehouse, 'delete')" />
+                <div v-else-if="selectedWarehouse.canDelete === false">此倉庫已有庫位或歷史引用，不能永久刪除。</div>
+              </template>
             </div>
             <q-space />
             <q-btn v-if="canManage && selectedWarehouse.status === 'ACTIVE'" color="primary" unelevated icon="add" label="新增庫位" @click="openBinForm()" />
@@ -276,12 +311,16 @@ async function binLifecycle(row, action) {
               <q-btn v-if="canManage" flat round dense icon="edit" :aria-label="`編輯庫位 ${row.code}`" @click="openBinForm(row)" />
               <q-btn v-if="canManage && row.status === 'ACTIVE'" flat round dense icon="block" :aria-label="`停用庫位 ${row.code}`" @click="binLifecycle(row, 'deactivate')" />
               <q-btn v-if="canManage && row.status === 'INACTIVE'" flat round dense icon="play_arrow" :aria-label="`重新啟用庫位 ${row.code}`" @click="binLifecycle(row, 'reactivate')" />
-              <q-btn v-if="canManage" flat round dense color="negative" icon="delete" :aria-label="`永久刪除庫位 ${row.code}`" @click="binLifecycle(row, 'delete')" />
             </q-td></template>
           </DataTable>
           <q-card v-if="selectedBin" flat bordered class="q-mt-md"><q-card-section>
             <h3 class="text-subtitle1 q-mt-none q-mb-xs">庫位 {{ selectedBin.code }} 詳情</h3>
             <div>{{ blockerText(selectedBin, binBlockerLabels) }}</div>
+            <template v-if="canManage && selectedBin.status === 'INACTIVE'">
+              <q-btn v-if="deletable(selectedBin)" flat color="negative" icon="delete" label="永久刪除庫位"
+                :aria-label="`永久刪除庫位 ${selectedBin.code}`" @click="binLifecycle(selectedBin, 'delete')" />
+              <div v-else-if="selectedBin.canDelete === false">此庫位已有庫存或歷史引用，不能永久刪除。</div>
+            </template>
             <div v-if="selectedBin.currentLock" class="text-warning q-mt-xs">盤點 {{ selectedBin.currentLock.stocktakeNumber }} 鎖定中</div>
           </q-card-section></q-card>
         </template>

@@ -231,6 +231,7 @@ export class InventoryMasterService {
       )
     ]);
     return warehouseProjection(row, {
+      canDelete: row.status === "INACTIVE" && !blockersPresent(await this.#warehouseDeleteBlockers(this.database, id)),
       blockers,
       binSummary: {
         total: Number(bins.total ?? 0),
@@ -297,7 +298,8 @@ export class InventoryMasterService {
       this.#binCurrentBlockers(this.database, id),
       this.#binCurrentLock(id)
     ]);
-    return binProjection(row, { blockers, currentLock });
+    const canDelete = row.status === "INACTIVE" && !blockersPresent(await this.#binDeleteBlockers(this.database, id));
+    return binProjection(row, { blockers, currentLock, canDelete });
   }
 
   async createWarehouse(input) {

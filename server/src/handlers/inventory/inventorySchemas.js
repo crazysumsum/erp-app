@@ -156,13 +156,14 @@ const CURRENT_LOCK = Object.freeze({
 
 export const WAREHOUSE_DETAIL = Object.freeze({
   ...WAREHOUSE_RESPONSE,
-  required: [...WAREHOUSE_RESPONSE.required, "binSummary", "blockers"],
+  required: [...WAREHOUSE_RESPONSE.required, "binSummary", "blockers", "canDelete"],
   properties: {
     ...WAREHOUSE_RESPONSE.properties,
     binSummary: {
       type: "object", additionalProperties: false, required: ["total", "active", "inactive"],
       properties: Object.fromEntries(["total", "active", "inactive"].map((field) => [field, { type: "integer", minimum: 0 }]))
     },
+    canDelete: { type: "boolean" },
     blockers: WAREHOUSE_BLOCKERS
   }
 });
@@ -171,8 +172,8 @@ export const BIN_SUMMARY = Object.freeze({
 });
 export const BIN_DETAIL = Object.freeze({
   ...BIN_RESPONSE,
-  required: [...BIN_RESPONSE.required, "blockers", "currentLock"],
-  properties: { ...BIN_RESPONSE.properties, blockers: BIN_BLOCKERS, currentLock: CURRENT_LOCK }
+  required: [...BIN_RESPONSE.required, "blockers", "currentLock", "canDelete"],
+  properties: { ...BIN_RESPONSE.properties, blockers: BIN_BLOCKERS, currentLock: CURRENT_LOCK, canDelete: { type: "boolean" } }
 });
 
 function listResponse(item) {
