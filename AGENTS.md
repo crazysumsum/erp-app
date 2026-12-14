@@ -37,10 +37,18 @@ to approve one functional unit case, Sam said: 「同類事務以後由PM決定�
 basis the PM decides these routine functional CI matters and the CI
 administrator carries them out: admission registration, release to merge,
 merge scheduling, one full rerun (never of the failed jobs only) after a
-platform fault in which no test ran, and adding functional test cases. A rerun
-after a test actually failed is not covered: stop and find the cause. Receipts
-are still required. Capacity and performance approval, thresholds, coverage
-floors and the admission gate stay as the sections below state.
+platform fault in which no test ran, and adding functional test cases.
+Receipts are still required. Capacity and performance approval, thresholds,
+coverage floors and the admission gate stay as the sections below state.
+
+Rerun after a test actually failed (Sam, 2026-12-14). Sam was told how #529
+was handled on 2026-12-11 and was offered this rule: 「測試失敗後，只有在 TL
+書面確認與該 PR 無關時，PM 才可整個重跑一次；同一案例再失敗就停下找原因」. Sam
+answered: 「按 C 改寫」. So after a functional test fails, the PM may order one
+full rerun only when the technical lead has confirmed in writing that the
+failure is unrelated to the PR. If the same case fails again, stop and find
+the cause. This does not change the rule below for an actual performance or
+capacity failure or timeout.
 
 Working rules, in Sam's words:
 
