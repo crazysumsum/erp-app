@@ -148,6 +148,14 @@ async function resolved(page) {
 async function stock(sku = fixture.plain) {
   const [rows] = await db.query("SELECT id,stock_status,on_hand_quantity,version FROM inventory_stock_balances WHERE sku_id=? ORDER BY id", [sku.id]); return rows;
 }
+async function seedCost(sku, quantity) {
+  // Enable the existing stock at HKD 1 per base unit.
+  const now = Date.now();
+  await db.execute(`INSERT INTO inventory_cost_entries
+    (sku_id,entry_kind,quantity_delta,value_delta_hkd,unit_cost_source,pool_quantity_after,pool_value_after_hkd,posted_at)
+    VALUES (?,'ENABLEMENT',?,?,'ENABLEMENT_FILE',?,?,?)`, [sku.id, quantity, quantity, quantity, quantity, now]);
+  await db.execute("INSERT INTO inventory_cost_pools(sku_id,costed_quantity,value_hkd,updated_at) VALUES (?,?,?,?)", [sku.id, quantity, quantity, now]);
+}
 async function operationCount() {
   const [[row]] = await db.query("SELECT COUNT(*) AS count FROM inventory_operation_requests WHERE actor_user_id=? AND result_id IS NOT NULL", [fixture.adjuster.id]); return Number(row.count);
 }
@@ -159,12 +167,14 @@ test("TASK-033 @technical Base-only IN, three statuses and immutable/new Lot val
   await page.getByLabel("數量（Base UOM）", { exact: true }).fill("3"); await pick(page, "原因分類", "OTHER");
   await page.getByLabel("原因說明", { exact: true }).fill("短原因"); await page.getByRole("button", { name: "準備確認", exact: true }).click();
   await expect(page.getByRole("form", { name: "高風險庫存操作表單" }).getByRole("alert").first()).toContainText("OTHER"); await page.getByLabel("原因說明", { exact: true }).fill("一二三四五六七八九十");
+  await page.getByLabel("每基本單位成本（HKD）", { exact: true }).fill("1.0000");
   for (const status of ["AVAILABLE", "QUARANTINED", "DAMAGED"]) {
     if (status !== "AVAILABLE") { await page.getByRole("button", { name: "開始新操作", exact: true }).click(); await form(page, "IN", fixture.empty); }
     await pick(page, "庫存狀態", status); await review(page); await expect(page.getByRole("dialog")).toContainText("目前 v不存在");
     await confirm(page); await resolved(page);
   }
   expect((await stock(fixture.empty)).map(row => Number(row.on_hand_quantity))).toEqual([3, 3, 3]);
+  await seedCost(fixture.batch, 100);
   await page.getByRole("button", { name: "開始新操作", exact: true }).click(); await form(page, "IN", fixture.batch);
   await expect(page.getByText(/既有日期不可修改/u)).toContainText("2030-12-31"); await review(page); await confirm(page); await resolved(page);
   const [[lot]] = await db.query("SELECT DATE_FORMAT(expiry_date,'%Y-%m-%d') AS expiry, manufacture_date FROM inventory_lots WHERE id=?", [fixture.batch.lotId]);
@@ -180,6 +190,7 @@ test("TASK-033 @technical Base-only IN, three statuses and immutable/new Lot val
 test("TASK-033 @technical OUT reads current guards and retains safe input after a real version rejection", async ({ page }) => {
   await form(page, "OUT"); await review(page);
   await db.execute("UPDATE inventory_stock_balances SET on_hand_quantity=99,version=version+1 WHERE id=?", [fixture.plain.balanceId]);
+  await seedCost(fixture.plain, 99);
   expectedFailures.push({ path: "/api/v1/inventory/adjustments", status: 409 }); await confirm(page);
   await expect(page.getByRole("heading", { name: "本次過帳遭拒", exact: true })).toBeVisible();
   await expect(page.getByLabel("數量（Base UOM）", { exact: true })).toHaveValue("3"); expect(await operationCount()).toBe(0);
@@ -225,6 +236,7 @@ test("TASK-033 @technical actual permission, password and device gates cannot be
   expect(attempts).toHaveLength(3);
 });
 test("TASK-033 @technical pre-forward abort retries only original intent with fresh password/signature and one effect", async ({ page }) => {
+  await seedCost(fixture.plain, 100);
   let abort = true;
   await page.route(`${origin}/api/v1/inventory/adjustments`, async route => { if (abort && route.request().method() === "POST") { abort = false; await route.abort("failed"); } else { await pace(); await route.continue(); } });
   await form(page); await review(page); expectedNetworkFailures.push("/api/v1/inventory/adjustments"); await confirm(page);
@@ -240,6 +252,7 @@ test("TASK-033 @technical pre-forward abort retries only original intent with fr
   expect(Number((await stock())[0].on_hand_quantity)).toBe(103); expect(await operationCount()).toBe(1);
 });
 test("TASK-033 @technical real committed-response loss resolves original source without a second POST", async ({ page }) => {
+  await seedCost(fixture.plain, 100);
   await page.route(`${origin}/api/v1/inventory/adjustments`, async route => {
     await pace(); const response = await route.fetch(); expect(response.status()).toBe(200); await route.abort("failed");
   });
@@ -297,10 +310,7 @@ test("TASK-033 @technical keyboard, cleared cancellation, XSS escaping, responsi
 test("I1-13 @technical only unused inactive Bins and Warehouses offer signed deletion from detail", async ({ page }) => {
   const { warehouse, adjuster } = fixture;
   for (const sku of [fixture.plain, fixture.batch]) {
-    await db.execute(`INSERT INTO inventory_cost_entries
-      (sku_id,entry_kind,quantity_delta,value_delta_hkd,unit_cost_source,pool_quantity_after,pool_value_after_hkd,posted_at)
-      VALUES (?,'ENABLEMENT',100,100,'ENABLEMENT_FILE',100,100,?)`, [sku.id, Date.now()]);
-    await db.execute("INSERT INTO inventory_cost_pools(sku_id,costed_quantity,value_hkd,updated_at) VALUES (?,100,100,?)", [sku.id, Date.now()]);
+    await seedCost(sku, 100);
     await form(page, "OUT", sku, "100");
     await review(page); await confirm(page); await resolved(page);
     expect(Number((await stock(sku))[0].on_hand_quantity)).toBe(0);
