@@ -68,6 +68,7 @@ test.describe.serial("P1 real fulfillment operator and view-only flows",()=>{
   const pdf=await page.pdf({path:info.outputPath("p1-current-pick-list.pdf"),format:"A4",printBackground:true,preferCSSPageSize:true}),rawPdf=pdf.toString("latin1");expect(rawPdf.startsWith("%PDF-")).toBe(true);expect(pdf.length).toBeGreaterThan(1000);expect([...rawPdf.matchAll(/\/Type\s*\/Page\b/gu)]).toHaveLength(1);const box=rawPdf.match(/\/MediaBox\s*\[0 0 ([0-9.]+) ([0-9.]+)\]/u);expect(box).not.toBeNull();expect(Math.abs(Number(box[1])-595.28)).toBeLessThan(1);expect(Math.abs(Number(box[2])-841.89)).toBeLessThan(1);
   await test.step("Keep the printed note heading with the allocation table",async()=>{
    await page.emulateMedia({media:"print"});
+   await expect(page.locator(".q-layout:has(.fulfillment-pick-print)")).toHaveCSS("min-height","0px");
    const heading=page.getByRole("heading",{name:"履約備註",level:3,exact:true});
    expect({
     breakBefore:await heading.evaluate(el=>getComputedStyle(el).breakBefore),
