@@ -25,8 +25,8 @@ import {createApplication} from '../../src/framework/application/createApplicati
 import {defaultConfigurationSource} from '../../src/framework/configuration/applicationConfiguration.js';
 import {createMySqlDatabasePool} from '../../src/services/mysqldatabase/connection.js';
 const nativeTest=process.env.DB_INTEGRATION_TESTS==='1'?test:test.skip;
-async function ownedScenario(t,run,timeoutMs=null){
- const cleanup=[],errors=[],signal=timeoutMs===null?t.signal:AbortSignal.any([t.signal,AbortSignal.timeout(timeoutMs)]);
+async function ownedScenario(t,run){
+ const cleanup=[],errors=[],signal=t.signal;
  try{await run({signal,after:close=>cleanup.push(close),diagnostic:value=>t.diagnostic(value)});signal.throwIfAborted();}catch(error){errors.push(error);}
  for(const close of cleanup)try{await close();}catch(error){errors.push(error);}
  if(signal.aborted&&!errors.includes(signal.reason))errors.push(signal.reason);
@@ -423,8 +423,11 @@ return async function(t){
  f.database.withTransaction=(work,options)=>originalTransaction(async(tx,context)=>{const originalQuery=tx.query;let parentRequested=false,priorDomain=false;tx.query=function(sql,args,queryOptions){if(/FOR UPDATE/u.test(sql)&&/fulfillments|customer_addresses|customers/u.test(sql)){if(!parentRequested)priorDomain=true;else domainWhileBlocked=true;}const pending=originalQuery.call(this,sql,args,queryOptions);if(sql==='SELECT id FROM sales_orders WHERE id=? FOR SHARE'&&String(args[0])===String(f.s.orderId)){parentRequested=true;observedParent=true;domainBeforeParent=priorDomain;salesRequested.resolve();}return pending;};try{return await work(tx,context);}finally{tx.query=originalQuery;}},options);
  t.after(()=>{continueConfirmation.resolve();f.database.withTransaction=originalTransaction;confirmation.sales.lockLinesForFulfillmentInTransaction=originalSales;});
  let completing,creating;try{
- completing=f.execute(()=>confirmation.completeConfirmation(started));completing.catch(()=>salesLocked.resolve());await barrier(salesLocked.promise,t.signal);
- creating=f.execute(()=>f.service.createDraft(second.outcome.id,f.body()));creating.catch(()=>salesRequested.resolve());await barrier(salesRequested.promise,t.signal);
+ completing=f.execute(()=>confirmation.completeConfirmation(started));completing.catch(()=>salesLocked.resolve());
+ // Both lock barriers share one deadline, excluding fixture setup and cleanup.
+ const lockSignal=AbortSignal.any([t.signal,AbortSignal.timeout(15000)]);
+ await barrier(salesLocked.promise,lockSignal);
+ creating=f.execute(()=>f.service.createDraft(second.outcome.id,f.body()));creating.catch(()=>salesRequested.resolve());await barrier(salesRequested.promise,lockSignal);
  assert.equal(observedParent,true,'Real Create must request the actual Sales parent shared lock');assert.equal(domainBeforeParent,false,'Create cannot hold Fulfillment or Customer before Sales parent');assert.equal(domainWhileBlocked,false,'Blocked Create cannot hold later domain locks');continueConfirmation.resolve();
  const [complete,created]=await Promise.all([completing,creating]);assert.equal(complete.outcome,'SHIPPED');assert.equal(created.outcome.status,'DRAFT');
  const [[root]]=await f.db.query('SELECT status,active_shipment_id FROM fulfillments WHERE id=?',[second.outcome.id]);assert.equal(root.status,'PICKED');assert.equal(String(root.active_shipment_id),created.outcome.id);
@@ -609,6 +612,6 @@ nativeTest('CONFIRM-START-ROLLBACK: late audit rollback then original-event star
 nativeTest('ISSUE-ATOMIC: two-line two-bucket zero-picked preservation and original-event replay',async t=>ownedScenario(t,atomicZero));
 nativeTest('ISSUE-ROLLBACK: Inventory, Sales, snapshot and audit faults restore all24 facts',async t=>{await ownedScenario(t,stageRollback);await ownedScenario(t,auditRollback);});
 nativeTest('ISSUE-OWNER-PROOF: source mismatch, foreign receipt issuer and stale owner version',async t=>ownedScenario(t,ownerProof));
-nativeTest('ISSUE-FRESH-GUARDS: seven finite source, actor, adjustment and incompatible-work guards',async t=>{await ownedScenario(t,freshAddress);await ownedScenario(t,freshSelected);await ownedScenario(t,freshAdjustment);await ownedScenario(t,freshRevoked);await ownedScenario(t,freshCreate,15000);});
+nativeTest('ISSUE-FRESH-GUARDS: seven finite source, actor, adjustment and incompatible-work guards',async t=>{await ownedScenario(t,freshAddress);await ownedScenario(t,freshSelected);await ownedScenario(t,freshAdjustment);await ownedScenario(t,freshRevoked);await ownedScenario(t,freshCreate);});
 nativeTest('CONFIRM-HTTP-OUTCOME: committed200 and original pending202 within3000ms',async t=>{await ownedScenario(t,httpSuccess);await ownedScenario(t,httpPending);});
 nativeTest('OPERATION-HTTP-VISIBILITY: original pending and terminal reads with fresh authorization',async t=>ownedScenario(t,operationVisibility));

@@ -16,6 +16,7 @@ const run = Date.now().toString(36);
 const PASSWORD_INVALID = "請確認你目前的密碼";
 const orderDate = "2025-10-01";
 const supplierCode = `PW-SUP-${run}`.toUpperCase();
+const packCode = `BOX${run.toUpperCase()}`;
 const skuCode = `PW-SKU-${run}`.toUpperCase();
 const warehouseCode = `PW-WH-${run}`.toUpperCase();
 const binCode = "PW-01";
@@ -60,11 +61,16 @@ test.beforeAll(async () => {
     calculation_type: "NET_DAYS", due_days: 30, status: "ACTIVE", version: 1, created_at: now, updated_at: now });
   await ins("suppliers", { supplier_code: supplierCode, supplier_code_key: supplierCode.toLowerCase(), supplier_name: `PW Supplier ${run}`,
     display_name: `PW Supplier ${run}`, supplier_name_key: `pw supplier ${run}`, default_currency_code: "HKD", default_payment_term_id: paymentTermId, status: "active", created_at: now, updated_at: now });
+  const [[each]] = await db.execute("SELECT id FROM item_uoms WHERE code = 'EA' AND status = 'active'");
+  const eachId = each?.id ?? await ins("item_uoms", { code: "EA", name: "Each", status: "active", created_at: now, updated_at: now });
+  const packId = await ins("item_uoms", { code: packCode, name: "Box", status: "active", created_at: now, updated_at: now });
   const itemId = await ins("items", { name: `PW Item ${run}`, status: "active", created_at: now, updated_at: now });
   const uomId = await ins("item_uoms", { code: `PW${run}`.toUpperCase().slice(0, 20), name: "EA", status: "active", created_at: now, updated_at: now });
   skuId = await ins("item_skus", { item_id: itemId, sku_code: skuCode, sku_name: `PW SKU ${run}`, status: "active", tracking_policy: "batch",
     purchasable: 1, inventory_tracked: 1, min_receipt_life_days: 30, created_at: now, updated_at: now });
-  await ins("item_sku_uoms", { sku_id: skuId, uom_id: uomId, to_base_factor: 1, is_base: 1, created_at: now, updated_at: now });
+  await ins("item_sku_uoms", { sku_id: skuId, uom_id: eachId, to_base_factor: 1, is_base: 1, created_at: now, updated_at: now });
+  await ins("item_sku_uoms", { sku_id: skuId, uom_id: uomId, to_base_factor: 1, is_default_purchase: 1, created_at: now, updated_at: now });
+  await ins("item_sku_uoms", { sku_id: skuId, uom_id: packId, to_base_factor: 100, created_at: now, updated_at: now });
   const warehouseId = await ins("inventory_warehouses", { warehouse_code: warehouseCode, normalized_code: warehouseCode.toLowerCase(), warehouse_name: `PW Warehouse ${run}`, created_at: now, updated_at: now });
   await ins("inventory_bins", { warehouse_id: warehouseId, bin_code: binCode, normalized_code: binCode.toLowerCase(), created_at: now, updated_at: now });
   const secondWarehouseId = await ins("inventory_warehouses", { warehouse_code: secondWarehouseCode,
@@ -182,8 +188,10 @@ async function createPo(page, key) {
   await page.getByLabel("單價 1 *", { exact: true }).fill(key === "A" ? "2.5025" : "2.50");
   if (key === "A") {
     await pickLookup(page, { label: "搜尋貨品", kind: "skus", text: skuCode, optionPrefix: `${skuCode} — ` });
+    await page.getByLabel("採購單位", { exact: true }).click();
+    await page.getByRole("option", { name: `${packCode} — Box（1 = 100 EA）`, exact: true }).click();
     await page.getByRole("button", { name: "新增明細", exact: true }).click();
-    await page.getByLabel("數量 2 *", { exact: true }).fill("1");
+    await page.getByLabel("數量 2 *", { exact: true }).fill("0.07");
     await page.getByLabel("單價 2 *", { exact: true }).fill("0");
     await page.getByLabel("零價原因 2 *", { exact: true }).fill("供應商免費提供樣品");
     await page.getByLabel("備註", { exact: true }).fill(notesLiteral);
@@ -449,6 +457,55 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await page.getByRole("option", { name: /第 2 行/u }).click();
   const selected = page.getByTestId("receipt-line-0");
   await expect(selected.getByRole("heading", { name: /^第 2 行/u })).toBeVisible();
+  const confirmPath = `/api/v1/goods-receipts/${receipt.id}/confirm`;
+  const openConfirmation = page.getByRole("button", { name: "確認收貨並入庫", exact: true });
+  const receiptSummary = page.getByRole("dialog", { name: "確認收貨並入庫", exact: true });
+  const dateAfter = (days) => new Date(Date.parse(receipt.expiryPreview.date + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
+  const reviewAndCancel = async (checkSummary) => {
+    const writes = [];
+    const recordWrite = (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "POST" && [confirmPath, `/api/v1/goods-receipts/${receipt.id}/update`].includes(path)) writes.push(path);
+    };
+    page.on("request", recordWrite);
+    try {
+      await openConfirmation.click();
+      await expect(receiptSummary).toBeVisible();
+      await checkSummary();
+      const cancel = receiptSummary.getByRole("button", { name: "取消" });
+      await expect(cancel).toBeFocused();
+      await cancel.click();
+      await expect(receiptSummary).toBeHidden();
+      await expect(openConfirmation).toBeEnabled();
+      await expect(openConfirmation).toBeFocused();
+      expect(writes).toEqual([]);
+      expect([await onHand(), await movementCount()]).toEqual([0, 0]);
+    } finally {
+      page.off("request", recordWrite);
+    }
+  };
+  await test.step("NFR-016: preview and summary show 7 EA for 0.07 × 100 without over-receipt, cancel without posting", async () => {
+    await expect(selected.getByText(`${packCode}（× 100）`, { exact: true })).toBeVisible();
+    const input = selected.getByLabel("數量 *", { exact: true });
+    await input.fill("0.07");
+    await selected.getByLabel("倉庫 *", { exact: true }).click();
+    await page.getByRole("option", { name: `${warehouseCode} — PW Warehouse ${run}`, exact: true }).click();
+    await selected.getByLabel("庫位 *", { exact: true }).click();
+    await page.getByRole("option", { name: binCode, exact: true }).click();
+    await selected.getByLabel("批號 *", { exact: true }).fill(lotNumber);
+    await selected.getByLabel(/^到期日/u).fill(dateAfter(30));
+    await expect(selected.getByText("基本單位 7", { exact: true })).toBeVisible();
+    await expect(selected).toContainText("未收 7・本次 7（EA）");
+    const invalidPreview = /預計超收|非整數|不是整數|7\.\d+ EA/u;
+    await expect(selected).not.toContainText(invalidPreview);
+    await expect(input).not.toHaveAttribute("aria-invalid", "true");
+    await reviewAndCancel(async () => {
+      await expect(receiptSummary).toContainText(/基本單位數量[：\s]*7 EA/u);
+      await expect(receiptSummary.getByText("7 EA", { exact: true })).toBeVisible();
+      await expect(receiptSummary).not.toContainText(invalidPreview);
+    });
+    await expect(input).toHaveValue("0.07");
+  });
   await selected.getByRole("button", { name: "移除此行" }).click();
   await lineSearch.fill("1");
   await lineSearch.press("Enter");
@@ -473,7 +530,6 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
 
   await page.getByLabel("批號 *", { exact: true }).fill(lotNumber);
   const expiry = page.getByLabel(/^到期日/u);
-  const dateAfter = (days) => new Date(Date.parse(receipt.expiryPreview.date + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
   const remainingText = (days, qualified) => `最低收貨效期：30 天・實際剩餘：${days} 天・${qualified ? "合格" : "不合格"}`;
   for (const days of [31, 29, 30]) {
     await expiry.fill(dateAfter(days));
@@ -509,40 +565,28 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   });
 
   await expectResponsiveWidths(page, quantity, "Goods receipt editor");
-  const confirmPath = `/api/v1/goods-receipts/${receipt.id}/confirm`;
-  const openConfirmation = page.getByRole("button", { name: "確認收貨並入庫", exact: true });
-  const receiptSummary = page.getByRole("dialog", { name: "確認收貨並入庫", exact: true });
   await test.step("reviews the submitted receipt snapshot and cancels without posting", async () => {
     const overReason = page.getByLabel("超收原因（超收時必填）");
     await overReason.fill("超收例外核對");
-    await expiry.fill(dateAfter(30));
     await page.getByLabel(/^低效期放行原因/u).fill("低效期例外核對");
     await page.getByLabel(/^供應商例外原因/u).fill("供應商例外核對");
     await page.getByLabel(/^貨品例外原因/u).fill("貨品例外核對");
 
-    let confirmRequests = 0;
-    const countConfirm = (request) => {
-      if (request.method() === "POST" && new URL(request.url()).pathname === confirmPath) confirmRequests += 1;
-    };
-    page.on("request", countConfirm);
-    try {
-      await openConfirmation.click();
-      await expect(receiptSummary).toBeVisible();
-      for (const text of [po.A.number, supplierCode, `PW Supplier ${run}`, skuCode, lotNumber, warehouseCode, binCode, "可用",
-        dateAfter(30), remainingText(30, true), "超收例外核對", "低效期例外核對", "供應商例外核對", "貨品例外核對"]) {
-        await expect(receiptSummary).toContainText(text);
-      }
-      await expect(receiptSummary).toContainText(/基本單位數量[：\s]*3/u);
-      await expect(receiptSummary).toContainText(/預計超收\s+1/u);
-      await expect(receiptSummary.getByRole("button", { name: "取消" })).toBeFocused();
-      await receiptSummary.getByRole("button", { name: "取消" }).click();
-      await expect(receiptSummary).toBeHidden();
-      await expect(openConfirmation).toBeEnabled();
-      await expect(openConfirmation).toBeFocused();
-      await expect(quantity).toHaveValue("3.000000");
-      expect([confirmRequests, await onHand(), await movementCount()]).toEqual([0, 0, 0]);
-    } finally {
-      page.off("request", countConfirm);
+    for (const days of [30, 29]) {
+      await test.step(`FR-091: confirmation shows ${days}/30 days and the exception reasons before cancellation`, async () => {
+        await expiry.fill(dateAfter(days));
+        await reviewAndCancel(async () => {
+          for (const text of [po.A.number, supplierCode, `PW Supplier ${run}`, skuCode, lotNumber, warehouseCode, binCode, "可用",
+            dateAfter(days), "超收例外核對", "供應商例外核對", "貨品例外核對"]) {
+            await expect(receiptSummary).toContainText(text);
+          }
+          await expect(receiptSummary.getByText(remainingText(days, days >= 30), { exact: true })).toBeVisible();
+          await expect(receiptSummary).toContainText(/低效期放行原因[：\s]*低效期例外核對/u);
+          await expect(receiptSummary).toContainText(/基本單位數量[：\s]*3/u);
+          await expect(receiptSummary).toContainText(/預計超收\s+1/u);
+        });
+        await expect(quantity).toHaveValue("3.000000");
+      });
     }
     await overReason.clear();
     await expiry.fill(dateAfter(30));

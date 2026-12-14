@@ -48,6 +48,7 @@ test.describe.serial("P1 real fulfillment operator and view-only flows",()=>{
   await page.goto("/fulfillment/queue");await page.getByRole("button",{name:/^建立履約工作：/u}).click();
   const dialog=page.getByRole("dialog"),quantity=dialog.getByRole("textbox",{name:/^計劃數量：/u});
   await quantity.fill("0");await dialog.getByRole("button",{name:"提交建立履約工作",exact:true}).click();await expect(dialog.getByText("請輸入可履約範圍內的正整數",{exact:true})).toBeVisible();
+  await dialog.getByRole("textbox",{name:"履約備註",exact:true}).fill("分箱揀貨");
   await quantity.fill("1");const created=page.waitForResponse(response=>response.request().method()==="POST"&&new URL(response.url()).pathname==="/api/v1/fulfillments/create");
   await dialog.getByRole("button",{name:"提交建立履約工作",exact:true}).click();const creation=await created;expect(creation.status()).toBe(201);id=(await creation.json()).data.outcome.id;await expect(dialog).not.toBeVisible();
   await page.goto(`/fulfillments/${id}`);await page.getByRole("button",{name:"載入完整分配推薦",exact:true}).click();await page.getByRole("button",{name:"更新候選並檢查全部選擇",exact:true}).click();await expect(page.getByText("全部選擇已通過檢查，可確認提交",{exact:true})).toBeVisible();
@@ -65,6 +66,14 @@ test.describe.serial("P1 real fulfillment operator and view-only flows",()=>{
   const printed=page.waitForResponse(response=>response.request().method()==="GET"&&new URL(response.url()).pathname===`/api/v1/fulfillments/${id}/pick-list`);
   await page.getByRole("link",{name:"揀貨單列印",exact:true}).click();expect((await printed).headers()["cache-control"].replaceAll(" ","")).toBe("private,no-store");await expect(page.getByRole("button",{name:"列印 A4",exact:true})).toBeVisible();await expect(page.getByRole("region",{name:"揀貨單預覽",exact:true}).getByText("狀態：已揀貨・版本 3",{exact:true})).toBeVisible();await expect(page.locator(".pick-list-allocations tbody tr")).toHaveCount(1);
   const pdf=await page.pdf({path:info.outputPath("p1-current-pick-list.pdf"),format:"A4",printBackground:true,preferCSSPageSize:true}),rawPdf=pdf.toString("latin1");expect(rawPdf.startsWith("%PDF-")).toBe(true);expect(pdf.length).toBeGreaterThan(1000);expect([...rawPdf.matchAll(/\/Type\s*\/Page\b/gu)]).toHaveLength(1);const box=rawPdf.match(/\/MediaBox\s*\[0 0 ([0-9.]+) ([0-9.]+)\]/u);expect(box).not.toBeNull();expect(Math.abs(Number(box[1])-595.28)).toBeLessThan(1);expect(Math.abs(Number(box[2])-841.89)).toBeLessThan(1);
+  await test.step("Keep the printed note heading with the allocation table",async()=>{
+   await page.emulateMedia({media:"print"});
+   const heading=page.getByRole("heading",{name:"履約備註",level:3,exact:true});
+   expect({
+    breakBefore:await heading.evaluate(el=>getComputedStyle(el).breakBefore),
+    marginBottom:await page.locator(".pick-notes").evaluate(el=>getComputedStyle(el).marginBottom)
+   }).toEqual({breakBefore:"avoid",marginBottom:"0px"});
+  });
   expect(observed.errors).toEqual([]);expect(observed.consoles).toEqual([]);expect(observed.failed).toEqual([path]);expect(observed.responses).toEqual([{status:403,path:"/api/v1/user/login"}]);
  });
  test("Fresh view-only principal reads current work and print with no operation controls",async({page})=>{
