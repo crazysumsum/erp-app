@@ -11,7 +11,8 @@ export class GetGoodsReceiptHandler extends BaseRequestHandler {
     responseSchema: { 200: GOODS_RECEIPT_DETAIL_RESPONSE } };
   constructor(services = {}) {
     super(services);
-    this.inquiry = new GoodsReceiptInquiryService({ database: services.require("mysqldatabase") });
+    this.inquiry = new GoodsReceiptInquiryService({ database: services.require("mysqldatabase"), logger: services.require("logging").logger,
+      time: services.require("time") });
   }
   async execute(req) {
     return this.response(await this.inquiry.get({ claims: req.auth.claims, id: Number(req.input.params.id) }));

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ItemImportAggregateService } from "../src/modules/item/import/ItemImportAggregateService.js";
 import { parseAndValidateCsv } from "../src/modules/item/import/ItemImportProcessor.js";
 
 // ItemImportProcessor 唔開交易、唔寫 items／item_skus，淨係讀（category／
@@ -184,6 +185,37 @@ test("同一份 CSV 入面兩列用相同 skuCode：SKU_CODE_DUPLICATED_IN_FILE"
 });
 
 // --- Update 列驗證（upsert） -----------------------------------------------
+
+test("FR-029 匯入轉效期追蹤時按現有 SKU 的期限檢查，草稿可留空", async () => {
+  const skusById = [
+    { status: "active", shelf_life_days: null },
+    { status: "inactive", shelf_life_days: 30, min_receipt_life_days: 31, min_sale_life_days: 32 },
+    { status: "active", shelf_life_days: 30, min_receipt_life_days: 30, min_sale_life_days: 30 },
+    { status: "draft", shelf_life_days: null }
+  ].map((sku, i) => ({ ...sku, id: i + 1, sku_code: "SKU-" + (i + 1), version: 1 }));
+  const csvText = csvFrom(skusById.map(sku => createRow({
+    skuId: String(sku.id), expectedSkuVersion: "1", skuCode: sku.sku_code, defaultTrackingPolicy: "batch_expiry"
+  })));
+  const { rows } = await parseAndValidateCsv({ csvText, mode: "upsert", connection: baseConnection({ skusById }), maxRows: 100 });
+  assert.deepEqual(rows.map(row => row.status), ["invalid", "invalid", "valid", "valid"]);
+  assert.deepEqual(rows[0].errors.map(error => error.code), ["SHELF_LIFE_REQUIRED"]);
+  assert.deepEqual(rows[1].errors.map(error => error.code), ["MIN_RECEIPT_LIFE_EXCEEDS_SHELF_LIFE", "MIN_SALE_LIFE_EXCEEDS_SHELF_LIFE"]);
+});
+
+test("FR-029 已預檢的匯入在寫入時仍須檢查現行 SKU 期限", async () => {
+  const aggregate = new ItemImportAggregateService({ database: {}, logger: {}, time: {} });
+  const connection = {
+    query: async () => [[{ status: "active", tracking_policy: "batch_expiry", shelf_life_days: null }]],
+    execute: async () => assert.fail("期限不完整時不可寫入")
+  };
+  const row = { operation: "update", matchSkuId: 5, expectedSkuVersion: 1, normalizedPayload: { defaultTrackingPolicy: "batch_expiry" } };
+  await assert.rejects(aggregate.applyRow(connection, { row }), error => {
+    assert.equal(error.statusCode, 400);
+    assert.equal(error.publicCode, "SKU_SHELF_LIFE_INVALID");
+    assert.equal(error.publicDetails.issues[0].field, "shelfLifeDays");
+    return true;
+  });
+});
 
 test("Update 列：mode 係 create_only 就 MODE_MISMATCH", async () => {
   const connection = baseConnection({ skusById: [{ id: 5, item_id: 1, sku_code: "SKU-5", version: 2 }] });

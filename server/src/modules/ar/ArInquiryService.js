@@ -60,8 +60,11 @@ export class ArInquiryService {
     for (const [field, column] of [["status", "status"], ["customerId", "customer_id"], ["currencyCode", "currency_code"]]) {
       if (query[field] !== undefined) { where.push(`${column} = ?`); values.push(query[field]); }
     }
-    for (const [field, operator] of [["invoiceDateFrom", ">="], ["invoiceDateTo", "<="]]) {
-      if (query[field] !== undefined) { where.push(`invoice_date ${operator} ?`); values.push(localDate(query[field], field)); }
+    for (const [field, column, operator] of [
+      ["invoiceDateFrom", "invoice_date", ">="], ["invoiceDateTo", "invoice_date", "<="],
+      ["dueDateFrom", "due_date", ">="], ["dueDateTo", "due_date", "<="]
+    ]) {
+      if (query[field] !== undefined) { where.push(`${column} ${operator} ?`); values.push(localDate(query[field], field)); }
     }
     if (query.outstandingOnly) where.push("status = 'CONFIRMED' AND outstanding_amount > 0");
     if (query.q) {
@@ -72,8 +75,18 @@ export class ArInquiryService {
     }
     const filter = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const [[{ total }]] = await this.database.query(`SELECT COUNT(*) AS total FROM ar_invoices ${filter}`, values);
-    const [rows] = await this.database.query(`SELECT ${INVOICE} FROM ar_invoices ${filter} ORDER BY id DESC LIMIT ? OFFSET ?`, [...values, pageSize, (page - 1) * pageSize]);
-    return { items: rows.map((row) => invoiceSummary(row, claims?.permissions ?? [])), total: Number(total), page, pageSize };
+    const asOfDate = this.time.fileDate(this.time.at(this.time.nowMs()));
+    const [rows] = await this.database.query(`SELECT ${INVOICE},
+      COALESCE((SELECT SUM(a.amount) FROM ar_receipt_allocations a WHERE a.invoice_id = ar_invoices.id AND a.status = 'ACTIVE'), 0) AS receipt_allocated_amount,
+      COALESCE((SELECT SUM(a.amount) FROM ar_credit_applications a WHERE a.invoice_id = ar_invoices.id AND a.status = 'ACTIVE'), 0) AS credit_allocated_amount,
+      CASE WHEN status = 'CONFIRMED' AND outstanding_amount > 0 THEN GREATEST(DATEDIFF(?, due_date), 0) END AS overdue_days
+      FROM ar_invoices ${filter} ORDER BY id DESC LIMIT ? OFFSET ?`, [asOfDate, ...values, pageSize, (page - 1) * pageSize]);
+    return { items: rows.map((row) => ({
+      ...invoiceSummary(row, claims?.permissions ?? []),
+      receiptAllocatedAmount: formatUnits(storedUnits(row.receipt_allocated_amount)),
+      creditAllocatedAmount: formatUnits(storedUnits(row.credit_allocated_amount)),
+      overdueDays: row.overdue_days === null ? null : Number(row.overdue_days)
+    })), total: Number(total), page, pageSize };
   }
 
   /** 發票詳情連同發票行及其核銷記錄。 */

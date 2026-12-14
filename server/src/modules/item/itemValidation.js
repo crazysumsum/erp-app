@@ -64,6 +64,34 @@ function addIssue(issues, field, code, message) {
   issues.push({ field, code, message });
 }
 
+export function skuShelfLifeIssues(sku) {
+  const issues = [];
+  if (sku.trackingPolicy === "batch_expiry") {
+    if (!Number.isInteger(sku.shelfLifeDays) || sku.shelfLifeDays <= 0) {
+      addIssue(issues, "shelfLifeDays", "SHELF_LIFE_REQUIRED", "追蹤政策為效期時，保存期限必須是正整數");
+    } else {
+      if (sku.minReceiptLifeDays != null && sku.minReceiptLifeDays > sku.shelfLifeDays) {
+        addIssue(issues, "minReceiptLifeDays", "MIN_RECEIPT_LIFE_EXCEEDS_SHELF_LIFE", "最短到貨可用天數不可以大於保存期限");
+      }
+      if (sku.minSaleLifeDays != null && sku.minSaleLifeDays > sku.shelfLifeDays) {
+        addIssue(issues, "minSaleLifeDays", "MIN_SALE_LIFE_EXCEEDS_SHELF_LIFE", "最短銷售可用天數不可以大於保存期限");
+      }
+    }
+  }
+  return issues;
+}
+
+// CSV v1 可改追蹤政策，但沒有期限欄位。預檢及執行都要用 SKU 現有的期限。
+export function importShelfLifeIssues(current, trackingPolicy) {
+  if (current.status === "draft") return [];
+  return skuShelfLifeIssues({
+    trackingPolicy,
+    shelfLifeDays: current.shelf_life_days,
+    minReceiptLifeDays: current.min_receipt_life_days,
+    minSaleLifeDays: current.min_sale_life_days
+  });
+}
+
 /**
  * SKU 啟用前嘅完整性檢查，一次收集晒全部問題，唔係揾到第一個就停低——見
  * design_spec.md §4.3。冚唪唥問題都收集埋一齊拋出（`ITEM_NOT_ACTIVATABLE`，
@@ -137,18 +165,7 @@ export function assertSkuActivatable({ item, sku }) {
     }
   }
 
-  if (sku.trackingPolicy === "batch_expiry") {
-    if (!Number.isInteger(sku.shelfLifeDays) || sku.shelfLifeDays <= 0) {
-      addIssue(issues, "shelfLifeDays", "SHELF_LIFE_REQUIRED", "追蹤政策為效期時，保存期限必須是正整數");
-    } else {
-      if (sku.minReceiptLifeDays != null && sku.minReceiptLifeDays > sku.shelfLifeDays) {
-        addIssue(issues, "minReceiptLifeDays", "MIN_RECEIPT_LIFE_EXCEEDS_SHELF_LIFE", "最短到貨可用天數不可以大於保存期限");
-      }
-      if (sku.minSaleLifeDays != null && sku.minSaleLifeDays > sku.shelfLifeDays) {
-        addIssue(issues, "minSaleLifeDays", "MIN_SALE_LIFE_EXCEEDS_SHELF_LIFE", "最短銷售可用天數不可以大於保存期限");
-      }
-    }
-  }
+  issues.push(...skuShelfLifeIssues(sku));
   if (!TRACKING_POLICIES.includes(sku.trackingPolicy)) {
     addIssue(issues, "trackingPolicy", "TRACKING_POLICY_INVALID", "追蹤政策不是已知的選項");
   }

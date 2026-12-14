@@ -5,11 +5,12 @@ export const page = { name: "goods-receipt-edit", path: "/purchasing/goods-recei
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import PageHeader from "@/framework/layout/PageHeader.vue";
-import { notifySuccess } from "@/framework/ui/notify.js";
+import { notifySuccess, notifyWarning } from "@/framework/ui/notify.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import GoodsReceiptForm from "@/components/purchasing/GoodsReceiptForm.vue";
 import { stocktakeBinLockMessage } from "@/components/inventory/stocktakeBinLockMessage.js";
 import purchasing from "@/services/purchasing.js";
+import { duplicateDeliveryNoteWarning } from "@/components/purchasing/goodsReceiptPresentation.js";
 
 /**
  * 收貨單 Draft 編輯及確認（TASK-031；確認流程見 TASK-034）。頁面係 command owner：儲存／確認結果不明時保留原 eventId，
@@ -54,6 +55,8 @@ async function retry() {
 async function onSave(body) {
   const result = await save.run(body, (payload) => purchasing.updateGoodsReceipt(id.value, payload), key("save"), { action: "save" });
   notifySuccess(`${result.number} 草稿已儲存。`);
+  const warning = duplicateDeliveryNoteWarning(result.warnings);
+  if (warning) notifyWarning(warning);
   await load();
   return result;
 }

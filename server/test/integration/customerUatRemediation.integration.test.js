@@ -123,9 +123,27 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
   assert.equal(Object.hasOwn(afterRevocation.json.data, "withdrawalRequest"), false);
   await db.execute("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = 'customer.mgmt'", [requester.roleId]);
   const requestToken = await issue(requester, manager);
-  const withdrawn = await call(requestToken, `${detail}/approval/withdraw`, { approvalRequestId: own.json.data.withdrawalRequest.id, version: own.json.data.withdrawalRequest.version });
+  const withdrawInput = { approvalRequestId: own.json.data.withdrawalRequest.id, version: own.json.data.withdrawalRequest.version };
+  const withdrawPath = detail + "/approval/withdraw";
+  const reason = "Revise the application before resubmitting";
+  for (const input of [withdrawInput, { ...withdrawInput, reason: "   " }, { ...withdrawInput, reason: "r".repeat(501) }]) {
+    assert.equal((await call(requestToken, withdrawPath, input)).status, 400);
+  }
+  const [[beforeWithdraw]] = await db.execute("SELECT status,version FROM customer_activation_requests WHERE id=?", [withdrawInput.approvalRequestId]);
+  assert.deepEqual([beforeWithdraw.status, Number(beforeWithdraw.version)], ["pending", withdrawInput.version]);
+  const withdrawn = await call(requestToken, withdrawPath, { ...withdrawInput, reason: "  " + reason + "  " });
   assert.equal(withdrawn.status, 200);
   assert.equal(withdrawn.json.data.status, "withdrawn");
+  assert.equal((await call(requestToken, withdrawPath, { ...withdrawInput, reason })).status, 200);
+  const [[decision]] = await db.execute("SELECT decision_reason,decided_by,decided_at FROM customer_activation_requests WHERE id=?", [withdrawInput.approvalRequestId]);
+  assert.equal(decision.decision_reason, reason);
+  assert.equal(Number(decision.decided_by), requester.id);
+  assert.ok(Number(decision.decided_at) > 0);
+  const [withdrawAudit] = await db.execute("SELECT reason,actor_user_id,request_id FROM customer_audit_logs WHERE customer_id=? AND action='approval.withdraw'", [customerId]);
+  assert.deepEqual(withdrawAudit.map(row => [row.reason, Number(row.actor_user_id)]), [[reason, requester.id]]);
+  assert.ok(withdrawAudit[0].request_id);
+  const history = await call(requestToken, detail + "/audit-logs");
+  assert.equal(history.json.data.items.find(row => row.action === "approval.withdraw").reason, reason);
   const draft = await call(requestToken, detail);
   assert.equal(draft.json.data.status, "draft");
   assert.equal(Object.hasOwn(draft.json.data, "withdrawalRequest"), false);
@@ -219,6 +237,105 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
     const [audits] = await db.execute("SELECT action, request_id FROM customer_audit_logs WHERE customer_id = ? AND action IN ('approval.approve','approval.reject')", [customerId]);
     assert.deepEqual(audits.map(row => [row.action, row.request_id]), [[expected.action, expected.id]]);
     assert.deepEqual(await customerState(), [expected.status, pending[1] + 1]);
+
+    const nextApprover = await person("reassigned-approver", ["customer.view", "customer.approval"]);
+    const editReason = "Validate critical edits before a new approval";
+    const submitReason = "synthetic nomination";
+    const rootEdit = {
+      legalName: code, tradingName: "", defaultCurrencyCode: active, defaultPaymentTermId: null,
+      accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null,
+      website: "", generalPhone: "", generalEmail: "", notes: "", reason: editReason
+    };
+    async function changeRoot(version, changes) {
+      const response = await call(requestToken, detail + "/update", { ...rootEdit, ...changes, version });
+      assert.equal(response.status, 200, JSON.stringify(response.json));
+    }
+    for (const status of ["draft", "active", "suspended", "blocked"]) {
+      await db.execute("UPDATE customers SET status=? WHERE id=?", [status, customerId]);
+      const [, version] = await customerState();
+      await changeRoot(version, { tradingName: status });
+      assert.deepEqual(await customerState(), [status, version + 1]);
+    }
+    await db.execute("UPDATE customers SET status='draft' WHERE id=?", [customerId]);
+
+    const mutations = [
+      async version => customerService.changeCode({
+        actorId: requester.id, claimedRoles: [requester.role], claimedPermissions: manager,
+        id: customerId, version, customerCode: "C-" + code, reason: editReason, idempotencyKey: randomUUID()
+      }),
+      version => changeRoot(version, { defaultCurrencyCode: "HKD" }),
+      async () => {
+        const response = await call(requestToken, detail + "/identifiers/create", {
+          identifierType: "tax", issuerCountryCode: "HK", identifierValue: "TAX-" + code,
+          validFrom: null, expiresAt: null, notes: ""
+        });
+        assert.equal(response.status, 201, JSON.stringify(response.json));
+      },
+      async () => {
+        const response = await call(requestToken, detail + "/credit-policy/save", {
+          version: null, creditLimit: "10.0000", creditCurrencyCode: "HKD", creditStatus: "on_hold", reason: editReason
+        });
+        assert.equal(response.status, 200, JSON.stringify(response.json));
+      }
+    ];
+    for (const mutate of mutations) {
+      const submitted = await submit(approver.id);
+      const [, version] = await customerState();
+      await mutate(version);
+      assert.equal((await customerState())[0], "draft");
+      const [[invalidated]] = await db.execute("SELECT status,decided_by,decided_at FROM customer_activation_requests WHERE id=?", [submitted.id]);
+      assert.equal(invalidated.status, "invalidated");
+      assert.equal(Number(invalidated.decided_by), requester.id);
+      assert.ok(Number(invalidated.decided_at) > 0);
+      const [events] = await db.execute(
+        "SELECT action,actor_user_id,occurred_at,reason FROM customer_audit_logs WHERE target_type='approval' AND target_id=? ORDER BY id",
+        [submitted.id]
+      );
+      assert.deepEqual(events.map(({ action, actor_user_id }) => [action, Number(actor_user_id)]), [
+        ["approval.submit", requester.id], ["approval.invalidate", requester.id]
+      ]);
+      assert.equal(events[0].reason, submitReason);
+      assert.ok(events[1].reason);
+      assert.ok(events.every(event => Number(event.occurred_at) > 0));
+    }
+
+    const reopened = await submit(approver.id);
+    await assert.rejects(submit(approver.id), { code: "CUSTOMER_NOT_DRAFT" });
+    const [, pendingVersion] = await customerState();
+    const [[current]] = await db.execute("SELECT default_currency_code FROM customers WHERE id=?", [customerId]);
+    await changeRoot(pendingVersion, { tradingName: "Non-critical edit", defaultCurrencyCode: current.default_currency_code });
+    assert.deepEqual(await customerState(), ["pending_approval", pendingVersion + 1]);
+    const reassignReason = "Assign the request to an available reviewer";
+    const reassigned = await approvals.reassign({
+      ...decision, id: reopened.id, version: reopened.version, approverUserId: nextApprover.id,
+      reason: reassignReason, idempotencyKey: randomUUID(), requestId: randomUUID()
+    });
+    const [[reassignAudit]] = await db.execute(
+      "SELECT actor_user_id,occurred_at,reason FROM customer_audit_logs WHERE target_type='approval' AND target_id=? AND action='approval.reassign'",
+      [reopened.id]
+    );
+    assert.equal(Number(reassignAudit.actor_user_id), approver.id);
+    assert.ok(Number(reassignAudit.occurred_at) > 0);
+    assert.equal(reassignAudit.reason, reassignReason);
+    const approveInput = {
+      ...decision, actorId: nextApprover.id, claimedRoles: [nextApprover.role], id: reopened.id, version: reassigned.version,
+      idempotencyKey: randomUUID(), requestId: randomUUID()
+    };
+    const agreed = await approvals.approve(approveInput);
+    assert.equal(agreed.status, "approved");
+    assert.equal((await approvals.approve(approveInput)).replayed, true);
+    assert.equal((await approvals.approve({ ...approveInput, idempotencyKey: randomUUID() })).replayed, true);
+
+    await db.execute("UPDATE customers SET status='draft' WHERE id=?", [customerId]);
+    const rejectable = await submit(approver.id);
+    const rejectInput = { ...decision, id: rejectable.id, version: rejectable.version, idempotencyKey: randomUUID(), requestId: randomUUID() };
+    assert.equal((await approvals.reject(rejectInput)).status, "rejected");
+    assert.equal((await approvals.reject(rejectInput)).replayed, true);
+    assert.equal((await approvals.reject({ ...rejectInput, idempotencyKey: randomUUID() })).replayed, true);
+    for (const [id, action] of [[reopened.id, "approval.approve"], [rejectable.id, "approval.reject"]]) {
+      const [[count]] = await db.execute("SELECT COUNT(*) AS total FROM customer_audit_logs WHERE target_type='approval' AND target_id=? AND action=?", [id, action]);
+      assert.equal(Number(count.total), 1);
+    }
   });
 
   await t.test("FR-035/036 lifecycle rejects missing reauthentication, reason and unblock authority", async () => {
@@ -318,7 +435,7 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
     const [[quote]] = await db.execute("SELECT customer_name_snapshot FROM sales_quotations WHERE quotation_number = ?", [code]);
     assert.equal(quote.customer_name_snapshot, code);
     await assertStoredHistoricalNames();
-    const [[audit]] = await db.execute("SELECT reason, detail FROM customer_audit_logs WHERE customer_id = ? AND action = 'customer.update'", [customerId]);
+    const [[audit]] = await db.execute("SELECT reason, detail FROM customer_audit_logs WHERE customer_id = ? AND action = 'customer.update' ORDER BY id DESC LIMIT 1", [customerId]);
     assert.deepEqual([audit.reason, audit.detail.before.legalName, audit.detail.after.legalName], [reason, code, update.legalName]);
 
     const catalogIds = [];

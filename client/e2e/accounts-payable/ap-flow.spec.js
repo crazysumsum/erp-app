@@ -14,7 +14,8 @@ const peer = { username: `ap-peer-${tag}`, password: `Ap-peer-${tag}-1!`, name: 
 const invoiceNumber = `BROWSER-${tag}`;
 const schema = `ap_browser_${randomUUID().replaceAll("-", "")}`;
 const owner = { socketPath: process.env.DB_SOCKET_PATH, user: process.env.DB_ADMIN_USER, password: process.env.DB_ADMIN_PASSWORD ?? "" };
-let admin, ownsSchema = false, db, app, supplierId, receiptId, receiptNumber, today;
+let admin, ownsSchema = false, db, app, supplierId, receiptId, receiptNumber, purchaseOrderId, purchaseOrderNumber, today;
+const receiptCandidates = {};
 
 function runServerScript(name, args = [], input) {
   execFileSync(process.execPath, [`scripts/${name}.js`, ...args], {
@@ -78,12 +79,14 @@ test.beforeAll(async () => {
   const month = "209502";
   const [[{ number }]] = await db.query("SELECT GREATEST(COALESCE((SELECT MAX(sequence_no) FROM purchase_orders WHERE document_year_month = ?), 0), COALESCE((SELECT MAX(sequence_no) FROM goods_receipts WHERE document_year_month = ?), 0)) + 1 AS number", [month, month]);
   const suffix = String(number).padStart(6, "0");
+  purchaseOrderNumber = `PO-${month}-${suffix}`;
   const po = await insert("purchase_orders", {
-    ...vendor, po_number: `PO-${month}-${suffix}`, document_year_month: month, sequence_no: number, supplier_id: supplierId,
+    ...vendor, po_number: purchaseOrderNumber, document_year_month: month, sequence_no: number, supplier_id: supplierId,
     currency_code: "HKD", currency_name_snapshot: "Hong Kong Dollar", currency_decimal_places_snapshot: 2,
     order_date: today, buyer_id: user, buyer_label: "AP Browser Test", total_amount: "325.0000", subtotal_amount: "325.0000",
     has_outstanding: 1, created_by_label: "AP Browser Test", updated_by_label: "AP Browser Test", ...dates
   });
+  purchaseOrderId = po;
   const line = await insert("purchase_order_lines", {
     purchase_order_id: po, line_number: 1, sku_id: sku, sku_code_snapshot: `APSKU-${tag}`, sku_name_snapshot: "Browser test SKU",
     inventory_tracked_snapshot: 1, tracking_policy_snapshot: "none", base_uom_id: uom, base_uom_code_snapshot: unitCode,
@@ -99,6 +102,18 @@ test.beforeAll(async () => {
     line_number: 1, sku_id: sku, sku_code_snapshot: `APSKU-${tag}`, sku_name_snapshot: "Browser test SKU", received_base_quantity: 1, ...dates });
   await db.query("UPDATE goods_receipts SET status = 'CONFIRMED', confirmed_at = ?, confirmed_by = ?, confirm_event_id = ? WHERE id = ?",
     [now, user, randomUUID(), receiptId]);
+  for (const [index, status] of ["DRAFT", "REVERSED", "PARTIALLY_REVERSED"].entries()) {
+    const sequence = Number(number) + index + 1;
+    const candidateNumber = `GR-${month}-${String(sequence).padStart(6, "0")}`;
+    receiptCandidates[status] = candidateNumber;
+    const candidateId = await insert("goods_receipts", { ...vendor, gr_number: candidateNumber, document_year_month: month,
+      sequence_no: sequence, purchase_order_id: po, supplier_id: supplierId, business_receipt_date: today,
+      total_received_base_quantity: 10, created_by_label: "AP Browser Test", updated_by_label: "AP Browser Test", ...dates });
+    if (status !== "DRAFT") {
+      await db.query(`UPDATE goods_receipts SET status = ?, total_reversed_base_quantity = ?, confirmed_at = ?,
+        confirmed_by = ?, confirm_event_id = ? WHERE id = ?`, [status, status === "REVERSED" ? 10 : 2, now, user, randomUUID(), candidateId]);
+    }
+  }
   await app.start();
 });
 
@@ -185,6 +200,8 @@ test("AP credit note browser flow applies and reverses invoice credits", async (
   await page.getByRole("link", { name: "建立貸項單" }).click();
   await expect(page.getByRole("heading", { name: "建立應付貸項單" })).toBeVisible();
   await page.getByLabel("貸項原因", { exact: true }).fill("供應商修正原發票");
+  const creditReference = `CREDIT-${tag}`;
+  await page.getByLabel("供應商貸項單號（選填）", { exact: true }).fill(creditReference);
   await page.getByLabel("原發票行", { exact: true }).selectOption(String(first.insertId));
   await page.getByLabel("貸項金額", { exact: true }).fill("0.021");
   await page.getByRole("button", { name: "建立貸項草稿", exact: true }).click();
@@ -239,9 +256,11 @@ test("AP credit note browser flow applies and reverses invoice credits", async (
   const creditPath = new URL(page.url()).pathname;
   await page.reload();
   await page.getByRole("button", { name: "編輯草稿" }).click();
-  await page.getByLabel("備註（選填）", { exact: true }).fill("核對供應商貸項");
+  const creditNote = "<b data-ap-credit-note>核對供應商貸項</b>";
+  await page.getByLabel("備註（選填）", { exact: true }).fill(creditNote);
   await page.getByRole("button", { name: "儲存草稿" }).click();
-  await expect(page.getByText("核對供應商貸項", { exact: true })).toBeVisible();
+  await expect(page.getByText(creditNote, { exact: true })).toBeVisible();
+  await expect(page.locator("[data-ap-credit-note]")).toHaveCount(0);
   await page.getByRole("button", { name: "確認貸項單", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "確認貸項單" });
   await expect(confirm.getByRole("button", { name: "返回" })).toBeFocused();
@@ -266,6 +285,29 @@ test("AP credit note browser flow applies and reverses invoice credits", async (
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await expect(link).toHaveAttribute("href", creditPath);
+  const creditNumber = (await link.innerText()).trim();
+  await page.getByLabel("供應商 ID", { exact: true }).fill(String(party.insertId));
+  const search = page.getByLabel("貸項編號／供應商貸項單號", { exact: true });
+  const applySearch = async (q, supplier = String(party.insertId)) => {
+    await search.fill(q);
+    const result = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/v1/ap-credit-notes" && url.searchParams.get("q") === q && url.searchParams.get("supplierId") === supplier;
+    });
+    await page.getByRole("button", { name: "篩選", exact: true }).click();
+    expect((await result).ok()).toBe(true);
+  };
+  for (const q of [creditNumber, creditReference]) {
+    await applySearch(q);
+    await expect(link).toHaveAttribute("href", creditPath);
+  }
+  await page.reload();
+  await expect(search).toHaveValue(creditReference);
+  await expect(link).toHaveAttribute("href", creditPath);
+  const otherSupplier = String(supplierId);
+  await page.getByLabel("供應商 ID", { exact: true }).fill(otherSupplier);
+  await applySearch(creditReference, otherSupplier);
+  await expect(page.getByRole("status").filter({ hasText: "沒有符合條件的貸項單。" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(problems).toEqual([]);
 });
@@ -273,7 +315,7 @@ test("AP credit note browser flow applies and reverses invoice credits", async (
 test("AP browser flow confirms a receipt-backed invoice, pays it and clears aging", async ({ page }) => {
   const errors = [];
   const paymentEndpoint = "**/api/v1/ap-payments";
-  let discardedRequest, rejectedEvent;
+  let discardedRequest, rejectedEvent, failedCandidateLookup;
   const prepaymentReference = `PREPAY-${tag}`;
   const supplierCalls = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -294,7 +336,7 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
     if (isApApi(response.url()) && response.status() >= 400) errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
   });
   page.on("requestfailed", (request) => {
-    if (request !== discardedRequest && isApApi(request.url()) && request.failure()?.errorText !== "net::ERR_ABORTED") {
+    if (request !== discardedRequest && request !== failedCandidateLookup && isApApi(request.url()) && request.failure()?.errorText !== "net::ERR_ABORTED") {
       errors.push(`request failed: ${new URL(request.url()).pathname}`);
     }
   });
@@ -303,12 +345,36 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await expect(page.getByRole("heading", { name: receiptNumber })).toBeVisible();
   await page.goto("/ap/invoices");
   await page.getByRole("link", { name: "登記應付發票", exact: true }).click();
+  await page.goto("/ap/invoices/new?purchaseOrderId=999999999");
+  await page.getByRole("button", { name: "搜尋可開票收貨", exact: true }).click();
+  await expect(page.getByText("沒有符合條件的已確認收貨。", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.goto("/ap/invoices/new");
   await expect(page.getByText("依供應商篩選需要「查看供應商」權限。")).toBeVisible();
   await page.getByLabel("無採購單發票").check();
   await expect(page.getByText("登記無採購單發票需要「查看供應商」權限。")).toBeVisible();
   await page.getByLabel("由收貨開票").check();
-  await page.getByRole("button", { name: "搜尋可開票收貨" }).click();
-  await page.getByRole("checkbox", { name: `選擇 ${receiptNumber}` }).click();
+  const lookup = page.getByRole("button", { name: "搜尋可開票收貨" });
+  const receiptEndpoint = "**/api/v1/goods-receipts?*";
+  await page.route(receiptEndpoint, (route) => {
+    failedCandidateLookup = route.request();
+    return route.abort("failed");
+  }, { times: 1 });
+  await lookup.click();
+  const errorNotice = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "重試", exact: true }) });
+  await expect(errorNotice).toBeVisible();
+  await expect(page.getByText("沒有符合條件的已確認收貨。", { exact: true })).toHaveCount(0);
+  const candidates = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/goods-receipts" && response.ok());
+  await errorNotice.getByRole("button", { name: "重試", exact: true }).click();
+  const candidateResponse = await candidates;
+  expect(new URL(candidateResponse.url()).searchParams.getAll("status")).toEqual(["CONFIRMED", "PARTIALLY_REVERSED"]);
+  const { items } = (await candidateResponse.json()).data;
+  expect(items.map(({ number }) => number)).toEqual(expect.arrayContaining([receiptNumber, receiptCandidates.PARTIALLY_REVERSED]));
+  const checkboxFor = (number) => page.getByRole("checkbox", { name: `選擇 ${number}`, exact: true });
+  await expect(checkboxFor(receiptCandidates.PARTIALLY_REVERSED)).toBeEnabled();
+  await expect(checkboxFor(receiptCandidates.DRAFT)).toHaveCount(0);
+  await expect(checkboxFor(receiptCandidates.REVERSED)).toHaveCount(0);
+  await checkboxFor(receiptNumber).click();
   await page.getByLabel("供應商發票號碼", { exact: true }).fill(invoiceNumber);
   await page.getByLabel("供應商發票總額", { exact: true }).fill("325.00");
   await page.getByLabel("到期日", { exact: true }).fill(today);
@@ -325,9 +391,43 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await expect(invoiceHeading).toBeVisible();
   const confirmedInvoice = await invoiceHeading.textContent();
   const invoicePath = new URL(page.url()).pathname;
+  const itemDetails = page.getByRole("region", { name: "發票明細" });
+  const goodsReceipt = itemDetails.getByRole("link", { name: receiptNumber, exact: true });
+  const purchaseOrder = itemDetails.getByRole("link", { name: purchaseOrderNumber, exact: true });
+  await expect(goodsReceipt).toHaveAttribute("href", `/purchasing/goods-receipts/${receiptId}`);
+  await goodsReceipt.click();
+  await expect(page.getByRole("heading", { name: receiptNumber, exact: true })).toBeVisible();
+  await page.goto(invoicePath);
+  await expect(purchaseOrder).toHaveAttribute("href", `/purchasing/purchase-orders/${purchaseOrderId}`);
+  await purchaseOrder.click();
+  await expect(page.getByRole("heading", { name: purchaseOrderNumber, exact: true })).toBeVisible();
+
+  await page.goto("/ap/invoices/new");
+  await lookup.click();
+  await expect(checkboxFor(receiptNumber)).toBeDisabled();
+  const issuedInvoiceLink = page.getByRole("link", { name: `已在有效發票上（${confirmedInvoice}）`, exact: true });
+  await expect(issuedInvoiceLink).toBeVisible();
+  await expect(issuedInvoiceLink).toHaveAttribute("href", invoicePath);
+  await issuedInvoiceLink.press("Enter");
+  await expect(invoiceHeading).toHaveText(confirmedInvoice);
+
   const paymentForm = `/ap/payments/new?supplierId=${supplierId}&currencyCode=HKD`;
   await page.goto(`/ap/invoices?q=${invoiceNumber}`);
-  await expect(page.getByRole("row").filter({ hasText: invoiceNumber }).getByRole("link", { name: "登記付款", exact: true })).toHaveAttribute("href", paymentForm);
+  const matchingInvoice = page.getByRole("row").filter({ hasText: invoiceNumber });
+  await expect(matchingInvoice.getByRole("link", { name: "登記付款", exact: true })).toHaveAttribute("href", paymentForm);
+  const dueFrom = page.getByLabel("到期日由", { exact: true });
+  const dueTo = page.getByLabel("到期日至", { exact: true });
+  await dueFrom.fill(today);
+  await dueTo.fill(today);
+  await page.getByRole("button", { name: "搜尋", exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get("dueDateFrom") === today && url.searchParams.get("dueDateTo") === today);
+  await expect(matchingInvoice).toBeVisible();
+  await page.reload();
+  await expect(dueTo).toHaveValue(today);
+  await dueFrom.fill("");
+  await dueTo.fill("2000-01-01");
+  await page.getByRole("button", { name: "搜尋", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "沒有符合條件的發票" })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/ap/aging?supplierId=${supplierId}&currencyCode=HKD`);
   const agingTable = page.getByRole("region", { name: "應付帳齡表" });
@@ -349,10 +449,11 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await page.getByLabel("付款金額", { exact: true }).fill("325.00");
   await page.getByRole("button", { name: "登記付款草稿" }).click();
   await expect(page.getByLabel("轉帳參考", { exact: true })).toBeFocused();
-  await page.getByLabel("轉帳參考", { exact: true }).fill(`TEST-${tag}`);
+  const paymentReference = "<b data-ap-payment-ref>TEST-" + tag + "</b>";
+  await page.getByLabel("轉帳參考", { exact: true }).fill(paymentReference);
   const retry = page.getByRole("button", { name: "重試原操作", exact: true });
   const countDrafts = async () => Number((await db.query(
-    "SELECT COUNT(*) AS total FROM ap_payments WHERE supplier_id = ? AND reference = ?", [supplierId, `TEST-${tag}`]
+    "SELECT COUNT(*) AS total FROM ap_payments WHERE supplier_id = ? AND reference = ?", [supplierId, paymentReference]
   ))[0][0].total);
   const loseRejection = async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -446,6 +547,7 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await page.getByLabel("費用 1 金額", { exact: true }).fill("10.00");
   await page.getByRole("button", { name: "建立應付發票草稿" }).click();
   await expect(page.getByText(expenseInvoice, { exact: true })).toBeVisible();
+  await expect(itemDetails.getByRole("link")).toHaveCount(0);
   await db.query("UPDATE suppliers SET status = 'archived' WHERE id = ?", [supplierId]);
   await logout(page, peer);
   await login(page, actor, false);
@@ -466,6 +568,8 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await page.getByRole("dialog", { name: "確認付款" }).getByRole("button", { name: "確認付款", exact: true }).click();
   const paymentHeading = page.getByRole("heading", { name: /^PMT-\d{4}-\d{6}$/u });
   await expect(paymentHeading).toBeVisible();
+  await expect(page.getByText(paymentReference, { exact: true })).toBeVisible();
+  await expect(page.locator("[data-ap-payment-ref]")).toHaveCount(0);
   const paymentNumber = await paymentHeading.textContent();
   await page.getByRole("button", { name: `填入 ${confirmedInvoice}` }).click();
   await page.getByRole("button", { name: "核銷", exact: true }).click();
@@ -476,6 +580,18 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await expect(page.getByText(paymentNumber, { exact: true })).toBeVisible();
   await page.goto(`/ap/aging?supplierId=${supplierId}&currencyCode=HKD`);
   await expect(page.getByText("沒有未付的應付發票。", { exact: true })).toBeVisible();
+
+  const viewer = { username: `ap-viewer-${tag}`, password: `Ap-view-${tag}-1!`, name: "AP Invoice Viewer" };
+  runServerScript("createUser", [viewer.username, "--name", viewer.name], `${viewer.password}\n`);
+  const [readRole] = await db.query("INSERT INTO roles (name, created_at) VALUES (?, ?)", [viewer.username, Date.now()]);
+  await db.query("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = 'ap.view'", [readRole.insertId]);
+  await db.query("INSERT INTO user_roles (user_id, role_id) SELECT id, ? FROM users WHERE username = ?", [readRole.insertId, viewer.username]);
+  await logout(page, actor);
+  await login(page, viewer, true);
+  await page.goto(invoicePath);
+  await expect(itemDetails.getByText(receiptNumber, { exact: true })).toBeVisible();
+  await expect(itemDetails.getByText(purchaseOrderNumber, { exact: true })).toBeVisible();
+  await expect(itemDetails.getByRole("link")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

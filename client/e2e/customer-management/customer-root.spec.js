@@ -13,11 +13,12 @@ const catalogs = {
   territories: [{ id: 15, name: "香港地區" }, { id: 25, name: "澳門地區" }]
 };
 
-async function installApi(page, { sessionUser = user, customerStatus = "draft", getDetailStatus = () => customerStatus, listRows, businessFields = false, approvalComparison, requireCreationApproval = false, catalogItems = catalogs } = {}) {
+async function installApi(page, { sessionUser = user, customerStatus = "draft", getDetailStatus = () => customerStatus, listRows, businessFields = false, approvalComparison, withdrawalRequest, requireCreationApproval = false, catalogItems = catalogs } = {}) {
   const calls = [];
   let historyFailed = false;
   let createdCustomer = null;
   let correctedCustomer = null;
+  let withdrawnReason = "";
   const importJob = { id: 12, templateVersion: "v1", mode: "upsert", activationMode: "draft", sourceStorageStatus: "active", resultStorageStatus: null, status: "ready_with_errors", totalCount: 2, validCount: 1, warningCount: 0, invalidCount: 1, successCount: 0, failedCount: 0, skippedCount: 0, lastErrorCode: "", errorSummary: "", createdBy: 1, confirmedBy: null, createdAt: 1700000000000, updatedAt: 1700000000000, confirmedAt: null, completedAt: null, version: 2 };
   const importRows = [
     { rowNumber: 1, operation: "create", matchCustomerId: null, expectedCustomerVersion: null, normalizedPayload: { customerCode: "CUS-NEW" }, status: "valid", appliedCustomerId: null, errors: [], warnings: [], startedAt: null, completedAt: null, version: 1 },
@@ -59,7 +60,7 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
         catalogFilters.every(key => row[key] === Number(url.searchParams.get(key))));
       return ok({ items: matching.slice(offset, offset + pageSize).map(row => ({ ...row, status: customerStatus })), total: matching.length });
     }
-    if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)$/u.test(path)) { const id = Number(path.split("/").at(-1)); return ok({ ...customer, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : customer.legalName, status: getDetailStatus(id), tradingName: "Evergreen", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", version: 2, ...state, ...(id === 7 ? correctedCustomer : null) }); }
+    if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)$/u.test(path)) { const id = Number(path.split("/").at(-1)); return ok({ ...customer, id, code: `CUS-00${id}`, legalName: id === 8 ? "Second Customer" : customer.legalName, status: getDetailStatus(id), tradingName: "Evergreen", defaultPaymentTermId: null, accountManagerUserId: null, categoryId: null, industryId: null, territoryId: null, generalPhone: "", generalEmail: "", website: "", notes: "", version: 2, ...state, ...(id === 7 ? { ...correctedCustomer, withdrawalRequest } : null) }); }
     if (request.method() === "GET" && /^\/api\/v1\/customers\/(7|8)\/completeness$/u.test(path)) return ok({ customerId: Number(path.split("/")[4]), issues: [], warnings: [{ field: "credit", code: "CREDIT_POLICY_MISSING", message: "尚未設定信用政策（不等同 0 額度）" }] });
     if (request.method() === "GET" && path === "/api/v1/customers/41" && createdCustomer) {
       const { defaultPaymentTermId, accountManagerUserId, categoryId, industryId, territoryId } = createdCustomer;
@@ -135,9 +136,12 @@ async function installApi(page, { sessionUser = user, customerStatus = "draft", 
       return ok({ id: 11, customerId: 7, customerStatus: "pending_approval", status: "pending", version: 1 });
     }
     if (request.method() === "POST" && path === "/api/v1/customers/7/archive") return route.fulfill({ status: 409, headers, body: JSON.stringify({ success: false, error: { code: "CUSTOMER_REFERENCED", message: "客戶已有下游引用", details: { providers: [{ id: "sales", status: "REFERENCE", referenceCount: 3 }] } } }) });
-    if (request.method() === "POST" && path === "/api/v1/customers/7/approval/withdraw") return ok({ id: 11, customerId: 7, customerStatus: "draft", status: "withdrawn", version: 2 });
+    if (request.method() === "POST" && path === "/api/v1/customers/7/approval/withdraw") {
+      withdrawnReason = body.reason;
+      return ok({ id: 11, customerId: 7, customerStatus: "draft", status: "withdrawn", version: 2 });
+    }
     if (request.method() === "GET" && path === "/api/v1/customer-approvals") return ok({ items: [{ id: 11, customerId: 7, customerCode: "CUS-007", legalName: "Evergreen Customer", customerStatus: "pending_approval", status: "pending", requester: { id: 1, username: "maker", displayName: "Maker" }, assignedApprover: { id: 9, username: "checker", displayName: "Checker" }, requestNote: "請覆核", requestedAt: 1700000000000, decidedAt: null, version: 1 }], total: 1, page: 1, pageSize: 20 });
-    if (request.method() === "GET" && path === "/api/v1/customer-approvals/11") return ok({ id: 11, customerId: 7, customerCode: "CUS-007", legalName: "Evergreen Customer", customerStatus: "pending_approval", status: "pending", requester: { id: 1, username: "maker", displayName: "Maker" }, assignedApprover: { id: 9, username: "checker", displayName: "Checker" }, requestNote: "請覆核", requestedAt: 1700000000000, decidedAt: null, version: 1, decidedBy: null, decisionReason: "", customerVersion: 2, currentCustomerVersion: 3, stale: true, submitted: { customerCode: "CUS-007", legalName: "Evergreen Customer", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, identifiers: [], creditStatus: "normal" }, current: { customerCode: "CUS-007", legalName: "Evergreen Trading", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, identifiers: [], creditStatus: "normal" }, changedFields: ["legalName"], ...approvalComparison });
+    if (request.method() === "GET" && path === "/api/v1/customer-approvals/11") return ok({ id: 11, customerId: 7, customerCode: "CUS-007", legalName: "Evergreen Customer", customerStatus: "pending_approval", status: "pending", requester: { id: 1, username: "maker", displayName: "Maker" }, assignedApprover: { id: 9, username: "checker", displayName: "Checker" }, requestNote: "請覆核", requestedAt: 1700000000000, decidedAt: null, version: 1, decidedBy: null, decisionReason: "", customerVersion: 2, currentCustomerVersion: 3, stale: true, submitted: { customerCode: "CUS-007", legalName: "Evergreen Customer", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, identifiers: [], creditStatus: "normal" }, current: { customerCode: "CUS-007", legalName: "Evergreen Trading", defaultCurrencyCode: "HKD", defaultPaymentTermId: null, identifiers: [], creditStatus: "normal" }, changedFields: ["legalName"], ...approvalComparison, ...(withdrawnReason ? { status: "withdrawn", customerStatus: "draft", decisionReason: withdrawnReason } : null) });
     if (request.method() === "GET" && path === "/api/v1/customer-approvers") return ok({ items: [{ id: 10, username: "other", displayName: "Other Approver" }] });
     if (request.method() === "POST" && path === "/api/v1/customer-approvals/11/reassign") return ok({ id: 11, assignedApproverId: body.approverUserId, version: 2, replayed: false });
     if (request.method() === "GET" && path === "/api/v1/customer-settings") return ok({ requireActivationApproval: false, version: 4, updatedAt: 1700000000000, updatedBy: 1 });
@@ -426,8 +430,14 @@ test("@technical unauthorized attachment list exposes only a restricted count", 
   await page.getByRole("option", { name: "銀行帳戶", exact: true }).click();
   const action = page.getByRole("combobox", { name: "動作", exact: true });
   await action.click();
+  await expect(action).toHaveAttribute("aria-expanded", "true");
+  await expect(action).toHaveAttribute("aria-controls", /.+/u);
+  const actionOptions = page.getByRole("listbox").and(page.locator("[id=" + JSON.stringify(await action.getAttribute("aria-controls")) + "]"));
+  await expect(actionOptions.getByRole("option").first()).toBeVisible();
   await action.press("End");
-  await page.getByRole("option", { name: "銀行帳戶 · 修改", exact: true }).click();
+  const bankUpdate = actionOptions.getByRole("option", { name: "銀行帳戶 · 修改", exact: true });
+  await expect(bankUpdate).toBeVisible();
+  await bankUpdate.click();
   await page.getByLabel("開始日期").fill("2023-11-15");
   await page.getByLabel("結束日期").fill("2023-11-15");
   await page.getByRole("button", { name: "套用歷程篩選" }).click();
@@ -573,7 +583,10 @@ test("@technical archive shows named reference blockers", async ({ page }) => {
 });
 
 test("@technical approvers can reassign and authorized requesters can withdraw", async ({ page }) => {
-  const problems = collectConsole(page); const requesterWithBothRoles = { id: 1, username: "maker", displayName: "Maker", roles: [], permissions: ["customer.view", "customer.mgmt", "customer.approval"] }; const calls = await installApi(page, { sessionUser: requesterWithBothRoles });
+  const problems = collectConsole(page); const requesterWithBothRoles = { id: 1, username: "maker", displayName: "Maker", roles: [], permissions: ["customer.view", "customer.mgmt", "customer.approval"] }; const calls = await installApi(page, {
+    sessionUser: requesterWithBothRoles, customerStatus: "pending_approval",
+    withdrawalRequest: { id: 11, version: 1 }
+  });
   await page.goto("/customer-approvals");
   await page.getByRole("button", { name: "查看 CUS-007 的審批詳情" }).click();
   await page.getByLabel("改派給").click();
@@ -584,8 +597,28 @@ test("@technical approvers can reassign and authorized requesters can withdraw",
   await reassignDialog.getByLabel("你的密碼").fill("browser-secret");
   await reassignDialog.getByRole("button", { name: "重新指派", exact: true }).click();
   await expect.poll(() => calls.some((call) => call.path.endsWith("/reassign"))).toBe(true);
-  await page.getByRole("button", { name: "撤回" }).click();
-  await expect.poll(() => calls.some((call) => call.path.endsWith("/approval/withdraw"))).toBe(true);
+  const withdrawalCalls = () => calls.filter((call) => call.path.endsWith("/approval/withdraw"));
+  await page.getByRole("button", { name: "撤回", exact: true }).click();
+  const reasonDialog = page.getByRole("dialog", { name: "撤回啟用審批", exact: true });
+  const reason = reasonDialog.getByRole("textbox", { name: "原因" });
+  const confirmWithdrawal = reasonDialog.getByRole("button", { name: "確認撤回" });
+  await expect(reason).toBeFocused();
+  await expect(confirmWithdrawal).toBeDisabled();
+  await reason.fill("申請內容需要更正");
+  await confirmWithdrawal.click();
+  await expect.poll(() => withdrawalCalls().at(-1)?.body).toEqual({ approvalRequestId: 11, version: 1, reason: "申請內容需要更正" });
+  await expect(page.getByText("撤回原因：申請內容需要更正")).toBeVisible();
+
+  await page.goto("/customers/7");
+  const detailWithdrawal = page.getByRole("button", { name: "撤回啟用審批", exact: true });
+  await detailWithdrawal.click();
+  await reasonDialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(reasonDialog).toBeHidden();
+  expect(withdrawalCalls()).toHaveLength(1);
+  await detailWithdrawal.click();
+  await reason.fill("需要補資料後再提交");
+  await confirmWithdrawal.click();
+  await expect.poll(() => withdrawalCalls().at(-1)?.body).toEqual({ approvalRequestId: 11, version: 1, reason: "需要補資料後再提交" });
   expect(problems).toEqual([]);
 });
 

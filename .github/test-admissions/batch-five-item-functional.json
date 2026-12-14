@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "purpose": "Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records.",
+  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data.",
+  "concurrency": "Existing workers and serial execution in each server shard.",
+  "repetitions": "Once through the existing functional entry points, no extra retries.",
+  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
+  "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/items/SuggestedPriceField.vue",
+      "mode": "100644",
+      "blob": "03be209d98b7c1e0b6d77a361726a2b27f008b0d",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/items/VariantMatrixEditor.vue",
+      "mode": "100644",
+      "blob": "04bfcff6cd647033b5688293911c36b3069d8601",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/items/formatItemDateTime.js",
+      "mode": "100644",
+      "blob": "e15f2b69afdf7e2dc4676e4cb0c085b2cf63bda3",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/item/import/ItemImportAggregateService.js",
+      "mode": "100644",
+      "blob": "a434ac87fc30f9e69830b745f50daa0a3fc77bd0",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/item/import/ItemImportProcessor.js",
+      "mode": "100644",
+      "blob": "459c781702b7d904ba7f861c986c0a838eb29e35",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/item/itemValidation.js",
+      "mode": "100644",
+      "blob": "7424eece484a5cea5efe8d16240a372e43e8ba8d",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/itemCreate.integration.test.js",
+      "mode": "100644",
+      "blob": "d0d284c6ec745617246e93e4de26a356e3a4de8c",
+      "kind": "functional",
+      "cases": [
+        "建立 Standard Item＋SKU（唔啟用）：狀態係 draft，UOM／Barcode 一齊寫入，audit 記低 item.create 同 sku.create",
+        "建立並直接 activate：Item／SKU 同交易變 active，version 變 2",
+        "activate:true 但缺 activationReason：400，完全冇碰資料庫",
+        "activate:true 但唔夠完整（冇 Base UOM）：422 ITEM_NOT_ACTIVATABLE，成個 aggregate 冇存落 DB",
+        "Variant Item：兩個 SKU 用唔同規格組合，一齊建成，各自有唔同嘅 variant_signature",
+        "Variant Item：兩個 SKU 用完全相同嘅規格組合：409 VARIANT_COMBINATION_TAKEN，成個交易 rollback",
+        "Standard Item 嘅 SKU 帶 variantValues：400 STANDARD_SKU_HAS_VARIANT_VALUES",
+        "Variant Item 嘅 SKU 冇帶 variantValues：400 VARIANT_VALUES_REQUIRED",
+        "Variant Item：attributeId 唔存在：404 ATTRIBUTE_NOT_FOUND",
+        "Variant Item：optionId 唔存在：404 ATTRIBUTE_OPTION_NOT_FOUND",
+        "Variant Item：attribute 唔係 is_variant：400 ATTRIBUTE_VALUE_INVALID",
+        "Variant Item：連同 activate:true 一齊建，Item 同全部 SKU 一次過變 active",
+        "Standard Item 送兩個 SKU：409 STANDARD_ITEM_SKU_LIMIT",
+        "SKU Code 唔分大小寫全域唯一：撞咗已存在嘅 code 就 409 SKU_CODE_TAKEN，新嗰個 Item 完全冇殘留",
+        "建立 Item：SKU Code 空白、控制字元或超過 190 字元一律 400 SKU_CODE_INVALID，唔留殘資料",
+        "Barcode 全域唯一：撞咗已存在嘅條碼就 409 BARCODE_TAKEN",
+        "categoryId／brandId／uomId 唔存在：分別回 404，唔碰資料庫留低殘留",
+        "SKU 嘅 UOM 結構性錯誤：重複同一個 uomId、或者多過一個 Base，一律 400 UOM_CONVERSION_INVALID",
+        "Barcode 嘅 uomId 唔屬於呢個 SKU 提交嘅任何 UOM：400 SKU_CHILD_MISMATCH",
+        "同一個包裝單位有兩個 primary barcode：400 BARCODE_PRIMARY_DUPLICATED",
+        "淨係 item.view 冇 item.mgmt：403，PERMISSION_STALE 喺 claim 過咗靜態 gate 之後先偵測到權限已改",
+        "Idempotency-Key：同一個 key 連撞兩次，第二次直接攞返第一次嘅 response，唔會建多一個 Item",
+        "TC-003 既有 Variant Item 可以新增唯一 SKU；審計與 idempotency 同一交易生效",
+        "新增既有 Variant SKU 時拒絕空白或控制字元 SKU Code，且不寫入資料",
+        "既有 Variant Item 拒絕重複規格組合，既有 Standard Item 不可新增 SKU",
+        "疑似重複：名稱完全一樣（唔理大小寫）＋同分類同品牌，回返 candidate 連埋 SKU codes",
+        "疑似重複：名稱唔同就唔會撞",
+        "疑似重複：淨係提供 name，冇 category／brand 都揀得到（唔篩呢兩個）",
+        "疑似重複：唔阻擋建立——確認咗有重複之後仍然可以建立新 Item",
+        "疑似重複：淨係 item.view 冇 item.mgmt：403"
+      ]
+    }
+  ]
+}

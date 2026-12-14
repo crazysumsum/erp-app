@@ -156,13 +156,14 @@ const CURRENT_LOCK = Object.freeze({
 
 export const WAREHOUSE_DETAIL = Object.freeze({
   ...WAREHOUSE_RESPONSE,
-  required: [...WAREHOUSE_RESPONSE.required, "binSummary", "blockers"],
+  required: [...WAREHOUSE_RESPONSE.required, "binSummary", "blockers", "canDelete"],
   properties: {
     ...WAREHOUSE_RESPONSE.properties,
     binSummary: {
       type: "object", additionalProperties: false, required: ["total", "active", "inactive"],
       properties: Object.fromEntries(["total", "active", "inactive"].map((field) => [field, { type: "integer", minimum: 0 }]))
     },
+    canDelete: { type: "boolean" },
     blockers: WAREHOUSE_BLOCKERS
   }
 });
@@ -171,8 +172,8 @@ export const BIN_SUMMARY = Object.freeze({
 });
 export const BIN_DETAIL = Object.freeze({
   ...BIN_RESPONSE,
-  required: [...BIN_RESPONSE.required, "blockers", "currentLock"],
-  properties: { ...BIN_RESPONSE.properties, blockers: BIN_BLOCKERS, currentLock: CURRENT_LOCK }
+  required: [...BIN_RESPONSE.required, "blockers", "currentLock", "canDelete"],
+  properties: { ...BIN_RESPONSE.properties, blockers: BIN_BLOCKERS, currentLock: CURRENT_LOCK, canDelete: { type: "boolean" } }
 });
 
 function listResponse(item) {
@@ -922,8 +923,11 @@ const TRANSFER_LINE = Object.freeze({
     quantity: ID, inTransitQuantity: NONNEGATIVE, skuCode: { type: "string" }, lotNumber: { type: "string" }, expiryDate: DATE_ONLY,
     dispatchMovementGroupId: { type: ["string", "null"] }, receiveMovementGroupId: { type: ["string", "null"] }, version: VERSION }
 });
+const TRANSFER_ACTOR_LABELS = ["createdByLabel", "dispatchedByLabel", "receivedByLabel", "cancelledByLabel"];
 export const TRANSFER_DETAIL_RESPONSE = Object.freeze({
-  ...TRANSFER, required: [...TRANSFER.required, "lines", "movements"],
-  properties: { ...TRANSFER.properties, lines: { type: "array", minItems: 1, maxItems: 100, items: TRANSFER_LINE },
+  ...TRANSFER, required: [...TRANSFER.required, ...TRANSFER_ACTOR_LABELS, "lines", "movements"],
+  properties: { ...TRANSFER.properties,
+    ...Object.fromEntries(TRANSFER_ACTOR_LABELS.map(field => [field, { type: ["string", "null"] }])),
+    lines: { type: "array", minItems: 1, maxItems: 100, items: TRANSFER_LINE },
     movements: { type: "array", items: MOVEMENT } }
 });

@@ -13,7 +13,7 @@
  */
 import { parse } from "csv-parse/sync";
 import { MONEY_DECIMAL, TRACKING_POLICIES } from "../itemConstants.js";
-import { normalizeAndValidateSkuCode } from "../itemValidation.js";
+import { importShelfLifeIssues, normalizeAndValidateSkuCode } from "../itemValidation.js";
 import { IMPORT_TEXT_FIELD_MAX_LENGTH } from "./itemCsvSchema.js";
 
 const MONEY_PATTERN = new RegExp(`^\\d{1,${MONEY_DECIMAL.integerDigits}}(?:\\.\\d{1,${MONEY_DECIMAL.decimalPlaces}})?$`);
@@ -75,7 +75,7 @@ async function lookupSkusById(connection, ids) {
     return new Map();
   }
   const [rows] = await connection.query(
-    "SELECT id, item_id, sku_code, version FROM item_skus WHERE id IN (?)",
+    "SELECT id, item_id, sku_code, version, status, shelf_life_days, min_receipt_life_days, min_sale_life_days FROM item_skus WHERE id IN (?)",
     [ids]
   );
   return new Map(rows.map((row) => [row.id, row]));
@@ -347,6 +347,12 @@ export async function parseAndValidateCsv({ csvText, mode, connection, maxRows }
     }
 
     normalizedPayload.defaultTrackingPolicy = validateTrackingPolicy(record, { errors });
+    const current = existingById.get(matchSkuId);
+    if (current) {
+      for (const issue of importShelfLifeIssues(current, normalizedPayload.defaultTrackingPolicy)) {
+        addIssue(errors, "defaultTrackingPolicy", issue.code, issue.message + "，請先在 SKU 詳情更新期限");
+      }
+    }
     normalizedPayload.suggestedPriceAmount = validatePrice(record, { errors });
     normalizedPayload.purchasable = validateBoolean(record, "purchasable", { defaultValue: true, errors });
     normalizedPayload.sellable = validateBoolean(record, "sellable", { defaultValue: true, errors });

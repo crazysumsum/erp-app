@@ -23,7 +23,7 @@ defineProps({
     outlined
     dense
     prefix="HK$"
-    suffix="（未稅）"
+    suffix="（不適用稅務口徑）"
     :readonly="readonly"
     :error="!!errorMessage"
     :error-message="errorMessage"

@@ -39,7 +39,7 @@ integrationTest("an opening credit on a paid invoice keeps its funds and prevent
   assert.deepEqual(failure(await credit.post("", { ...input, lines: [{ amount: "20.001" }] })), [400, "AR_INPUT_INVALID", "lines.0.amount"]);
 
   const draft = f.ok(await credit.post("", input));
-  const edited = f.ok(await credit.post(`/${draft.id}/edit`, { version: 1, creditDate: f.today, reason: "期初金額更正", lines: [{ amount: "25" }] }));
+  const edited = f.ok(await credit.post(`/${draft.id}/edit`, { version: 1, creditDate: f.day(-1), reason: "期初金額更正", lines: [{ amount: "25" }] }));
   const key = randomUUID();
   const confirm = () => credit.post(`/${draft.id}/confirm`, { version: edited.version }, undefined, key);
   const confirmed = f.ok(await confirm());
@@ -50,27 +50,54 @@ integrationTest("an opening credit on a paid invoice keeps its funds and prevent
   f.ok(await f.post(`/${receipt.id}/allocations/${cash.allocationIds[0]}/unapply`, { version: 3 }));
   assert.deepEqual(failure(await f.invoicePost(`/${source}/void`, { version: 3, reason: "原發票須保留" })).slice(0, 2), [409, "AR_INVOICE_HAS_ALLOCATIONS"]);
 
+  const list = async (query) => f.ok(await credit.get("?customerId=" + customer.id + "&" + query));
+  assert.deepEqual((await list("q=" + confirmed.number + "&status=CONFIRMED")).items.map(({ id, number }) => [id, number]),
+    [[confirmed.id, confirmed.number]]);
+  assert.equal((await list("q=" + confirmed.number + "-X")).total, 0);
+  assert.equal((await list("q=" + confirmed.number + "&status=DRAFT")).total, 0);
+
+  const beforeEdit = f.ok(await credit.get("/" + draft.id));
+  assert.deepEqual(failure(await credit.post("/" + draft.id + "/edit", {
+    version: confirmed.version, creditDate: f.today, reason: "Do not change formal credit", lines: [{ amount: "20" }]
+  })).slice(0, 2), [409, "AR_STATE_CONFLICT"]);
+  assert.deepEqual(f.ok(await credit.get("/" + draft.id)), beforeEdit);
+
   const other = await f.invoice(customer, "100.0000", { currency: f.other });
   const wrongCurrency = await f.invoice(customer, "100.0000");
-  assert.deepEqual(failure(await credit.post(`/${draft.id}/applications`, { version: confirmed.version, invoiceId: wrongCurrency, amount: "10" })).slice(0, 2),
-    [409, "AR_CREDIT_PARTY_MISMATCH"]);
+  const wrongCustomer = await f.invoice(await f.customer(), "100.0000", { currency: f.other });
+  const small = await f.invoice(customer, "5.0000", { currency: f.other });
+  const refusal = (invoiceId, amount) => credit.post("/" + draft.id + "/applications", { version: confirmed.version, invoiceId, amount });
+  for (const invoice of [wrongCurrency, wrongCustomer]) {
+    assert.deepEqual(failure(await refusal(invoice, "10")).slice(0, 2), [409, "AR_CREDIT_PARTY_MISMATCH"]);
+    assert.equal((await f.invoiceRow(invoice)).outstanding_amount, "100.0000");
+  }
+  assert.deepEqual(failure(await refusal(other, "25.01")).slice(0, 2), [409, "AR_CREDIT_EXCEEDS_AVAILABLE"]);
+  assert.deepEqual(failure(await refusal(small, "5.01")).slice(0, 2), [409, "AR_ALLOCATION_EXCEEDS_OUTSTANDING"]);
+  assert.equal((await f.invoiceRow(small)).outstanding_amount, "5.0000");
+  assert.deepEqual(f.ok(await credit.get("/" + draft.id)), beforeEdit);
   const apply = f.ok(await credit.post(`/${draft.id}/applications`, { version: confirmed.version, invoiceId: other, amount: "10" }));
   assert.equal((await f.invoiceRow(other)).allocated_amount, "10.0000");
   assert.equal(f.ok(await f.send(`/api/v1/ar-invoices/${other}`, { token: f.viewer.token })).creditAllocations[0].creditNoteId, draft.id);
   assert.deepEqual(failure(await credit.post(`/${draft.id}/void`, { version: apply.version, reason: "先解除才能作廢" })).slice(0, 2), [409, "AR_CREDIT_HAS_EXTERNAL_APPLICATIONS"]);
   const unapplied = f.ok(await credit.post(`/${draft.id}/applications/${apply.applicationId}/unapply`, { version: apply.version }));
   assert.equal((await f.invoiceRow(other)).allocated_amount, "0.0000");
+  const reapplied = f.ok(await credit.post("/" + draft.id + "/applications", { version: unapplied.version, invoiceId: other, amount: "25" }));
+  assert.equal(reapplied.availableAmount, "0.0000");
+  const [applications] = await f.db.query("SELECT status, amount FROM ar_credit_applications WHERE credit_note_id = ? ORDER BY id", [draft.id]);
+  assert.deepEqual(applications.map(({ status, amount }) => [status, amount]), [["UNAPPLIED", "10.0000"], ["ACTIVE", "25.0000"]]);
+  assert.equal((await f.invoiceRow(other)).outstanding_amount, "75.0000");
+  const restored = f.ok(await credit.post("/" + draft.id + "/applications/" + reapplied.applicationId + "/unapply", { version: reapplied.version }));
   await f.db.query("UPDATE ar_credit_notes SET refunded_amount = 5, available_amount = 20 WHERE id = ?", [draft.id]);
-  assert.deepEqual(failure(await credit.post(`/${draft.id}/void`, { version: unapplied.version, reason: "退款仍然生效" })).slice(0, 2),
+  assert.deepEqual(failure(await credit.post(`/${draft.id}/void`, { version: restored.version, reason: "退款仍然生效" })).slice(0, 2),
     [409, "AR_CREDIT_HAS_REFUNDS"]);
   await f.db.query("UPDATE ar_credit_notes SET refunded_amount = 0, available_amount = 25 WHERE id = ?", [draft.id]);
-  const voided = f.ok(await credit.post(`/${draft.id}/void`, { version: unapplied.version, reason: "解除核銷後作廢" }));
+  const voided = f.ok(await credit.post(`/${draft.id}/void`, { version: restored.version, reason: "解除核銷後作廢" }));
   assert.deepEqual([voided.status, voided.totalAmount, voided.availableAmount], ["VOID", "25.0000", "0.0000"]);
   assert.equal(f.ok(await f.invoicePost(`/${source}/void`, { version: 3, reason: "貸項已作廢後更正" })).status, "VOID");
 });
 
 integrationTest("confirmation serializes the same invoice and applies the largest-remainder per-line caps", async (t) => {
-  const f = await arHttpShipmentFixture(t, { includeSecond: true }), credit = await creditFixture(f, ["ar.credit.mgmt", "ar.view"]);
+  const f = await arHttpShipmentFixture(t, { includeSecond: true, includeForeignCustomer: true }), credit = await creditFixture(f, ["ar.credit.mgmt", "ar.view"]);
   const source = f.ok(await f.invoicePost("", { shipmentIds: f.shipmentIds, dueDate: f.day(30) })).id;
   f.ok(await f.invoicePost(`/${source}/confirm`, { version: 1 }));
   await f.db.query("UPDATE ar_invoice_lines SET line_amount = 0.0149 WHERE invoice_id = ?", [source]);
@@ -100,18 +127,79 @@ integrationTest("confirmation serializes the same invoice and applies the larges
   const linkedDraft = f.ok(await linked(lines[0]));
   assert.equal(f.ok(await credit.get(`/${linkedDraft.id}`)).lines[0].customerReturnLineId, Number(returnLineId));
   assert.equal(f.ok(await credit.post(`/${linkedDraft.id}/cancel`, { version: 1 })).status, "CANCELLED");
-  const draft = (index, amount) => credit.post("", {
-    invoiceId: source, creditDate: f.today, reason: "捨入尾差驗證", lines: [{ invoiceLineId: Number(lines[index].id), amount }]
+  const draftFields = (index, amount, creditDate = f.today) => ({
+    creditDate, reason: "捨入尾差驗證", lines: [{ invoiceLineId: Number(lines[index].id), amount }]
   });
+  const draft = (index, amount, date) => credit.post("", { invoiceId: source, ...draftFields(index, amount, date) });
+  const otherInvoice = f.ok(await f.invoicePost("", { shipmentIds: [f.foreignCustomerShipmentId], dueDate: f.day(30) }));
+  const [[foreignLine]] = await f.db.query("SELECT id FROM ar_invoice_lines WHERE invoice_id = ?", [otherInvoice.id]);
+  const input = { invoiceId: source, ...draftFields(0, "0.01") };
+  assert.equal((await credit.post("", input, f.viewer.token)).status, 403);
+  assert.deepEqual(failure(await credit.post("", { ...input, invoiceId: otherInvoice.id })).slice(0, 2), [409, "AR_STATE_CONFLICT"]);
+  assert.deepEqual(failure(await credit.post("", { ...input, lines: [{ invoiceLineId: Number(foreignLine.id), amount: "0.01" }] })).slice(0, 2),
+    [409, "AR_CREDIT_SOURCE_INVALID"]);
+  assert.deepEqual(failure(await credit.post("", { ...input, reason: "  " })), [400, "AR_INPUT_INVALID", "reason"]);
+  assert.deepEqual(failure(await credit.post("", { ...input, lines: [] })), [400, "AR_INPUT_INVALID", "lines"]);
+  assert.equal(await f.count("ar_credit_notes WHERE invoice_id = ?", [otherInvoice.id]), 0);
   assert.deepEqual(failure(await draft(1, "0.02")).slice(0, 2), [409, "AR_CREDIT_LIMIT_EXCEEDED"]);
+
+  const earlyDate = f.day(-1), futureDate = f.day(1);
+  const earlyDraft = await draft(0, "0.02", earlyDate);
+  assert.deepEqual(failure(earlyDraft), [409, "AR_CREDIT_BEFORE_INVOICE_DATE", "creditDate"]);
+  assert.equal(earlyDraft.body.error.message, "貸項日期不得早於原發票日期");
+  assert.deepEqual(failure(await draft(0, "0.02", futureDate)).slice(0, 2), [409, "AR_DATE_IN_FUTURE"]);
+  assert.equal(await f.count("ar_credit_notes WHERE invoice_id = ?", [source]), 1); // 只有前面的取消草稿。
+
   const first = f.ok(await draft(0, "0.02")), competing = f.ok(await draft(0, "0.02")), second = f.ok(await draft(1, "0.01"));
+  const firstPath = "/" + first.id;
+  const original = f.ok(await credit.get(firstPath));
+  assert.deepEqual(failure(await credit.post(firstPath + "/edit", { version: first.version, ...draftFields(0, "0.02", earlyDate) })),
+    [409, "AR_CREDIT_BEFORE_INVOICE_DATE", "creditDate"]);
+  assert.deepEqual(f.ok(await credit.get(firstPath)), original);
+  const beforeInvoice = await f.invoiceRow(source);
+  for (const [date, code] of [[earlyDate, "AR_CREDIT_BEFORE_INVOICE_DATE"], [futureDate, "AR_DATE_IN_FUTURE"]]) {
+    // Old drafts must be revalidated under the locked source invoice, before taking a number.
+    await f.db.query("UPDATE ar_credit_notes SET credit_date = ? WHERE id = ?", [date, first.id]);
+    const eventId = randomUUID();
+    assert.deepEqual(failure(await credit.post(firstPath + "/confirm", { version: first.version }, undefined, eventId)).slice(0, 2), [409, code]);
+    const persisted = f.ok(await credit.get(firstPath));
+    assert.deepEqual([persisted.status, persisted.version, persisted.number, persisted.creditDate], ["DRAFT", first.version, null, date]);
+    assert.equal(await f.count("ar_operation_requests WHERE event_id = ?", [eventId]), 0);
+    assert.deepEqual(await f.invoiceRow(source), beforeInvoice);
+  }
+  await f.db.query("UPDATE ar_credit_notes SET credit_date = ? WHERE id = ?", [f.today, first.id]);
+  const confirmEvent = randomUUID();
+  const readCreditSequence = async () => (await f.db.query("SELECT * FROM ar_document_sequences WHERE document_type = 'CREDIT_NOTE'"))[0];
+  const beforeSequence = await readCreditSequence();
+  await f.db.query("CREATE TRIGGER test_ar_credit_audit_failure BEFORE INSERT ON ar_audit_logs FOR EACH ROW " +
+    "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'synthetic AR credit Audit write failure'");
+  try {
+    const rejected = await credit.post(firstPath + "/confirm", { version: first.version }, undefined, confirmEvent);
+    assert.equal(rejected.status, 500, JSON.stringify(rejected.body));
+    assert.deepEqual(f.ok(await credit.get(firstPath)), original);
+    assert.deepEqual(await f.invoiceRow(source), beforeInvoice);
+    assert.deepEqual(await readCreditSequence(), beforeSequence);
+    assert.equal(await f.count("ar_credit_applications WHERE credit_note_id = ?", [first.id]), 0);
+    assert.equal(await f.count("ar_operation_requests WHERE event_id = ?", [confirmEvent]), 0);
+    assert.equal(await f.count("ar_audit_logs WHERE action = 'credit_note.confirmed' AND target_id = ?", [first.id]), 0);
+  } finally {
+    await f.db.query("DROP TRIGGER test_ar_credit_audit_failure");
+  }
   const results = await Promise.all([first, competing].map(({ id }) => credit.post(`/${id}/confirm`, { version: 1 })));
   assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
   assert.equal(results.find(({ status }) => status === 409).body.error.code, "AR_CREDIT_LIMIT_EXCEEDED");
+  const winner = results.find(({ status }) => status === 200).body.data;
+  const [[{ count }]] = await f.db.query(
+    "SELECT COUNT(*) AS count FROM ar_audit_logs WHERE action = 'credit_note.confirmed' AND target_id = ? AND outcome = 'SUCCEEDED'", [winner.id]
+  );
+  assert.equal(Number(count), 1);
   f.ok(await credit.post(`/${second.id}/confirm`, { version: 1 }));
   const invoice = f.ok(await f.send(`/api/v1/ar-invoices/${source}`, { token: f.viewer.token }));
   assert.equal(invoice.outstandingAmount, "0.0000");
   assert.deepEqual(invoice.creditAllocations.map(({ amount }) => amount), ["0.0200", "0.0100"]);
+  const list = f.ok(await f.send("/api/v1/ar-invoices?customerId=" + f.party.id, { token: f.viewer.token }));
+  const summary = list.items.find(({ id }) => id === source);
+  assert.deepEqual([summary.receiptAllocatedAmount, summary.creditAllocatedAmount, summary.overdueDays], ["0.0000", "0.0300", null]);
   const origin = invoice.creditAllocations[1];
   assert.deepEqual(failure(await credit.post(`/${second.id}/applications/${origin.id}/unapply`, { version: 2 })).slice(0, 2),
     [409, "AR_CREDIT_APPLICATION_IS_ORIGIN"]);

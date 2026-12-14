@@ -193,8 +193,6 @@ describe("pages/items/SkuDetailPage.vue", () => {
   it("VERSION_CONFLICT：唔會自動覆蓋用戶輸入", async () => {
     const conflict = Object.assign(new Error("版本衝突"), { code: "VERSION_CONFLICT" });
     itemService.updateSku.mockRejectedValue(conflict);
-    itemService.getSku.mockResolvedValueOnce(SKU).mockResolvedValueOnce({ ...SKU, skuName: "被人改咗", version: 5 });
-
     const { body } = await mountPage();
     await body.findAll(".q-btn").find((btn) => btn.text() === "編輯").trigger("click");
     await flushPromises();
@@ -206,6 +204,25 @@ describe("pages/items/SkuDetailPage.vue", () => {
 
     expect(body.text()).toContain("已經被人改過");
     expect(nameInput.element.value).toBe("我自己打緊");
+    const save = body.findAll(".q-btn").find(btn => btn.text() === "儲存");
+    expect(save.element.disabled).toBe(true);
+    await save.trigger("click");
+    expect(itemService.updateSku).toHaveBeenCalledTimes(1);
+    expect(itemService.getSku).toHaveBeenCalledTimes(1);
+    itemService.getSku.mockRejectedValueOnce(new Error("連線中斷"))
+      .mockResolvedValueOnce({ ...SKU, skuName: "被人改咗", version: 5 });
+    await body.findAll(".q-btn").find(btn => btn.text().includes("重新載入")).trigger("click");
+    await flushPromises();
+    expect(save.element.disabled).toBe(true);
+    expect(nameInput.element.value).toBe("我自己打緊");
+    await body.findAll(".q-btn").find(btn => btn.text().includes("重新載入")).trigger("click");
+    await flushPromises();
+    expect(nameInput.element.value).toBe("被人改咗");
+    expect(save.element.disabled).toBe(false);
+    itemService.updateSku.mockResolvedValueOnce({ ...SKU, skuName: "被人改咗", version: 6 });
+    await save.trigger("click");
+    await flushPromises();
+    expect(itemService.updateSku.mock.calls[1][1]).toMatchObject({ version: 5, skuName: "被人改咗" });
   });
 
   it("Active SKU：只顯示「停用」「停產」，撳「停用」用 promptReason 帶 reason／version", async () => {

@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "purpose": "Inventory role and signature refusals, valuation, ATP, expiry, stage history, recovery and location deletion. One role-boundary case and seven signoff cases use private MySQL data. The status race issues two writes on one version and expects one success and one conflict.",
+  "data": "One private role-boundary scenario and seven signoff scenarios, with synthetic warehouses, bins, lots, transfers, opening rows and permission grants. Preserve existing transfer and master checks.",
+  "concurrency": "Existing workers and serial execution in each server shard. One two-command version conflict on the same synthetic balance.",
+  "repetitions": "Once through the existing functional entry points, no extra retries.",
+  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
+  "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/inventory/stocktakeIntent.js",
+      "mode": "100644",
+      "blob": "39df8f766a52aed0ba125d8af1a61a06765bf75d",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/inventory/AdjustmentsPage.vue",
+      "mode": "100644",
+      "blob": "afdb9941bf2f20df12a9db5440d570e0be68dec4",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/inventory/inventorySchemas.js",
+      "mode": "100644",
+      "blob": "605bba51d3c7bc0ebbb98e2e58efd247c674bacf",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/inventory/InventoryMasterService.js",
+      "mode": "100644",
+      "blob": "3517fe220653eefad6241df7bc173ed483f7cca6",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/inventoryMaster.integration.test.js",
+      "mode": "100644",
+      "blob": "1bb73c2aa93ad531e4a3c663d56e9d0ff68936c0",
+      "kind": "functional",
+      "cases": [
+        "TASK-009 enforces master lifecycle and both Warehouse lock race orderings"
+      ]
+    },
+    {
+      "path": "server/test/integration/inventoryRoleBoundaries.integration.test.js",
+      "mode": "100644",
+      "blob": "da64641e482ca83b22206b2123ef4ead97fd54a9",
+      "kind": "functional",
+      "cases": [
+        "Inventory role boundaries on real Warehouse, Bin, Trace and signed stock operations"
+      ]
+    },
+    {
+      "path": "server/test/integration/inventorySignoffRules.integration.test.js",
+      "mode": "100644",
+      "blob": "2cf827559a4086cc1ba1d9326ede25ea4a4ef861",
+      "kind": "functional",
+      "cases": [
+        "Inventory rules: real Item ATP, allocation eligibility, and atomic multi-line Issue",
+        "Inventory expiry: same Lot crosses the Hong Kong day boundary in Reserve, Allocate and Issue",
+        "Inventory transfer: recheck Draft source dimensions and keep full dispatch quantity in transit",
+        "Inventory status transfer: Reserved protection, expired restoration and conflicting versions",
+        "Inventory opening: persisted row diagnostics, invalid confirmation, and signed confirmation boundaries",
+        "FR-119: signed deletion only succeeds for unused locations and counts READY opening references",
+        "I1-13: a new reference after Bin eligibility prevents signed deletion"
+      ]
+    },
+    {
+      "path": "server/test/integration/inventoryTransfer.integration.test.js",
+      "mode": "100644",
+      "blob": "d90cd35dfd8ef8a27242e2f5952f92b28a4b6d23",
+      "kind": "functional",
+      "cases": [
+        "TASK-027 real Draft creation stores canonical SKU/Lot snapshots with zero stock effects",
+        "TASK-027 complete replacement preserves owned IDs, reorders, removes and adds atomically",
+        "TASK-027 stale header and retained-line versions have no effects",
+        "TASK-027 cross-owner child IDs cannot be moved or deleted",
+        "TASK-027 invalid last-line Bin or SKU/Lot ownership rolls back the whole document",
+        "TASK-027 Draft cancellation retains lines and records actor/time/reason/Audit",
+        "TASK-027 read queries expose versions, stable paging and four states without mutations",
+        "TASK-027 create/update/cancel replay original receipts after later mutations; conflicts reject",
+        "TASK-027 audit failure rolls back real create, replacement and cancellation transactions",
+        "TASK-027 same-version competing replacement and cancellation serialize with one winner",
+        "TASK-027 fresh authorization rejects revoked permissions even on replay",
+        "TASK-027 validates Active warehouses/Bins and tracking policy; non-Draft edits/cancel reject",
+        "TASK-027 Draft lifecycle leaves existing OnHand/Allocated/Reserved rows and versions byte-identical",
+        "TASK-027 complete replacement can change Active warehouse scope with new owned source Bins",
+        "TASK-028 real whole Dispatch/Receive conserves stock and persists paired immutable legs and actor/version",
+        "TASK-028 rejects insufficient aggregate quantity across repeated source buckets with whole rollback",
+        "TASK-028 Receive rejects missing, duplicate, extra and partial line quantities atomically",
+        "TASK-028 late-line destination ownership failure rolls back; Quarantined requires reason and keeps Lot",
+        "TASK-028 each posting event replays its original receipt after Receive; altered/cross-command event conflicts",
+        "TASK-028 Audit failure rolls back all lines, balances, Movements, In Transit and Operation",
+        "TASK-028 Reserved coverage and allocated units cannot be dispatched",
+        "TASK-028 stale versions, disabled destination and revoked replay permissions have zero effects",
+        "TASK-028 active Stocktake lock rejects posting even on a real transaction",
+        "TASK-028 concurrent Issue cannot let Dispatch consume allocated or reserved stock",
+        "TASK-028 same-version competing Dispatch and Receive each have one whole-document winner",
+        "INT034-ISSUE-DISPATCH valid Issue7 and Dispatch7 on OnHand10 have one effect in both lock orders",
+        "TASK-028 failure between paired legs or after an earlier line has no partial effects",
+        "TASK-028 protects each Reservation's stricter remaining-life snapshot, not just total AVAILABLE",
+        "TASK-028 Receive rejects disabled/unknown Bins and destination Stocktake lock without clearing In Transit",
+        "TASK-028 Receive preserves physical quantity/Lot/Expiry even when expiry elapses in transit",
+        "TASK-028 keeping QUARANTINED/DAMAGED needs no new status-change reason and drains FIFO anchor",
+        "TASK-028 destination quantity overflow cannot clear In Transit or create a Movement"
+      ]
+    }
+  ]
+}

@@ -61,7 +61,7 @@ const INVOICE_SUMMARY = {
   outstandingAmount: AMOUNT, createdAt: TIME, updatedAt: TIME, allowedActions: actions("update", "confirm", "cancel", "void")
 };
 export const INVOICE_LIST_QUERY = Object.freeze(object({ ...PAGE, supplierId: ID, currencyCode: CURRENCY, status: INVOICE_STATUS,
-  invoiceDateFrom: DATE, invoiceDateTo: DATE, outstandingOnly: { type: "boolean" }, q: { type: "string", minLength: 1, maxLength: 190 } }, []));
+  invoiceDateFrom: DATE, invoiceDateTo: DATE, dueDateFrom: DATE, dueDateTo: DATE, outstandingOnly: { type: "boolean" }, q: { type: "string", minLength: 1, maxLength: 190 } }, []));
 export const INVOICE_LIST_RESPONSE = Object.freeze(object({ items: { type: "array", maxItems: 100, items: object(INVOICE_SUMMARY) },
   total: { type: "integer", minimum: 0 }, ...PAGE }));
 export const INVOICE_DETAIL_RESPONSE = Object.freeze(object({
@@ -84,7 +84,8 @@ const CREDIT_SUMMARY = {
   supplierId: ID, supplierCode: TEXT, supplierName: TEXT, currencyCode: CURRENCY, currencyDecimalPlaces: { type: "integer", minimum: 0, maximum: 4 },
   supplierCreditReference: TEXT, supplierReturnId: NULLABLE_SOURCE_ID, creditDate: DATE, ...CREDIT_AMOUNTS
 };
-export const CREDIT_LIST_QUERY = Object.freeze(object({ ...PAGE, invoiceId: ID, status: INVOICE_STATUS, supplierId: ID, currencyCode: CURRENCY }, []));
+export const CREDIT_LIST_QUERY = Object.freeze(object({ ...PAGE, invoiceId: ID, status: INVOICE_STATUS, supplierId: ID, currencyCode: CURRENCY,
+  q: { type: "string", minLength: 1, maxLength: 190 } }, []));
 export const CREDIT_LIST_RESPONSE = Object.freeze(object({ items: { type: "array", maxItems: 100, items: object(CREDIT_SUMMARY) },
   total: { type: "integer", minimum: 0 }, ...PAGE }));
 export const CREDIT_DETAIL_RESPONSE = Object.freeze(object({

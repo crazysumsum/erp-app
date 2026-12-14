@@ -156,7 +156,7 @@ test("TC-022 actual uncommitted Phase A preserves the saved UUID despite visible
 test("TC-022 actual rejected stale version reloads before a new successful intent",async({page})=>{
  const check=monitor(page,[[409,"/api/v1/sales-orders/"]]);await authenticate(page);const order=await seedOrder(page);await openConfirm(page,order.id);
  const editable=orderInput();await command(page,"updateOrder",order.id,{...editable,version:order.version,lines:editable.lines.map((line,index)=>({...line,id:order.lines[index].id}))});
- await page.getByRole("button",{name:"提交確認",exact:true}).click();await expect(page.getByRole("alert").filter({hasText:"確認未完成：VERSION_CONFLICT"})).toBeVisible();
+ await page.getByRole("button",{name:"提交確認",exact:true}).click();await expect(page.getByRole("alert").filter({hasText:"確認未完成：訂單已被其他人更新。系統已重新載入，請核對最新內容後再確認。"})).toBeVisible();
  expect(await page.evaluate(value=>sessionStorage.getItem(`sales.confirm:${value.actor}:${value.id}`),{actor:operatorId,id:order.id})).toBeNull();
  await page.getByRole("button",{name:"確認訂單",exact:true}).click();await expect(page.getByRole("button",{name:"提交確認",exact:true})).toBeEnabled();await page.getByRole("button",{name:"提交確認",exact:true}).click();await expect(page.getByRole("status").filter({hasText:"訂單已確認"})).toBeVisible();await assertCommit(order.id,"CONFIRMED");check.verify();
 });

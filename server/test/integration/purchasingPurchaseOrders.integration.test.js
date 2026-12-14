@@ -22,6 +22,7 @@ import { PurchasingSequenceService } from "../../src/modules/purchasing/Purchasi
 import { normalizePurchasingConfig } from "../../src/modules/purchasing/normalizePurchasingConfig.js";
 import { BusinessMasterLookupProvider } from "../../src/modules/supplier/providers/BusinessMasterLookupProvider.js";
 import { SupplierAddressService } from "../../src/modules/supplier/SupplierAddressService.js";
+import { SupplierAdminService } from "../../src/modules/supplier/SupplierAdminService.js";
 import { SupplierLookupService } from "../../src/modules/supplier/SupplierLookupService.js";
 import { RequestContextService } from "../../src/services/context/RequestContextService.js";
 import { createMySqlDatabasePool } from "../../src/services/mysqldatabase/connection.js";
@@ -207,6 +208,21 @@ integrationTest("create 拎月度編號、server 計快照同金額、operation 
     assert.deepEqual(await audits(tx, f.actorId), [{ action: "purchase_order.created", outcome: "SUCCEEDED", target_id: result.id,
       target_label: result.number, detail: { version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency, before: null,
         after: { status: "DRAFT", version: 1, lineCount: 2, totalAmount: "30.02", currencyCode: f.currency }, source: "PURCHASING_ORDER" } }]);
+    let current = result;
+    for (const [places, orderedQuantity, unitPrice, total] of [
+      [0, "3", "10.50", "32.0000"],
+      [3, "3", "10.0005", "30.0020"],
+      [4, "1.25", "10.0002", "12.5003"]
+    ]) {
+      await tx.query("UPDATE currencies SET decimal_places = ? WHERE code = ?", [places, f.currency]);
+      const update = editable(f, current, await lines(tx, result.id));
+      Object.assign(update.lines[0], { orderedQuantity, unitPrice });
+      current = await service(db, tx).update({ claims: f.claims, purchaseOrderId: result.id, input: update });
+      const [priced] = await lines(tx, result.id);
+      assert.equal(priced.line_amount, total);
+      const rounded = await order(tx, result.id);
+      assert.deepEqual([rounded.currency_decimal_places_snapshot, rounded.total_amount, rounded.subtotal_amount], [places, total, total]);
+    }
     assert.deepEqual(await inventoryCounts(tx), inventory);
   });
 });
@@ -696,6 +712,28 @@ integrationTest("submit 審批關閉：完整 Draft 直接 CONFIRMED，寫目前
     // 確認之後商業內容凍結，update 同再 submit 都係 PO_STATE_CONFLICT。
     await assert.rejects(orders.update({ claims: f.claims, purchaseOrderId: draft.id, input: editable(f, { version: 2 }, confirmed) }), coded("PO_STATE_CONFLICT"));
     await assert.rejects(orders.submit({ claims: f.claims, purchaseOrderId: draft.id, input: { eventId: randomUUID(), version: 2 } }), coded("PO_STATE_CONFLICT"));
+
+    await tx.query(
+      "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.name = ? AND p.name = 'supplier.mgmt'",
+      [f.claims.roles[0]]);
+    const database = { ...nested(tx), query: tx.query.bind(tx) };
+    const businessMaster = new BusinessMasterLookupProvider({
+      provider: new BusinessMasterProvider({ database, repository: new BusinessMasterRepository() }),
+      readiness: { inspect: async () => ({}) }
+    });
+    const suppliers = new SupplierAdminService({ database, logger: silent, time, businessMaster });
+    const changed = await suppliers.updateSupplier({
+      actorId: f.actorId, claimedRoles: f.claims.roles, claimedPermissions: ["purchasing.mgmt", "supplier.mgmt"],
+      id: f.supplierA, version: 1, supplierName: "Changed after confirmation",
+      defaultCurrencyCode: "HKD", defaultPaymentTermId: null, reason: "FR-030 Supplier defaults changed"
+    });
+    assert.deepEqual([changed.supplierName, changed.defaultCurrencyCode, changed.defaultPaymentTermId],
+      ["Changed after confirmation", "HKD", null]);
+    const historical = await order(tx, draft.id);
+    assert.deepEqual(
+      [historical.supplier_name_snapshot, historical.currency_code, historical.payment_term_snapshot, historical.ordering_address_snapshot],
+      ["Renamed Supplier", f.currency, header.payment_term_snapshot, header.ordering_address_snapshot],
+      "FR-030: changing the Supplier leaves the confirmed order's snapshots intact");
   });
 });
 

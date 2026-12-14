@@ -118,6 +118,11 @@ function projectLine(line, shipment, orderLine, history, takePriorReference) {
       if (stringId(row.id) !== id) throw conflict();
       continue;
     }
+    // A fully reversed shipment returned its quantity to the order line.
+    if (row.status === "REVERSED" && row.reversed_base_quantity === row.shipped_base_quantity) {
+      if (fulfillmentInteger(row.shipped_base_quantity, { positive: false }) > ordered) throw unavailable();
+      continue;
+    }
     if (row.status !== "SHIPPED" || row.reversed_base_quantity !== "0") throw unavailable();
     total += fulfillmentInteger(row.shipped_base_quantity, { positive: false });
     takePriorReference();

@@ -81,6 +81,14 @@ export function uomConversionInvalid(reason, publicMessage = "單位換算設定
   });
 }
 
+export function skuShelfLifeInvalid(issues) {
+  return invalid("Invalid SKU shelf life", {
+    code: "SKU_SHELF_LIFE_INVALID",
+    publicMessage: "效期追蹤須填寫保存期限，到貨及銷售可用天數不可大於保存期限",
+    details: { issues }
+  });
+}
+
 export function skuChildMismatch(childType, childId) {
   return invalid(`${childType} ${childId} does not belong to the target SKU`, {
     code: "SKU_CHILD_MISMATCH",

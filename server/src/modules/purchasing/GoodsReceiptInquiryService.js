@@ -1,5 +1,6 @@
 import { permissionStaleError } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
+import { ItemLookupService } from "../item/ItemLookupService.js";
 import { purchasingError } from "./purchasingErrors.js";
 import { positiveId } from "./purchasingValidation.js";
 
@@ -26,9 +27,11 @@ function header(row) {
  * allowedActions 用交易內重讀嘅權限，唔信 JWT。
  */
 export class GoodsReceiptInquiryService {
-  constructor({ database }) {
-    if (!database) throw new TypeError("GoodsReceiptInquiryService requires a database");
+  constructor({ database, logger, time }) {
+    if (!database || !logger || !time) throw new TypeError("GoodsReceiptInquiryService requires database, logger and time");
     this.database = database;
+    this.logger = logger;
+    this.time = time;
   }
 
   list({ claims, query = {} }) {
@@ -73,16 +76,17 @@ export class GoodsReceiptInquiryService {
         over_received_base_quantity, over_receipt_reason, sku_exception_reason, sku_warning_codes FROM goods_receipt_lines WHERE goods_receipt_id = ? ORDER BY line_number`, [id]);
       const [details] = await tx.query(`SELECT id, goods_receipt_line_id, detail_number, input_uom_id, input_uom_code_snapshot, received_quantity,
         received_base_quantity, warehouse_id, bin_id, warehouse_code_snapshot, bin_code_snapshot, lot_number, ${date("expiry_date")}, ${date("manufacture_date")},
-        stock_status, expiry_override_reason, inventory_movement_id, reversed_base_quantity
+        stock_status, expiry_override_reason, minimum_life_days_applied, actual_remaining_life_days, inventory_movement_id, reversed_base_quantity
         FROM goods_receipt_details WHERE goods_receipt_id = ? ORDER BY detail_number`, [id]);
       const [reversals] = await tx.query(`SELECT id, reversal_reference, reason, confirmed_at, confirmed_by_label, total_reversed_base_quantity
         FROM goods_receipt_reversals WHERE goods_receipt_id = ? ORDER BY reversal_sequence DESC`, [id]);
+      const expiryPreview = row.status === "DRAFT" ? await this.#draftExpiryPreview(tx, row.purchase_order_id) : null;
       const writable = row.status === "DRAFT" && ["purchasing.view", "receiving.operation"].every((name) => permissions.includes(name));
       const reversible = ["CONFIRMED", "PARTIALLY_REVERSED"].includes(row.status) && permissions.includes("inventory.adjust");
       return { ...header(row), notes: row.notes, supplierStatusAtConfirm: row.supplier_status_at_confirm, supplierExceptionReason: row.supplier_exception_reason,
         createdByLabel: row.created_by_label, updatedByLabel: row.updated_by_label, createdAt: Number(row.created_at), cancelledAt: stamp(row.cancelled_at),
         confirmedByLabel: row.confirmed_by_label, cancelReason: row.cancel_reason, totalReversedBaseQuantity: String(row.total_reversed_base_quantity),
-        allowedActions: writable ? ["update", "cancel", "confirm"] : reversible ? ["reverse"] : [],
+        expiryPreview, allowedActions: writable ? ["update", "cancel", "confirm"] : reversible ? ["reverse"] : [],
         reversals: reversals.map(reversal => ({ id: Number(reversal.id), number: reversal.reversal_reference, reason: reversal.reason,
           confirmedAt: Number(reversal.confirmed_at), confirmedByLabel: reversal.confirmed_by_label,
           totalReversedBaseQuantity: String(reversal.total_reversed_base_quantity) })),
@@ -95,9 +99,27 @@ export class GoodsReceiptInquiryService {
             receivedQuantity: detail.received_quantity, receivedBaseQuantity: String(detail.received_base_quantity), warehouseId: Number(detail.warehouse_id),
             binId: Number(detail.bin_id), warehouseCode: detail.warehouse_code_snapshot, binCode: detail.bin_code_snapshot, lotNumber: detail.lot_number,
             expiryDate: detail.expiry_date, manufactureDate: detail.manufacture_date, stockStatus: detail.stock_status,
-            expiryOverrideReason: detail.expiry_override_reason, inventoryMovementId: stamp(detail.inventory_movement_id),
+            expiryOverrideReason: detail.expiry_override_reason, minimumLifeDaysApplied: stamp(detail.minimum_life_days_applied),
+            actualRemainingLifeDays: stamp(detail.actual_remaining_life_days), inventoryMovementId: stamp(detail.inventory_movement_id),
             reversedBaseQuantity: String(detail.reversed_base_quantity) })) })) };
     });
+  }
+
+  async #draftExpiryPreview(tx, purchaseOrderId) {
+    const [lines] = await tx.query(`SELECT id, sku_id, minimum_receipt_life_days_snapshot
+      FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY line_number`, [purchaseOrderId]);
+    const nowMs = this.time.nowMs();
+    const items = new ItemLookupService({ database: tx, logger: this.logger, time: this.time });
+    const skus = await items.findManyByIds(lines.map((line) => Number(line.sku_id)), { atMs: nowMs, includeInactive: true });
+    return {
+      date: this.time.fileDate(this.time.at(nowMs)),
+      lines: lines.flatMap((line) => {
+        const snapshot = stamp(line.minimum_receipt_life_days_snapshot);
+        const current = skus.get(Number(line.sku_id))?.minimumReceiptLifeDays ?? null;
+        if (snapshot === null && current === null) return [];
+        return [{ purchaseOrderLineId: Number(line.id), minimumLifeDays: Math.max(snapshot ?? 0, current ?? 0) }];
+      })
+    };
   }
 
   async #actor(tx, claims) {

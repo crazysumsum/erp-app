@@ -408,8 +408,9 @@ test("TC-005 停用 Item：Active Item＋兩個 Active SKU，同交易全部轉 
   });
 
   const { url } = await application.start();
+  const reason = "整合測試：停用";
   const { status, body } = await post(`${url}/api/v1/items/${fixture.itemId}/deactivate`, token, {
-    reason: "整合測試：停用",
+    reason,
     version: 1
   });
 
@@ -421,11 +422,18 @@ test("TC-005 停用 Item：Active Item＋兩個 Active SKU，同交易全部轉 
 
   const skuIdPlaceholders = fixture.skuIds.map(() => "?").join(",");
   const [skuAudit] = await db.query(
-    `SELECT detail FROM item_audit_logs WHERE target_type='sku' AND target_id IN (${skuIdPlaceholders}) AND action='sku.deactivate'`,
+    `SELECT target_id, reason, detail FROM item_audit_logs
+      WHERE target_type='sku' AND target_id IN (${skuIdPlaceholders}) AND action='sku.deactivate' ORDER BY target_id`,
     fixture.skuIds
   );
   assert.equal(skuAudit.length, 2);
   assert.ok(skuAudit.every((row) => row.detail.cascadedFromItem === true));
+  assert.deepEqual(skuAudit.map(row => [Number(row.target_id), row.reason]), fixture.skuIds.map(id => [id, reason]));
+  const [itemAudit] = await db.query(
+    "SELECT reason FROM item_audit_logs WHERE target_type='item' AND target_id=? AND action='item.deactivate'",
+    [fixture.itemId]
+  );
+  assert.deepEqual(itemAudit.map(row => row.reason), [reason]);
 });
 
 test("停用 Item：version 唔啱：409 VERSION_CONFLICT，Item 同 SKU 完全冇轉", { skip }, async (t) => {
@@ -524,8 +532,10 @@ test("封存 Item：Inactive Item＋Inactive SKU，同交易一齊轉 archived�
   });
 
   const { url } = await application.start();
+  const archiveReason = "整合測試：封存";
+  const restoreReason = "整合測試：恢復";
   const archive = await post(`${url}/api/v1/items/${fixture.itemId}/archive`, token, {
-    reason: "整合測試：封存",
+    reason: archiveReason,
     version: 1,
     password: PASSWORD
   });
@@ -536,7 +546,7 @@ test("封存 Item：Inactive Item＋Inactive SKU，同交易一齊轉 archived�
   assert.equal(skuAfterArchive.status, "archived");
 
   const restore = await post(`${url}/api/v1/items/${fixture.itemId}/restore`, token, {
-    reason: "整合測試：恢復",
+    reason: restoreReason,
     version: 2,
     password: PASSWORD
   });
@@ -545,6 +555,18 @@ test("封存 Item：Inactive Item＋Inactive SKU，同交易一齊轉 archived�
 
   const [[skuAfterRestore]] = await db.query("SELECT status FROM item_skus WHERE id = ?", [fixture.skuId]);
   assert.equal(skuAfterRestore.status, "archived", "restore Item 不自動 restore SKU（DEC-024）");
+  const [itemAudits] = await db.query(
+    "SELECT action, reason FROM item_audit_logs WHERE target_type='item' AND target_id=? ORDER BY id",
+    [fixture.itemId]
+  );
+  assert.deepEqual(itemAudits.map(row => [row.action, row.reason]), [
+    ["item.archive", archiveReason], ["item.restore", restoreReason]
+  ]);
+  const [skuAudits] = await db.query(
+    "SELECT action, reason FROM item_audit_logs WHERE target_type='sku' AND target_id=? ORDER BY id",
+    [fixture.skuId]
+  );
+  assert.deepEqual(skuAudits.map(row => [row.action, row.reason]), [["sku.archive", archiveReason]]);
 });
 
 test("FR-037 單筆及批量還原檢查主檔，拒絕時保持狀態、版本及稽核不變", { skip }, async (t) => {
@@ -692,13 +714,19 @@ test("停用 SKU：仲有另一個 Active SKU，唔擋，成功停用", { skip }
   });
 
   const { url } = await application.start();
+  const reason = "整合測試：仲有第二個 Active";
   const { status, body } = await post(`${url}/api/v1/skus/${fixture.skuId}/deactivate`, token, {
-    reason: "整合測試：仲有第二個 Active",
+    reason,
     version: 1
   });
 
   assert.equal(status, 200, JSON.stringify(body));
   assert.equal(body.data.status, "inactive");
+  const [auditRows] = await db.query(
+    "SELECT reason FROM item_audit_logs WHERE target_type='sku' AND target_id=? AND action='sku.deactivate'",
+    [fixture.skuId]
+  );
+  assert.deepEqual(auditRows.map(row => row.reason), [reason]);
 });
 
 // --- POST /api/v1/skus/:id/discontinue、/archive、/restore ------------------
@@ -716,8 +744,11 @@ test("SKU 停產、封存、恢復：完整走一次，每步都有獨立 audit"
 
   const { url } = await application.start();
 
+  const discontinueReason = "整合測試：SKU 停產";
+  const archiveReason = "整合測試：SKU 封存";
+  const restoreReason = "整合測試：SKU 恢復";
   const discontinue = await post(`${url}/api/v1/skus/${fixture.skuId}/discontinue`, token, {
-    reason: "整合測試：SKU 停產",
+    reason: discontinueReason,
     version: 1,
     password: PASSWORD
   });
@@ -726,7 +757,7 @@ test("SKU 停產、封存、恢復：完整走一次，每步都有獨立 audit"
   assert.equal(discontinue.body.data.purchasable, false);
 
   const archive = await post(`${url}/api/v1/skus/${fixture.skuId}/archive`, token, {
-    reason: "整合測試：SKU 封存",
+    reason: archiveReason,
     version: 2,
     password: PASSWORD
   });
@@ -734,7 +765,7 @@ test("SKU 停產、封存、恢復：完整走一次，每步都有獨立 audit"
   assert.equal(archive.body.data.status, "archived");
 
   const restore = await post(`${url}/api/v1/skus/${fixture.skuId}/restore`, token, {
-    reason: "整合測試：SKU 恢復",
+    reason: restoreReason,
     version: 3,
     password: PASSWORD
   });
@@ -742,13 +773,14 @@ test("SKU 停產、封存、恢復：完整走一次，每步都有獨立 audit"
   assert.equal(restore.body.data.status, "inactive");
 
   const [auditRows] = await db.query(
-    "SELECT action FROM item_audit_logs WHERE target_type='sku' AND target_id=? ORDER BY id",
+    "SELECT action, reason FROM item_audit_logs WHERE target_type='sku' AND target_id=? ORDER BY id",
     [fixture.skuId]
   );
   assert.deepEqual(
     auditRows.map((row) => row.action),
     ["sku.discontinue", "sku.archive", "sku.restore"]
   );
+  assert.deepEqual(auditRows.map(row => row.reason), [discontinueReason, archiveReason, restoreReason]);
 });
 
 test("SKU 狀態動作：淨係 item.view 冇 item.mgmt：403", { skip }, async (t) => {

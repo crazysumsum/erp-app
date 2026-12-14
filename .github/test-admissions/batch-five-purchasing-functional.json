@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "purpose": "Purchasing receipt search, decimal and expiry previews, confirmation, reversals, cross-warehouse foreign keys and validation. Synthetic orders include two warehouses and alternate stock statuses.",
+  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data.",
+  "concurrency": "Existing workers and serial execution in each server shard.",
+  "repetitions": "Once through the existing functional entry points, no extra retries.",
+  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
+  "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/purchasing/GoodsReceiptConfirmDialog.vue",
+      "mode": "100644",
+      "blob": "698eaf6b0346b5a8b84189416311081efe14a9b3",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/purchasing/ReceiptDetailEditor.vue",
+      "mode": "100644",
+      "blob": "57dcdd869a112128049ee283682a0b2aa25dfc44",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/purchasing/goodsReceiptPresentation.js",
+      "mode": "100644",
+      "blob": "f10bc880a089e3ba1b0d064bef43cf76f02d5398",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/purchasing/GoodsReceiptCreatePage.vue",
+      "mode": "100644",
+      "blob": "a3d2350e66062cdbadcfab55a538fa77cb5cd747",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/purchasing/GoodsReceiptDetailPage.vue",
+      "mode": "100644",
+      "blob": "4c0ba9db27682fed277220eeace9ae8bfa176023",
+      "kind": "support"
+    }
+  ]
+}

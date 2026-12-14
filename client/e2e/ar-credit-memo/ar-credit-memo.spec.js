@@ -6,6 +6,8 @@ import "../../../server/test-support/testEnv.js";
 import { createApplication } from "../../../server/src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../../server/src/framework/configuration/applicationConfiguration.js";
 import { migrateArShipmentFixture } from "../../../server/test/ar/arShipmentFixture.js";
+import { ShipmentReversalService } from "../../../server/src/modules/fulfillment/ShipmentReversalService.js";
+import { fixtureRegistry } from "../../../server/test/fulfillment/shipmentReversalFixture.js";
 import { shipmentDraftFixture, shipmentTwoLineFixture } from "../../../server/test/fulfillment/p1CancellationFixture.js";
 import { ShipmentConfirmationService } from "../../../server/src/modules/fulfillment/ShipmentConfirmationService.js";
 
@@ -77,13 +79,14 @@ test.beforeAll(async () => {
   cleanup.push(() => app.shutdown("ar_credit_memo_browser_complete"));
   const { url } = await app.start();
   const time = app.services.require("time"), now = time.nowMs();
-  const operator = await issueActor(app, db, ["ar.view", "ar.credit.mgmt", "ar.invoice.mgmt"], now);
+  const operator = await issueActor(app, db, ["ar.view", "ar.credit.mgmt", "ar.invoice.mgmt", "ar.receipt.mgmt", "fulfillment.view"], now);
   const viewer = await issueActor(app, db, ["ar.view"], now);
   const today = time.fileDate(time.at(now));
   const regularDraft = await postSetup(url, operator, "/api/v1/ar-invoices", { shipmentIds: [Number(fixture.draft.outcome.id)], dueDate: today, notes: financialNotes });
   const regularInvoice = await postSetup(url, operator, `/api/v1/ar-invoices/${regularDraft.id}/confirm`, { version: regularDraft.version });
   const [regularLines] = await db.query("SELECT line_no, line_amount FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_no", [regularInvoice.id]);
-  const [[{ currency_code: regularCurrency }]] = await db.query("SELECT currency_code FROM ar_invoices WHERE id = ?", [regularInvoice.id]);
+  const [[{ currencyCode: regularCurrency, customerCode: regularCustomerCode }]] = await db.query(
+    "SELECT currency_code AS currencyCode, customer_code_snapshot AS customerCode FROM ar_invoices WHERE id = ?", [regularInvoice.id]);
   assert.deepEqual(regularLines.map(({ line_no, line_amount }) => [line_no, line_amount]), [[1, "0.0149"], [2, "0.0149"]]);
   assert.equal(regularDraft.totalAmount, "0.0300");
 
@@ -102,7 +105,7 @@ test.beforeAll(async () => {
     });
     return { id, number };
   }
-  data = { app, db, schema: fixture.f, now, today, url, operator, viewer, regularInvoice, regularCurrency,
+  data = { app, db, schema: fixture.f, now, today, url, operator, viewer, regularInvoice, regularCurrency, regularCustomerCode,
     origin: await openingInvoice("ORIGIN", "100.0000", "65.0000", "35.0000"),
     target: await openingInvoice("TARGET", "60.0000", "0.0000", "60.0000"),
     cancelSource: await openingInvoice("CANCEL", "30.0000", "0.0000", "30.0000") };
@@ -302,6 +305,19 @@ test("selects a regular invoice line, rejects the rounded-up excess and confirms
   const secondLabel = await second.textContent();
   await second.click();
   const amount = amountField(page, data.regularCurrency);
+  const date = page.getByLabel("貸項日期（必填）", { exact: true });
+  const previousDay = new Date(Date.parse(data.today + "T00:00:00Z") - 86_400_000).toISOString().slice(0, 10);
+  await amount.fill("0.01");
+  await date.fill(previousDay);
+  const earlyResponse = waitForCommand(page, "");
+  await saveDraft(page);
+  const early = await earlyResponse;
+  expect(early.status()).toBe(409);
+  expect((await early.json()).error.code).toBe("AR_CREDIT_BEFORE_INVOICE_DATE");
+  await expect(page.getByRole("alert")).toContainText("貸項日期不得早於原發票日期");
+  await expect(amount).toHaveValue("0.01");
+  await date.fill(data.today);
+
   await amount.fill("0.02");
   const rejected = waitForCommand(page, "");
   await saveDraft(page);
@@ -324,7 +340,65 @@ test("selects a regular invoice line, rejects the rounded-up excess and confirms
   const applications = page.getByRole("region", { name: "貸項核銷" });
   await expect(applications.getByRole("cell", { name: "原發票沖減", exact: true })).toBeVisible();
   await expect(applications.getByRole("cell", { name: `${data.regularCurrency} 0.01`, exact: true })).toBeVisible();
-  expectBrowserClean(observed, [[409, apiPath]]);
+  await page.goto("/ar/receipts/new");
+  const party = page.getByLabel("客戶及幣別", { exact: true });
+  await party.click();
+  await page.getByRole("option").filter({ hasText: data.regularCustomerCode }).click();
+  await page.getByLabel("金額", { exact: true }).fill("0.01");
+  const save = page.getByRole("button", { name: "登記收款草稿", exact: true });
+  const method = page.getByLabel("收款方式", { exact: true });
+  await expect(page.getByLabel("轉帳參考（必填）", { exact: true })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await method.click();
+  await page.getByRole("option", { name: "支票", exact: true }).click();
+  await expect(page.getByLabel("支票號（必填）", { exact: true })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await method.click();
+  await page.getByRole("option", { name: "其他", exact: true }).click();
+  const notes = page.getByLabel("收款方式說明（必填）", { exact: true });
+  await expect(save).toBeDisabled();
+  await notes.fill("Synthetic method evidence");
+  await expect(save).toBeEnabled();
+  await notes.fill("");
+  await method.click();
+  await page.getByRole("option", { name: "銀行轉帳", exact: true }).click();
+  await page.getByLabel("轉帳參考（必填）", { exact: true }).fill("Synthetic partial receipt");
+  const receiptSaved = page.waitForResponse((res) => res.request().method() === "POST" && new URL(res.url()).pathname === "/api/v1/ar-receipts");
+  await save.click();
+  const receiptResponse = await receiptSaved;
+  expect(receiptResponse.status()).toBe(200);
+  const receipt = (await receiptResponse.json()).data;
+  await expect(page).toHaveURL(new RegExp("/ar/receipts/" + receipt.id + "$", "u"));
+  const receiptConfirmed = page.waitForResponse((res) =>
+    res.request().method() === "POST" && new URL(res.url()).pathname === `/api/v1/ar-receipts/${receipt.id}/confirm`);
+  await clickAndConfirm(page, "確認收款");
+  const receiptConfirmation = await receiptConfirmed;
+  expect(receiptConfirmation.status()).toBe(200);
+  const confirmedReceipt = (await receiptConfirmation.json()).data;
+  await postSetup(data.url, data.operator, "/api/v1/ar-receipts/" + receipt.id + "/allocations", {
+    version: confirmedReceipt.version, allocations: [{ invoiceId: data.regularInvoice.id, amount: "0.01" }]
+  });
+  await page.goto("/ar/invoices");
+  await page.getByLabel("發票編號／客戶", { exact: true }).fill(data.regularInvoice.number);
+  await page.getByLabel("到期日由", { exact: true }).fill(data.today);
+  await page.getByLabel("到期日至", { exact: true }).fill(data.today);
+  await page.getByRole("button", { name: "搜尋", exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: data.regularInvoice.number });
+  await expect(row).toBeVisible();
+  const columns = (await page.getByRole("columnheader").allTextContents()).map((text) => text.trim());
+  const remaining = row.getByRole("cell");
+  for (const label of ["已收款", "已貸項", "未收額"]) {
+    expect(columns).toContain(label);
+    await expect(remaining.nth(columns.indexOf(label))).toHaveText(data.regularCurrency + " 0.01");
+  }
+  expect(columns).toContain("逾期日數");
+  await expect(remaining.nth(columns.indexOf("逾期日數"))).toHaveText("0");
+  const previousDueDate = new Date(Date.parse(data.today + "T00:00:00Z") - 86_400_000).toISOString().slice(0, 10);
+  await page.getByLabel("到期日由", { exact: true }).fill(previousDueDate);
+  await page.getByLabel("到期日至", { exact: true }).fill(previousDueDate);
+  await page.getByRole("button", { name: "搜尋", exact: true }).click();
+  await expect(page.getByText(/沒有符合條件的發票/u)).toBeVisible();
+  expectBrowserClean(observed, [[409, apiPath], [409, apiPath]]);
 });
 
 test("AP and AR invoice pages and A4 render financial text without interpreting markup", async ({ page }) => {
@@ -400,6 +474,19 @@ test("AP and AR invoice pages and A4 render financial text without interpreting 
 });
 
 test("AR invoice confirmation recovers its event after a lost reply and preserves partial-pack pricing", async ({ page }) => {
+  const reversedSource = await shipmentDraftFixture({ after: (callback) => cleanup.push(callback) }, { schema: data.schema });
+  const old = (await reversedSource.create(reversedSource.body())).outcome;
+  const oldShipping = new ShipmentConfirmationService(reversedSource.options);
+  const oldShipped = await reversedSource.execute(async () =>
+    oldShipping.completeConfirmation(await oldShipping.startConfirmation(old.id, { eventId: randomUUID(), version: old.version })));
+  assert.equal(oldShipped.outcome, "SHIPPED");
+  const [[reversalSource]] = await data.db.query("SELECT version, shipment_number AS number FROM shipments WHERE id = ?", [old.id]);
+  const reversal = new ShipmentReversalService({ ...reversedSource.options, downstreamRegistry: fixtureRegistry });
+  const reverse = await reversedSource.execute(async () => reversal.completeReversalPhaseB(await reversal.startReversal(old.id, {
+    eventId: randomUUID(), version: Number(reversalSource.version), reason: "Synthetic shipment fully returned",
+    goodsUnderCompanyControl: true, goodsReturnedToOriginalBins: true
+  })));
+  assert.equal(reverse.outcome, "REVERSED");
   const source = await shipmentDraftFixture({ after: (callback) => cleanup.push(callback) }, { schema: data.schema });
   await source.s.insert("customer_address_purposes", {
     address_id: source.s.addressId, customer_id: source.s.customerId, purpose_code: "billing",
@@ -409,15 +496,66 @@ test("AR invoice confirmation recovers its event after a lost reply and preserve
     ordered_quantity = 1, unit_selling_price = 10, line_amount = 10 WHERE id = ?`, [source.s.lineId]);
   const shipment = (await source.create(source.body())).outcome;
   const shipping = new ShipmentConfirmationService(source.options);
-  const shipped = await source.execute(async () =>
-    shipping.completeConfirmation(await shipping.startConfirmation(shipment.id, { eventId: randomUUID(), version: shipment.version })));
-  assert.equal(shipped.outcome, "SHIPPED");
-  const draft = await postSetup(data.url, data.operator, "/api/v1/ar-invoices", { shipmentIds: [Number(shipment.id)], dueDate: data.today });
-  assert.equal(draft.totalAmount, "6.0000");
-
   const observed = observe(page);
   await signIn(page, data.operator);
-  await page.goto(`/ar/invoices/${draft.id}`);
+  const [[{ number }]] = await data.db.query("SELECT shipment_number AS number FROM shipments WHERE id = ?", [shipment.id]);
+  // Keep the API and real MySQL data, with a one-row page so this fixture can exercise navigation.
+  await page.route("**/api/v1/shipments?*", (route) => {
+    const url = new URL(route.request().url());
+    url.searchParams.set("pageSize", "1");
+    return route.continue({ url: url.href });
+  });
+  await page.goto("/ar/invoices/new");
+  const search = page.getByLabel("出貨單號或銷售單號", { exact: true });
+  const searchShipments = page.getByRole("button", { name: "搜尋已出貨", exact: true });
+  const listResponse = () => page.waitForResponse((res) => new URL(res.url()).pathname === "/api/v1/shipments" && res.ok());
+  async function expectExcluded(shipmentNumber) {
+    await search.fill(shipmentNumber);
+    const result = listResponse();
+    await searchShipments.click();
+    const response = await result;
+    expect(new URL(response.url()).searchParams.getAll("status")).toEqual(["SHIPPED"]);
+    expect((await response.json()).data.items).toEqual([]);
+    await expect(page.getByText("沒有符合條件的已出貨出貨單。", { exact: true })).toBeVisible();
+  }
+
+  const [[{ status }]] = await data.db.query("SELECT status FROM fulfillments WHERE id = ?", [source.created.outcome.id]);
+  expect(status).toBe("PICKED");
+  await expectExcluded(number);
+  const started = await source.execute(() => shipping.startConfirmation(shipment.id, { eventId: randomUUID(), version: shipment.version }));
+  expect(started.outcome).toBe("SHIPPING");
+  await expectExcluded(number);
+  await expectExcluded(reversalSource.number);
+  const shipped = await source.execute(() => shipping.completeConfirmation(started));
+  expect(shipped.outcome).toBe("SHIPPED");
+  await search.clear();
+  const firstPage = listResponse();
+  await page.getByRole("button", { name: "搜尋已出貨", exact: true }).click();
+  const { total, pageSize } = (await (await firstPage).json()).data;
+  expect(pageSize).toBe(1);
+  expect(total).toBeGreaterThan(1);
+  await expect(page.getByText(`共 ${total} 張出貨單`, { exact: true })).toBeVisible();
+  await expect(page.getByText("第 1／" + total + " 頁", { exact: true })).toBeVisible();
+  const chosen = page.getByRole("checkbox", { name: "選擇 " + number, exact: true });
+  await chosen.click();
+  await page.getByRole("button", { name: "下一頁", exact: true }).click();
+  await expect(page.getByText("第 2／" + total + " 頁", { exact: true })).toBeVisible();
+  await expect(chosen).toHaveCount(0);
+  await expect(page.getByText(/已選 1 張/u)).toBeVisible();
+  await page.getByRole("button", { name: "上一頁", exact: true }).click();
+  await expect(chosen).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "下一頁", exact: true }).click();
+  await expect(page.getByText("第 2／" + total + " 頁", { exact: true })).toBeVisible();
+  await page.getByLabel("到期日（留空按付款條款）", { exact: true }).fill(data.today);
+  const created = page.waitForResponse((res) =>
+    res.request().method() === "POST" && new URL(res.url()).pathname === "/api/v1/ar-invoices");
+  await page.getByRole("button", { name: "建立發票草稿", exact: true }).click();
+  const accepted = await created;
+  expect(accepted.status()).toBe(200);
+  expect(accepted.request().postDataJSON().shipmentIds).toEqual([Number(shipment.id)]);
+  const draft = (await accepted.json()).data;
+  expect(draft.totalAmount).toBe("6.0000");
+  await expect(page).toHaveURL(new RegExp("/ar/invoices/" + draft.id + "$", "u"));
   const [[{ baseUom }]] = await data.db.execute("SELECT base_uom_code_snapshot AS baseUom FROM shipment_lines WHERE shipment_id = ?", [shipment.id]);
   await expect(page.getByRole("cell", { name: `3 ${baseUom}（單價 10.0000 為每 BOX）`, exact: true })).toBeVisible();
   const path = `/api/v1/ar-invoices/${draft.id}/confirm`, endpoint = "**" + path;
@@ -452,6 +590,11 @@ test("AR invoice confirmation recovers its event after a lost reply and preserve
     (SELECT COUNT(*) FROM ar_operation_requests WHERE event_id = ?) AS requests,
     (SELECT COUNT(*) FROM ar_audit_logs WHERE action = 'invoice.confirmed' AND target_id = ?) AS audits`, [eventId, draft.id]);
   expect([Number(counts.requests), Number(counts.audits)]).toEqual([1, 1]);
+  await page.goto("/ar/invoices/new");
+  await search.fill(number);
+  await searchShipments.click();
+  await expect(chosen).toBeDisabled();
+  await expect(page.getByRole("link", { name: committed.number, exact: true })).toHaveAttribute("href", `/ar/invoices/${draft.id}`);
   expect(observed.failed.splice(0)).toEqual([["net::ERR_FAILED", path]]);
   observed.console = observed.console.filter((message) => message !== "Failed to load resource: net::ERR_FAILED");
   expectBrowserClean(observed);

@@ -83,6 +83,9 @@ export function fulfillmentError(code, details = {}) {
       : name === "currentVersion" ? Number.isSafeInteger(value) && value > 0
       : name === "correlationId" ? typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
       : name === "statusUrl" ? typeof value === "string" && /^\/api\/v1\/fulfillment-operations\/by-event\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+      : name === "shipmentId" ? code === "SHIPMENT_ALREADY_EXISTS" && typeof value === "string" &&
+        /^[1-9][0-9]{0,15}$/u.test(value) && BigInt(value) <= BigInt(Number.MAX_SAFE_INTEGER)
+      : name === "shipmentNumber" ? code === "SHIPMENT_ALREADY_EXISTS" && isShipmentNumber(value)
       : name === "cause" ? stocktake && value === "STOCKTAKE_LOCK"
       : name === "binCode" ? stocktake && (value === null || isStocktakeBinCode(value))
       : false;
@@ -95,4 +98,9 @@ export function fulfillmentError(code, details = {}) {
 
 export function isStocktakeBinCode(value) {
   return typeof value === "string" && value.length > 0 && [...value].length <= 50 && !/\p{Cc}/u.test(value);
+}
+
+
+export function isShipmentNumber(value) {
+  return typeof value === "string" && /^SHP-[0-9]{6}-[0-9]{6,13}$/u.test(value);
 }

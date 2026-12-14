@@ -210,6 +210,7 @@ integrationTest("TASK-029 G6 Draft 可以存未齊 Confirm 條件嘅 batch；傳
 integrationTest("TASK-029 G7 取消只限 DRAFT 而且要原因；保留編號；取消後唔可以再改或再取消", async () => {
   const f = await fixture();
   const po = await f.order("CONFIRMED");
+  const before = [await f.progress(po.id), await f.movements()];
   const { id, number } = (await f.create(po.id)).body.data;
   assert.deepEqual(failure(await f.cancel(id, 1, "短")), [400, "PURCHASING_INPUT_INVALID"]);
   const cancelled = await f.cancel(id, 1);
@@ -219,6 +220,7 @@ integrationTest("TASK-029 G7 取消只限 DRAFT 而且要原因；保留編號�
   assert.deepEqual(failure(await f.update(id, 2, [])), [409, "GR_STATE_CONFLICT"]);
   assert.deepEqual(failure(await f.cancel(id, 2)), [409, "GR_STATE_CONFLICT"]);
   assert.equal(await f.audits(id, "goods_receipt.cancelled"), 1);
+  assert.deepEqual([await f.progress(po.id), await f.movements()], before);
 });
 
 integrationTest("TASK-029 G8 冇 receiving.operation 嘅用戶唔可以建立 GR Draft", async () => {

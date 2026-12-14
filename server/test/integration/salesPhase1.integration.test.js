@@ -204,13 +204,27 @@ function orderInput(f, quotationInput = f.input()) {
     orderDate: quotationInput.quotationDate, lines: quotationInput.lines.map(({ id: _id, ...line }) => line) };
 }
 integrationTest("TC-014 Quotation issue revalidates masters/date and lifecycle replays audit once", async t => {
-  const f = await setup(t), created = await f.quotation.create({ claims: f.claims, input: f.input() });
+  const f = await setup(t), input = f.input();
+  const uomId = await f.insert("item_uoms", { code: `X${randomUUID().slice(0, 8)}`, name: "Issue revalidation pack", status: "active", created_at: f.now, updated_at: f.now });
+  const skuUomId = await f.insert("item_sku_uoms", { sku_id: f.skuId, uom_id: uomId, to_base_factor: 2, is_base: 0, is_default_sale: 0, created_at: f.now, updated_at: f.now });
+  input.lines[0] = { ...input.lines[0], skuUomId, quantity: "0.5", unitSellingPrice: "0.0000" };
+  const created = await f.quotation.create({ claims: f.claims, input });
   await f.db.execute("UPDATE item_skus SET status='inactive' WHERE id=?", [f.skuId]);
   const issue = { eventId: randomUUID(), version: 1 };
   await assert.rejects(() => f.quotation.issue({ claims: f.claims, id: created.quotation.id, input: issue }), { code: "SKU_NOT_SALEABLE" });
   await f.db.execute("UPDATE item_skus SET status='active' WHERE id=?", [f.skuId]);
+  const [[auditBefore]] = await f.db.query("SELECT COUNT(*) AS n FROM sales_audit_logs WHERE actor_user_id=?", [f.userId]);
+  await f.db.execute("UPDATE item_sku_uoms SET to_base_factor=3 WHERE id=?", [skuUomId]);
+  await assert.rejects(() => f.quotation.issue({ claims: f.claims, id: created.quotation.id, input: issue }), { code: "SALES_UOM_CONVERSION_INVALID" });
+  const [[unchanged]] = await f.db.query("SELECT status,version FROM sales_quotations WHERE id=?", [created.quotation.id]);
+  assert.deepEqual(unchanged, { status: "DRAFT", version: issue.version });
+  assert.equal((await f.db.query("SELECT COUNT(*) AS n FROM sales_audit_logs WHERE actor_user_id=?", [f.userId]))[0][0].n, auditBefore.n);
+  await f.db.execute("UPDATE item_sku_uoms SET to_base_factor=2 WHERE id=?", [skuUomId]);
   const issued = await f.quotation.issue({ claims: f.claims, id: created.quotation.id, input: issue });
   assert.equal(issued.quotation.status, "ISSUED"); assert.equal(issued.quotation.version, 2);
+  assert.equal(issued.quotation.lines[0].baseQuantity, 1);
+  assert.equal(issued.quotation.lines[0].unitSellingPrice, "0.0000");
+  assert.equal(issued.quotation.lines[0].lineAmount, "0.0000");
   assert.deepEqual((await f.quotation.issue({ claims: f.claims, id: created.quotation.id, input: issue })).operation, issued.operation);
   await assert.rejects(() => f.quotation.cancel({ claims: f.claims, id: created.quotation.id, input: { eventId: randomUUID(), version: 2, reason: "bad" } }), { code: "SALES_INPUT_INVALID" });
   const cancel = { eventId: randomUUID(), version: 2, reason: "Customer withdrew" };
@@ -376,6 +390,8 @@ integrationTest("TC-018 Sales entry lookups enforce fresh write/view permissions
   assert.equal((await request("warehouses", { q: warehouse.warehouse_code })).total, 0);
   await f.db.execute("UPDATE item_skus SET status='inactive' WHERE id=?", [f.skuId]);
   assert.equal((await request("skus", { q: sku.sku_code })).total, 0);
+  await f.db.execute("UPDATE item_skus SET status='archived' WHERE id=?", [f.skuId]);
+  assert.deepEqual((await request("skus", { q: sku.sku_code })).items, []);
   await f.db.execute("UPDATE customers SET status='blocked' WHERE id=?", [f.customerId]);
   assert.equal((await request("customers", { q: customer.customer_code })).total, 0);
   for (const input of [{ page: 0 }, { pageSize: 101 }, { q: "x".repeat(191) }, { q: "\n" }, { unexpected: 1 }])

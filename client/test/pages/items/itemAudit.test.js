@@ -62,6 +62,26 @@ describe("pages/items/ItemAuditPage.vue", () => {
     expect(wrapper.text()).toContain("skuName：藍色 → 海軍藍");
   });
 
+  it("FR-013 填寫、改價、清空均保留四位小數及稅務口徑", async () => {
+    const { wrapper } = await mountItemAuditPage();
+    const price = { amount: "123.4500", currency: "HKD", taxBasis: "tax_not_applicable" };
+    const next = { ...price, amount: "123456789012345.6789" };
+    const changes = [{ before: null, after: price }, { before: price, after: next }, { before: next, after: null }];
+    itemAuditService.list.mockResolvedValueOnce({
+      rows: changes.map((change, id) => ({ ...ROWS[0], id, detail: { suggestedRetailPrice: change } })),
+      rowsNumber: changes.length
+    });
+    await wrapper.findComponent({ name: "DataTable" }).vm.reload();
+    await flushPromises();
+
+    const oldPrice = "HKD 123.4500（不適用稅務口徑）";
+    const newPrice = "HKD 123456789012345.6789（不適用稅務口徑）";
+    expect(wrapper.text()).toContain("（空） → " + oldPrice);
+    expect(wrapper.text()).toContain(oldPrice + " → " + newPrice);
+    expect(wrapper.text()).toContain(newPrice + " → （空）");
+    expect(wrapper.text()).not.toContain("[object Object]");
+  });
+
   it("設定日期範圍時以當日首尾 epoch 重新查詢", async () => {
     const { body } = await mountItemAuditPage();
     itemAuditService.list.mockClear();
@@ -71,8 +91,15 @@ describe("pages/items/ItemAuditPage.vue", () => {
     await flushPromises();
 
     expect(itemAuditService.list).toHaveBeenCalledWith(
-      expect.objectContaining({ from: new Date("2025-01-01T00:00:00").getTime() })
+      expect.objectContaining({ from: Date.UTC(2024, 11, 31, 16) })
     );
+    const toInput = body.findAll(".q-field").find((field) => field.text().includes("到")).find("input");
+    await toInput.setValue("2025-01-01");
+    await flushPromises();
+    expect(itemAuditService.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ from: Date.UTC(2024, 11, 31, 16), to: Date.UTC(2025, 0, 1, 15, 59, 59, 999) })
+    );
+    expect(body.text()).toContain("08:00:00");
   });
 
   it("選擇對象類型時把篩選帶到 API", async () => {

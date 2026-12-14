@@ -33,6 +33,10 @@ integrationTest("收款草稿：建立後可讀，金額只收幣別小數位，
   assert.deepEqual(failure(await f.post("", { ...base, amount: "0.00" })), [400, "AR_INPUT_INVALID", "amount"]);
   assert.deepEqual(failure(await f.post("", { ...base, amount: 10 })), [400, "AR_INPUT_INVALID", "amount"]);
   assert.deepEqual(failure(await f.post("", { ...base, paymentMethod: "CARD" })), [400, "AR_INPUT_INVALID", "paymentMethod"]);
+  for (const paymentMethod of ["BANK_TRANSFER", "CHEQUE"]) {
+    assert.deepEqual(failure(await f.post("", { ...base, paymentMethod, reference: "   " })), [400, "AR_INPUT_INVALID", "reference"]);
+  }
+  assert.deepEqual(failure(await f.post("", { ...base, paymentMethod: "OTHER", notes: "   " })), [400, "AR_INPUT_INVALID", "notes"]);
   assert.deepEqual(failure(await f.post("", { ...base, receiptDate: "2026-02-30" })), [400, "AR_INPUT_INVALID", "receiptDate"]);
   assert.deepEqual(failure(await f.post("", { ...base, receiptDate: f.day(1) })), [409, "AR_DATE_IN_FUTURE", "receiptDate"]); // 收款日期不可在未來。
   assert.deepEqual(failure(await f.post("", { ...base, status: "CONFIRMED" })), [400, "AR_INPUT_INVALID", "body"]);
@@ -68,6 +72,21 @@ integrationTest("確認取年度流水號；版本不符及狀態不符分別回
   assert.deepEqual([(await f.read(postdated.id)).number, (await f.read(postdated.id)).status, (await f.read(postdated.id)).version], [null, "DRAFT", 1]);
   await f.db.query("UPDATE ar_receipts SET receipt_date = ? WHERE id = ?", [f.today, postdated.id]);
   assert.ok(Number(f.ok(await f.post(`/${postdated.id}/confirm`, { version: 1 })).number.slice(-6)) > Number(second.number.slice(-6)));
+
+
+  for (const [paymentMethod, column, field] of [["BANK_TRANSFER", "reference", "reference"],
+    ["CHEQUE", "reference", "reference"], ["OTHER", "notes", "notes"]]) {
+    const draft = await f.draft(party, "10.00", { paymentMethod, reference: "TEST-REF", notes: "Synthetic settlement explanation" });
+    await f.db.query(`UPDATE ar_receipts SET ${column} = '' WHERE id = ?`, [draft.id]);
+    assert.deepEqual(failure(await f.post(`/${draft.id}/confirm`, { version: 1 })), [400, "AR_INPUT_INVALID", field]);
+    const legacy = await f.read(draft.id);
+    assert.deepEqual([legacy.status, legacy.number, legacy.version], ["DRAFT", null, 1]);
+    assert.equal(f.ok(await f.post(`/${draft.id}/cancel`, { version: 1 })).status, "CANCELLED");
+    const valid = await f.draft(party, "10.00", { paymentMethod, reference: "TEST-REF", notes: "Synthetic settlement explanation" });
+    assert.match(f.ok(await f.post(`/${valid.id}/confirm`, { version: 1 })).number, pattern);
+  }
+  const cash = await f.draft(party, "10.00", { paymentMethod: "CASH", reference: "" });
+  assert.match(f.ok(await f.post(`/${cash.id}/confirm`, { version: 1 })).number, pattern);
 
   const created = await f.draft(party, "50.00");
   const cancelled = f.ok(await f.post(`/${created.id}/cancel`, { version: 1 }));
@@ -115,6 +134,20 @@ integrationTest("核銷：一筆收款部分核銷到兩張發票，未核銷的
   ib = await f.invoiceRow(b);
   assert.deepEqual([ib.allocated_amount, ib.outstanding_amount, Number(ib.version)], ["250.0000", "250.0000", 2]);
   assert.deepEqual([(await f.read(rcpt.id)).version, (await f.invoiceRow(foreign)).outstanding_amount], [3, "100.0000"]);
+
+  // Existing invoice balances remain collectible after these customer lifecycle changes.
+  for (const [status, outstanding] of [["suspended", "240.0000"], ["blocked", "230.0000"], ["archived", "220.0000"]]) {
+    await f.db.query("UPDATE customers SET status = ? WHERE id = ?", [status, party.id]);
+    const existingInvoice = f.ok(await f.send("/api/v1/ar-invoices/" + b, { token: f.viewer.token }));
+    assert.equal(existingInvoice.customerId, party.id);
+    const laterReceipt = await f.receipt(party, "10.00");
+    const paid = f.ok(await f.post("/" + laterReceipt.id + "/allocations", {
+      version: laterReceipt.version, allocations: [{ invoiceId: b, amount: "10.00" }]
+    }));
+    const invoice = f.ok(await f.send("/api/v1/ar-invoices/" + b, { token: f.viewer.token }));
+    assert.deepEqual([paid.availableAmount, invoice.outstandingAmount], ["0.0000", outstanding]);
+    assert.ok(invoice.allocations.some(({ receiptId }) => receiptId === laterReceipt.id));
+  }
 });
 
 integrationTest("多筆收款核銷同一張發票直到收齊；兩個同時送出的核銷只有一個成功，收款不會被超額核銷", async () => {
@@ -238,6 +271,8 @@ integrationTest("收款列表：新到舊、分頁、狀態、客戶、幣別、
   assert.deepEqual((await list(`&receiptDateFrom=${f.day(-2)}&receiptDateTo=${f.day(0)}`)).items.map((row) => row.id), [newer.id]);
   assert.deepEqual((await list(`&q=REF-${party.code}`)).items.map((row) => row.id), [older.id]);
   assert.deepEqual((await list(`&q=${older.number}`)).items.map((row) => row.id), [older.id]);
+  assert.equal((await list("&q=" + older.number + "-X")).total, 0);
+  assert.equal((await list("&q=" + older.number + "&status=DRAFT")).total, 0);
   assert.deepEqual((await list("&q=%25")).total, 0); // 通配符只是普通字。
   assert.equal((await list(`&currencyCode=${f.other}`)).total, 0);
   assert.equal((await f.send("/api/v1/ar-receipts?status=PAID", { token: f.viewer.token })).status, 400);

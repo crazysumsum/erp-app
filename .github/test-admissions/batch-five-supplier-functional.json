@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "purpose": "Supplier permissions, export, settings and audit evidence, including the added supplier snapshot checks inside the existing AC-011 purchasing case.",
+  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data.",
+  "concurrency": "Existing workers and serial execution in each server shard.",
+  "repetitions": "Once through the existing functional entry points, no extra retries.",
+  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
+  "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured.",
+  "files": [
+    {
+      "path": "server/test/integration/supplierApproval.integration.test.js",
+      "mode": "100644",
+      "blob": "d05b99b319da407c3fcf59de75ef5e4c16a5fe58",
+      "kind": "functional",
+      "cases": [
+        "TC-054 (APR-006): approving runs against real MySQL: every column exists and the row really moves",
+        "TC-052 (APR-004): the database refuses a second pending request for one Supplier",
+        "an approve interleaved with an editing transaction does not deadlock",
+        "a Supplier submitted through activateSupplier can actually be approved",
+        "createSupplier really does read the policy before the currency lock",
+        "TC-019 (CORE-003): a Supplier created with activate can actually be approved",
+        "TC-059 (APR-011): the queue scopes resolve against real MySQL joins",
+        "TC-059 (APR-011): the queue counts and pages the same filtered set",
+        "the detail reads the snapshot, the current Supplier and the real difference",
+        "the eligible approver lookup is decided by the real role and permission rows",
+        "TC-060 (APR-012): two concurrent approves produce one transition and exactly one decision audit",
+        "resending the same decision is idempotent and writes no second audit row",
+        "an approve racing a significant edit yields one terminal result, not both",
+        "TC-061 (APR-013): a decision made after the approver's permission is revoked fails at both guards",
+        "TC-061 (APR-013): a disabled user can neither receive a reassignment nor decide",
+        "TC-056 (APR-008): withdrawing through another Supplier's route is refused and changes nothing",
+        "an unassigned request refuses every decision until a reassignment restores it",
+        "the detail names the payment terms in its difference, an inactive one included (DEF-040, HD-133 A)"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierAuditAcceptance.integration.test.js",
+      "mode": "100644",
+      "blob": "a53b36c37713aa1d140551e9deeff59dca2219dc",
+      "kind": "functional",
+      "cases": [
+        "TC-103 (AUD-001): every state-changing or sensitive Supplier action writes exactly its audit rows, with actor, target, Code, before/after, reason, requestId and IP",
+        "TC-106 (AUD-004): detail up to 8192 bytes is stored whole, a larger list is summarised to count/sample/truncated, and anything still too large fails the whole transaction with an alert",
+        "REV-099 F-2: a child update reads its previous purposes under the lock, so a change committed while it waited is not reported as its own",
+        "TC-107 (AUD-005): audit search returns only matching rows, newest first with a stable id tie-break, with exact totals and edges, and Bank detail stays masked",
+        "TC-108 (AUD-006): there is no way to change or delete audit: only a GET route exists, guessed write routes are refused, the service has no write method, and no source writes it",
+        "TC-109 (AUD-007): audit survives the deletion of its Supplier and of its actor, keeping the target IDs and the actor's username",
+        "TC-110 (AUD-008): times are epoch milliseconds in the DB and the API, and one requestId joins the response, the request log and the audit row",
+        "TC-014 (LIST-007): detail returns the general data, children, payment term and masked Bank for every status, computes no transactions, and the provider marks every non-Active Supplier not purchasable",
+        "a create that went past a similar-name warning records the warned candidates in its Audit, and a plain create records none (DEF-039, HD-132 B)",
+        "detail names the default payment term by code and name, still after the term is deactivated, and null without one (DEF-038)",
+        "a pending Supplier's detail names its request, requester and approver, so the requester can withdraw from the detail; other statuses carry null (DEF-043, HD-138 A)"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierExport.integration.test.js",
+      "mode": "100644",
+      "blob": "b72f7e80525d08bab0d4164cf6b94e4b413ac614",
+      "kind": "functional",
+      "cases": [
+        "TC-102 (IMP-017): TASK-047 (HD-067 2A): the export is the list's rows in the list's order, under the import template v1 header",
+        "TC-102 (IMP-017): TASK-047 (BR-028, SEC-012): no Bank data and no live formula in the file; awkward text survives the round trip",
+        "TC-102 (IMP-017): TASK-047 (HD-067 1A): password, permission and the 10,000-row cap"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierSettings.integration.test.js",
+      "mode": "100644",
+      "blob": "e8980d2e49d060800fa3d70a536352867a55247c",
+      "kind": "functional",
+      "cases": [
+        "the singleton reads back as typed values against real MySQL",
+        "an update bumps the version and writes an audit row the real schema accepts",
+        "a stale version is refused before any write reaches MySQL",
+        "getActivationPolicy reads the caller's own transaction and its FOR SHARE is valid SQL",
+        "an in-flight activation read blocks a concurrent settings write until it finishes",
+        "the real audit recorder accepts a settings update and stores before/after",
+        "TC-058 (APR-010): turning the approval policy off does not decide an already pending request",
+        "an in-flight settings write blocks a concurrent activation read until it finishes"
+      ]
+    }
+  ]
+}

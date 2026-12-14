@@ -46,7 +46,7 @@ describe("AR 由出貨開立發票", () => {
   it("要 ar.view、ar.invoice.mgmt 同 fulfillment.view；只搜 SHIPPED，再問邊啲已開票", async () => {
     expect(createPage.requires.permissions).toEqual(PERMS);
     await open();
-    expect(shipment.listShipments).toHaveBeenCalledWith(expect.objectContaining({ status: "SHIPPED", pageSize: 100 }));
+    expect(shipment.listShipments).toHaveBeenCalledWith(expect.objectContaining({ status: "SHIPPED", page: 1, pageSize: 20 }));
     expect(ar.listInvoicedShipments).toHaveBeenCalledWith(["11", "12", "13", "14"], expect.anything());
     expect(rows()[0].text()).toContain("倉庫 北倉，幣別 HKD");
     expect(rows()[3].text()).toContain("已在發票 INV-2026-000002");
@@ -54,12 +54,23 @@ describe("AR 由出貨開立發票", () => {
   });
   it("揀咗一個客戶，其他客戶嘅出貨唔可以揀；送整數 shipmentIds 同發票日期，成功去詳情", async () => {
     ar.createInvoice.mockResolvedValue({ id: 9, number: null, status: "DRAFT", version: 1, totalAmount: "10.0000", replayed: false });
+    shipment.listShipments.mockImplementation(({ page }) => Promise.resolve({
+      items: page === 2 ? [ship("12"), ship("13", "4")] : [ship("11")],
+      total: 22, page, pageSize: 20, hasMore: page === 1
+    }));
     const router = await open();
     await check(0);
+    await button("下一頁").trigger("click");
+    await flushPromises();
+    expect(shipment.listShipments).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 20 }));
+    expect(wrapper.text()).toContain("已選 1 張（C3 客戶3）");
+    expect(rows()[1].text()).toContain("不同客戶");
     await check(1);
-    expect(rows()[2].text()).toContain("不同客戶");
-    await check(2);
+    await check(0);
     expect(wrapper.text()).toContain("已選 2 張（C3 客戶3）");
+    await button("上一頁").trigger("click");
+    await flushPromises();
+    expect(rows()[0].find('[role="checkbox"]').attributes("aria-checked")).toBe("true");
     await button("建立發票草稿").trigger("click");
     await flushPromises();
     const body = ar.createInvoice.mock.calls[0][0];

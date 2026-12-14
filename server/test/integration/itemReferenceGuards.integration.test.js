@@ -551,6 +551,17 @@ integrationTest("FR-023 銷售查找及庫存收貨均不可使用草稿 SKU", a
   await f.db.execute("UPDATE items SET status = 'active' WHERE id = ?", [f.itemId]);
   await f.db.execute("UPDATE item_skus SET status = 'active' WHERE id = ?", [f.skuIds[0]]);
   assert.deepEqual((await sales.list(query)).items.map(row => row.skuId), [f.skuIds[0]]);
+
+  await f.db.execute("UPDATE item_skus SET status = 'inactive' WHERE id = ?", [f.skuIds[0]]);
+  const beforeInactiveReceipt = await f.snapshot();
+  await assert.rejects(f.db.withTransaction(tx => posting.postReceiptInTransaction(tx, {
+    ...command, source: { ...command.source, eventId: randomUUID() }
+  })), error => error.publicCode === "INVENTORY_INPUT_INVALID" && error.publicDetails?.field === "skuId");
+  assert.deepEqual(await f.snapshot(), beforeInactiveReceipt);
+  const [[inactiveBalance]] = await f.db.query(
+    "SELECT COUNT(*) AS count FROM inventory_stock_balances WHERE warehouse_id = ?", [f.warehouseId]
+  );
+  assert.equal(Number(inactiveBalance.count), 0);
 });
 
 integrationTest("TASK-043: the real Inventory receipt consumer posts the locked Item conversion and rolls back its caller transaction", async t => {

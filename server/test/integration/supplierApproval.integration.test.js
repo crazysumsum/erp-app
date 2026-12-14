@@ -963,11 +963,18 @@ integrationTest("an unassigned request refuses every decision until a reassignme
     [who.approverId, roleId, who.requesterId, roleId]);
   const seeded = await seed(connection, suffix, who);
   supplierId = seeded.supplierId;
-  await connection.execute("UPDATE supplier_activation_requests SET assigned_approver_id = NULL WHERE id = ?", [seeded.requestId]);
-
   const service = realAuthServiceOn(connection);
   const claims = { claimedRoles: [`supplier-t31-it-${suffix}`], claimedPermissions: ["supplier.approval"] };
 
+  // An imported self-assignment must not let even a qualified requester approve.
+  await connection.execute("UPDATE supplier_activation_requests SET assigned_approver_id = ? WHERE id = ?", [who.requesterId, seeded.requestId]);
+  await assert.rejects(service.approveRequest({ ...claims, actorId: who.requesterId, id: seeded.requestId, version: 1,
+    requestId: "self-decision", ip: "127.0.0.1" }), (error) => error.publicCode === "APPROVER_MUST_DIFFER");
+  const [[unchanged]] = await connection.query("SELECT status, version FROM supplier_activation_requests WHERE id = ?", [seeded.requestId]);
+  assert.deepEqual([unchanged.status, Number(unchanged.version)], ["pending", 1]);
+  assert.equal(await countAudit(connection, supplierId, "approval.approve"), 0);
+
+  await connection.execute("UPDATE supplier_activation_requests SET assigned_approver_id = NULL WHERE id = ?", [seeded.requestId]);
   await assert.rejects(
     () => service.approveRequest({
       ...claims, actorId: who.approverId, id: seeded.requestId, version: 1,

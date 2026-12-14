@@ -6,11 +6,12 @@ import {
   criticalChangeReasonRequired,
   skuCodeTaken,
   skuNotFound,
+  skuShelfLifeInvalid,
   uomNotFound,
   versionConflict
 } from "../itemErrors.js";
 import { ItemAuditLogService } from "../ItemAuditLogService.js";
-import { normalizeAndValidateSkuCode } from "../itemValidation.js";
+import { importShelfLifeIssues, normalizeAndValidateSkuCode } from "../itemValidation.js";
 
 function isDuplicateEntry(error) {
   return (error?.cause?.code || error?.code) === "ER_DUP_ENTRY";
@@ -170,6 +171,9 @@ export class ItemImportAggregateService {
     if (current.tracking_policy !== defaultTrackingPolicy && !String(reason ?? "").trim()) {
       throw criticalChangeReasonRequired();
     }
+
+    const issues = importShelfLifeIssues(current, defaultTrackingPolicy);
+    if (issues.length) throw skuShelfLifeInvalid(issues);
 
     const normalizedSkuName = String(skuName ?? "").trim();
     const nextPrice = suggestedPriceAmount ?? null;

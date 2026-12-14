@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "PM d8cf6b60 and 557b000d approved the Item functional supplement in four existing integration files. Use the existing small synthetic fixture and routine server-only discovery.",
+  "decision": "PM d8cf6b60 and 557b000d approved the Item functional supplement in four existing integration files. Use the existing small synthetic fixture and routine server-only discovery. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
-  "data": "Four named regressions in the four existing integration files, using the existing isolated test patterns, synthetic item attributes and existing reference/write guards.",
+  "data": "Four named regressions in the four existing integration files, using the existing isolated test patterns, synthetic item attributes and existing reference/write guards. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records.",
   "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
   "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
   "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
   "trigger": "Current admitted PR and main functional discovery only. The standalone Supplier FR-010 and BM-c browser specs remain developer-local without a CI selector change.",
-  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured.",
+  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "server/test/integration/itemHighRisk.integration.test.js",
       "mode": "100644",
-      "blob": "cfcb4d3610da12f191fc90d020500f69e7ba40f9",
+      "blob": "97a4e1ec4c8ed9eafc2620a1e7b9c284afbac0a0",
       "kind": "functional",
       "cases": [
         "刪除 Item：Draft Item 連同其 Draft SKU、UOM 一齊消失，audit 記低",
@@ -39,7 +39,7 @@
     {
       "path": "server/test/integration/itemReferenceGuards.integration.test.js",
       "mode": "100644",
-      "blob": "3db96b5914c7949523b9bdbdfafb3f42d117e9c9",
+      "blob": "ff3164960be78afbb09e13356ee1bd8b4f0f7ce4",
       "kind": "functional",
       "cases": [
         "TC-004/TC-005 TASK-043 C: real Supplier relations and events reject Draft deletion with public types and atomic rollback",

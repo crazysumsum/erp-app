@@ -1,6 +1,7 @@
 <script setup>
 import {computed,nextTick,onBeforeUnmount,ref,watch} from "vue";
 import {timestamp} from "@/components/fulfillment/fulfillmentPresentation.js";
+import {loadPickedShipmentSource} from "@/components/fulfillment/fulfillmentPickModel.js";
 import DataTable from "@/framework/ui/DataTable.vue";
 import {confirm} from "@/framework/ui/confirm.js";
 import fulfillment from "@/services/fulfillment.js";
@@ -20,7 +21,7 @@ function restore(){controller?.abort();generation++;lastLookupAt.value=null;sour
  }catch{unreadable.value=true;error.value="無法保存或讀取原確認識別碼，請保留此頁並聯絡管理員。";}
 }
 watch([()=>props.document.id,()=>session.user?.id,()=>session.permissions.join('|')],restore,{immediate:true});
-watch(()=>props.document.version,()=>{source.value=null;if(!reference.value&&props.document.status==="SHIPPING")restore();});
+watch(()=>props.document.version,()=>{controller?.abort();loading.value=false;source.value=null;if(!reference.value&&props.document.status==="SHIPPING")restore();});
 watch(resolvedReference,value=>{if(value)try{savePendingShipmentOperation(storageKey(),value,intent.value);}catch{unreadable.value=true;error.value="無法保存原確認識別碼，請保留此頁並聯絡管理員。";}});
 watch(()=>operation.value?.status,status=>{if(status)error.value="";if(["SUCCEEDED","FAILED"].includes(status)){try{sessionStorage.removeItem(storageKey());}catch{unreadable.value=true;}emit("pending",false);emit("settled");}});
 watch([reference,busy,unreadable,dialogOpen],()=>emit("pending",busy.value||unreadable.value||dialogOpen.value||!!reference.value&&!['SUCCEEDED','FAILED'].includes(operation.value?.status)),{immediate:true});
@@ -28,8 +29,8 @@ watch([error,pollError],()=>{if(error.value||pollError.value)nextTick(()=>summar
 onBeforeUnmount(()=>{generation++;controller?.abort();emit("pending",false);});
 async function loadSource(){
  controller?.abort();controller=new AbortController();const signal=controller.signal,current=++generation;loading.value=true;source.value=null;error.value="";
- try{const value=await fulfillment.getPickList(props.document.fulfillmentId,{signal});if(signal.aborted||current!==generation)return;
-  if(value.status!=="PICKED"||value.id!==props.document.fulfillmentId||!Array.isArray(value.rows)||!value.rows.length||value.rows.length>5000||value.lines.length!==props.document.lines.length||props.document.lines.some(line=>!value.lines.some(item=>item.id===line.fulfillmentLineId&&item.pickedBaseQuantity===line.shippedBaseQuantity)))throw {status:409,code:"FULFILLMENT_SOURCE_CONFLICT"};source.value=value;
+ try{const value=await loadPickedShipmentSource(fulfillment.getFulfillment,props.document,signal);
+  if(!signal.aborted&&current===generation)source.value=value;
  }catch(cause){if(!signal.aborted&&current===generation)error.value=shipmentReadFailure(cause).message;}finally{if(!signal.aborted&&current===generation)loading.value=false;}
 }
 async function submit(){
@@ -53,7 +54,17 @@ async function send(body){
   if(result.outcome==="SHIPPING"){reference.value=shipmentOperationReference(result);if(recovering)void refresh();}
   else{reference.value=null;intent.value=null;sessionStorage.removeItem(key);emit("settled");}
  }catch(cause){if(actor!==session.user?.id||id!==props.document.id||current!==generation)return;const failure=shipmentFailure(cause);error.value=failure.message;if([401,403].includes(cause?.status))emit("permissionLost");
-  if(failure.action==="recover"){reference.value=original;if(recovering)void refresh();}else{reference.value=null;intent.value=null;sessionStorage.removeItem(key);}
+  if(failure.action==="recover"){reference.value=original;if(recovering)void refresh();}
+  else{
+   reference.value=null;intent.value=null;sessionStorage.removeItem(key);
+   if(!recovering&&cause?.status===409){
+    if(failure.action==="allocation"||cause.code==="FULFILLMENT_STATE_CONFLICT"&&!cause.details?.cause){
+     error.value="出貨未確認。若原分配已失效，請取消出貨草稿，把貨物放回原庫位及批號後再取消履約，釋放佔用後從工作佇列重新建立履約。";
+    }
+    // Phase A and a definitive failure can both advance the Draft version.
+    emit("settled");
+   }
+  }
  }finally{if(actor===session.user?.id&&id===props.document.id&&current===generation)busy.value=false;}
 }
 function clearFailed(){if(operation.value?.status==="FAILED"&&props.document.status==="DRAFT"){reference.value=null;source.value=null;error.value="";}}

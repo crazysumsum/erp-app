@@ -1,21 +1,27 @@
 {
   "version": 1,
-  "decision": "Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Supplier UAT-030 follows TL 3821691a and the approved finance role assignment. PM 6c591269, TL 6b7f7d44 and 61b62562: 依 TL 安全審核 S-04。",
+  "decision": "Sam approved the F-09 administrator separation design on 2026-11-27 (PM bd97c618, fe2d50de). PM assigned S-02 administrator safeguards and BT-M6 blank role validation, including the single additional role-service case (14796096). PM 17d008f6 requested these bindings after TL reviewed source 25f55ae7 against 323e8c60. Supplier UAT-030 follows TL 3821691a and the approved finance role assignment. PM 6c591269, TL 6b7f7d44 and 61b62562: 依 TL 安全審核 S-04。 Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Check final administrator permissions, delegation, account and role changes, bootstrap and recovery, migrated business permissions, and finance bank access.",
-  "data": "Existing synthetic accounts, roles, suppliers and disposable database fixtures. New examples use at most three users per scenario. BT-M6 uses two existing in-memory roles, one blank create, one blank rename and one valid create. It uses no database.",
+  "data": "Existing synthetic accounts, roles, suppliers and disposable database fixtures. New examples use at most three users per scenario. BT-M6 uses two existing in-memory roles, one blank create, one blank rename and one valid create. It uses no database. Fifth batch delta: Supplier permissions, export, settings and audit evidence, including the added supplier snapshot checks inside the existing AC-011 purchasing case.",
   "concurrency": "Existing functional runner and browser worker counts. The three BT-M6 service calls are sequential in one existing worker.",
   "repetitions": "Existing triggers and repetitions. Exercise the role transitions once per scenario. BT-M6 runs once per existing functional server discovery.",
   "thresholds": "Exact permission set, expected 403 on denied operations, unchanged state after refusal, existing functional and coverage assertions. BT-M6 requires ROLE_NAME_REQUIRED for blank create or rename, two unchanged roles and no audit rows after rejection, and a trimmed name for a valid create.",
   "trigger": "Existing functional unit/integration, UI and manual UAT triggers.",
-  "cost": "No new jobs. Additional functional cases and one disposable bootstrap database per run. Incremental time estimated in seconds, runner cost unmeasured. The BT-M6 case body took under 1 ms in each author-reported local timezone run. It adds no job, database or worker. Hosted incremental duration is unmeasured.",
+  "cost": "No new jobs. Additional functional cases and one disposable bootstrap database per run. Incremental time estimated in seconds, runner cost unmeasured. The BT-M6 case body took under 1 ms in each author-reported local timezone run. It adds no job, database or worker. Hosted incremental duration is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "client/e2e/supplier-management/uat/uat-phase-003.spec.js",
       "mode": "100644",
-      "blob": "272924c66d19a760be6ea4167f05539b34b0e281",
+      "blob": "06f39c678ae6221231d55a35985c4b54218c646b",
       "kind": "functional",
       "cases": [
-        "@uat UAT-030 finance re-authenticates to reveal and change masked bank data with audit, while system administrators cannot access bank details"
+        "@uat UAT-030 finance re-authenticates to reveal and change masked bank data with audit, while system administrators cannot access bank details",
+        "@uat UAT-025 a VIEWER sees only the masked account and is refused a full view, with no plaintext anywhere",
+        "@uat UAT-026 a BANK-READER re-authenticates to reveal; the number shows briefly, clears after 30 s or on leaving, and the reveal is audited",
+        "@uat UAT-027 a CLERK and a BANK-READER cannot add or change bank accounts; the server refuses and nothing changes",
+        "@uat UAT-028 a BANK-OFFICER makes another account the default; the old default is cleared in the same operation",
+        "@uat UAT-029 a Supplier without any bank account activates; missing payment data is not the Supplier module's to block",
+        "@uat UAT-053 a BANK-OFFICER adds, edits, sets the default and deactivates an account; plaintext appears only while typed or revealed, and every step is audited"
       ]
     },
     {

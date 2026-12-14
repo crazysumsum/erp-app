@@ -273,6 +273,7 @@ describe("TASK033 high-risk form and confirmation", () => {
     expect(JSON.parse(sessionStorage.getItem(recordKey))).toEqual({ action: "IN", source });
   });
   it("UI033-UNKNOWN-QUERY keeps null unresolved and never automatically creates or resends another intent", async () => {
+    inventory.postAdjustment.mockRejectedValueOnce(Object.assign(new Error("資料正被其他操作更新"), { status: 409, code: "CONCURRENT_OPERATION" }));
     const { wrapper, body } = await openPage(); await review(wrapper); await confirm(body);
     const first = JSON.parse(sessionStorage.getItem(recordKey));
     await button(wrapper, "查詢原結果").trigger("click"); await flushPromises();
@@ -294,6 +295,38 @@ describe("TASK033 high-risk form and confirmation", () => {
     expect(button(wrapper, "重試原意圖")).toBeUndefined();
     expect(wrapper.find('form[aria-label="高風險庫存操作表單"]').exists()).toBe(false);
     expect(inventory.postAdjustment).not.toHaveBeenCalled(); expect(inventory.findOperationBySource).toHaveBeenCalledWith(recovery.source, expect.any(Object));
+  });
+  it("I4 reopens Adjustment after an explicit refusal and reload, with a new event", async () => {
+    inventory.postAdjustment.mockRejectedValueOnce(Object.assign(new Error("可承諾庫存不足"), { status: 409, code: "INSUFFICIENT_ATP" }));
+    const first = await openPage();
+    await review(first.wrapper); await confirm(first.body);
+    expect(button(first.wrapper, "核對結果並重新準備")).toBeDefined();
+    const event = inventory.postAdjustment.mock.calls[0][0].source.eventId;
+    wrappers.splice(wrappers.indexOf(first.wrapper), 1); first.wrapper.unmount();
+    const reloaded = await openPage();
+    expect(reloaded.wrapper.find('form[aria-label="高風險庫存操作表單"]').exists()).toBe(true);
+    expect(sessionStorage.getItem(recordKey)).toBeNull();
+    expect(inventory.postAdjustment).toHaveBeenCalledTimes(1);
+    await review(reloaded.wrapper); await confirm(reloaded.body, "fresh-entry");
+    expect(inventory.postAdjustment).toHaveBeenCalledTimes(2);
+    expect(inventory.postAdjustment.mock.calls[1][0].source.eventId).not.toBe(event);
+  });
+  it("I4 reload only allows lookup after an ambiguous Adjustment following a refusal", async () => {
+    inventory.postAdjustment.mockRejectedValueOnce(Object.assign(new Error("可承諾庫存不足"), { status: 409, code: "INSUFFICIENT_ATP" }))
+      .mockRejectedValueOnce(Object.assign(new Error("請求逾時"), { status: 408 }));
+    const first = await openPage();
+    await review(first.wrapper); await confirm(first.body);
+    await button(first.wrapper, "核對結果並重新準備").trigger("click"); await flushPromises();
+    await review(first.wrapper); await confirm(first.body, "fresh-entry");
+    const event = inventory.postAdjustment.mock.calls[1][0].source.eventId;
+    expect(first.wrapper.text()).toContain("結果未知");
+    wrappers.splice(wrappers.indexOf(first.wrapper), 1); first.wrapper.unmount();
+    const { wrapper } = await openPage();
+    expect(wrapper.text()).toContain("重新載入後只可查詢");
+    await button(wrapper, "查詢原結果").trigger("click"); await flushPromises();
+    expect(inventory.findOperationBySource.mock.lastCall[0].eventId).toBe(event);
+    expect(wrapper.find('form[aria-label="高風險庫存操作表單"]').exists()).toBe(false);
+    expect(inventory.postAdjustment).toHaveBeenCalledTimes(2);
   });
   it("UI033-REFRESH isolates actors and clears pending confirmation without deleting another actor's reference", async () => {
     const { wrapper, body, session } = await openPage(); await review(wrapper); await confirm(body);

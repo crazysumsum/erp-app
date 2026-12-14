@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "purpose": "Fulfillment allocation refusals on damaged, short or stocktake-locked stock, shipment audit, recovery and invoice sources after reversal.",
+  "data": "One ordinary allocation fixture adds three rejection checks with unchanged balances. The existing fulfillment-4 catalog case, 100 lines and 5000 reservations with a 20-second transaction limit, is unchanged. Classification only. No approval to execute capacity.",
+  "concurrency": "Existing workers and serial execution in each server shard.",
+  "repetitions": "Once through the existing functional entry points, no extra retries.",
+  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
+  "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/fulfillment/fulfillmentPickModel.js",
+      "mode": "100644",
+      "blob": "8c3c0601a275f0366d6f42f9ab163d3bd4a58f1f",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/fulfillment/ShipmentService.js",
+      "mode": "100644",
+      "blob": "2dba4c1fabe7336dbc418dfdffff50ea05e47745",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/fulfillment/readInvoiceSourcesInTransaction.js",
+      "mode": "100644",
+      "blob": "73dae26565a197e719776fd96939599c6208b44c",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/fulfillmentAllocationApi.integration.test.js",
+      "mode": "100644",
+      "blob": "6d5551a3ae53196f841600dec36c7601ed1e95b1",
+      "kind": "mixed",
+      "cases": [
+        "P1 Allocate atomically posts the complete native batch and projections, then replays the original outcome",
+        "P1 Inventory preparation derives per-member reasons from one Line reason without early domain locks",
+        "P1 Allocate accepts a mixed normal/FIFO override Line without attaching its reason to the normal Claim",
+        "P1 Allocate FEFO override needs fresh specialist permission as well as the single Line reason",
+        "P1 sequence audit never attributes the selected quantity to a smaller recommended bucket",
+        "P1 Allocate late projection, Header and audit failures roll back every owner and public effect",
+        "P1 Allocate shared Balance advances each actual leg CAS and replays after the versions advance",
+        "P1 Allocate preparation follows actual alternate selection when recommending the next Claim",
+        "P1 Allocate rejects hidden counter drift with equal outstanding, but accepts quantity-neutral current CAS",
+        "P1 Allocate current-read failure preserves the committed operation for same-event recovery",
+        "P1 Allocate discovered HTTP route enforces exact intent, original outcome replay and fresh permission before cached replay",
+        "P1 Allocate second-connection Reservation or candidate changes after preparation cause complete rollback",
+        "P1 Allocate specialist permission revoked on a second connection after preparation cannot post",
+        "P1 Allocate malformed preparation never reaches Inventory preclaim",
+        "P1 full Allocate 100-line/5000-Reservation capacity retains the original20-second transaction limit",
+        "P1 Allocate rejects malformed owner receipts and rolls back real posted Inventory effects",
+        "P1 Allocate missing required candidate table or column returns stable dependency503 without caching absence",
+        "P1 concurrent Allocate reuses existing pool2 transaction connections and leaves one complete winner"
+      ],
+      "capacityIds": [
+        "fulfillment-4"
+      ]
+    }
+  ]
+}

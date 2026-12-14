@@ -9,7 +9,7 @@ import { normalizeShipmentDraft, normalizeShipmentCancel } from "./shipmentDraft
 import { normalizeShipmentWeight } from "./shipmentWeight.js";
 import { fulfillmentInteger } from "./fulfillmentValidation.js";
 import { assertFulfillmentQuantities } from "./fulfillmentQuantityMath.js";
-import { fulfillmentError } from "./fulfillmentErrors.js";
+import { fulfillmentError, isShipmentNumber } from "./fulfillmentErrors.js";
 
 const fail=code=>{throw fulfillmentError(code);};
 const logistics=command=>({shipping_address_id:command.shippingAddressId,shipping_address_version:command.shippingAddressVersion,shipping_contact_id:command.shippingContactId,shipping_contact_version:command.shippingContactVersion,carrier_name:command.carrierName,tracking_number:command.trackingNumber,package_count:command.packageCount,total_weight:command.totalWeight,weight_uom:command.weightUom,notes:command.notes});
@@ -60,8 +60,16 @@ export class ShipmentService {
    // Take the INSERT's Sales FK parent lock before Fulfillment and Customer locks.
    const [[salesParent]]=await tx.query("SELECT id FROM sales_orders WHERE id=? FOR SHARE",[route.sales_order_id]);if(!salesParent)fail("FULFILLMENT_DEPENDENCY_UNAVAILABLE");
    const root=await this.#root(tx,fulfillmentId);if(String(root.sales_order_id)!==String(salesParent.id))fail("FULFILLMENT_SOURCE_CONFLICT");
-   const [active]=await tx.query("SELECT id FROM shipments WHERE fulfillment_id=? AND status<>'CANCELLED' ORDER BY id LIMIT 2",[fulfillmentId]);
-   if(root.active_shipment_id!==null||active.length)fail("SHIPMENT_ALREADY_EXISTS");
+   const [active]=await tx.query("SELECT id,shipment_number,sales_order_id,customer_id,warehouse_id FROM shipments WHERE fulfillment_id=? AND status<>'CANCELLED' ORDER BY id LIMIT 2",[fulfillmentId]);
+   if(root.active_shipment_id!==null||active.length){
+    const [existing]=active;
+    const owned=active.length===1&&String(existing.id)===String(root.active_shipment_id)&&
+     ["sales_order_id","customer_id","warehouse_id"].every(key=>String(existing[key])===String(root[key]));
+    if(owned&&isShipmentNumber(existing.shipment_number)){
+     throw fulfillmentError("SHIPMENT_ALREADY_EXISTS",{shipmentId:String(existing.id),shipmentNumber:existing.shipment_number});
+    }
+    fail("SHIPMENT_ALREADY_EXISTS");
+   }
    const [ids]=await tx.query("SELECT id FROM fulfillment_lines WHERE fulfillment_id=? ORDER BY id",[fulfillmentId]);
    if(ids.length!==Number(root.line_count)||!ids.length||ids.length>100)fail("FULFILLMENT_SOURCE_CONFLICT");
    const lines=await lockFulfillmentRowsInTransaction(tx,"fulfillment_lines",ids.map(row=>row.id));

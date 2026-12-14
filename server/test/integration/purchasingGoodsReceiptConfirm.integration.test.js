@@ -86,7 +86,7 @@ async function setup() {
       created_at: now, updated_at: now });
     const b1 = await bin(w1, "1"), b3 = await bin(w1, "3"), b2 = await bin(w2, "2");
     /** line A（SKU A，BOX×12，訂 2 BOX＝24）同 line B（SKU B，batch，訂 10 EA）；最後先改表頭狀態（line trigger）。 */
-    const order = async (status = "CONFIRMED", { minLifeB = null, supplierId = supplier, currencyCode = "HKD", paymentTerm = null, supplierItemCode = "" } = {}) => {
+    const order = async (status = "CONFIRMED", { minLifeB = null, supplierId = supplier, currencyCode = "HKD", paymentTerm = null, supplierItemCode = "", trackingB = "batch", factorA = 12 } = {}) => {
       const [[{ next }]] = await db.query("SELECT COALESCE(MAX(sequence_no), 0) + 1 AS next FROM purchase_orders WHERE document_year_month = ?", [MONTH]);
       const [[vendor]] = await db.query("SELECT supplier_code, supplier_name FROM suppliers WHERE id = ?", [supplierId]);
       const [[currency]] = await db.query("SELECT name, decimal_places FROM currencies WHERE code = ?", [currencyCode]);
@@ -100,8 +100,8 @@ async function setup() {
         base_uom_id: each, base_uom_code_snapshot: `E${tag}`, unit_price: "1.0000", line_amount: "1.0000", has_outstanding: 1, created_at: now, updated_at: now, ...fields });
       const lineA = await line(1, { sku_id: skuA, sku_code_snapshot: `GRC-${tag}-a`, sku_name_snapshot: "Confirm SKU a", tracking_policy_snapshot: "none",
         purchase_sku_uom_id: boxA, purchase_uom_code_snapshot: `X${tag}`, supplier_item_code_snapshot: supplierItemCode,
-        uom_to_base_factor_snapshot: 12, ordered_quantity: "2", ordered_base_quantity: 24 });
-      const lineB = await line(2, { sku_id: skuB, sku_code_snapshot: `GRC-${tag}-b`, sku_name_snapshot: "Confirm SKU b", tracking_policy_snapshot: "batch",
+        uom_to_base_factor_snapshot: factorA, ordered_quantity: "2", ordered_base_quantity: 2 * factorA });
+      const lineB = await line(2, { sku_id: skuB, sku_code_snapshot: `GRC-${tag}-b`, sku_name_snapshot: "Confirm SKU b", tracking_policy_snapshot: trackingB,
         purchase_sku_uom_id: eachB, purchase_uom_code_snapshot: `E${tag}`, uom_to_base_factor_snapshot: 1, ordered_quantity: "10", ordered_base_quantity: 10,
         minimum_receipt_life_days_snapshot: minLifeB });
       await db.query("UPDATE purchase_orders SET status = ?, confirmed_at = ? WHERE id = ?", [status, now, id]);
@@ -334,11 +334,40 @@ integrationTest("沖銷等採購單鎖期間提交應付佔用時，以真 AP �
     invoiceDate: RECEIPT_DATE, dueDate: RECEIPT_DATE, supplierTotalAmount: "1.00" });
   assert.equal(draft.status, 200, JSON.stringify(draft.body));
   const confirmedId = draft.body.data.id;
-  const confirmed = await ap(`/${confirmedId}/confirm`, { version: 1 });
-  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
   const readInvoiceOccupation = async () => (await f.db.query(`SELECT i.status, i.version, i.total_amount, i.supplier_total_amount, i.outstanding_amount,
     l.goods_receipt_id, l.goods_receipt_line_id, l.active_goods_receipt_line_id, l.quantity, l.line_amount
     FROM ap_invoices i JOIN ap_invoice_lines l ON l.invoice_id = i.id WHERE i.id = ?`, [confirmedId]))[0];
+  const supplierDocuments = async () => (await f.db.query(`SELECT
+    (SELECT COUNT(*) FROM ap_invoices WHERE supplier_id = ?) AS invoices,
+    (SELECT COUNT(*) FROM ap_credit_notes WHERE supplier_id = ?) AS credits,
+    (SELECT COUNT(*) FROM ap_supplier_refunds WHERE supplier_id = ?) AS refunds`,
+  [f.supplier, f.supplier, f.supplier]))[0][0];
+  const documentsBefore = await supplierDocuments();
+  const supplier = await f.person("returns_invoiced", ["returns.view", "returns.supplier.mgmt"]);
+  const postSupplierReturn = async () => {
+    const [moves, onHand] = await f.stock();
+    const returnDraft = await f.send("/api/v1/supplier-returns", { token: supplier.token, body: {
+      eventId: randomUUID(), sourceId: String(id), returnDate: RECEIPT_DATE, reason: "私人整合測試退供",
+      lines: [{ sourceDetailId: String(source.id), baseQuantity: "1", binId: String(f.b1), stockStatus: "AVAILABLE" }]
+    } });
+    assert.equal(returnDraft.status, 200, JSON.stringify(returnDraft.body));
+    assert.deepEqual(await supplierDocuments(), documentsBefore);
+    const posted = await f.send(`/api/v1/supplier-returns/${returnDraft.body.data.id}/post`, { token: supplier.token,
+      body: { eventId: randomUUID(), version: 1 } });
+    assert.equal(posted.status, 200, JSON.stringify(posted.body));
+    assert.equal(posted.body.data.status, "POSTED");
+    assert.deepEqual(await f.stock(), [moves + 1, onHand - 1]);
+    assert.deepEqual(await supplierDocuments(), documentsBefore);
+  };
+  const draftOccupation = await readInvoiceOccupation();
+  assert.equal(draftOccupation.length, 1);
+  assert.deepEqual([draftOccupation[0].status, Number(draftOccupation[0].active_goods_receipt_line_id), Number(draftOccupation[0].quantity)],
+    ["DRAFT", Number(source.goods_receipt_line_id), 12]);
+  await postSupplierReturn();
+  assert.deepEqual(await readInvoiceOccupation(), draftOccupation);
+
+  const confirmed = await ap(`/${confirmedId}/confirm`, { version: 1 });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
   const invoiceBefore = await readInvoiceOccupation();
   assert.equal(invoiceBefore.length, 1);
   const [invoice] = invoiceBefore;
@@ -353,18 +382,7 @@ integrationTest("沖銷等採購單鎖期間提交應付佔用時，以真 AP �
   })), { code: "GR_REVERSAL_INVOICED", statusCode: 409 });
   await assertInvoicedReversalBlocked();
 
-  const supplier = await f.person("returns_invoiced", ["returns.view", "returns.supplier.mgmt"]);
-  const [moves, onHand] = await f.stock();
-  const returnDraft = await f.send("/api/v1/supplier-returns", { token: supplier.token, body: {
-    eventId: randomUUID(), sourceId: String(id), returnDate: RECEIPT_DATE, reason: "私人整合測試退供",
-    lines: [{ sourceDetailId: String(source.id), baseQuantity: "1", binId: String(f.b1), stockStatus: "AVAILABLE" }]
-  } });
-  assert.equal(returnDraft.status, 200, JSON.stringify(returnDraft.body));
-  const posted = await f.send(`/api/v1/supplier-returns/${returnDraft.body.data.id}/post`, { token: supplier.token,
-    body: { eventId: randomUUID(), version: 1 } });
-  assert.equal(posted.status, 200, JSON.stringify(posted.body));
-  assert.equal(posted.body.data.status, "POSTED");
-  assert.deepEqual(await f.stock(), [moves + 1, onHand - 1]);
+  await postSupplierReturn();
   assert.deepEqual(await readInvoiceOccupation(), invoiceBefore);
 
   const afterReturn = await snapshot(f, order);
@@ -373,6 +391,7 @@ integrationTest("沖銷等採購單鎖期間提交應付佔用時，以真 AP �
   assert.deepEqual(await snapshot(f, order), afterReturn);
   assert.deepEqual(await readInvoiceOccupation(), invoiceBefore);
   t.diagnostic("§7 L102/L103: supplier return posts 1 EA from the invoiced receipt; confirmed AP amounts and line occupation are unchanged; receipt reversal remains blocked");
+  t.diagnostic("§7 L90/L103: supplier return creates no financial documents and posts 1 EA under a real DRAFT AP invoice without releasing occupation");
 });
 
 integrationTest("沖銷等採購單鎖期間提交退供已過帳行時，以真 Returns 當前讀取限制沖銷數量", async () => {
@@ -659,6 +678,35 @@ async function assertConfirmedReceiptProtectsItem(f, orderId, receiptIds) {
   }
   assert.deepEqual(await deleteEffects(), before);
 
+  const mappings = await rowsFor(f, "SELECT * FROM item_sku_uoms WHERE sku_id = ? ORDER BY id", f.skuA);
+  const base = mappings.find((row) => Number(row.uom_id) === f.each);
+  const pack = mappings.find((row) => Number(row.uom_id) === f.box);
+  const barcode = `GRC-PACK-${f.tag}`, now = services.require("time").nowMs();
+  const barcodeId = await f.insert("item_sku_barcodes", { sku_id: f.skuA, sku_uom_id: pack.id,
+    barcode, normalized_barcode: barcode, barcode_type: "internal", is_primary: 1, created_at: now, updated_at: now });
+  try {
+    const updateEffects = async () => ({
+      ...await deleteEffects(),
+      barcodes: await rowsFor(f, "SELECT * FROM item_sku_barcodes WHERE sku_id = ? ORDER BY id", f.skuA),
+      updates: await rowsFor(f, "SELECT * FROM item_audit_logs WHERE actor_user_id = ? AND action = 'sku.update' ORDER BY id", f.receiver.id)
+    });
+    const priorUpdate = await updateEffects();
+    // Even dropping the barcode from this update cannot remove its referenced purchase mapping.
+    await assert.rejects(itemAdmin.updateSku({
+      ...command, id: f.skuA, version: Number(sku.version), skuName: "Confirm SKU a", trackingPolicy: "none",
+      purchasable: true, sellable: false, inventoryTracked: true, barcodes: [],
+      uoms: [{ id: Number(base.id), uomId: f.each, toBaseFactor: 1, isBase: true, isDefaultPurchase: true, isDefaultSale: false }]
+    }), (error) => {
+      assert.deepEqual([error.statusCode, error.publicCode], [409, "UOM_CHANGE_BLOCKED"]);
+      assert.ok(error.publicDetails.referenceTypes.includes("purchase_order_lines"));
+      assert.ok(error.publicDetails.referenceTypes.includes("item_sku_barcodes"));
+      return true;
+    });
+    assert.deepEqual(await updateEffects(), priorUpdate);
+  } finally {
+    await f.db.query("DELETE FROM item_sku_barcodes WHERE id = ?", [barcodeId]);
+  }
+
   // A real receipt requires active masters. Emulate a draft reference only here to reach the second guard.
   // The product has no active-to-draft transition.
   try {
@@ -900,6 +948,39 @@ integrationTest("TASK-032 C7 Draft 准留空嘅批號喺 Confirm 必填；冇 re
   const f = await fixture();
   const poRow = await f.order(), id = await f.draft(poRow.id), before = await snapshot(f, poRow);
   assert.deepEqual(failure(await f.confirm(id, 1, [])), [400, "PURCHASING_INPUT_INVALID", "lines"]);
+  const ofLine = (purchaseOrderLineId, fields) => [{ purchaseOrderLineId, details: [detail(f, fields)] }];
+  for (const receivedQuantity of ["-1", "0", "999999999999999", "0.01"]) {
+    const invalidAmount = await f.confirm(id, 1, ofLine(poRow.lineA, { inputUomId: f.box, receivedQuantity }));
+    assert.equal(invalidAmount.body.error?.details?.field, "lines.0.details.0.receivedQuantity", JSON.stringify(invalidAmount.body));
+    assert.ok(["PURCHASING_QUANTITY_INVALID", "UOM_CONVERSION_INVALID"].includes(invalidAmount.body.error?.code), JSON.stringify(invalidAmount.body));
+  }
+  const foreign = await f.order("CONFIRMED", { trackingB: "batch_expiry", factorA: 100 });
+  assert.deepEqual(failure(await f.confirm(id, 1, ofLine(foreign.lineA))),
+    [409, "PO_LINE_NOT_RECEIVABLE", "lines.0.purchaseOrderLineId"]);
+  const expiryDraft = await f.draft(foreign.id), expiryBefore = await snapshot(f, foreign);
+  const expiryLine = (fields) => ofLine(foreign.lineB, fields);
+  assert.deepEqual(failure(await f.confirm(expiryDraft, 1, expiryLine({ lotNumber: "EXP-MISSING-DATE" }))),
+    [409, "EXPIRY_REQUIRED", "lines.0.details.0.expiryDate"]);
+  assert.deepEqual(failure(await f.confirm(expiryDraft, 1, expiryLine({ expiryDate: f.today }))),
+    [409, "LOT_REQUIRED", "lines.0.details.0.lotNumber"]);
+  await assertUntouched(f, expiryDraft, foreign, expiryBefore);
+  const excessive = ofLine(foreign.lineA, { inputUomId: f.box, receivedQuantity: "90071992547409.92" });
+  const aboveLimit = await f.confirm(expiryDraft, 1, excessive);
+  assert.deepEqual(failure(aboveLimit), [400, "PURCHASING_QUANTITY_INVALID", "lines.0.details.0.receivedQuantity"]);
+  await assertUntouched(f, expiryDraft, foreign, expiryBefore);
+  const maximum = ofLine(foreign.lineA, { inputUomId: f.box, receivedQuantity: "90071992547409.91" });
+  const saved = await f.send(grEndpoint(expiryDraft, "update"), {
+    body: { eventId: randomUUID(), version: 1, businessReceiptDate: f.today, lines: maximum }
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(Number((await f.details(expiryDraft))[0].received_base_quantity), Number.MAX_SAFE_INTEGER);
+  assert.deepEqual(await snapshot(f, foreign), expiryBefore);
+
+  const injected = await f.confirm(id, 1, ofLine(poRow.lineA, { skuId: f.skuA }));
+  assert.deepEqual(failure(injected).slice(0, 2), [400, "PURCHASING_INPUT_INVALID"]);
+  assert.deepEqual(failure(await f.confirm(id, 1, ofLine(poRow.lineB, { inputUomId: f.box }))),
+    [409, "GR_DETAIL_MISMATCH", "lines.0.details.0.inputUomId"]);
+  await assertUntouched(f, id, poRow, before);
   assert.deepEqual(failure(await f.confirm(id, 1, twoLines(f, poRow, { lotNumber: "" }))), [409, "LOT_REQUIRED", "lines.1.details.0.lotNumber"]);
   assert.equal((await f.confirm(id, 1, twoLines(f, poRow), { token: f.viewer.token })).status, 403);
   assert.deepEqual(failure(await f.confirm(id, 2, twoLines(f, poRow))).slice(0, 2), [409, "VERSION_CONFLICT"]);
@@ -912,19 +993,34 @@ integrationTest("TASK-032 C9 PO 確認後 SKU 追蹤方式改變：冇原因拒�
   const f = await fixture();
   const poRow = await f.order(), id = await f.draft(poRow.id), before = await snapshot(f, poRow);
   const lines = [{ purchaseOrderLineId: poRow.lineA, details: [detail(f, { inputUomId: f.box })] }];
-  await f.db.query("UPDATE item_skus SET tracking_policy = 'batch' WHERE id = ?", [f.skuA]);
+  const reason = "追蹤方式已改，仍按採購單收貨";
   try {
+    await f.db.query("UPDATE item_skus SET tracking_policy = 'serial' WHERE id = ?", [f.skuA]);
+    const serial = await f.confirm(id, 1, [{ ...lines[0], skuExceptionReason: reason }], { token: f.overrider.token });
+    assert.deepEqual(failure(serial).slice(0, 2), [409, "SKU_NOT_USABLE"], JSON.stringify(serial.body));
+    assert.ok(serial.body.error.details.reasons.includes("SERIAL_NOT_SUPPORTED"));
+    await assertUntouched(f, id, poRow, before);
+    await f.db.query("UPDATE item_skus SET tracking_policy = 'none' WHERE id = ?", [f.skuA]);
+    await f.db.query("UPDATE item_uoms SET status = 'inactive' WHERE id = ?", [f.box]);
+    try {
+      assert.deepEqual(failure(await f.confirm(id, 1, lines)),
+        [409, "SKU_COMMITMENT_REASON_REQUIRED", "lines.0.skuExceptionReason"]);
+      await assertUntouched(f, id, poRow, before);
+    } finally {
+      await f.db.query("UPDATE item_uoms SET status = 'active' WHERE id = ?", [f.box]);
+    }
+    await f.db.query("UPDATE item_skus SET tracking_policy = 'batch' WHERE id = ?", [f.skuA]);
     assert.deepEqual(failure(await f.confirm(id, 1, lines)), [409, "SKU_COMMITMENT_REASON_REQUIRED", "lines.0.skuExceptionReason"]);
     await assertUntouched(f, id, poRow, before);
-    lines[0].skuExceptionReason = "追蹤方式已改，仍按採購單收貨";
+    lines[0].skuExceptionReason = reason;
     const done = await f.confirm(id, 1, lines);
     assert.equal(done.status, 200, JSON.stringify(done.body));
     assert.equal(Number((await f.header(id)).has_sku_exception), 1);
     const [exception] = await receiptAudit(f.db, id, "goods_receipt.sku_exception");
     assert.equal(exception.reason, lines[0].skuExceptionReason);
     assert.deepEqual(exception.detail.evidence.sample, [{ purchaseOrderLineId: poRow.lineA, skuId: f.skuA }]);
-    const [rejected] = await receiptAudit(f.db, id, "goods_receipt.confirmed", "REJECTED");
-    assert.equal(rejected.detail.code, "SKU_COMMITMENT_REASON_REQUIRED");
+    const rejected = await receiptAudit(f.db, id, "goods_receipt.confirmed", "REJECTED");
+    assert.equal(rejected.at(-1).detail.code, "SKU_COMMITMENT_REASON_REQUIRED");
   } finally { await f.db.query("UPDATE item_skus SET tracking_policy = 'none' WHERE id = ?", [f.skuA]); }
 });
 
@@ -935,6 +1031,38 @@ integrationTest("TASK-032 C10 剩餘效期不足：冇放行權限拒絕、有�
   const lines = (reason) => [{ purchaseOrderLineId: poRow.lineB,
     details: [detail(f, { receivedQuantity: "10", lotNumber: `EXP-${id}`, expiryDate, ...(reason ? { expiryOverrideReason: reason } : {}) })] }];
   const at = { businessReceiptDate: f.today };
+  const preview = await f.read(`/api/v1/goods-receipts/${id}`, f.receiver.token);
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  assert.deepEqual(preview.body.data.expiryPreview, {
+    date: f.today, lines: [{ purchaseOrderLineId: poRow.lineB, minimumLifeDays: 30 }]
+  });
+  const overrideOnly = await f.person("override_only", ["purchasing.view", "receiving.expiry.override"]);
+  const unauthorized = await f.confirm(id, 1, lines("短效期貨品經主管放行"), { ...at, token: overrideOnly.token });
+  assert.equal(unauthorized.status, 403, JSON.stringify(unauthorized.body));
+  await assertUntouched(f, id, poRow, before);
+  const expiringToday = lines("");
+  expiringToday[0].details[0].expiryDate = f.today;
+  assert.deepEqual(failure(await f.confirm(id, 1, expiringToday, { ...at, token: f.overrider.token })),
+    [409, "MINIMUM_RECEIPT_LIFE_FAILED", "lines.0.details.0.expiryOverrideReason"]);
+  await assertUntouched(f, id, poRow, before);
+  const forbidden = lines("短效期貨品經主管放行");
+  forbidden[0].details[0].expiryDate = new Date(Date.parse(`${f.today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  assert.deepEqual(failure(await f.confirm(id, 1, forbidden, { ...at, token: f.overrider.token })),
+    [409, "LOT_EXPIRED", "lines.0.details.0.expiryDate"]);
+  await assertUntouched(f, id, poRow, before);
+  const badTracking = lines("短效期貨品經主管放行");
+  badTracking[0].details[0].manufactureDate = new Date(Date.parse(`${expiryDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  assert.deepEqual(failure(await f.confirm(id, 1, badTracking, { ...at, token: f.overrider.token })),
+    [409, "LOT_DATA_CONFLICT", "lines.0.details.0.manufactureDate"]);
+  await assertUntouched(f, id, poRow, before);
+  await f.db.query("UPDATE inventory_bins SET status = 'INACTIVE' WHERE id = ?", [f.b1]);
+  try {
+    const blocked = await f.confirm(id, 1, lines("短效期貨品經主管放行"), { ...at, token: f.overrider.token });
+    assert.deepEqual(failure(blocked).slice(0, 2), [409, "BIN_INVALID"]);
+    await assertUntouched(f, id, poRow, before);
+  } finally {
+    await f.db.query("UPDATE inventory_bins SET status = 'ACTIVE' WHERE id = ?", [f.b1]);
+  }
   assert.deepEqual(failure(await f.confirm(id, 1, lines("短效期貨品經主管放行"), at)), [403, "EXPIRY_OVERRIDE_DENIED", "lines.0.details.0.expiryOverrideReason"]);
   assert.deepEqual(failure(await f.confirm(id, 1, lines(""), { ...at, token: f.overrider.token })), [409, "MINIMUM_RECEIPT_LIFE_FAILED", "lines.0.details.0.expiryOverrideReason"]);
   await assertUntouched(f, id, poRow, before);
@@ -943,13 +1071,31 @@ integrationTest("TASK-032 C10 剩餘效期不足：冇放行權限拒絕、有�
   assert.equal(Number((await f.header(id)).has_expiry_override), 1);
   const [[row]] = await f.db.query("SELECT minimum_life_days_applied, actual_remaining_life_days, expiry_override_by FROM goods_receipt_details WHERE goods_receipt_id = ?", [id]);
   assert.deepEqual([Number(row.minimum_life_days_applied), Number(row.actual_remaining_life_days), Number(row.expiry_override_by)], [30, 10, f.overrider.id]);
+  const historical = await f.read(`/api/v1/goods-receipts/${id}`, f.viewer.token);
+  assert.equal(historical.status, 200, JSON.stringify(historical.body));
+  assert.equal(historical.body.data.expiryPreview, null);
+  const [storedDetail] = historical.body.data.lines[0].details;
+  assert.deepEqual([storedDetail.minimumLifeDaysApplied, storedDetail.actualRemainingLifeDays], [30, 10]);
   const [exception] = await receiptAudit(f.db, id, "goods_receipt.expiry_overridden");
   assert.equal(exception.reason, "短效期貨品經主管放行");
   const [sample] = exception.detail.evidence.sample;
   assert.ok(sample.goodsReceiptDetailId > 0);
   assert.deepEqual([sample.minimumLifeDays, sample.remainingLifeDays], [30, 10]);
+  const conflictDraft = await f.draft(poRow.id), conflictBefore = await snapshot(f, poRow);
+  for (const changed of [
+    { expiryDate: new Date(Date.parse(`${expiryDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) },
+    { manufactureDate: f.today }
+  ]) {
+    const conflictingLot = [{ purchaseOrderLineId: poRow.lineB, overReceiptReason: "用原批次驗證跨倉日期",
+      details: [detail(f, { lotNumber: `EXP-${id}`, expiryDate, expiryOverrideReason: "短效期貨品經主管放行",
+        warehouseId: f.w2, binId: f.b2, ...changed })] }];
+    const conflict = await f.confirm(conflictDraft, 1, conflictingLot, { ...at, token: f.overrider.token });
+    assert.deepEqual(failure(conflict).slice(0, 2), [409, "LOT_DATA_CONFLICT"], JSON.stringify(conflict.body));
+    await assertUntouched(f, conflictDraft, poRow, conflictBefore);
+  }
   const rejected = await receiptAudit(f.db, id, "goods_receipt.confirmed", "REJECTED");
-  assert.deepEqual(rejected.map((entry) => entry.detail.code), ["EXPIRY_OVERRIDE_DENIED", "MINIMUM_RECEIPT_LIFE_FAILED"]);
+  assert.deepEqual(rejected.map((entry) => entry.detail.code), ["MINIMUM_RECEIPT_LIFE_FAILED", "LOT_EXPIRED", "LOT_DATA_CONFLICT",
+    "BIN_INVALID", "EXPIRY_OVERRIDE_DENIED", "MINIMUM_RECEIPT_LIFE_FAILED"]);
 });
 
 integrationTest("TASK-033 C8 按原 eventId 查確認結果：本人回 COMPLETED 及摘要；其他用戶、冇原命令權限、唔存在都係 404；格式錯 400（§2.7、§5.4）", async () => {
@@ -1507,8 +1653,7 @@ async function receiptEffects(f, orderId, receiptId) {
   };
 }
 
-async function reversalSender(f) {
-  const permissions = ["purchasing.view", "inventory.adjust"];
+async function reversalSender(f, permissions = ["purchasing.view", "inventory.adjust"]) {
   const password = "Synthetic-" + randomUUID() + "-A1!";
   const actor = await f.person("native_reversal_" + randomUUID().slice(0, 8), permissions, password);
   const device = await createTestDevice();
@@ -1761,6 +1906,27 @@ integrationTest("SEC-010 / SEC-012 沖銷跨收貨明細及批准、確認、效
   const receiver = await f.person("native_revoked_receiver", ["purchasing.view", "receiving.operation"]);
   const expiry = await f.person("native_revoked_expiry", ["purchasing.view", "receiving.operation", "receiving.expiry.override"]);
   const draftBefore = await receiptEffects(f, order.id, other);
+  await f.db.query("UPDATE users SET status = 'disabled' WHERE id = ?", [receiver.id]);
+  try {
+    const disabled = await f.confirm(other, 1, lineABoxes(f, order, 1), { token: receiver.token });
+    assert.equal(disabled.status, 403, JSON.stringify(disabled.body));
+    assert.deepEqual(await receiptEffects(f, order.id, other), draftBefore);
+  } finally {
+    await f.db.query("UPDATE users SET status = 'active' WHERE id = ?", [receiver.id]);
+  }
+
+  const restricted = await reversalSender(f, ["purchasing.view", "receiving.operation"]);
+  const validDraft = await draftPurchaseFields(f, restricted.actor);
+  const restrictedPo = await f.send(poEndpoint(order.id, "update"), { token: restricted.token,
+    body: { ...validDraft, eventId: randomUUID(), version: 2 } });
+  assert.equal(restrictedPo.status, 403, JSON.stringify(restrictedPo.body));
+  const adjustment = await restricted.post("/api/v1/inventory/adjustments", {
+    source: { module: "INVENTORY", documentType: "ADJUSTMENT", documentId: randomUUID(), eventId: randomUUID() },
+    direction: "IN", warehouseId: f.w1, binId: f.b1, skuId: f.skuA, stockStatus: "AVAILABLE",
+    expectedBalanceVersion: null, uomId: f.each, quantity: 1, unitCostHkd: "1.0000", reasonCategory: "OTHER", reasonText: "驗證收貨員不可庫存調整"
+  });
+  assert.equal(adjustment.status, 403, JSON.stringify(adjustment.body));
+  assert.deepEqual(await receiptEffects(f, order.id, other), draftBefore);
   await revokePermission(f, receiver, "receiving.operation");
   const deniedReceive = await f.confirm(other, 1, lineABoxes(f, order, 1), { token: receiver.token });
   assert.deepEqual(failure(deniedReceive).slice(0, 2), [403, "PERMISSION_STALE"]);
@@ -1772,13 +1938,52 @@ integrationTest("SEC-010 / SEC-012 沖銷跨收貨明細及批准、確認、效
   const deniedExpiry = await f.confirm(other, 1, short, { token: expiry.token, businessReceiptDate: f.today });
   assert.deepEqual(failure(deniedExpiry).slice(0, 2), [403, "PERMISSION_STALE"]);
   assert.deepEqual(await receiptEffects(f, order.id, other), draftBefore);
-  const otherReceived = await f.confirm(other, 1, lineABoxes(f, order, 1));
+  const isolated = lineABoxes(f, order, 1);
+  isolated[0].details[0].stockStatus = "QUARANTINED";
+  const otherReceived = await f.confirm(other, 1, isolated);
   assert.equal(otherReceived.status, 200, JSON.stringify(otherReceived.body));
 
   const reversal = await reversalSender(f);
   const [ownDetail] = await receiptSourceDetails(f, receipt), [otherDetail] = await receiptSourceDetails(f, other);
   const path = grEndpoint(receipt, "reversals/create"), version = received.body.data.version;
   const ownBefore = await receiptEffects(f, order.id, receipt), otherBefore = await receiptEffects(f, order.id, other);
+  const original = reverseDetail(ownDetail);
+  for (const [reason, details] of [
+    [undefined, [original]], ["更正收貨數量", []],
+    ...[0, -1, 0.5].map((baseQuantity) => ["更正收貨數量", [{ ...original, baseQuantity }]])
+  ]) {
+    const invalid = await reversal.post(path, { eventId: randomUUID(), version, reason, details });
+    assert.equal(invalid.status, 400, JSON.stringify(invalid.body));
+    assert.deepEqual(await receiptEffects(f, order.id, receipt), ownBefore);
+  }
+
+  await f.db.query("UPDATE inventory_bins SET status = 'INACTIVE' WHERE id = ?", [f.b1]);
+  try {
+    const denied = await reversal.post(path, { eventId: randomUUID(), version, reason: "更正收貨數量", details: [original] });
+    assert.equal(denied.status, 409, JSON.stringify(denied.body));
+    assert.deepEqual(await receiptEffects(f, order.id, receipt), ownBefore);
+  } finally {
+    await f.db.query("UPDATE inventory_bins SET status = 'ACTIVE' WHERE id = ?", [f.b1]);
+  }
+
+  const [[balance]] = await f.db.query(`SELECT id, on_hand_quantity, allocated_quantity FROM inventory_stock_balances
+    WHERE warehouse_id = ? AND sku_id = ? AND bin_id = ? AND lot_scope = 0 AND stock_status = 'AVAILABLE'`, [f.w1, f.skuA, f.b1]);
+  const [[otherBucket]] = await f.db.query(`SELECT on_hand_quantity FROM inventory_stock_balances
+    WHERE warehouse_id = ? AND sku_id = ? AND bin_id = ? AND lot_scope = 0 AND stock_status = 'QUARANTINED'`, [f.w1, f.skuA, f.b1]);
+  const requested = 2;
+  assert.ok(Number(ownBefore.details[0].received_base_quantity) >= requested);
+  assert.ok(Number(otherBucket.on_hand_quantity) >= requested);
+  assert.equal(Number(balance.allocated_quantity), 0);
+  await f.db.query("UPDATE inventory_stock_balances SET on_hand_quantity = 1 WHERE id = ?", [balance.id]);
+  try {
+    const current = await receiptEffects(f, order.id, receipt);
+    const denied = await reversal.post(path, { eventId: randomUUID(), version, reason: "更正收貨數量",
+      details: [{ ...original, baseQuantity: requested }] });
+    assert.deepEqual(failure(denied).slice(0, 2), [409, "REVERSAL_NOT_ALLOWED"], JSON.stringify(denied.body));
+    assert.deepEqual(await receiptEffects(f, order.id, receipt), current);
+  } finally {
+    await f.db.query("UPDATE inventory_stock_balances SET on_hand_quantity = ? WHERE id = ?", [balance.on_hand_quantity, balance.id]);
+  }
   const reverse = (source) => reversal.post(path, { eventId: randomUUID(), version, reason: "更正收貨數量", details: [reverseDetail(source)] });
   assert.deepEqual(failure(await reverse(otherDetail)).slice(0, 2), [404, "GOODS_RECEIPT_NOT_FOUND"]);
   assert.deepEqual(await receiptEffects(f, order.id, receipt), ownBefore);
@@ -1798,6 +2003,11 @@ integrationTest("SEC-010 / SEC-012 沖銷跨收貨明細及批准、確認、效
   const buyer = await buyerForReceivingRace(f);
   await withPoApproval(f, async () => {
     const pending = await submitForApproval(f, buyer, approver), before = await poEffects(f, pending.id);
+    const decision = await restricted.post(poEndpoint(pending.id, "approval/approve"), {
+      eventId: randomUUID(), version: pending.version
+    });
+    assert.equal(decision.status, 403, JSON.stringify(decision.body));
+    assert.deepEqual(await poEffects(f, pending.id), before);
     await revokePermission(f, approver, "purchasing.approval");
     const deniedApproval = await f.send(poEndpoint(pending.id, "approval/approve"), { token: approver.token,
       body: { eventId: randomUUID(), version: pending.version, password } });

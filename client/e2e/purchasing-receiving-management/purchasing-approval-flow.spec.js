@@ -2,6 +2,7 @@
 // U3 turns approval on, U1 creates/submits two POs and withdraws + resubmits one, U2 approves A through a lost
 // response and an idempotent replay, then rejects B. U1 receives A and confirms the stock increase.
 import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -18,6 +19,12 @@ const supplierCode = `PW-SUP-${run}`.toUpperCase();
 const skuCode = `PW-SKU-${run}`.toUpperCase();
 const warehouseCode = `PW-WH-${run}`.toUpperCase();
 const binCode = "PW-01";
+const secondWarehouseCode = warehouseCode + "-2";
+const secondBinCode = "PW-02";
+const inactiveBinCode = "PW-OLD";
+const paymentTermCode = "PW" + run.toUpperCase();
+const paymentTermName = "PW Net 30";
+const notesLiteral = "<em>採購備註應為純文字</em>";
 const lotNumber = `PW-LOT-${run}`;
 const users = Object.fromEntries(["U1", "U2", "U3"].map((k) => [k, {
   username: `pw-${k.toLowerCase()}-${run}`, name: `PW ${k} ${run}`, password: `Pw-${k}-${run}-Aa1!`, wrongPassword: `Wrong-${k}-${run}-Aa1!`
@@ -49,15 +56,23 @@ test.beforeAll(async () => {
   // settings row: in CI this step runs after coverage and the shard identity record, on a per-job throwaway erp_dev.
   await db.execute("UPDATE purchasing_settings SET require_po_approval = 0 WHERE id = 1");
   const ins = async (table, row) => (await db.query(`INSERT INTO ${table} SET ?`, [row]))[0].insertId;
+  const paymentTermId = await ins("payment_terms", { code: paymentTermCode, code_key: paymentTermCode.toLowerCase(), name: paymentTermName,
+    calculation_type: "NET_DAYS", due_days: 30, status: "ACTIVE", version: 1, created_at: now, updated_at: now });
   await ins("suppliers", { supplier_code: supplierCode, supplier_code_key: supplierCode.toLowerCase(), supplier_name: `PW Supplier ${run}`,
-    display_name: `PW Supplier ${run}`, supplier_name_key: `pw supplier ${run}`, default_currency_code: "HKD", default_payment_term_id: null, status: "active", created_at: now, updated_at: now });
+    display_name: `PW Supplier ${run}`, supplier_name_key: `pw supplier ${run}`, default_currency_code: "HKD", default_payment_term_id: paymentTermId, status: "active", created_at: now, updated_at: now });
   const itemId = await ins("items", { name: `PW Item ${run}`, status: "active", created_at: now, updated_at: now });
   const uomId = await ins("item_uoms", { code: `PW${run}`.toUpperCase().slice(0, 20), name: "EA", status: "active", created_at: now, updated_at: now });
   skuId = await ins("item_skus", { item_id: itemId, sku_code: skuCode, sku_name: `PW SKU ${run}`, status: "active", tracking_policy: "batch",
-    purchasable: 1, inventory_tracked: 1, min_receipt_life_days: null, created_at: now, updated_at: now });
+    purchasable: 1, inventory_tracked: 1, min_receipt_life_days: 30, created_at: now, updated_at: now });
   await ins("item_sku_uoms", { sku_id: skuId, uom_id: uomId, to_base_factor: 1, is_base: 1, created_at: now, updated_at: now });
   const warehouseId = await ins("inventory_warehouses", { warehouse_code: warehouseCode, normalized_code: warehouseCode.toLowerCase(), warehouse_name: `PW Warehouse ${run}`, created_at: now, updated_at: now });
   await ins("inventory_bins", { warehouse_id: warehouseId, bin_code: binCode, normalized_code: binCode.toLowerCase(), created_at: now, updated_at: now });
+  const secondWarehouseId = await ins("inventory_warehouses", { warehouse_code: secondWarehouseCode,
+    normalized_code: secondWarehouseCode.toLowerCase(), warehouse_name: "PW Second Warehouse", created_at: now, updated_at: now });
+  await ins("inventory_bins", { warehouse_id: secondWarehouseId, bin_code: secondBinCode, normalized_code: secondBinCode.toLowerCase(), created_at: now, updated_at: now });
+  await ins("inventory_bins", { warehouse_id: secondWarehouseId, bin_code: inactiveBinCode, normalized_code: inactiveBinCode.toLowerCase(),
+    status: "INACTIVE", created_at: now, updated_at: now });
+
 
   // The real API in-process (fulfillment p1 style); its database settings come from DB_* through the default source.
   const source = defaultConfigurationSource();
@@ -159,10 +174,20 @@ async function createPo(page, key) {
   await date.fill(orderDate);
   await expect(date).toHaveValue(orderDate);
   if (key === "A") await page.getByLabel("預計交期（選填）", { exact: true }).fill(orderDate);
+  else await page.locator("label.q-field").filter({ hasText: "付款條款（選填）" })
+    .getByRole("button", { name: "清除", exact: true }).click();
   await pickLookup(page, { label: "搜尋貨品", kind: "skus", text: skuCode, optionPrefix: `${skuCode} — ` });
   await page.getByRole("button", { name: "新增明細", exact: true }).click();
   await page.getByLabel("數量 1 *", { exact: true }).fill(key === "A" ? "2" : "1");
-  await page.getByLabel("單價 1 *", { exact: true }).fill("2.50");
+  await page.getByLabel("單價 1 *", { exact: true }).fill(key === "A" ? "2.5025" : "2.50");
+  if (key === "A") {
+    await pickLookup(page, { label: "搜尋貨品", kind: "skus", text: skuCode, optionPrefix: `${skuCode} — ` });
+    await page.getByRole("button", { name: "新增明細", exact: true }).click();
+    await page.getByLabel("數量 2 *", { exact: true }).fill("1");
+    await page.getByLabel("單價 2 *", { exact: true }).fill("0");
+    await page.getByLabel("零價原因 2 *", { exact: true }).fill("供應商免費提供樣品");
+    await page.getByLabel("備註", { exact: true }).fill(notesLiteral);
+  }
   const created = response(page, "POST", "/api/v1/purchase-orders/create");
   await page.getByRole("button", { name: "儲存草稿", exact: true }).click();
   const res = await created;
@@ -243,6 +268,17 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await menu(page, "待我審批").click();
   await page.getByRole("link", { name: `處理 ${po.A.number}`, exact: true }).or(page.getByRole("button", { name: `處理 ${po.A.number}`, exact: true })).click();
   await expect(page.getByRole("heading", { level: 2, name: "審批快照", exact: true })).toBeVisible();
+  const approvalSnapshot = page.getByTestId("po-approval-snapshot");
+  await expect(approvalSnapshot.getByText(`${paymentTermCode} — ${paymentTermName}`, { exact: true })).toBeVisible();
+  await expect(approvalSnapshot.getByText("HKD 5.01／5.01", { exact: true })).toBeVisible();
+  await expect(approvalSnapshot.getByText("2.5025", { exact: true })).toBeVisible();
+  await expect(approvalSnapshot.getByText(orderDate, { exact: true })).toHaveCount(2);
+  await expect(approvalSnapshot.getByRole("listitem").filter({ hasText: "有零價明細" })).toBeVisible();
+  await expect(approvalSnapshot.getByText("零價：供應商免費提供樣品", { exact: true })).toBeVisible();
+  await expect(approvalSnapshot.getByText(`2 PW${run.toUpperCase()}`, { exact: true }).first()).toBeVisible();
+  await expect(approvalSnapshot.getByText(notesLiteral, { exact: true })).toBeVisible();
+  await expect(approvalSnapshot.locator("em")).toHaveCount(0);
+
   await expect(page.getByRole("heading", { level: 2, name: "審批決定", exact: true })).toBeVisible();
 
   // Focus order through the decision form: reason, password, 批准, 拒絕.
@@ -306,6 +342,8 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
 
   await menu(page, "待我審批").click();                                               // #11
   await page.getByRole("link", { name: `處理 ${po.B.number}`, exact: true }).or(page.getByRole("button", { name: `處理 ${po.B.number}`, exact: true })).click();
+  await expect(page.getByTestId("po-approval-snapshot").getByRole("listitem")
+    .filter({ hasText: "未選擇付款條款" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "審批決定", exact: true })).toBeVisible();
   await reason.fill(R.R11);
   await password.fill(users.U2.password);
@@ -346,7 +384,11 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
 
   // U1: receipt of the approved PO must post the base quantity exactly once.
   ({ context, page } = buyer);
-  const unexpectedResponses = [];
+  const unexpectedResponses = [], unsafeUrls = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if ([...url.searchParams.keys()].some((key) => /password|token|internalpath/iu.test(key))) unsafeUrls.push(url.pathname);
+  });
   page.on("response", (result) => {
     const route = new URL(result.url()).pathname;
     if (route.startsWith("/api/") && result.status() >= 400) unexpectedResponses.push(`${result.status()} ${route}`);
@@ -366,26 +408,148 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await expect(orderReceipts.getByText(/^批准：/u)).toBeVisible();
   await expect(page.getByRole("region", { name: "審批歷程" }).getByText("已批准", { exact: true })).toBeVisible();
   await expectResponsiveWidths(page, orderReceipts, "Purchase order details");
-  await orderReceipts.getByRole("link", { name: "建立收貨單" }).click();
-  await expect(page.getByLabel("採購單 *", { exact: true })).toHaveValue(`${po.A.number} — PW Supplier ${run}`);
-  pending = response(page, "POST", "/api/v1/goods-receipts/create");
-  await page.getByRole("button", { name: "建立收貨單", exact: true }).click();
-  res = await pending;
-  expect(res.status()).toBe(201);
-  const { data: receipt } = await res.json();
+  const deliveryNote = `PW-DN-${run}`;
+  const createReceipt = async () => {
+    await orderReceipts.getByRole("link", { name: "建立收貨單" }).click();
+    await expect(page.getByLabel("採購單 *", { exact: true })).toHaveValue(`${po.A.number} — PW Supplier ${run}`);
+    await page.getByLabel(/送貨單號/u).fill(deliveryNote);
+    const created = response(page, "POST", "/api/v1/goods-receipts/create");
+    const edited = page.waitForResponse((result) => result.request().method() === "GET" &&
+      /^\/api\/v1\/goods-receipts\/\d+$/u.test(new URL(result.url()).pathname));
+    await page.getByRole("button", { name: "建立收貨單", exact: true }).click();
+    const received = await created;
+    expect(received.status()).toBe(201);
+    const { data } = await received.json();
+    await page.waitForURL(`**/purchasing/goods-receipts/${data.id}/edit`);
+    return { ...data, expiryPreview: (await (await edited).json()).data.expiryPreview };
+  };
+  const firstDraft = await createReceipt();
+  const history = await page.goBack();
+  expect(history?.ok() ?? true).toBe(true);
+  await page.waitForURL(`**${orderPath}`);
+  const receipt = await createReceipt();
   const receiptPath = `/purchasing/goods-receipts/${receipt.id}`;
-  await page.waitForURL(`**${receiptPath}/edit`);
-  await page.getByLabel("加入採購單行").click();
-  await page.getByRole("option", { name: /第 1 行/u }).click();
+  const duplicateWarning = "同一供應商近 90 天已有 1 張收貨單使用相同送貨單號。";
+  const warning = page.getByRole("alert").filter({ hasText: duplicateWarning });
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "關閉", exact: true }).click();
+  await expect(warning).toHaveCount(0);
+
+  const lineSearch = page.getByRole("textbox", { name: "搜尋 SKU Code 或行號" });
+  await lineSearch.fill("UNKNOWN-SKU");
+  await lineSearch.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "找不到符合條件的可收貨採購單行" })).toBeVisible();
+  await expect(page.getByTestId("receipt-line-0")).toHaveCount(0);
+  await lineSearch.fill(skuCode);
+  await lineSearch.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "找到 2 個可收貨採購單行，請手動選擇" })).toBeVisible();
+  await expect(page.getByTestId("receipt-line-0")).toHaveCount(0);
+  await page.getByLabel("加入採購單行", { exact: true }).click();
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await page.getByRole("option", { name: /第 2 行/u }).click();
+  const selected = page.getByTestId("receipt-line-0");
+  await expect(selected.getByRole("heading", { name: /^第 2 行/u })).toBeVisible();
+  await selected.getByRole("button", { name: "移除此行" }).click();
+  await lineSearch.fill("1");
+  await lineSearch.press("Enter");
+  await expect(selected.getByRole("heading", { name: /^第 1 行/u })).toBeVisible();
   const quantity = page.getByLabel("數量 *", { exact: true });
   await quantity.fill("3");
   await page.getByLabel("倉庫 *", { exact: true }).click();
   await page.getByRole("option", { name: `${warehouseCode} — PW Warehouse ${run}`, exact: true }).click();
   await page.getByLabel("庫位 *", { exact: true }).click();
   await page.getByRole("option", { name: binCode, exact: true }).click();
+  await page.getByLabel("倉庫 *", { exact: true }).click();
+  await page.getByRole("option", { name: `${secondWarehouseCode} — PW Second Warehouse`, exact: true }).click();
+  const bin = page.getByLabel("庫位 *", { exact: true });
+  await expect(bin).not.toContainText(binCode);
+  await bin.click();
+  await expect(page.getByRole("option")).toHaveText([secondBinCode]);
+  await page.getByRole("option", { name: secondBinCode, exact: true }).click();
+  await page.getByLabel("倉庫 *", { exact: true }).click();
+  await page.getByRole("option", { name: `${warehouseCode} — PW Warehouse ${run}`, exact: true }).click();
+  await bin.click();
+  await page.getByRole("option", { name: binCode, exact: true }).click();
+
   await page.getByLabel("批號 *", { exact: true }).fill(lotNumber);
+  const expiry = page.getByLabel(/^到期日/u);
+  const dateAfter = (days) => new Date(Date.parse(receipt.expiryPreview.date + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
+  const remainingText = (days, qualified) => `最低收貨效期：30 天・實際剩餘：${days} 天・${qualified ? "合格" : "不合格"}`;
+  for (const days of [31, 29, 30]) {
+    await expiry.fill(dateAfter(days));
+    await expect(page.getByRole("status").filter({ hasText: remainingText(days, days >= 30) })).toBeVisible();
+  }
+  // The same delivery note warns when saving a draft but does not block it.
+  const saved = response(page, "POST", `/api/v1/goods-receipts/${receipt.id}/update`);
+  await page.getByRole("button", { name: "儲存草稿", exact: true }).click();
+  expect((await saved).status()).toBe(200);
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "關閉", exact: true }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(quantity).toHaveValue("3.000000");
+
+  await test.step("cancels the unused duplicate draft without affecting stock or PO progress", async () => {
+    const progress = async () => (await db.query(`SELECT gross_received_base_quantity, net_received_base_quantity
+      FROM purchase_order_lines WHERE purchase_order_id = ? ORDER BY line_number`, [po.A.id]))[0];
+    const before = [await onHand(), await movementCount(), await progress()];
+    const unused = await context.newPage();
+    try {
+      await unused.goto(`/purchasing/goods-receipts/${firstDraft.id}`);
+      await unused.getByRole("button", { name: "取消收貨單", exact: true }).click();
+      const dialog = unused.getByRole("dialog", { name: "取消收貨單", exact: true });
+      await dialog.getByRole("textbox").fill("取消用於送貨單號提示的測試草稿");
+      const cancelled = response(unused, "POST", `/api/v1/goods-receipts/${firstDraft.id}/cancel`);
+      await dialog.getByRole("button", { name: "取消收貨單", exact: true }).click();
+      expect((await cancelled).status()).toBe(200);
+      await expect(unused.getByText("已取消", { exact: true })).toBeVisible();
+    } finally {
+      await unused.close();
+    }
+    expect([await onHand(), await movementCount(), await progress()]).toEqual(before);
+  });
+
   await expectResponsiveWidths(page, quantity, "Goods receipt editor");
   const confirmPath = `/api/v1/goods-receipts/${receipt.id}/confirm`;
+  const openConfirmation = page.getByRole("button", { name: "確認收貨並入庫", exact: true });
+  const receiptSummary = page.getByRole("dialog", { name: "確認收貨並入庫", exact: true });
+  await test.step("reviews the submitted receipt snapshot and cancels without posting", async () => {
+    const overReason = page.getByLabel("超收原因（超收時必填）");
+    await overReason.fill("超收例外核對");
+    await expiry.fill(dateAfter(30));
+    await page.getByLabel(/^低效期放行原因/u).fill("低效期例外核對");
+    await page.getByLabel(/^供應商例外原因/u).fill("供應商例外核對");
+    await page.getByLabel(/^貨品例外原因/u).fill("貨品例外核對");
+
+    let confirmRequests = 0;
+    const countConfirm = (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === confirmPath) confirmRequests += 1;
+    };
+    page.on("request", countConfirm);
+    try {
+      await openConfirmation.click();
+      await expect(receiptSummary).toBeVisible();
+      for (const text of [po.A.number, supplierCode, `PW Supplier ${run}`, skuCode, lotNumber, warehouseCode, binCode, "可用",
+        dateAfter(30), remainingText(30, true), "超收例外核對", "低效期例外核對", "供應商例外核對", "貨品例外核對"]) {
+        await expect(receiptSummary).toContainText(text);
+      }
+      await expect(receiptSummary).toContainText(/基本單位數量[：\s]*3/u);
+      await expect(receiptSummary).toContainText(/預計超收\s+1/u);
+      await expect(receiptSummary.getByRole("button", { name: "取消" })).toBeFocused();
+      await receiptSummary.getByRole("button", { name: "取消" }).click();
+      await expect(receiptSummary).toBeHidden();
+      await expect(openConfirmation).toBeEnabled();
+      await expect(openConfirmation).toBeFocused();
+      await expect(quantity).toHaveValue("3.000000");
+      expect([confirmRequests, await onHand(), await movementCount()]).toEqual([0, 0, 0]);
+    } finally {
+      page.off("request", countConfirm);
+    }
+    await overReason.clear();
+    await expiry.fill(dateAfter(30));
+    await page.getByLabel(/^低效期放行原因/u).clear();
+    await page.getByLabel(/^供應商例外原因/u).clear();
+    await page.getByLabel(/^貨品例外原因/u).clear();
+  });
   const confirmReceipt = async ({ checkWidths = false } = {}) => {
     const correctionMessage = /日後如需更正，請另開沖銷單/u;
     const dialog = page.getByRole("dialog").filter({ hasText: "確認收貨並入庫" });
@@ -394,8 +558,7 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
     if (checkWidths) await expectResponsiveWidths(page, dialog.getByRole("button", { name: "確認入庫", exact: true }), "Goods receipt confirmation");
     const confirmation = response(page, "POST", confirmPath);
     await dialog.getByRole("button", { name: "確認入庫", exact: true }).click();
-    // Quasar removes the confirmation message after the leave transition.
-    await expect(page.getByText(correctionMessage)).toHaveCount(0);
+    await expect(dialog).toBeHidden();
     return confirmation;
   };
   await expect(page.getByText(/預計超收 1/u)).toBeVisible();
@@ -407,14 +570,21 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   expect([await onHand(), await movementCount()]).toEqual([0, 0]);
 
   await quantity.fill("1");
+  const confirmedRead = response(page, "GET", `/api/v1/goods-receipts/${receipt.id}`);
   res = await confirmReceipt();
   expect(res.status()).toBe(200);
   await page.waitForURL(`**${receiptPath}`);
   await expect(page.getByText("已確認", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(remainingText(30, true), { exact: true })).toBeVisible();
   const originalConfirmer = page.getByText(`確認人：${users.U1.username}`, { exact: true });
   const originalConfirmationTime = page.getByText(/^確認時間：/u);
   await expect(originalConfirmer).toBeVisible();
   await expect(originalConfirmationTime).toContainText(/\d{2}:\d{2}/u);
+  const { data: confirmedReceipt } = await (await confirmedRead).json();
+  expect(confirmedReceipt.status).toBe("CONFIRMED");
+  const confirmedTime = await page.evaluate((confirmedAt) => new Date(confirmedAt).toLocaleString("zh-HK", { timeZone: "Asia/Hong_Kong" }),
+    confirmedReceipt.confirmedAt);
+  await expect(originalConfirmationTime).toHaveText(`確認時間：${confirmedTime}`);
   const confirmationTime = await originalConfirmationTime.innerText();
   const movementLabel = page.getByText(/^庫存異動 #\d+$/u);
   await expect(movementLabel).toBeVisible();
@@ -461,6 +631,7 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   res = await pending;
   expect(res.status()).toBe(403);
   expect((await res.json()).error.code).toBe("PASSWORD_INVALID");
+  await expect(correction.getByRole("alert")).toContainText(PASSWORD_INVALID);
   await expect(reversalQuantity).toHaveValue("1");
   expect([await onHand(), await movementCount()]).toEqual([1, 1]);
 
@@ -516,6 +687,9 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
     const sheet = page.getByTestId("po-sheet");
     await expect(sheet).toContainText("PW Supplier " + run);
     await expect(sheet).toContainText("PW SKU " + run);
+    await expect(sheet).toContainText(orderDate);
+    await expect(sheet).toContainText("HKD 5.01");
+
     await expectResponsiveWidths(page, sheet, "Purchase order print preview");
     await page.emulateMedia({ media: "print" });
     try {
@@ -525,6 +699,19 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
       await page.emulateMedia({ media: null });
     }
   });
+  await test.step("exports the same confirmed order currency, date and rounded value", async () => {
+    await page.goto("/purchasing/purchase-orders");
+    const webOrder = page.getByRole("row").filter({ hasText: po.A.number });
+    await expect(webOrder).toContainText("HKD 5.01");
+    await expect(webOrder).toContainText("已確認");
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "匯出 CSV", exact: true }).click();
+    const csv = await readFile(await (await download).path(), "utf8");
+    const row = csv.split(/\r?\n/u).find((line) => line.startsWith(po.A.number + ","));
+    expect(row).toContain(orderDate);
+    expect(row).toMatch(/,CONFIRMED,HKD,5\.01$/u);
+  });
+  expect(unsafeUrls).toEqual([]);
   expect(unexpectedResponses).toEqual([`409 ${confirmPath}`, `403 ${reversePath}`]);
   await context.close();
   expect(browserErrors).toEqual([]);

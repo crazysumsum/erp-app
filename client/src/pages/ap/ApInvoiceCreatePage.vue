@@ -180,13 +180,18 @@ async function submit() {
           <q-banner v-else-if="lookupError" role="alert" class="bg-negative text-white">{{ lookupError }}<template #action><q-btn flat label="重試" @click="find(pageNumber)" /></template></q-banner>
           <p v-else-if="searched && !receipts.length" role="status">沒有符合條件的已確認收貨。</p>
           <q-list v-else-if="receipts.length" bordered separator>
-            <q-item v-for="row in receipts" :key="row.id" tag="label">
+            <q-item v-for="row in receipts" :key="row.id" :tag="invoiced.has(String(row.id)) ? 'div' : 'label'">
               <q-item-section side><q-checkbox :model-value="selected.has(String(row.id))" :aria-label="`選擇 ${row.number}`" :disable="locked || Boolean(blocked(row))" @update:model-value="toggle(row, $event)" /></q-item-section>
               <q-item-section>
                 <q-item-label>{{ row.number }} · {{ row.supplierCode }} {{ row.supplierName }}</q-item-label>
                 <q-item-label caption>{{ row.purchaseOrderNumber }} · {{ row.businessReceiptDate }} · {{ row.currencyCode }}</q-item-label>
               </q-item-section>
-              <q-item-section v-if="blocked(row)" side>{{ blocked(row) }}</q-item-section>
+              <q-item-section v-if="invoiced.has(String(row.id))" side>
+                <router-link :to="{ name: 'ap-invoice-detail', params: { id: invoiced.get(String(row.id)).invoiceId } }">
+                  已在有效發票上<span v-if="invoiced.get(String(row.id)).invoiceNumber">（{{ invoiced.get(String(row.id)).invoiceNumber }}）</span>
+                </router-link>
+              </q-item-section>
+              <q-item-section v-else-if="blocked(row)" side>{{ blocked(row) }}</q-item-section>
             </q-item>
           </q-list>
           <div v-if="pages > 1" class="row items-center q-mt-sm">

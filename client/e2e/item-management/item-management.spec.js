@@ -22,7 +22,7 @@ test.describe.serial("Item Management executable UAT", () => {
   const existingOptionLabel = `${marker}-red`;
   const newOptionLabel = `${marker}-blue`;
   const newOptionValue = `E2E-BLUE-${marker.slice(-8)}`;
-  const generatedSkuCode = newOptionValue.toUpperCase();
+  const manualSkuCode = `MANUAL-${marker.slice(-8)}`;
   const variantUomCode = `V${marker.slice(-8).toUpperCase()}`;
   const variantUomName = `${marker}-variant-unit`;
   const unexpectedConsoleErrors = [];
@@ -134,7 +134,7 @@ test.describe.serial("Item Management executable UAT", () => {
       [existingSkuId, variantAttributeId, existingOptionId, now, userId]
     );
 
-    context = await browser.newContext();
+    context = await browser.newContext({ timezoneId: "UTC" });
     page = await context.newPage();
     page.on("console", (message) => {
       if (
@@ -274,6 +274,7 @@ test.describe.serial("Item Management executable UAT", () => {
         for (const [index, label] of labels.entries()) {
           const row = page.getByRole("row").filter({ hasText: label });
           await expect(row).toBeVisible();
+          await expect(row.getByRole("textbox").first()).toHaveValue("");
           await row.getByRole("textbox").first().fill(codes[index]);
         }
       }
@@ -324,7 +325,11 @@ test.describe.serial("Item Management executable UAT", () => {
       await page.getByRole("button", { name: "產生組合" }).click();
       const row = page.getByRole("row").filter({ hasText: newOptionLabel });
       await expect(row).toBeVisible();
-      await expect(row.getByRole("textbox").nth(0)).toHaveValue(generatedSkuCode);
+      const code = row.getByRole("textbox").first();
+      await expect(code).toHaveValue("");
+      await code.fill(manualSkuCode);
+      await page.getByRole("button", { name: "產生組合" }).click();
+      await expect(code).toHaveValue(manualSkuCode);
       await page.getByRole("button", { name: "新增單位" }).click();
       await page.getByLabel("單位 *").click();
       await page.getByRole("option", { name: `${variantUomName}（${variantUomCode}）` }).click();
@@ -351,7 +356,7 @@ test.describe.serial("Item Management executable UAT", () => {
     });
     await expect(page.locator("time").nth(0)).toHaveText(hkFormatter.format(createdAt));
     await expect(page.locator("time").nth(1)).toHaveText(hkFormatter.format(updatedAt));
-    await expect(page.getByText(generatedSkuCode, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(manualSkuCode, { exact: true }).first()).toBeVisible();
 
     await page.goto(`/items/${variantItemId}/skus/new`);
     const duplicateRow = await selectVariantAndUom();
@@ -363,6 +368,62 @@ test.describe.serial("Item Management executable UAT", () => {
     expect((await duplicateResponse).status()).toBe(409);
     await expect(page.getByRole("alert").first()).toContainText("規格組合");
     await expect(page).toHaveURL(`/items/${variantItemId}/skus/new`);
+  });
+
+  test("FR-028 Item and SKU conflicts require a fresh read before saving and log the new price", async () => {
+    const now = Date.now();
+    const [item] = await database.execute(
+      "INSERT INTO items (name, product_type, status, created_at, updated_at) VALUES (?, 'standard', 'draft', ?, ?)",
+      [`${marker}-draft`, now, now]
+    );
+    try {
+      const [sku] = await database.execute(
+        "INSERT INTO item_skus (item_id, sku_code, sku_name, status, created_at, updated_at) VALUES (?, ?, ?, 'draft', ?, ?)",
+        [item.insertId, `S-${marker}`, marker, now, now]
+      );
+      const path = `/items/${item.insertId}`;
+      const save = page.getByRole("button", { name: "儲存", exact: true });
+      const latest = `${marker}-latest`;
+      for (const [route, label, sql, id, api] of [
+        [path, "商品名稱 *", "UPDATE items SET name = ?, version = version + 1 WHERE id = ?", item.insertId, "items"],
+        [`${path}/skus/${sku.insertId}`, "SKU 名稱 *", "UPDATE item_skus SET sku_name = ?, version = version + 1 WHERE id = ?", sku.insertId, "skus"]
+      ]) {
+        await page.goto(route);
+        await page.getByRole("button", { name: "編輯", exact: true }).click();
+        const name = page.getByLabel(label);
+        await name.fill("保留編輯內容");
+        await database.execute(sql, [latest, id]);
+        const response = page.waitForResponse(r => r.url().endsWith(`/${api}/${id}/update`) && r.request().method() === "POST");
+        await save.click();
+        const conflict = await response;
+        expect(conflict.status()).toBe(409);
+        expect((await conflict.json()).error.code).toBe("VERSION_CONFLICT");
+        await expect(name).toHaveValue("保留編輯內容");
+        await expect(save).toBeDisabled();
+        await page.getByRole("button", { name: /重新載入最新資料/ }).click();
+        await expect(name).toHaveValue(latest);
+        await expect(save).toBeEnabled();
+      }
+      await page.getByLabel("建議零售價").fill("123.4500");
+      const updated = page.waitForResponse(r => r.url().endsWith(`/skus/${sku.insertId}/update`) && r.request().method() === "POST");
+      await save.click();
+      expect((await updated).status()).toBe(200);
+      await expect(save).toBeHidden();
+      await page.goto("/items/audit");
+      await page.getByLabel("對象", { exact: true }).fill(latest);
+      const row = page.getByRole("row").filter({ hasText: latest });
+      await expect(row).toContainText("（空） → HKD 123.4500（不適用稅務口徑）");
+      const [[log]] = await database.execute(
+        "SELECT occurred_at FROM item_audit_logs WHERE target_type = 'sku' AND target_id = ? AND action = 'sku.update'",
+        [sku.insertId]
+      );
+      const hkTime = new Intl.DateTimeFormat("zh-HK", {
+        timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
+      });
+      await expect(row).toContainText(hkTime.format(Number(log.occurred_at)));
+    } finally {
+      await database.execute("DELETE FROM items WHERE id = ?", [item.insertId]);
+    }
   });
 
   test.skip("UAT-005 concurrent editors and real downstream SKU references protect history", async () => {
@@ -377,11 +438,37 @@ test.describe.serial("Item Management executable UAT", () => {
     const [bin] = await database.execute("INSERT INTO inventory_bins (warehouse_id, bin_code, normalized_code, created_at, updated_at) VALUES (?, 'A', 'a', ?, ?)", [warehouse.insertId, now, now]);
     await database.execute(`INSERT INTO inventory_stock_balances (warehouse_id, bin_id, sku_id, stock_status, on_hand_quantity, created_at, updated_at)
       VALUES (?, ?, ?, 'AVAILABLE', 1, ?, ?)`, [warehouse.insertId, bin.insertId, sku.id, now, now]);
+    const snapshot = async () => {
+      const [items] = await database.execute("SELECT * FROM items WHERE id = ?", [variantItemId]);
+      const [skus] = await database.execute("SELECT * FROM item_skus WHERE item_id = ? ORDER BY id", [variantItemId]);
+      const [audits] = await database.execute("SELECT id FROM item_audit_logs WHERE actor_user_id = ? ORDER BY id", [userId]);
+      return { items, skus, audits };
+    };
     try {
+      const setFixtureStatus = status => database.execute(
+        "UPDATE items i JOIN item_skus s ON s.item_id = i.id SET i.status = ?, s.status = ? WHERE i.id = ? AND s.id = ?",
+        [status, status, variantItemId, sku.id]
+      );
+      await setFixtureStatus("active");
+      try {
+        const beforeCancel = await snapshot();
+        await page.goto(`/items/${variantItemId}`);
+        await page.getByRole("button", { name: "停用", exact: true }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toContainText("目前有 1 個啟用中的 SKU");
+        await dialog.getByRole("button", { name: "取消", exact: true }).click();
+        await expect(dialog).toBeHidden();
+        expect(await snapshot()).toEqual(beforeCancel);
+      } finally {
+        await setFixtureStatus("draft");
+      }
+
+      const beforeRejected = await snapshot();
       for (const [label, action] of [["刪除", "delete"], ["封存", "archive"]]) {
         await page.goto(`/items/${variantItemId}`);
         await page.getByRole("button", { name: label, exact: true }).click();
         const dialog = page.getByRole("dialog");
+        await expect(dialog).toContainText(`${beforeRejected.skus.length} 個 SKU`);
         await dialog.getByLabel("你的密碼", { exact: true }).fill(password);
         await dialog.getByLabel("原因", { exact: true }).fill("TASK-043 developer reference guard");
         const response = page.waitForResponse(candidate => candidate.url().endsWith(`/items/${variantItemId}/${action}`) && candidate.request().method() === "POST");
@@ -393,6 +480,7 @@ test.describe.serial("Item Management executable UAT", () => {
         await expect(page).toHaveURL(`/items/${variantItemId}`);
         const [[item]] = await database.execute("SELECT status, version FROM items WHERE id = ?", [variantItemId]);
         expect(item).toMatchObject({ status: "draft", version: 1 });
+        expect(await snapshot()).toEqual(beforeRejected);
       }
       await database.execute("UPDATE inventory_stock_balances SET on_hand_quantity = 0 WHERE warehouse_id = ?", [warehouse.insertId]);
       await page.reload();
@@ -453,7 +541,8 @@ test.describe.serial("Item Management executable UAT", () => {
     await price.fill("123.4500");
     await expect(price).toHaveValue("123.4500");
     await expect(page.getByText("HK$")).toBeVisible();
-    await expect(page.getByText("（未稅）")).toBeVisible();
+    await expect(page.getByText("（不適用稅務口徑）", { exact: true })).toBeVisible();
+    await expect(page.getByText("（未稅）")).toHaveCount(0);
   });
 
   test("UAT-009 template and filtered SKU export complete as browser downloads", async () => {

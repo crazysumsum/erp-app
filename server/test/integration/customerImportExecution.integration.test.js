@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import mysql from "mysql2/promise";
 
+import { loadPermissionNamesForUser } from "../../src/modules/authorization/directoryLookups.js";
 import { CustomerAuditLogService } from "../../src/modules/customer/CustomerAuditLogService.js";
 import { CustomerImportService } from "../../src/modules/customer/CustomerImportService.js";
 import { CustomerService } from "../../src/modules/customer/CustomerService.js";
@@ -25,12 +26,24 @@ integrationTest("TC-060..063 import execution atomically resumes commit-unknown 
     "INSERT INTO users (username,password_hash,display_name,created_at,updated_at) VALUES (?,?,?,?,?)",
     [username, "unused", "Customer Import Execution", nowMs, nowMs]
   );
-  const actorId = Number(createdUser.insertId); const cleanup = { jobId: null, customerId: null, extraJobId: null };
+  const actorId = Number(createdUser.insertId); const cleanup = { jobId: null, customerId: null, extraJobId: null, pendingCustomerId: null, approverId: null, approverRoleId: null };
   t.after(async () => {
     await connection.execute("DELETE FROM customer_audit_logs WHERE actor_user_id = ?", [actorId]);
     if (cleanup.extraJobId) await connection.execute("DELETE FROM customer_import_jobs WHERE id = ?", [cleanup.extraJobId]);
     if (cleanup.jobId) await connection.execute("DELETE FROM customer_import_jobs WHERE id = ?", [cleanup.jobId]);
     if (cleanup.customerId) await connection.execute("DELETE FROM customers WHERE id = ?", [cleanup.customerId]);
+    if (cleanup.pendingCustomerId) {
+      await connection.execute("DELETE FROM customer_activation_requests WHERE customer_id=?", [cleanup.pendingCustomerId]);
+      await connection.execute("DELETE FROM customers WHERE id=?", [cleanup.pendingCustomerId]);
+    }
+    if (cleanup.approverId) {
+      await connection.execute("DELETE FROM user_roles WHERE user_id=?", [cleanup.approverId]);
+      await connection.execute("DELETE FROM users WHERE id=?", [cleanup.approverId]);
+    }
+    if (cleanup.approverRoleId) {
+      await connection.execute("DELETE FROM role_permissions WHERE role_id=?", [cleanup.approverRoleId]);
+      await connection.execute("DELETE FROM roles WHERE id=?", [cleanup.approverRoleId]);
+    }
     await connection.execute("DELETE FROM customer_operation_requests WHERE actor_user_id = ?", [actorId]);
     await connection.execute("DELETE FROM users WHERE id = ?", [actorId]);
     await connection.end(); await rm(storageRoot, { recursive: true, force: true });
@@ -84,7 +97,7 @@ integrationTest("TC-060..063 import execution atomically resumes commit-unknown 
   const imports = new CustomerImportService({
     database, time: { nowMs: () => Date.now() }, storage, audit,
     authorize: async () => ({ username }),
-    loadPermissions: async () => ["customer.view", "customer.mgmt"]
+    loadPermissions: (executor, id) => Number(id) === actorId ? ["customer.view", "customer.mgmt"] : loadPermissionNamesForUser(executor, id)
   });
   const customers = new CustomerService({ database, time: { nowMs: () => Date.now() }, audit });
   assert.equal((await imports.claimForExecution({ leaseOwner: "tc-061", leaseDurationMs: 30_000 })).id, jobId);
@@ -138,7 +151,7 @@ integrationTest("TC-060..063 import execution atomically resumes commit-unknown 
       `INSERT INTO customer_import_jobs
          (idempotency_key,template_version,operation_id,source_stored_name,source_sha256,source_storage_status,
           mode,status,total_count,valid_count,created_by,created_at,updated_at)
-       VALUES (?,'v1',?,?,?,'active','upsert','ready',1,1,?,?,?)`,
+       VALUES (?,'v1',?,?,?,'active','upsert','ready',2,2,?,?,?)`,
       [randomUUID(), secondOperation, customerImportStoredName(secondOperation), Buffer.alloc(32, 2), actorId, nowMs, nowMs]
     );
     const id = Number(ready.insertId);
@@ -148,16 +161,43 @@ integrationTest("TC-060..063 import execution atomically resumes commit-unknown 
       root: { ...payload.root, customerCode: `ROLLBACK-${suffix}`, legalName: `Rollback ${suffix}` },
       identifier: { ...payload.identifier, identifierValue: `ROLLBACK-TAX-${suffix}` }
     };
-    await connection.execute(
-      "INSERT INTO customer_import_rows (job_id,`row_number`,operation,normalized_payload,status,errors,warnings) VALUES (?,1,'create',?,'valid',JSON_ARRAY(),JSON_ARRAY())",
-      [id, JSON.stringify(rejectedRecord)]
+    const pendingRecord = {
+      ...payload,
+      root: { ...payload.root, customerCode: "PENDING-" + suffix, legalName: "Pending " + suffix },
+      identifier: { ...payload.identifier, identifierValue: "PENDING-TAX-" + suffix }
+    };
+    for (const [number, record] of [[1, rejectedRecord], [2, pendingRecord]]) {
+      await connection.execute(
+        "INSERT INTO customer_import_rows (job_id,`row_number`,operation,normalized_payload,status,errors,warnings) VALUES (?,?,'create',?,'valid',JSON_ARRAY(),JSON_ARRAY())",
+        [id, number, JSON.stringify(record)]
+      );
+    }
+    const approverName = "import-approver-" + suffix;
+    const [role] = await connection.execute("INSERT INTO roles (name,created_at) VALUES (?,?)", [approverName, nowMs]);
+    cleanup.approverRoleId = role.insertId;
+    const [user] = await connection.execute(
+      "INSERT INTO users (username,password_hash,display_name,created_at,updated_at) VALUES (?,?,?,?,?)",
+      [approverName, "unused", approverName, nowMs, nowMs]
     );
-    const confirm = { id, actorId, version: 1, activationMode: "draft", idempotencyKey: randomUUID() };
-    const queued = await imports.confirm(confirm);
+    cleanup.approverId = user.insertId;
+    await connection.execute("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)", [user.insertId, role.insertId]);
+    await connection.execute("INSERT INTO role_permissions (role_id,permission_id) SELECT ?,id FROM permissions WHERE name='customer.approval'", [role.insertId]);
+    const confirm = {
+      id, actorId, version: 1, activationMode: "activate", approverUserId: user.insertId,
+      idempotencyKey: randomUUID(), requestId: randomUUID()
+    };
+    const [[originalSetting]] = await connection.execute("SELECT require_activation_approval FROM customer_settings WHERE id=1");
+    let queued;
+    try {
+      await connection.execute("UPDATE customer_settings SET require_activation_approval=1 WHERE id=1");
+      queued = await imports.confirm(confirm);
+    } finally {
+      await connection.execute("UPDATE customer_settings SET require_activation_approval=? WHERE id=1", [originalSetting.require_activation_approval]);
+    }
     assert.equal(queued.status, "queued");
     assert.deepEqual(await imports.confirm(confirm), queued);
-    const [[confirmAudit]] = await connection.execute("SELECT COUNT(*) AS total FROM customer_audit_logs WHERE actor_user_id = ? AND action = 'import.confirm' AND target_id = ?", [actorId, id]);
-    assert.equal(Number(confirmAudit.total), 1);
+    const [confirmAudit] = await connection.execute("SELECT request_id FROM customer_audit_logs WHERE actor_user_id = ? AND action = 'import.confirm' AND target_id = ?", [actorId, id]);
+    assert.deepEqual(confirmAudit.map(row => row.request_id), [confirm.requestId]);
 
     const childTables = ["customer_addresses", "customer_contacts", "customer_identifiers", "customer_credit_profiles"];
     const counts = async (executor, appliedId) => Promise.all(childTables.map(async table => {
@@ -187,9 +227,31 @@ integrationTest("TC-060..063 import execution atomically resumes commit-unknown 
     const [[rowAudit]] = await connection.execute("SELECT COUNT(*) AS total FROM customer_audit_logs WHERE customer_id = ?", [failingCustomerId]);
     assert.equal(Number(root.total), 0);
     assert.equal(Number(rowAudit.total), 0);
-    const [[failedRow]] = await connection.execute("SELECT status, errors, applied_customer_id FROM customer_import_rows WHERE job_id = ?", [id]);
+    const [[failedRow]] = await connection.execute("SELECT status, errors, applied_customer_id FROM customer_import_rows WHERE job_id = ? AND `row_number` = 1", [id]);
     assert.deepEqual([failedRow.status, failedRow.errors[0].code, failedRow.applied_customer_id], ["failed", "INJECTED_ROW_FAILURE", null]);
+    const pending = await imports.processNextRow({
+      jobId: id, leaseOwner: "rollback", leaseDurationMs: 30_000,
+      applyRow: (executor, context) => customers.applyImportRowInTransaction(executor, context)
+    });
+    assert.equal(pending.rowNumber, 2);
+    assert.equal(pending.status, "applied");
+    cleanup.pendingCustomerId = pending.appliedCustomerId;
+    const [[pendingRoot]] = await connection.execute("SELECT status FROM customers WHERE id=?", [pending.appliedCustomerId]);
+    assert.equal(pendingRoot.status, "pending_approval");
+    const [approvalRequests] = await connection.execute(
+      "SELECT status,assigned_approver_id FROM customer_activation_requests WHERE customer_id=?", [pending.appliedCustomerId]
+    );
+    assert.deepEqual(approvalRequests.map(row => [row.status, Number(row.assigned_approver_id)]), [["pending", user.insertId]]);
+    const [[approvalAudit]] = await connection.execute(
+      "SELECT request_id FROM customer_audit_logs WHERE customer_id=? AND action='approval.submit'", [pending.appliedCustomerId]
+    );
+    assert.equal(approvalAudit.request_id, "import-" + id);
+    assert.deepEqual(await counts(connection, pending.appliedCustomerId), [1, 1, 1, 1]);
     assert.equal(await imports.processNextRow({ jobId: id, leaseOwner: "rollback", leaseDurationMs: 30_000, applyRow: () => assert.fail("terminal row replayed") }), null);
+    const settled = await imports.finalizeExecution({ jobId: id, leaseOwner: "rollback" });
+    assert.equal(settled.status, "completed_with_errors");
+    assert.deepEqual([settled.successCount, settled.failedCount], [1, 1]);
+    assert.deepEqual(await imports.confirm(confirm), settled);
   });
 
   await t.test("FR-089 import update rejects stale versions and rolls back activation of an archived Customer", async () => {

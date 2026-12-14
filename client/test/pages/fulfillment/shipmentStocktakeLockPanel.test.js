@@ -10,13 +10,28 @@ import shipment from "@/services/shipment.js";
 import { useSessionStore } from "@/stores/session.js";
 
 vi.mock("@/framework/ui/confirm.js",()=>({confirm:vi.fn()}));
-vi.mock("@/services/fulfillment.js",()=>({default:{getPickList:vi.fn()}}));
+vi.mock("@/services/fulfillment.js",()=>({default:{getFulfillment:vi.fn(),getPickList:vi.fn()}}));
 vi.mock("@/services/shipment.js",async original=>{
  const real=await original();
  return {...real,default:{...real.default,confirm:vi.fn(),getOperation:vi.fn()}};
 });
 
-it("shows the visible stocktake and next action after Shipment confirmation is rejected", async () => {
+const fulfillmentNumber="FUL-202611-000008";
+const pickedLine=(id,quantity,skuCode="SKU-A")=>({
+ id,pickedBaseQuantity:quantity,plannedBaseQuantity:quantity,allocatedBaseQuantity:quantity,shortBaseQuantity:"0",
+ shippedBaseQuantity:"0",reversedBaseQuantity:"0",skuCode,baseUom:{code:"EA"}
+});
+const pickedAllocation=(id,lineId,binCode="BIN-A")=>({
+ id,fulfillmentLineId:lineId,status:"ACTIVE",binCode,lotNumber:"",expiryDate:null,
+ allocatedBaseQuantity:"1",releasedBaseQuantity:"0",pickedBaseQuantity:"1"
+});
+const pickedPage=(lines,items,nextCursor=null)=>({
+ fulfillment:{id:"8",number:fulfillmentNumber,status:"PICKED",version:3,lines,
+  allocations:{items,hasMore:nextCursor!==null,nextCursor}}
+});
+
+async function mountPanel(lines){
+
  const pinia=createPinia(),store=useSessionStore(pinia);
  store.user={id:1,roles:[],permissions:["fulfillment.view","fulfillment.operation","inventory.view"]};
  const router=createRouter({history:createMemoryHistory(),routes:[
@@ -25,21 +40,24 @@ it("shows the visible stocktake and next action after Shipment confirmation is r
  ]});
  await router.push("/");
  await router.isReady();
- fulfillment.getPickList.mockResolvedValue({
-  status:"PICKED",id:"8",lines:[{id:"11",pickedBaseQuantity:"1"}],
-  rows:[{allocationId:"12",skuCode:"SKU-A",binCode:"BIN-A",pickedBaseQuantity:"1",baseUomCode:"EA"}]
- });
+ const wrapper=mount(Panel,{props:{
+  document:{id:"9",version:1,status:"DRAFT",fulfillmentId:"8",fulfillment:{id:"8",number:fulfillmentNumber},
+   allowedActions:["confirm"],lines:lines.map(line=>({fulfillmentLineId:line.id,shippedBaseQuantity:line.pickedBaseQuantity}))}
+ },global:{plugins:[pinia,Quasar,router]},attachTo:document.body});
+ const button=label=>wrapper.findAll("button").find(value=>value.text()===label);
+ return {wrapper,button};
+}
+
+it("shows the visible stocktake and next action after Shipment confirmation is rejected", async () => {
+ const lines=[pickedLine("11","1")];
+ fulfillment.getFulfillment.mockResolvedValue(pickedPage(lines,[pickedAllocation("12","11")]));
  confirm.mockResolvedValue(true);
  shipment.confirm.mockRejectedValueOnce({status:409,code:"FULFILLMENT_STATE_CONFLICT",details:{
   cause:"STOCKTAKE_LOCK",binCode:"BIN-A",stocktakeLock:{stocktakeNumber:"ST-201",binCode:"BIN-A",count:1}
  }}).mockRejectedValueOnce({status:409,code:"FULFILLMENT_STATE_CONFLICT",details:{
   cause:"STOCKTAKE_LOCK",binCode:"BIN-A"
  }});
- const wrapper=mount(Panel,{props:{
-  document:{id:"9",version:1,status:"DRAFT",fulfillmentId:"8",allowedActions:["confirm"],
-   lines:[{fulfillmentLineId:"11",shippedBaseQuantity:"1"}]}
- },global:{plugins:[pinia,Quasar,router]},attachTo:document.body});
- const button=label=>wrapper.findAll("button").find(value=>value.text()===label);
+ const {wrapper,button}=await mountPanel(lines);
  try {
   await button("載入完整出貨庫位摘要").trigger("click");
   await flushPromises();
@@ -72,5 +90,31 @@ it("shows the visible stocktake and next action after Shipment confirmation is r
  } finally {
   wrapper.unmount();
   sessionStorage.clear();
+ }
+});
+
+
+it("loads all allocation pages for a picked shipment without requesting a Pick List", async () => {
+ vi.clearAllMocks();
+ const lines=[pickedLine("11","50"),pickedLine("12","50"),pickedLine("13","1","SKU-END")];
+ const firstPage=Array.from({length:100},(_,index)=>pickedAllocation(String(index+1),index<50?"11":"12","BIN-Z"));
+ const last=pickedAllocation("101","13","BIN-A");
+ fulfillment.getFulfillment.mockResolvedValueOnce(pickedPage(lines,firstPage,"100"))
+  .mockResolvedValueOnce(pickedPage(lines,[last]));
+ const {wrapper,button}=await mountPanel(lines);
+ try {
+  await button("載入完整出貨庫位摘要").trigger("click");
+  await flushPromises();
+  expect(fulfillment.getPickList).not.toHaveBeenCalled();
+  expect(fulfillment.getFulfillment).toHaveBeenCalledTimes(2);
+  expect(fulfillment.getFulfillment).toHaveBeenNthCalledWith(1,"8",{signal:expect.any(AbortSignal)});
+  expect(fulfillment.getFulfillment).toHaveBeenNthCalledWith(2,"8",{allocationAfterId:"100",signal:expect.any(AbortSignal)});
+  expect(wrapper.text()).toContain("完整摘要共 101 筆庫位／批號，3 行。");
+  expect(wrapper.get("tbody tr").text()).toContain("SKU-END");
+  expect(wrapper.get("tbody tr").text()).toContain("BIN-A");
+  expect(wrapper.get("tbody tr").text()).toContain("1 EA");
+  expect(button("提交確認出貨").element.disabled).toBe(false);
+ } finally {
+  wrapper.unmount();
  }
 });

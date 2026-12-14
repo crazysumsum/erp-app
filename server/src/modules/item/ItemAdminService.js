@@ -42,6 +42,7 @@ import {
   skuDeleteRequiresDraft,
   skuNotFound,
   skuReferenced,
+  skuShelfLifeInvalid,
   standardItemSkuLimit,
   standardSkuHasVariantValues,
   statusTransitionInvalid,
@@ -54,7 +55,7 @@ import {
   versionConflict
 } from "./itemErrors.js";
 import { ITEM_LIST_SORT_FIELDS, ITEM_PRICE_CURRENCY, ITEM_PRICE_TAX_BASIS } from "./itemConstants.js";
-import { assertSkuActivatable, normalizeAndValidateSkuCode } from "./itemValidation.js";
+import { assertSkuActivatable, normalizeAndValidateSkuCode, skuShelfLifeIssues } from "./itemValidation.js";
 import { normalizeBarcode, normalizeBarcodeForLookup } from "./barcodeValidation.js";
 import { sanitizeCsvCell } from "./csvSafety.js";
 import { computeVariantSignature, typedValueToCanonicalString } from "./variantSignature.js";
@@ -610,6 +611,11 @@ export class ItemAdminService {
       if (references.length) {
         if (current.tracking_policy !== trackingPolicy) throw trackingPolicyChangeBlocked();
         throw uomChangeBlocked(references);
+      }
+
+      if (current.status !== "draft") {
+        const issues = skuShelfLifeIssues({ trackingPolicy, shelfLifeDays, minReceiptLifeDays, minSaleLifeDays });
+        if (issues.length) throw skuShelfLifeInvalid(issues);
       }
 
       const nowMs = this.time.nowMs();

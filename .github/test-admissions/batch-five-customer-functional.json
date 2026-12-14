@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "purpose": "Customer withdrawal reason, access, audit, attachment and import behavior, including the four-row precheck fixture.",
+  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data.",
+  "concurrency": "Existing workers and serial execution in each server shard.",
+  "repetitions": "Once through the existing functional entry points, no extra retries.",
+  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
+  "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured.",
+  "files": [
+    {
+      "path": "server/src/modules/customer/CustomerApprovalService.js",
+      "mode": "100644",
+      "blob": "60f3e7d0fd7b78548ffe0400944fe9840cb9d266",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/customerApprovalHandlers.test.js",
+      "mode": "100644",
+      "blob": "b296ba639c4bd049612a5851f012f5a0fabb3ca1",
+      "kind": "functional",
+      "cases": [
+        "Customer approval submit and withdraw routes use management authority, closed schemas and idempotency"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerSalesContract.integration.test.js",
+      "mode": "100644",
+      "blob": "ec1549289550ee499fe67e4ee3cecccd045567cc",
+      "kind": "functional",
+      "cases": [
+        "TC-070 Sales consumes the Customer 2.2 active/default/current-policy contract"
+      ]
+    }
+  ]
+}

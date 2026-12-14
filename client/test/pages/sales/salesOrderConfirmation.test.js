@@ -30,14 +30,25 @@ it("TC-022 202 shows live pending status, hides duplicate confirm and preserves 
  sales.confirmOrder.mockResolvedValue({outcome:"CONFIRMING",retryAfterSeconds:2});await open();await click("確認訂單");await click("提交確認");expect(wrapper.find('[role="status"]').text()).toContain("確認結果仍在處理");expect(wrapper.text()).not.toContain("確認訂單");expect(sessionStorage.getItem("sales.confirm:7:8")).not.toBeNull();expect(sales.confirmOrder).toHaveBeenCalledTimes(1);
 });
 it("TC-024 failed terminal lookup reloads Draft and shows safe failure instead of successful confirmation",async()=>{
- sessionStorage.setItem("sales.confirm:7:8",JSON.stringify({eventId:"11111111-1111-4111-8111-111111111111",version:3}));sales.getOperation.mockResolvedValue({status:"FAILED",errorCode:"CUSTOMER_CREDIT_ON_HOLD"});await open();expect(wrapper.text()).toContain("確認未完成");expect(wrapper.text()).toContain("CUSTOMER_CREDIT_ON_HOLD");expect(wrapper.text()).not.toContain("訂單已確認");expect(sales.confirmOrder).not.toHaveBeenCalled();expect(sessionStorage.length).toBe(0);
+ sessionStorage.setItem("sales.confirm:7:8",JSON.stringify({eventId:"11111111-1111-4111-8111-111111111111",version:3}));sales.getOperation.mockResolvedValue({status:"FAILED",errorCode:"CUSTOMER_CREDIT_ON_HOLD"});await open();expect(wrapper.text()).toContain("確認未完成：CUSTOMER_CREDIT_ON_HOLD");expect(wrapper.text()).not.toContain("訂單已確認");expect(sales.confirmOrder).not.toHaveBeenCalled();expect(sessionStorage.length).toBe(0);
 });
 
 it("TC-022 snapshot404 while Draft is visible preserves intent and offers no abandonment or second confirm",async()=>{
  sessionStorage.setItem("sales.confirm:7:8",JSON.stringify({eventId:"11111111-1111-4111-8111-111111111111",version:3}));sales.getOperation.mockRejectedValue({status:404});await open();expect(wrapper.text()).not.toContain("放棄原操作");expect(wrapper.text()).not.toContain("確認訂單");expect(sessionStorage.getItem("sales.confirm:7:8")).not.toBeNull();expect(sales.confirmOrder).not.toHaveBeenCalled();
 });
 it("TC-022 definitive stale-version rejection reloads current Draft with safe failure and permits a new confirmation",async()=>{
- sales.confirmOrder.mockRejectedValue({status:409,code:"VERSION_CONFLICT"});await open();await click("確認訂單");await click("提交確認");expect(wrapper.text()).toContain("確認未完成：VERSION_CONFLICT");expect(wrapper.text()).toContain("確認訂單");expect(sessionStorage.length).toBe(0);
+ sales.confirmOrder.mockRejectedValue({status:409,code:"VERSION_CONFLICT"});
+ sales.getOrder.mockResolvedValueOnce(order).mockResolvedValueOnce({...order,version:4}).mockRejectedValueOnce(new Error("讀取暫時失敗"));
+ await open();
+ await click("確認訂單");await click("提交確認");
+ expect(wrapper.get('[role="alert"]').text()).toBe("確認未完成：訂單已被其他人更新。系統已重新載入，請核對最新內容後再確認。");
+ expect(wrapper.text()).toContain("確認訂單");expect(sessionStorage.length).toBe(0);
+ await click("確認訂單");await click("提交確認");
+ expect(sales.confirmOrder.mock.calls.map(([,intent])=>intent.version)).toEqual([3,4]);
+ expect(wrapper.text()).toContain("確認未完成：訂單已被其他人更新。重新載入失敗，請重新載入訂單後再確認。");
+ expect(wrapper.text()).not.toContain("系統已重新載入");
+ expect(wrapper.text()).not.toContain("確認訂單");
+ expect(sessionStorage.length).toBe(0);
 });
 
 it("TC-024 Customer-031 shows a definitive customer rejection without polling the original operation",async()=>{

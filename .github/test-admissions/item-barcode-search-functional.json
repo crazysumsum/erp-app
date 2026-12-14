@@ -1,21 +1,34 @@
 {
   "version": 1,
-  "decision": "Sam 2026-11-24 extended ordinary functional testing through go-live (#395). PM bbad1e00 authorized the focused Item barcode regression for the UAT-001/007 P2 fix based on TL 4c3f6abe. Independent review and CI administrator registration are required. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point.",
+  "decision": "Sam 2026-11-24 extended ordinary functional testing through go-live (#395). PM bbad1e00 authorized the focused Item barcode regression for the UAT-001/007 P2 fix based on TL 4c3f6abe. Independent review and CI administrator registration are required. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
   "purpose": "Prevent exact Item and SKU search and SKU export from missing a non-primary internal barcode containing separators. Preserve the existing formatted GTIN lookup.",
-  "data": "One synthetic Item, one SKU, one UOM mapping, one non-primary internal barcode and one EAN-13 barcode. One existing functional MySQL fixture and one synthetic actor. No real UAT rows or credentials.",
+  "data": "One synthetic Item, one SKU, one UOM mapping, one non-primary internal barcode and one EAN-13 barcode. One existing functional MySQL fixture and one synthetic actor. No real UAT rows or credentials. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records.",
   "concurrency": "One authenticated request at a time, using the existing test runner and shard settings.",
   "repetitions": "Once per existing functional CI invocation. Two lookup terms across three read entry points, six requests in total.",
   "thresholds": "Each term returns only the expected Item and SKU with matching identity, and SKU export contains exactly that SKU. Existing assertions and coverage floors apply.",
   "trigger": "Existing functional server CI discovery. No workflow, capacity, runner, schedule or fixture scale changes.",
-  "cost": "One integration case using the existing app setup. No new job or environment. Incremental CI critical-path duration has not been measured.",
+  "cost": "One integration case using the existing app setup. No new job or environment. Incremental CI critical-path duration has not been measured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
     {
       "path": "server/test/integration/itemRead.integration.test.js",
       "mode": "100644",
-      "blob": "6a7d02b2a435baa5fd052c663bff6f4eebffc1e1",
+      "blob": "d8145a568065a5fb8ebe9db934bd293b6179969b",
       "kind": "functional",
       "cases": [
-        "商品及 SKU 列表與 SKU 匯出可按非主要內部條碼或含空格 GTIN 查找"
+        "商品及 SKU 列表與 SKU 匯出可按非主要內部條碼或含空格 GTIN 查找",
+        "TC-002 GET /items：q 搜 Item 名稱及其 SKU 的 Code／名稱／條碼，用 EXISTS 唔會因為一個 Item 有多個符合嘅 SKU 就撞大 total",
+        "GET /items：LIKE 萬用字元被跳脫，唔會被當成 % 或 _ 解讀",
+        "GET /items：分類／品牌／狀態篩選，回應唔洩漏 DB 內部欄位",
+        "GET /items 同 /skus：Archived 預設隱藏，明確 status=archived 或 includeArchived=true 先睇得到",
+        "GET /items/:id：完整詳情，含全部 SKU 摘要",
+        "TC-013 GET /items/:id 與 /skus/:id：投影已保存的 Attribute／Variant 值",
+        "GET /items/:id：唔存在嘅 id 回 404 ITEM_NOT_FOUND",
+        "GET /skus：exact code／barcode 優先於 prefix，prefix 優先於 contains",
+        "GET /skus：exact barcode 命中都排第一",
+        "GET /skus：itemId／status／purchasable／sellable 篩選",
+        "GET /skus/:id：完整詳情，含 Item 摘要、UOM、條碼與價格口徑",
+        "GET /skus/:id：唔存在嘅 id 回 404 SKU_NOT_FOUND",
+        "未登入、只有 item.mgmt、stale permission：Item／SKU 讀 API 一律符合 401／200／403 規則"
       ]
     }
   ]

@@ -80,7 +80,19 @@ describe("AR 收款列表及登記", () => {
     expect(wrapper.text()).toContain("最多 2 位小數");
     expect(button("登記收款草稿").attributes("disabled")).toBeDefined();
     await input("金額").setValue("10.05");
-    await input("參考號").setValue("  TT-1  ");
+    expect(button("登記收款草稿").attributes("disabled")).toBeDefined();
+    const method = wrapper.findAllComponents({ name: "QSelect" }).find((select) => select.props("label") === "收款方式");
+    for (const value of ["CHEQUE", "OTHER"]) {
+      method.vm.$emit("update:modelValue", value);
+      await flushPromises();
+      expect(button("登記收款草稿").attributes("disabled")).toBeDefined();
+    }
+    method.vm.$emit("update:modelValue", "CASH");
+    await flushPromises();
+    expect(button("登記收款草稿").attributes("disabled")).toBeUndefined();
+    method.vm.$emit("update:modelValue", "BANK_TRANSFER");
+    await flushPromises();
+    await input("轉帳參考（必填）").setValue("  TT-1  ");
     await button("登記收款草稿").trigger("click");
     await flushPromises();
     expect(ar.createReceipt.mock.calls[0][0]).toEqual({ customerId: 3, currencyCode: "HKD", receiptDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u), amount: "10.05",
@@ -94,6 +106,7 @@ describe("AR 收款列表及登記", () => {
     await open("/ar/receipts/new", MANAGE);
     await wrapper.findComponent({ name: "QSelect" }).vm.$emit("update:modelValue", "3:HKD");
     await input("金額").setValue("10");
+    await input("轉帳參考（必填）").setValue("TT-2");
     await button("登記收款草稿").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("業務日期不可在未來");

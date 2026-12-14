@@ -84,6 +84,17 @@ function captureErrors(page) {
   return errors;
 }
 
+test("SEC-001 @technical anonymous stock and movement URLs require sign-in", async ({ page }) => {
+  const errors = captureErrors(page);
+  for (const path of ["/inventory/stocks", "/inventory/movements?movementId=21"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/login(?:\?.*)?$/u);
+    await expect(page.getByRole("button", { name: "登入", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /庫存總覽|異動 21 詳情/u })).toHaveCount(0);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("TC-022 @technical Stock URL state, keyboard drill-down and distinct quantities", async ({ page }) => {
   const state = await installApi(page);
   const errors = captureErrors(page);

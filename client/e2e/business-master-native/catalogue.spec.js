@@ -65,7 +65,7 @@ test("BM-c catalogue keyboard workflow, recoverable error and credential redacti
       await page.keyboard.press("Tab");
       const label = page.getByLabel("名稱", { exact: true });
       await expect(label).toBeFocused();
-      const initial = "Catalogue " + width;
+      const initial = width === 375 ? "Fifth A & B (1 < 2)" : "Catalogue " + width;
       await label.fill(initial);
       const submit = page.getByRole("button", { name: "新增", exact: true });
       if (width === 375) {
@@ -89,7 +89,20 @@ test("BM-c catalogue keyboard workflow, recoverable error and credential redacti
       await keyboard(page.getByRole("button", { name: "儲存" }));
       await expect(page.getByText(initial + " edited", { exact: true })).toBeVisible();
       await keyboard(actions);
+      if (width === 375) {
+        const supplier = await h.seedSupplier("FIFTH-UI", "Fifth active default");
+        await db.execute("UPDATE suppliers SET default_currency_code=? WHERE id=?", [code, supplier]);
+      }
       await keyboard(page.getByText("停用", { exact: true }).locator(".."));
+      const dialog = page.getByRole("dialog");
+      if (width === 375) {
+        const impact = dialog.getByRole("row").filter({ has: page.getByRole("cell", { name: "supplier", exact: true }) });
+        await expect(impact.getByRole("cell").nth(2)).toHaveText("1");
+        await expect(dialog.getByText("停用後，請為 1 個仍使用此預設值的供應商或客戶改選其他值。", { exact: true })).toBeVisible();
+      } else {
+        await expect(dialog.getByRole("columnheader", { name: "Active defaults" })).toBeVisible();
+        await expect(dialog.getByText(/仍使用此預設值/)).toHaveCount(0);
+      }
       await page.getByLabel("變更原因").fill("Synthetic catalogue acceptance");
       await keyboard(page.getByRole("button", { name: "確認執行停用貨幣" }));
       await expect(page.getByRole("dialog")).toHaveCount(0);

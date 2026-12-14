@@ -90,6 +90,11 @@ integrationTest("帳單地址缺失保留草稿，確認取號保存當時名稱
 
   await f.db.query("UPDATE customers SET legal_name=?, legal_name_key=?, version=version+1 WHERE id=?", ["Post Issue Ltd", "post issue ltd", party.id]);
   await f.db.query("UPDATE customer_addresses SET address_line1='84 New Bill Road', version=version+1 WHERE id=?", [address.insertId]);
+  const [{ affectedRows }] = await f.db.query(
+    "UPDATE item_skus SET sku_name = ? WHERE id IN (SELECT sku_id FROM shipment_lines WHERE shipment_id IN (?))",
+    ["Renamed SKU after invoice", f.shipmentIds]
+  );
+  assert.ok(affectedRows > 0);
   const detail = f.ok(await f.send(path, { token: f.viewer.token }));
   assert.equal(detail.hasBillingAddressSnapshot, true);
   assert.equal(Object.hasOwn(detail, "billingAddress"), false);

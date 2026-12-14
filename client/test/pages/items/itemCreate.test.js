@@ -332,6 +332,12 @@ describe("pages/items/ItemCreatePage.vue", () => {
 
     expect(body.text()).toContain("顏色：紅");
     expect(body.text()).toContain("顏色：藍");
+    const codes = () => body.findAll("tbody tr").map((row) => row.find("input"));
+    expect(codes().map(input => input.element.value)).toEqual(["", ""]);
+    await codes()[0].setValue("RED");
+    await body.findAll(".q-btn").find((btn) => btn.text().includes("產生組合")).trigger("click");
+    expect(codes().map(input => input.element.value)).toEqual(["RED", ""]);
+    await codes()[1].setValue("BLUE");
 
     await wrapper.find('button[aria-label="儲存草稿"]').trigger("click");
     await flushPromises();

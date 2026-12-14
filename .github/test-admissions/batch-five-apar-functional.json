@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "purpose": "AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases.",
+  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data.",
+  "concurrency": "Existing workers and serial execution in each server shard.",
+  "repetitions": "Once through the existing functional entry points, no extra retries.",
+  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
+  "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/pages/ap/ApCreditNotesPage.vue",
+      "mode": "100644",
+      "blob": "a6551adc0898c033cf951274bb8dba8c12bf2dd3",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/ap/ApInvoicesPage.vue",
+      "mode": "100644",
+      "blob": "f458794342dff21de0fcbdc27c765c21da83fb56",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/accounts-payable/apSchemas.js",
+      "mode": "100644",
+      "blob": "0dde0d4a39176d53a6096cae17a0a5d3270022c3",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/ar/arSchemas.js",
+      "mode": "100644",
+      "blob": "c577a7b194ac540930a93d1790c7cd06d56c98b0",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/accounts-payable/ApCreditNoteInquiry.js",
+      "mode": "100644",
+      "blob": "30d4936546f2a1bbf5822b58efc37c4e6717a489",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/accounts-payable/ApInquiryService.js",
+      "mode": "100644",
+      "blob": "8f500d93c7d9164a34c4c5433aa9aa00eca86904",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/ar/ArCreditNoteService.js",
+      "mode": "100644",
+      "blob": "871ea57993633755f225e9f1cacc21d912ac7e0a",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/ar/ArInquiryService.js",
+      "mode": "100644",
+      "blob": "a2edd6ab094f43eaf526275a62f8c63226adbf36",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/ar/ArReceiptService.js",
+      "mode": "100644",
+      "blob": "6e8e993a995b9998947b16e6801f978f0b6c46b9",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/ar/arErrors.js",
+      "mode": "100644",
+      "blob": "2dcd272734970f6e6140419b10262f950f21146b",
+      "kind": "support"
+    }
+  ]
+}

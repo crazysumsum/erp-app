@@ -51,7 +51,7 @@ export const ALLOCATION_COMMAND_RESPONSE = Object.freeze(object({ ...COMMAND, al
 
 const INVOICE_STATUSES = ["DRAFT", "CONFIRMED", "VOID", "CANCELLED"], QUANTITY = { type: "string", pattern: "^\\d+$" };
 export const INVOICE_LIST_QUERY = Object.freeze(object({ ...PAGE, status: { enum: INVOICE_STATUSES }, customerId: ID, currencyCode: CURRENCY,
-  invoiceDateFrom: DATE, invoiceDateTo: DATE, outstandingOnly: { type: "boolean" }, q: { type: "string", minLength: 1, maxLength: 190 } }, []));
+  invoiceDateFrom: DATE, invoiceDateTo: DATE, dueDateFrom: DATE, dueDateTo: DATE, outstandingOnly: { type: "boolean" }, q: { type: "string", minLength: 1, maxLength: 190 } }, []));
 // 逗號分隔的出貨 ID，最多 100 個。
 export const INVOICED_SHIPMENTS_QUERY = Object.freeze(object({ shipmentIds: { type: "string", pattern: "^[1-9]\\d{0,15}(,[1-9]\\d{0,15}){0,99}$" } }));
 const INVOICE_SUMMARY = {
@@ -59,7 +59,10 @@ const INVOICE_SUMMARY = {
   currencyDecimalPlaces: { type: "integer", minimum: 0, maximum: 4 }, invoiceDate: TEXT, dueDate: TEXT, totalAmount: AMOUNT, allocatedAmount: AMOUNT,
   outstandingAmount: AMOUNT, createdAt: TIME, updatedAt: TIME, allowedActions: actions("confirm", "cancel", "void")
 };
-export const INVOICE_LIST_RESPONSE = Object.freeze(object({ items: { type: "array", maxItems: 100, items: object(INVOICE_SUMMARY) },
+const INVOICE_LIST_ITEM = object({
+  ...INVOICE_SUMMARY, receiptAllocatedAmount: AMOUNT, creditAllocatedAmount: AMOUNT, overdueDays: { type: ["integer", "null"], minimum: 0 }
+});
+export const INVOICE_LIST_RESPONSE = Object.freeze(object({ items: { type: "array", maxItems: 100, items: INVOICE_LIST_ITEM },
   total: { type: "integer", minimum: 0 }, ...PAGE }));
 export const INVOICE_DETAIL_RESPONSE = Object.freeze(object({
   ...INVOICE_SUMMARY, paymentTermCode: TEXT, paymentTermName: TEXT, hasBillingAddressSnapshot: { type: "boolean" },

@@ -76,14 +76,14 @@ async function setup() {
   const termId = await insert("payment_terms", { code: terms.code, code_key: terms.code.toLowerCase(), name: terms.name,
     calculation_type: terms.calculationType, due_days: 30, status: "ACTIVE", version: 1, ...timestamps });
 
-  async function receipt(party, dueDays = 30) {
+  async function receipt(party, dueDays = 30, currency = "HKD") {
     const month = "209501";
     const [[{ sequence }]] = await db.query("SELECT COALESCE(MAX(sequence_no), 0) + 1 AS sequence FROM purchase_orders WHERE document_year_month = ?", [month]);
     const suffix = String(sequence).padStart(6, "0");
     const partyFields = { supplier_id: party.id, supplier_code_snapshot: party.code, supplier_name_snapshot: party.code };
     const po = await insert("purchase_orders", {
       ...partyFields, po_number: `PO-${month}-${suffix}`, document_year_month: month, sequence_no: sequence,
-      currency_code: "HKD", currency_name_snapshot: "Hong Kong Dollar", currency_decimal_places_snapshot: 2,
+      currency_code: currency, currency_name_snapshot: currency === "HKD" ? "Hong Kong Dollar" : "Synthetic FX", currency_decimal_places_snapshot: 2,
       payment_term_id: termId, payment_term_snapshot: JSON.stringify({ ...terms, dueDays }),
       order_date: invoiceDate, buyer_id: normal.userId, buyer_label: "AP Test",
       total_amount: "125.0000", subtotal_amount: "125.0000", has_outstanding: 1,
@@ -132,6 +132,19 @@ integrationTest("AP reserves full receipts, uses PO payment-term snapshots and r
   const first = await f.receipt(party), second = await f.receipt(party);
   await f.db.query("UPDATE payment_terms SET due_days = 60 WHERE id = ?", [f.termId]);
   const create = { goodsReceiptIds: [second.id, first.id], supplierInvoiceNumber: "  Paper-001  ", invoiceDate };
+  const differentSupplier = await f.receipt(await f.supplier());
+  await f.db.query("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES ('XAP', 'Synthetic FX', 2, 'ACTIVE', 1, 1, 1)");
+  const differentCurrency = await f.receipt(party, 30, "XAP");
+  for (const source of [differentSupplier, differentCurrency]) {
+    const eventId = randomUUID();
+    denied(await f.post("", { ...create, eventId, goodsReceiptIds: [first.id, source.id] }), 409, "GR_INVOICE_SOURCE_MISMATCH");
+    const [[counts]] = await f.db.query(
+      "SELECT (SELECT COUNT(*) FROM ap_invoices) AS invoices, (SELECT COUNT(*) FROM ap_invoice_lines) AS invoice_lines, (SELECT COUNT(*) FROM ap_operation_requests WHERE event_id = ?) AS events",
+      [eventId]
+    );
+    assert.deepEqual(Object.values(counts).map(Number), [0, 0, 0]);
+    assert.deepEqual(ok(await f.linked([first.id, source.id])).items, []);
+  }
   const draft = ok(await f.post("", create));
   assert.deepEqual([draft.totalAmount, draft.number, draft.version], ["125.0000", null, 1]);
   const detail = ok(await f.read(draft.id));
@@ -147,6 +160,12 @@ integrationTest("AP reserves full receipts, uses PO payment-term snapshots and r
   ok(await f.post(`/${draft.id}/update`, { version: 1, dueDate: "2026-12-28", dueDateReason: "Supplier agreed", supplierTotalAmount: "125.00" }));
   const adjusted = ok(await f.read(draft.id));
   assert.deepEqual([adjusted.dueDate, adjusted.dueDateOverridden, adjusted.dueDateReason], ["2026-12-28", true, "Supplier agreed"]);
+  const byDueDate = async (range) => ok(await f.request(`${base}?supplierId=${party.id}&${new URLSearchParams(range)}`, undefined, f.viewer));
+  const matches = await byDueDate({ dueDateFrom: adjusted.dueDate, dueDateTo: adjusted.dueDate, invoiceDateTo: invoiceDate });
+  assert.deepEqual(matches.items.map(({ id }) => id), [draft.id]);
+  assert.equal(matches.total, 1);
+  assert.equal((await byDueDate({ dueDateTo: "2026-12-27" })).total, 0);
+  assert.equal((await byDueDate({ dueDateFrom: "2026-12-29" })).total, 0);
   await f.db.query("UPDATE suppliers SET status = 'archived' WHERE id = ?", [party.id]);
   const confirmed = ok(await f.post(`/${draft.id}/confirm`, { version: 2 }));
   assert.match(confirmed.number, /^APV-\d{4}-\d{6}$/u);
@@ -168,6 +187,11 @@ integrationTest("AP no-PO expenses preserve supplier number uniqueness and requi
   assert.equal(draft.totalAmount, "24.0100");
   denied(await f.post("", { ...request, supplierInvoiceNumber: "SERVICE-A" }), 409, "AP_DUPLICATE_SUPPLIER_INVOICE");
   ok(await f.post("", { ...request, supplierId: other.id }));
+  const similar = ok(await f.post("", { ...request, supplierInvoiceNumber: "Service-ab" }));
+  const listByPaperNumber = async (q) => ok(await f.request(base + "?supplierId=" + party.id + "&q=" + q));
+  assert.deepEqual((await listByPaperNumber("Service-ab")).items.map(({ id }) => id), [similar.id]);
+  assert.deepEqual(new Set((await listByPaperNumber("Service-a")).items.map(({ id }) => id)), new Set([draft.id, similar.id]));
+  assert.equal((await listByPaperNumber("Service-ax")).total, 0);
   denied(await f.post(`/${draft.id}/update`, { version: 1, expenses: [] }), 400, "AP_INPUT_INVALID");
   ok(await f.post(`/${draft.id}/update`, { version: 1, supplierTotalAmount: "30", expenses: [{ description: "Freight", lineAmount: "30.00" }] }));
   const updated = ok(await f.read(draft.id));
@@ -423,6 +447,16 @@ integrationTest("AP-c reconciles two receipts, a supplier credit and two cent al
   assert.deepEqual(settled.creditAllocations.map(({ amount, status }) => [amount, status]), [["124.9800", "ACTIVE"]]);
   const aging = ok(await f.request("/api/v1/ap-aging?supplierId=" + party.id + "&currencyCode=HKD"));
   assert.deepEqual(aging.items, []);
+
+  const { token } = await f.person("without_ap_view", ["ap.invoice.mgmt"]);
+  for (const [collection, id] of [["ap-invoices", invoice.id], ["ap-credit-notes", credit.id], ["ap-payments", payment.id]]) {
+    const path = "/api/v1/" + collection + "/";
+    const existing = await f.request(path + id, undefined, token);
+    const missing = await f.request(path + Number.MAX_SAFE_INTEGER, undefined, token);
+    assert.equal(existing.status, 403);
+    assert.deepEqual([missing.status, missing.body.error], [existing.status, existing.body.error]);
+  }
+  assert.deepEqual(ok(await f.read(invoice.id)), settled);
 });
 
 integrationTest("AP shows duplicate invoice references only with view access and audits financial rejections", async () => {

@@ -21,11 +21,19 @@ integrationTest("TC-070 Sales consumes the Customer 2.2 active/default/current-p
   const f = await setup(t), lookup = new SalesLookupService(f);
   const [[customer]] = await f.db.query("SELECT customer_code FROM customers WHERE id=?", [f.customerId]);
   assert.equal((await lookup.list({ claims: f.claims, kind: "customers", input: { q: customer.customer_code } })).total, 1);
+  const bankCount = async () => Number((await f.db.execute(
+    "SELECT COUNT(*) AS total FROM customer_bank_accounts WHERE customer_id=?", [f.customerId]
+  ))[0][0].total);
+  assert.equal(await bankCount(), 0);
   await f.db.execute("UPDATE customers SET status='blocked',version=version+1 WHERE id=?", [f.customerId]);
   assert.equal((await lookup.list({ claims: f.claims, kind: "customers", input: { q: customer.customer_code } })).total, 0);
   await assert.rejects(() => new SalesOrderService(f).update({ claims: f.claims, id: f.request.id,
     input: { ...orderInput(f), version: 1 } }), { code: "CUSTOMER_NOT_SALEABLE" });
 
+  await f.db.execute("UPDATE customers SET status='archived',version=version+1 WHERE id=?", [f.customerId]);
+  assert.equal((await lookup.list({ claims: f.claims, kind: "customers", input: { q: customer.customer_code } })).total, 0);
+  await assert.rejects(() => new SalesOrderService(f).update({ claims: f.claims, id: f.request.id,
+    input: { ...orderInput(f), version: 1 } }), { code: "CUSTOMER_NOT_SALEABLE" });
   const termCode = `C70-${randomUUID().slice(0, 8)}`;
   const termId = await f.insert("payment_terms", { code: termCode, code_key: termCode.toLowerCase(), name: "TC-070 term",
     calculation_type: "NET_DAYS", due_days: 30, status: "ACTIVE", version: 1, created_at: f.now, updated_at: f.now });
@@ -46,6 +54,7 @@ integrationTest("TC-070 Sales consumes the Customer 2.2 active/default/current-p
     version: 1, created_at: f.now, updated_at: f.now }, "customer_id");
   const result = await f.service().completeConfirmation({ eventId: intent.eventId, claims: f.claims, leaseOwner: intent.leaseOwner });
   assert.equal(result.salesOrder.customerName, "TC-070 current name");
+  assert.equal(await bankCount(), 0);
   assert.equal(result.salesOrder.paymentTermId, termId);
   const [[credit]] = await f.db.query(`SELECT credit_status_snapshot,credit_limit_snapshot,credit_policy_version_snapshot
     FROM sales_orders WHERE id=?`, [f.request.id]);

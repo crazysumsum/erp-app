@@ -91,6 +91,29 @@ integrationTest("TC-021..025 real MySQL and HTTP preserve Identifier uniqueness 
   const updateConflict = await request(`${url}/api/v1/customers/${loserCustomerId}/identifiers/${second.body.data.id}/update`, { method: "POST", token, key: randomUUID(), body: { ...sharedIdentifier, version: 1, reason: "replace identifier" } });
   assert.equal(updateConflict.status, 409, JSON.stringify(updateConflict.body));
   assert.equal(updateConflict.body.error.code, "IDENTIFIER_TAKEN");
+  const identifierId = second.body.data.id;
+  const validFrom = 1770000000000;
+  const reason = "verify valid period and identifier update";
+  const amended = await request(`${url}/api/v1/customers/${loserCustomerId}/identifiers/${identifierId}/update`, {
+    method: "POST", token, key: randomUUID(), body: {
+      ...sharedIdentifier, identifierValue: `REVISED-${suffix}`, validFrom, version: 1, reason
+    }
+  });
+  assert.equal(amended.status, 200, JSON.stringify(amended.body));
+  assert.equal(amended.body.data.version, 2);
+  const [[identifier]] = await db.execute("SELECT identifier_value,valid_from FROM customer_identifiers WHERE id=? AND customer_id=?", [identifierId, loserCustomerId]);
+  assert.equal(identifier.identifier_value, `REVISED-${suffix}`);
+  assert.equal(Number(identifier.valid_from), validFrom);
+  const [[identifierAudit]] = await db.execute(
+    "SELECT reason,detail,request_id FROM customer_audit_logs WHERE target_id=? AND customer_id=? AND action='customer.identifier.update'",
+    [identifierId, loserCustomerId]
+  );
+  assert.equal(identifierAudit.reason, reason);
+  assert.ok(identifierAudit.request_id);
+  assert.equal(identifierAudit.detail.before.validFrom, null);
+  assert.equal(identifierAudit.detail.after.validFrom, validFrom);
+  assert.equal(Object.hasOwn(identifierAudit.detail.before, "identifierValue"), false);
+  assert.equal(Object.hasOwn(identifierAudit.detail.after, "identifierValue"), false);
   const deactivated = await request(`${url}/api/v1/customers/${winner.customerId}/identifiers/${winner.id}/deactivate`, { method: "POST", token, key: randomUUID(), body: { version: 1, reason: "identifier expired" } });
   assert.equal(deactivated.status, 200, JSON.stringify(deactivated.body));
   assert.equal(deactivated.body.data.status, "inactive");
@@ -159,7 +182,7 @@ integrationTest("TC-021..025 real MySQL and HTTP preserve Identifier uniqueness 
   assert.deepEqual(clearedRows, []);
 
   const [[auditCounts]] = await db.query("SELECT COUNT(*) AS total, SUM(action LIKE 'customer.identifier.%') AS identifiers, SUM(action LIKE 'customer.credit.%') AS credit FROM customer_audit_logs WHERE customer_id IN (?, ?)", customerIds);
-  assert.deepEqual({ total: Number(auditCounts.total), identifiers: Number(auditCounts.identifiers), credit: Number(auditCounts.credit) }, { total: 7, identifiers: 3, credit: 4 });
+  assert.deepEqual({ total: Number(auditCounts.total), identifiers: Number(auditCounts.identifiers), credit: Number(auditCounts.credit) }, { total: 8, identifiers: 4, credit: 4 });
   const [[leaks]] = await db.query("SELECT COUNT(*) AS count FROM customer_audit_logs WHERE customer_id IN (?, ?) AND CAST(detail AS CHAR) LIKE ?", [...customerIds, `%${marker}%`]);
   assert.equal(Number(leaks.count), 0);
 });

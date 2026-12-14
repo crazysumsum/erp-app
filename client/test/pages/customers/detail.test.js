@@ -7,8 +7,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/customer.js", () => ({ default: { getById: vi.fn(), completeness: vi.fn(), update: vi.fn(), changeCode: vi.fn(), withdrawApproval: vi.fn(), auditLogs: vi.fn(), currencyOptions: vi.fn(), editOptions: vi.fn() }, service: { name: "customer" } }));
 vi.mock("@/services/customerCatalog.js", () => ({ default: { list: vi.fn() }, service: { name: "customerCatalog" } }));
+vi.mock("@/framework/ui/confirm.js", async (importOriginal) => ({ ...await importOriginal(), promptReason: vi.fn() }));
 vi.mock("@/framework/ui/notify.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
+import { promptReason } from "@/framework/ui/confirm.js";
 import customerService from "@/services/customer.js";
 import customerCatalog from "@/services/customerCatalog.js";
 import CustomerDetailPage, { page } from "@/pages/customers/CustomerDetailPage.vue";
@@ -200,10 +202,13 @@ describe("pages/customers/CustomerDetailPage.vue", () => {
     await flushPromises();
     customerService.withdrawApproval.mockResolvedValue(undefined);
     customerService.getById.mockResolvedValue(CUSTOMER);
+    promptReason.mockResolvedValueOnce(null).mockResolvedValueOnce("補充資料後重新提交");
     await withdraw().trigger("click");
     await flushPromises();
-
-    expect(customerService.withdrawApproval).toHaveBeenCalledExactlyOnceWith(7, { approvalRequestId: 12, version: 3 });
+    expect(customerService.withdrawApproval).not.toHaveBeenCalled();
+    await withdraw().trigger("click");
+    await flushPromises();
+    expect(customerService.withdrawApproval).toHaveBeenCalledExactlyOnceWith(7, { approvalRequestId: 12, version: 3, reason: "補充資料後重新提交" });
     expect(body.text()).toContain("草稿");
     expect(withdraw().exists()).toBe(false);
     wrapper.unmount();

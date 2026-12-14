@@ -7,9 +7,10 @@ import { useRoute, useRouter } from "vue-router";
 import { withFieldDetails } from "@/components/purchasing/receiptForm.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import FormPanel from "@/framework/ui/FormPanel.vue";
-import { notifySuccess } from "@/framework/ui/notify.js";
+import { notifySuccess, notifyWarning } from "@/framework/ui/notify.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import purchasing from "@/services/purchasing.js";
+import { duplicateDeliveryNoteWarning } from "@/components/purchasing/goodsReceiptPresentation.js";
 
 // 從一張可收貨 PO 建立空白收貨單 Draft，然後去編輯頁加明細（設計 §5.3；TASK-031）。結果不明時用同一 eventId 重試。
 const route = useRoute(), router = useRouter(), command = useCommandEvent();
@@ -59,6 +60,8 @@ async function save() {
     throw withFieldDetails(error);
   });
   notifySuccess(`${created.number} 已建立，請加入收貨明細。`);
+  const warning = duplicateDeliveryNoteWarning(created.warnings);
+  if (warning) notifyWarning(warning);
   await router.replace(`/purchasing/goods-receipts/${created.id}/edit`);
 }
 </script>

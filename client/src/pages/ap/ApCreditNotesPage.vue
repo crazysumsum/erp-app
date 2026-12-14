@@ -9,16 +9,38 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
+import ApSupplierPicker from "@/components/ap/ApSupplierPicker.vue";
 import { invoiceStatusLabels, money, statusColors } from "@/components/ap/apPresentation.js";
 import { useSessionStore } from "@/stores/session.js";
 import ap from "@/services/ap.js";
 
 const route = useRoute(), router = useRouter(), session = useSessionStore();
 const invoiceId = computed(() => /^[1-9]\d*$/u.test(route.query.invoiceId ?? "") ? route.query.invoiceId : undefined);
-const status = ref(null);
+const status = ref(null), search = ref(""), supplierId = ref(""), chosenSupplier = ref(null);
+const canSearchSuppliers = computed(() => session.permissions.includes("supplier.view"));
+const supplierSelection = computed({
+  get() {
+    if (!supplierId.value) return null;
+    if (String(chosenSupplier.value?.id) === supplierId.value) return chosenSupplier.value;
+    return { id: supplierId.value, supplierName: `供應商 ID ${supplierId.value}` };
+  },
+  set(row) {
+    chosenSupplier.value = row;
+    supplierId.value = row ? String(row.id) : "";
+  }
+});
 const appliedStatus = computed(() => Object.hasOwn(invoiceStatusLabels, route.query.status) ? route.query.status : undefined);
-const tableKey = computed(() => `${invoiceId.value ?? ""}:${appliedStatus.value ?? ""}`);
-watch(appliedStatus, (value) => { status.value = value ?? null; }, { immediate: true });
+const appliedSupplierId = computed(() => {
+  const value = route.query.supplierId;
+  return typeof value === "string" && /^[1-9]\d*$/u.test(value) && Number.isSafeInteger(Number(value)) ? value : undefined;
+});
+const appliedSearch = computed(() => typeof route.query.q === "string" ? route.query.q : undefined);
+const tableKey = computed(() => JSON.stringify([invoiceId.value, appliedStatus.value, appliedSupplierId.value, appliedSearch.value]));
+watch([appliedStatus, appliedSupplierId, appliedSearch], ([state, supplier, query]) => {
+  status.value = state ?? null;
+  supplierId.value = supplier ?? "";
+  search.value = query ?? "";
+}, { immediate: true });
 const statuses = Object.entries(invoiceStatusLabels).map(([value, label]) => ({ value, label }));
 const columns = [
   { name: "number", field: "number", label: "貸項單", align: "left" },
@@ -29,9 +51,14 @@ const columns = [
   { name: "totalAmount", field: "totalAmount", label: "貸項總額", align: "right" },
   { name: "availableAmount", field: "availableAmount", label: "可用額", align: "right" }
 ];
-const fetchRows = ({ page, rowsPerPage }) => ap.listCreditNotes({ page, rowsPerPage, invoiceId: invoiceId.value, status: appliedStatus.value });
+const fetchRows = ({ page, rowsPerPage }) => ap.listCreditNotes({
+  page, rowsPerPage, invoiceId: invoiceId.value, status: appliedStatus.value, supplierId: appliedSupplierId.value, q: appliedSearch.value
+});
 const amount = (row, field) => `${row.currencyCode} ${money(row[field], row.currencyDecimalPlaces)}`;
-function apply() { router.replace({ query: { invoiceId: invoiceId.value, status: status.value ?? undefined } }); }
+function apply() {
+  router.replace({ query: { invoiceId: invoiceId.value, status: status.value ?? undefined,
+    supplierId: supplierId.value || undefined, q: search.value?.trim() || undefined } });
+}
 </script>
 
 <template>
@@ -43,6 +70,9 @@ function apply() { router.replace({ query: { invoiceId: invoiceId.value, status:
     </PageHeader>
     <div class="q-px-md q-pb-md">
       <form role="search" action="/ap/credit-notes" method="get" class="row items-center q-gutter-sm q-mb-md" @submit.prevent="apply">
+        <q-input v-model="search" name="q" label="貸項編號／供應商貸項單號" maxlength="190" outlined dense clearable />
+        <ApSupplierPicker v-if="canSearchSuppliers" v-model="supplierSelection" label="供應商" />
+        <q-input v-else v-model="supplierId" name="supplierId" label="供應商 ID" mask="################" outlined dense />
         <q-select v-model="status" name="status" label="狀態" :options="statuses" clearable emit-value map-options outlined dense class="status-filter" />
         <q-btn color="primary" label="篩選" type="submit" />
         <q-btn v-if="invoiceId" flat label="顯示所有發票的貸項單" type="button" to="/ap/credit-notes" />

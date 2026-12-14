@@ -125,7 +125,7 @@ async function list(user, query) {
 }
 
 const exportAudits = async (userId) => (await h.db.query(
-  "SELECT action, target_type, supplier_id, detail FROM supplier_audit_logs WHERE actor_user_id = ? AND action = 'supplier.export' ORDER BY id",
+  "SELECT actor_username, occurred_at, action, target_type, supplier_id, detail FROM supplier_audit_logs WHERE actor_user_id = ? AND action = 'supplier.export' ORDER BY id",
   [userId]))[0];
 
 integrationTest("TC-102 (IMP-017): TASK-047 (HD-067 2A): the export is the list's rows in the list's order, under the import template v1 header", async () => {
@@ -141,7 +141,9 @@ integrationTest("TC-102 (IMP-017): TASK-047 (HD-067 2A): the export is the list'
     c: await seedSupplier({ code: `EXC-${tag}`, name: `Export C ${tag}`, updatedAt: base + 1, status: "archived" })
   };
 
+  const startedAt = Date.now();
   const all = await exportCsv(user, { password: PASSWORD, filters: { q: tag } });
+  const finishedAt = Date.now();
   assert.equal(all.status, 200, JSON.stringify(all.json));
   assert.equal(all.headers.get("content-type"), "text/csv; charset=utf-8");
   assert.match(all.headers.get("content-disposition"), /^attachment; filename="suppliers-\d{8}T\d{6}Z\.csv"/u);
@@ -181,6 +183,9 @@ integrationTest("TC-102 (IMP-017): TASK-047 (HD-067 2A): the export is the list'
 
   const audits = await exportAudits(user.userId);
   assert.equal(audits.length, 9, "one audit per export");
+  assert.equal(audits[0].actor_username, user.roleName);
+  assert.ok(Number(audits[0].occurred_at) >= startedAt && Number(audits[0].occurred_at) <= finishedAt,
+    "the first audit timestamp falls within its export request");
   const detail = typeof audits[0].detail === "string" ? JSON.parse(audits[0].detail) : audits[0].detail;
   assert.deepEqual([audits[0].target_type, audits[0].supplier_id, detail], ["export", null, { metadata: { filters: { q: tag, includeArchived: false, sortBy: "updatedAt", descending: true } }, count: 2 }]);
 });
