@@ -258,7 +258,13 @@ test("@technical TASK-039 (REV-088 M-4 A): reactivating a stopped relation asks 
 test("@technical TASK-039: search goes to the server; viewers and archived Suppliers get no write actions", async ({ page, browser }) => {
   const state = await installApi(page, { relations: [relation(), relation({ id: 93, skuId: 51, skuCode: "TEA-001", supplierItemCode: "JT-1" })] });
   await openTab(page);
+  await expect(page.getByRole("row", { name: /TEA-002/u })).toBeVisible();
+  const searchRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith("/sku-relations") && url.searchParams.get("q") === "TEA-001";
+  });
   await page.getByLabel("搜尋 SKU 代碼或供應商商品代碼／名稱").fill("TEA-001");
+  await searchRequest;
   await expect(page.getByRole("row", { name: /TEA-002/u })).toHaveCount(0);
   await expect(page.getByRole("row", { name: /TEA-001/u })).toBeVisible();
   expect(state.calls.some((call) => call.path.endsWith("/sku-relations") && call.query.q === "TEA-001")).toBe(true);

@@ -146,7 +146,10 @@ export function assertCommittedReversal(before,after,f){
  for(const row of added("inventory_operation_requests")){assert.equal(row.source_module,"FULFILLMENT");assert.equal(row.source_document_id,f.shipmentId);assert.equal(id(row.actor_user_id),id(f.userId));assert.equal(row.source_event_id,f.command.eventId);assert.equal(row.correlation_id,f.started.correlationId);assert.equal(row.request_id,f.started.correlationId);assert.notEqual(row.completed_at,null);}
  for(const row of added("inventory_audit_logs")){assert.equal(row.action,"movement.reverse");assert.equal(row.outcome,"SUCCEEDED");assert.equal(row.correlation_id,f.started.correlationId);assert.ok(movements.some(movement=>String(movement.operation_request_id)===String(row.operation_request_id)));}
  for(const table of ["sales_order_status_history","sales_audit_logs","fulfillment_status_history","fulfillment_audit_logs","shipment_status_history"])for(const row of added(table)){assert.equal(row.event_id,f.command.eventId);assert.equal(String(row.actor_user_id),String(f.userId));}
- const date=value=>value instanceof Date?value.toISOString().slice(0,10):value;
+ // MySQL DATE is a local calendar day; converting midnight to UTC can shift it back a day.
+ const date=value=>value instanceof Date
+  ?`${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,"0")}-${String(value.getDate()).padStart(2,"0")}`
+  :value;
  for(const balance of before.inventory_stock_balances){const actual=after.inventory_stock_balances.find(row=>String(row.id)===String(balance.id)),legs=issues.filter(row=>String(row.inventory_balance_id)===String(balance.id));assert.equal(date(actual.fifo_anchor_date),legs.length&&Number(balance.on_hand_quantity)===0?f.options.time.fileDate():date(balance.fifo_anchor_date));}
 }
 

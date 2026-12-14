@@ -42,7 +42,11 @@ caption { text-align: left; }
  .pick-table-scroll { overflow: visible; }
  table { table-layout: fixed; }
  th, td { padding: 2mm; }
+ header p { margin-bottom: 1.5mm; }
+ h2, h3 { margin: 3mm 0 1.5mm; }
  h3 { break-after: avoid; }
+ h3:has(+ .pick-notes) { break-before: avoid; }
+ .pick-notes { margin-bottom: 0; }
  thead { display: table-header-group; }
  tr { break-inside: avoid; }
 }
