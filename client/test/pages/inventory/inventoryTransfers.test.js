@@ -71,8 +71,8 @@ describe("TASK-029 Transfer page boundaries", () => {
     inventory.getStockSummary.mockResolvedValue({ eligibleOnHand: 100, reserved: 8, atp: 92 });
     inventory.listWarehouses.mockResolvedValue({ rows: [], rowsNumber: 0 });
   });
-  async function page(permissions, status = "IN_TRANSIT") {
-    inventory.getTransfer.mockResolvedValue({ ...DETAIL, status, inTransitQuantity: 5, movements: [] });
+  async function page(permissions, status = "IN_TRANSIT", lines = DETAIL.lines) {
+    inventory.getTransfer.mockResolvedValue({ ...DETAIL, status, lines, inTransitQuantity: 5, movements: [] });
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: definition.path, component: TransfersPage, meta: { title: definition.title } }] });
     await router.push(`${definition.path}?id=7`); await router.isReady();
     useSessionStore().user = { id: 1, roles: [], permissions };
@@ -83,6 +83,35 @@ describe("TASK-029 Transfer page boundaries", () => {
     const wrapper = await page(["inventory.view"]);
     expect(wrapper.text()).toContain("來源已扣、目的未入");
     for (const label of ["新增調撥", "編輯草稿", "取消草稿", "準備整張收貨"]) expect(button(wrapper, label)).toBeUndefined();
+    wrapper.unmount();
+  });
+  it("FR-035 counts blocked Draft lines, keeps edit/cancel and re-enables Dispatch on reload", async () => {
+    const [line] = DETAIL.lines;
+    const wrapper = await page(["inventory.view", "inventory.operation"], "DRAFT", [
+      { ...line, currentSkuStatus: "inactive" }, { ...line, id: 5, currentItemStatus: "archived" },
+      { ...line, id: 6, currentItemStatus: "discontinued" }
+    ]);
+    expect(wrapper.get('[role="alert"]').text()).toBe("本單有 2 行 SKU 已停用，詳見下方標示。");
+    expect(wrapper.text().split("此 SKU 已停用：請移除此行，或取消整張單據。")).toHaveLength(3);
+    expect(button(wrapper, "準備整張出庫").element.disabled).toBe(true);
+    for (const label of ["編輯草稿", "取消草稿"]) expect(button(wrapper, label).element.disabled).toBe(false);
+    inventory.getTransfer.mockResolvedValue({ ...DETAIL, status: "DRAFT", lines: [{ ...line, currentItemStatus: "discontinued" }], movements: [] });
+    await button(wrapper, "重載詳情").trigger("click"); await flushPromises();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(button(wrapper, "準備整張出庫").element.disabled).toBe(false);
+    wrapper.unmount();
+  });
+  it("FR-035 blocks Receive for archived SKU or missing status and names the affected lines", async () => {
+    const [line] = DETAIL.lines;
+    const wrapper = await page(["inventory.view", "inventory.operation"], "IN_TRANSIT", [
+      { ...line, currentSkuStatus: "archived" }, { ...line, id: 5, currentSkuStatus: null },
+      { ...line, id: 6, currentItemStatus: undefined }
+    ]);
+    expect(wrapper.get('[role="alert"]').text()).toContain("本單有 3 行");
+    expect(wrapper.text()).toContain("此 SKU 已停用，系統不會為此行收貨：請聯絡貨品主管暫時重新啟用後再收貨。");
+    expect(wrapper.text().split("此 SKU 資料不可用")).toHaveLength(3);
+    expect(button(wrapper, "準備整張收貨").element.disabled).toBe(true);
+    expect(button(wrapper, "取消草稿")).toBeUndefined();
     wrapper.unmount();
   });
   it("In Transit operators can Receive but never edit, cancel or dispatch", async () => {
@@ -137,7 +166,7 @@ describe("TASK-029 Transfer page boundaries", () => {
 });
 
 const DETAIL = { id: 7, number: "TR-7", status: "DRAFT", version: 2, sourceWarehouseId: 1, destinationWarehouseId: 2, reason: "",
-  lines: [{ id: 4, version: 3, skuId: 12, skuCode: "SKU-%_", sourceBinId: 3, quantity: 5, dispatchStockStatus: "AVAILABLE", lotId: null }] };
+  lines: [{ id: 4, version: 3, skuId: 12, skuCode: "SKU-%_", currentSkuStatus: "active", currentItemStatus: "active", sourceBinId: 3, quantity: 5, dispatchStockStatus: "AVAILABLE", lotId: null }] };
 describe("TASK-029 complete Draft and Receive forms", () => {
   beforeEach(() => {
     vi.clearAllMocks();

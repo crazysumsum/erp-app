@@ -1,4 +1,6 @@
 <script setup>
+import SalesSkuAlert from "@/components/sales/SalesSkuAlert.vue";
+import { salesSkuWarnings } from "@/components/sales/salesSkuWarnings.js";
 import { formatLineAmount, formatMoney } from "@/framework/ui/numberFormat.js";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, toRaw, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
@@ -17,6 +19,8 @@ const lookupError = ref(""), lookupBusy = reactive({ customers: false, skus: fal
 const stale = ref(false), intent = ref(null), uncertain = ref(false), root = ref(null), duplicateMessage = ref("");
 const pristine = ref("");
 const controllers = {};
+const skuWarnings = computed(() => salesSkuWarnings(props.document, form.lines));
+const blocked = computed(() => !uncertain.value && skuWarnings.value.size > 0);
 function reset(document) {
  Object.assign(form, { customerId: document?.customerId ?? null, currencyCode: document?.currencyCode ?? "", paymentTermId: document?.paymentTermId ?? null,
   quotationDate: document?.quotationDate ?? today(), validUntil: document?.validUntil ?? today(), externalReference: document?.externalReference ?? "", notes: document?.notes ?? "",
@@ -65,6 +69,7 @@ function payload() {
  return {...common,...(props.document?{version:props.document.version}:{}),quotationDate:form.quotationDate,validUntil:form.validUntil,externalReference:form.externalReference};
 }
 async function save() {
+ if(blocked.value)throw new Error("請先移除不可用的明細再提交。");
  if(stale.value)throw new Error("資料已被修改；你的輸入仍保留，請明確載入最新資料。");
  if(!form.lines.length)throw new Error("請新增至少一項明細。");
  if(!intent.value)intent.value={...payload(),eventId:crypto.randomUUID()};
@@ -84,6 +89,7 @@ function reload(){if(!dirty.value || window.confirm("載入最新資料會取代
 
 <template>
  <div ref="root">
+  <SalesSkuAlert :count="skuWarnings.size" />
   <q-banner v-if="lookupError" role="alert" class="bg-negative text-white q-mb-md">{{ lookupError }}；請重新搜尋。</q-banner>
   <q-banner v-if="stale" role="alert" class="bg-warning text-dark q-mb-md">資料已更改，你的輸入仍保留。<template #action><q-btn flat label="載入最新資料" @click="reload" /></template></q-banner>
   <q-banner v-if="uncertain" role="status" class="bg-warning text-dark q-mb-md">結果尚未確認；重試會使用同一提交，請先確認結果。</q-banner>
@@ -114,6 +120,7 @@ function reload(){if(!dirty.value || window.confirm("載入最新資料會取代
     <p v-if="!form.lines.length" role="status">尚未新增明細；搜尋可售 SKU 後選擇單位。</p>
     <q-card v-for="(line,index) in form.lines" :key="`${line.skuId}-${line.skuUomId}`" flat bordered class="q-mb-md" data-testid="quotation-line">
      <q-card-section><h3 class="text-subtitle1 q-ma-none">{{ index+1 }}. {{ line.skuCode }} — {{ line.skuName }}（{{ line.uomCode }}）</h3>
+     <p v-if="skuWarnings.has(line.id)" role="note" :aria-label="line.skuCode + ' ' + skuWarnings.get(line.id)" class="bg-warning text-dark q-pa-sm">{{ skuWarnings.get(line.id) }}</p>
       <div class="row q-col-gutter-md q-mt-xs"><div class="col-12 col-md-4" :data-line-index="index"><q-input v-model="line.quantity" :label="`數量 ${index+1} *`" :error="!!fieldError(`lines.${index}.quantity`)" :error-message="fieldError(`lines.${index}.quantity`)" inputmode="decimal" :rules="[value=>validQuantity(value)||'數量必須大於零，最多六位小數']" outlined dense /></div><div class="col-12 col-md-4"><q-input v-model="line.unitSellingPrice" :label="`售價 ${index+1} *`" :error="!!fieldError(`lines.${index}.unitSellingPrice`)" :error-message="fieldError(`lines.${index}.unitSellingPrice`)" inputmode="decimal" :rules="[value=>validPrice(value)||'請輸入非負售價，最多四位小數']" outlined dense /></div><div class="col-12 col-md-4"><q-btn flat color="negative" :label="`刪除明細 ${index+1}`" @click="form.lines.splice(index,1)" /></div><div class="col-12"><q-input v-model="line.lineNote" :label="`明細備註 ${index+1}`" :error="!!fieldError(`lines.${index}.lineNote`)" :error-message="fieldError(`lines.${index}.lineNote`)" maxlength="500" outlined dense /></div></div>
       <p class="q-mt-sm q-mb-none">明細金額 {{ formatLineAmount(previewLineAmount(line), form.currencyCode) }}</p>
       <p v-if="validPrice(line.unitSellingPrice) && !/[1-9]/u.test(line.unitSellingPrice)" class="text-caption">注意：此明細單價為 0 元，請確認是否正確。</p>
@@ -121,7 +128,8 @@ function reload(){if(!dirty.value || window.confirm("載入最新資料會取代
     </q-card>
    </fieldset>
    <div class="q-mt-md" role="status">{{ form.currencyCode || '未選貨幣' }} 預計總額 {{ formatMoney(preview, form.currencyCode) }}；以儲存後伺服器總額為準。<span v-if="document && !conversion"> 上次儲存總額 {{ document.currencyCode }} {{ formatMoney(document.totalAmount, document.currencyCode) }}</span></div>
-   <q-btn class="q-mt-md" color="primary" type="submit" :label="uncertain?'重試確認結果':conversion?'建立 Draft 銷售訂單':'儲存報價 Draft'" :loading="submitting" :disable="stale" />
+   <q-btn class="q-mt-md" color="primary" type="submit" :label="uncertain?'重試確認結果':conversion?'建立 Draft 銷售訂單':'儲存報價 Draft'" :loading="submitting" :disable="stale || blocked" />
+   <span v-if="blocked" class="q-ml-sm">有不可用的 SKU，請先移除相關明細再{{ conversion ? '轉單' : '儲存' }}。</span>
   </FormPanel>
  </div>
 </template>

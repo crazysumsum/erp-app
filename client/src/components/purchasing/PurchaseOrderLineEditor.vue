@@ -5,6 +5,7 @@ import purchasing from "@/services/purchasing.js";
 import { isZeroPrice, previewBaseQuantity, previewLineAmount, validPrice, validQuantity } from "./purchasingEditorMath.js";
 
 const props = defineProps({
+  lineWarnings: { type: Map, default: () => new Map() },
   modelValue: { type: Array, required: true }, currencyCode: { type: String, default: "" }, currencyPlaces: { type: Number, default: null },
   orderDate: { type: String, default: "" }, fieldError: { type: Function, default: () => "" }
 });
@@ -78,9 +79,11 @@ const amount = (line) => formatMoney(previewLineAmount(line.orderedQuantity, lin
     <p v-if="selectedSku" class="text-caption" data-testid="sku-summary">可採購；基本單位 {{ selectedSku.baseUomCode }}；追蹤：{{ TRACKING[selectedSku.trackingPolicy] ?? selectedSku.trackingPolicy }}<template v-if="selectedSku.minimumReceiptLifeDays !== null">；最短收貨效期 {{ selectedSku.minimumReceiptLifeDays }} 天</template></p>
     <p v-if="message" role="status">{{ message }}</p>
     <p v-if="!modelValue.length" role="status">尚未新增明細；搜尋可採購貨品後選擇單位。</p>
-    <div v-for="(line, index) in modelValue" :key="line.key" class="po-line" role="group" :aria-label="`明細 ${index + 1}：${line.skuCode}`" data-testid="po-line">
+    <div v-for="(line, index) in modelValue" :key="line.key" class="po-line" role="group" :aria-label="`明細 ${index + 1}：${line.skuCode}`" data-testid="po-line"
+      :aria-describedby="lineWarnings.has(line.id) ? `po-sku-warning-${line.id}` : undefined">
       <div class="po-line__sku">
         <strong>{{ index + 1 }}. {{ line.skuCode }}</strong> {{ line.skuName }}
+        <div v-if="lineWarnings.has(line.id)" :id="`po-sku-warning-${line.id}`" class="bg-warning text-dark q-pa-xs">{{ lineWarnings.get(line.id) }}</div>
         <div class="text-caption">{{ line.purchaseUomCode }}<template v-if="previewBaseQuantity(line.orderedQuantity, line.factor) !== null"> ＝ {{ previewBaseQuantity(line.orderedQuantity, line.factor) }} {{ line.baseUomCode }}</template>；追蹤：{{ TRACKING[line.trackingPolicy] ?? line.trackingPolicy }}</div>
       </div>
       <q-input :model-value="line.orderedQuantity" :label="`數量 ${index + 1} *`" inputmode="decimal" :rules="[quantityRule(line)]" :error="!!fieldError(`lines.${index}.orderedQuantity`)" :error-message="fieldError(`lines.${index}.orderedQuantity`)" outlined dense @update:model-value="value => change(index, 'orderedQuantity', value)" />

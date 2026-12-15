@@ -264,3 +264,52 @@ test("Sales Must quotation applies customer terms, currency-specific suggestions
   expect((await saved.textContent()).split("；總額 ").at(-1)).toBe(`${f.currency} ${expectedCurrencyAmount("2.4690", f.currency)}`);
   check.verify();
 });
+
+test("FR-035 inactive SKU warns on saved orders and quotations while removal and cancellation remain available", async ({ page }) => {
+  const check = monitor(page);
+  await authenticate(page);
+  const order = await seedOrder(page);
+  const { customerId, currencyCode, orderDate, lines } = orderInput();
+  const quote = () => command(page, "createQuotation", {
+    eventId: randomUUID(), customerId, currencyCode, lines, quotationDate: orderDate,
+    validUntil: formatDateForFile(new Date(f.now + 30 * 86400000), "Asia/Hong_Kong")
+  });
+  const { quotation: draft } = await quote();
+  const { quotation: issued } = await quote();
+  await command(page, "issueQuotation", issued.id, { eventId: randomUUID(), version: issued.version });
+  const button = name => page.getByRole("button", { name, exact: true });
+  const link = name => page.getByRole("link", { name, exact: true });
+  const alert = page.getByRole("alert").filter({ hasText: "本單有 1 行 SKU 已停用" });
+  try {
+    await f.db.execute("UPDATE item_skus SET status='inactive' WHERE id=?", [f.skuId]);
+    await page.goto(origin + "/sales/orders/" + order.id);
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole("cell").filter({ hasText: "此 SKU 已停用" })).toBeVisible();
+    await expect(button("確認訂單")).toBeDisabled();
+    await expect(button("取消訂單")).toBeEnabled();
+    await link("編輯草稿").click();
+    await expect(button("儲存 Draft 銷售訂單")).toBeDisabled();
+    await expect(button("刪除明細 1")).toBeEnabled();
+    await page.goto(origin + "/sales/quotations/" + draft.id);
+    await expect(alert).toBeVisible();
+    await expect(button("發出報價")).toBeDisabled();
+    await expect(button("取消報價")).toBeEnabled();
+    await link("編輯 Draft").click();
+    await expect(button("儲存報價 Draft")).toBeDisabled();
+    await page.goto(origin + "/sales/quotations/" + issued.id);
+    await expect(alert).toBeVisible();
+    await expect(button("取消報價")).toBeEnabled();
+    await link("轉為銷售訂單").click();
+    await expect(button("建立 Draft 銷售訂單")).toBeDisabled();
+    await button("刪除明細 1").click();
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByTestId("quotation-line")).toHaveCount(0);
+  } finally {
+    await f.db.execute("UPDATE item_skus SET status='active' WHERE id=?", [f.skuId]);
+  }
+  await page.reload();
+  await expect(page.getByTestId("quotation-line")).toHaveCount(1);
+  await expect(alert).toHaveCount(0);
+  await expect(button("建立 Draft 銷售訂單")).toBeEnabled();
+  check.verify();
+});

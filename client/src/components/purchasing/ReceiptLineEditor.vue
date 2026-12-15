@@ -5,6 +5,7 @@ import { newDetail, receiptTotals } from "./receiptForm.js";
 
 // 一條 PO line 嘅收貨：顯示訂購／已收／未收（基本單位），可分拆多個 detail；超收時顯示原因欄（設計 §7.6；server 以鎖定進度重算）。
 const props = defineProps({
+  skuWarning: { type: String, default: "" },
   modelValue: { type: Object, required: true }, poLine: { type: Object, required: true }, warehouses: { type: Array, default: () => [] },
   expiryRule: { type: Object, default: null }, index: { type: Number, required: true }, fieldError: { type: Function, default: () => "" }
 });
@@ -28,12 +29,14 @@ function removeDetail(index) {
 </script>
 
 <template>
-  <section class="q-mb-md" :aria-labelledby="`receipt-line-${index}`" :data-testid="`receipt-line-${index}`">
+  <section class="q-mb-md" :aria-labelledby="`receipt-line-${index}`" :data-testid="`receipt-line-${index}`"
+    :aria-describedby="skuWarning ? `gr-sku-warning-${index}` : undefined">
     <q-card flat bordered>
       <q-card-section class="q-pb-sm">
         <div class="row items-start justify-between q-col-gutter-sm">
           <div class="col">
             <h3 :id="`receipt-line-${index}`" class="text-subtitle1 q-ma-none">第 {{ poLine.lineNumber }} 行：{{ poLine.skuCode }} — {{ poLine.skuName }}</h3>
+            <div v-if="skuWarning" :id="`gr-sku-warning-${index}`" class="bg-warning text-dark q-pa-xs">{{ skuWarning }}</div>
             <div class="text-caption">訂購 {{ poLine.orderedBaseQuantity }}・已收 {{ poLine.netReceivedBaseQuantity }}・未收 {{ poLine.outstandingBaseQuantity }}・本次 {{ totals.received }}（{{ poLine.baseUomCode }}）</div>
             <div v-if="totals.over > 0" class="text-caption text-negative"><q-icon name="warning" aria-hidden="true" /> 預計超收 {{ totals.over }}；確認時以伺服器鎖定的未收數量重算</div>
           </div>

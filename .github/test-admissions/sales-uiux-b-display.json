@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator. TL f443de08 and PM 29cfca62 required matching the new Backorder dialog text in all three existing TC-027 cases and running both Sales client test directories in both timezones. Sam's 2026-11-24 suspension of per-case functional approval remains in force until go-live. PM dispatch 0347d593 assigned Sales order customer-return links and functional regression. The trusted CI administrator verifies and registers these exact bytes. PM dispatch 6524b28c assigned the Customer-031 P3 Sales display correction. Sam explicitly approved adding the one Customer-031 functional regression to routine CI on 2026-12-07. PM dispatch e4905d71 approved the exact workload. Sales FR-INQ-003/005, source d13f056e: PM cb1fd7ed and 102b2660 approve extending existing functional assertions and the existing targeted browser reads. PM 05c12e47 directs narrow in-place rebinding under the same case list, fixtures and triggers. PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Sales FR-007 / BR-007, batch nine. PM c4d76d63 and 34baa859 under the functional delegation. TL ad4c31f5 reviewed source e0421b328dc976679a11c33a5deab1fc7a263c2a.",
-  "purpose": "Bind the reviewed Sales M-S1 and M-S2 display changes on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and product source 27491d73a66efcce5c63bff62c35de58ed6661e3. Preserve line precision on orders and printed quotations when currency rounding would change the value. Round the total separately. Match the localized Backorder dialog button and deferred-allocation explanation in existing cases. On the Sales order detail, show customer returns to returns.view and fetch only the selected order when expanded. Localize CUSTOMER_NOT_SALEABLE on Sales confirmation and save. A definitive confirmation rejection ends the existing intent without polling.",
+  "decision": "Sam approved UI/UX 方案 B on 2026-11-27 (「照建議 B」), recorded in PM dispatch 452ccd3e. PM 1948898b assigned exact-main integration. TL 9ffb09f8 required preserving stored monetary precision. PM 02ccc84c authorized the display-only correction and one exact sum assertion inside the existing quotation print case. Registration is performed by the trusted CI administrator. TL f443de08 and PM 29cfca62 required matching the new Backorder dialog text in all three existing TC-027 cases and running both Sales client test directories in both timezones. Sam's 2026-11-24 suspension of per-case functional approval remains in force until go-live. PM dispatch 0347d593 assigned Sales order customer-return links and functional regression. The trusted CI administrator verifies and registers these exact bytes. PM dispatch 6524b28c assigned the Customer-031 P3 Sales display correction. Sam explicitly approved adding the one Customer-031 functional regression to routine CI on 2026-12-07. PM dispatch e4905d71 approved the exact workload. Sales FR-INQ-003/005, source d13f056e: PM cb1fd7ed and 102b2660 approve extending existing functional assertions and the existing targeted browser reads. PM 05c12e47 directs narrow in-place rebinding under the same case list, fixtures and triggers. PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Sales FR-007 / BR-007, batch nine. PM c4d76d63 and 34baa859 under the functional delegation. TL ad4c31f5 reviewed source e0421b328dc976679a11c33a5deab1fc7a263c2a. Batch eleven FR-035. PM fc6256bf and bc49df77 under the functional CI delegation. TL b669e11c and dc98b5c9 reviewed Sales source 1074b3c7ed6dbcc3f87d5cec1e1763754148851c.",
+  "purpose": "Bind the reviewed Sales M-S1 and M-S2 display changes on main 9f7d1eb52a08cbd6cdd088a204e19f189e6865ee and product source 27491d73a66efcce5c63bff62c35de58ed6661e3. Preserve line precision on orders and printed quotations when currency rounding would change the value. Round the total separately. Match the localized Backorder dialog button and deferred-allocation explanation in existing cases. On the Sales order detail, show customer returns to returns.view and fetch only the selected order when expanded. Localize CUSTOMER_NOT_SALEABLE on Sales confirmation and save. A definitive confirmation rejection ends the existing intent without polling. FR-035. Five additional order confirmation unit cases cover active and inactive status, affected line counts, order state and permission-based guidance. Bind the shared warning helper, cell and alert alongside both detail pages.",
   "data": "The original UI/UX B display candidate added or removed zero cases and preserved existing fixture inputs and volumes. That display candidate adjusted fifteen existing cases with reviewed text expectations or the additive check that 25 printed lines reconcile to the displayed total. Customer and warehouse reference search was outside that display candidate. The three customer-return regressions use virtual component fixtures only, with at most 20 rows returned at a time. Private browser validation uses a synthetic order, shipment, return and two accounts. The Customer-031 regression adds one mocked HTTP rejection and one existing synthetic sales order fixture. It uses no database and advances virtual timers by two seconds. Fifth batch delta: Sales order conflicts, quotation and SKU eligibility with synthetic orders.",
   "concurrency": "Existing client test workers and existing functional CI configuration.",
   "repetitions": "Existing functional discovery. No new runs, jobs or retry policy.",
   "thresholds": "Existing business, permission, calculation, and browser assertions and coverage floors apply. The unchanged summary case checks 6.6667 exactly. Check all 25 printed amounts at 6.6666, the first unit price at 3.3333 and the HKD total at 166.67. The order detail must show 6.6666. Verify permission-gated rendering and lazy GET, correct return links, pagination, retry, and distinct empty, denied and malformed results. The one Customer-031 regression verifies the Chinese alert, no outcome lookup, no unknown-outcome notice, and cleared confirmation intent after definitive rejection.",
   "trigger": "Existing functional CI after the PM opens the reviewed PR and the trusted administrator registers this receipt. No workflow edits or manual dispatch.",
-  "cost": "The original UI/UX B display candidate added zero cases and no infrastructure. It added one synchronous sum of 25 values already rendered by an existing client case. Its CI duration and billed cost were not measured. The three customer-return cases use mocked responses and no database or extra CI job. Incremental CI cost has not been measured. The Customer-031 case uses the existing client functional job and workers, with no added job or trigger. Incremental CI duration and cost are unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
+  "cost": "The original UI/UX B display candidate added zero cases and no infrastructure. It added one synchronous sum of 25 values already rendered by an existing client case. Its CI duration and billed cost were not measured. The three customer-return cases use mocked responses and no database or extra CI job. Incremental CI cost has not been measured. The Customer-031 case uses the existing client functional job and workers, with no added job or trigger. Incremental CI duration and cost are unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured. FR-035 adds no job, worker, trigger or retry. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "client/test/components/sales/salesBackorderDialog.test.js",
@@ -32,7 +32,7 @@
     {
       "path": "client/test/pages/sales/salesOrderConfirmation.test.js",
       "mode": "100644",
-      "blob": "17808e45169b412b103cdfa562b66675355b8214",
+      "blob": "f0196a59029114c4133fed665d75f35f20d4efe9",
       "kind": "functional",
       "cases": [
         "TC-022 confirmation dialog shows Customer/Warehouse/lines/total and zero price/credit/master warnings",
@@ -43,7 +43,12 @@
         "TC-022 202 shows live pending status, hides duplicate confirm and preserves actor scoped identity",
         "TC-024 failed terminal lookup reloads Draft and shows safe failure instead of successful confirmation",
         "TC-022 snapshot404 while Draft is visible preserves intent and offers no abandonment or second confirm",
-        "TC-022 definitive stale-version rejection reloads current Draft with safe failure and permits a new confirmation"
+        "TC-022 definitive stale-version rejection reloads current Draft with safe failure and permits a new confirmation",
+        "FR-035 blocks only confirmation for an inactive SKU on a Draft SO",
+        "FR-035 allows confirmation without warnings when both the Item and SKU are active",
+        "FR-035 counts affected lines and retains close remaining on a partially fulfilled SO",
+        "FR-035 does not advise further action for a completed order with a now inactive SKU",
+        "FR-035 confirmed order guidance follows the available actions and live management permission"
       ]
     },
     {
@@ -79,7 +84,7 @@
     {
       "path": "client/src/pages/sales/SalesOrderDetailPage.vue",
       "mode": "100644",
-      "blob": "c7a1a9f3156f7f6c9ee4a844c6ee4447ef1be704",
+      "blob": "dc365cc8df424ffee83fbf28534fdb2d242619df",
       "kind": "support"
     },
     {
@@ -109,7 +114,7 @@
     {
       "path": "client/src/pages/sales/SalesQuotationDetailPage.vue",
       "mode": "100644",
-      "blob": "f0c9f5aed1cd4178bfd6b3417e08ce33cadf132a",
+      "blob": "bfe372e3f3fdb6e7a844cefca85f669b3068e07f",
       "kind": "support"
     },
     {
@@ -128,6 +133,24 @@
       "path": "client/src/framework/ui/numberFormat.js",
       "mode": "100644",
       "blob": "9ba964e54679b3fe59af8e83ffcc440e5cca3c4e",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/SalesSkuAlert.vue",
+      "mode": "100644",
+      "blob": "9f264abf5ca3a134cc7d66883ec8b600d6420f0b",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/SalesSkuCell.vue",
+      "mode": "100644",
+      "blob": "769f0d0fa193ad05df22ab5ff91497491e7553de",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/salesSkuWarnings.js",
+      "mode": "100644",
+      "blob": "f4a76bbccab0e6deaf4709805af31cdf9ccc1091",
       "kind": "support"
     }
   ]

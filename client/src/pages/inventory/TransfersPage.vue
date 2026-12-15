@@ -29,6 +29,15 @@ const selectedId = ref(positive(route.query.id)), selected = ref(null), detailLo
 const table = ref(null), editor = ref(null), receiver = ref(null), mode = ref(""), busy = ref(false), operationError = ref("");
 const receiveHeadingId = useId();
 const historyHeadingId = useId();
+const skuWarningId = useId();
+function skuWarning(line) {
+  if (line.currentSkuStatus == null || line.currentItemStatus == null) return "此 SKU 資料不可用";
+  if (line.currentSkuStatus === "active" && line.currentItemStatus !== "archived") return "";
+  if (selected.value.status === "DRAFT") return "此 SKU 已停用：請移除此行，或取消整張單據。";
+  if (selected.value.status === "IN_TRANSIT") return "此 SKU 已停用，系統不會為此行收貨：請聯絡貨品主管暫時重新啟用後再收貨。";
+  return "此 SKU 已停用";
+}
+const blockedLines = computed(() => selected.value?.lines.filter(skuWarning).length ?? 0);
 const historyTime = new Intl.DateTimeFormat("zh-HK", { timeZone: "Asia/Hong_Kong", dateStyle: "short", timeStyle: "medium" });
 const transferHistory = computed(() => {
   const detail = selected.value;
@@ -203,6 +212,7 @@ onUnmounted(() => { detailGeneration++; binLookupController?.abort(); });
       <q-btn v-if="!detailLoading" flat label="重載詳情" @click="operationError = ''; loadDetail()" />
       <template v-if="selected">
         <h2 ref="detailHeading" tabindex="-1" class="text-h6">{{ selected.number }} · {{ statusLabels[selected.status] }}</h2>
+        <q-banner v-if="blockedLines" role="alert" class="bg-warning text-black q-mb-sm">本單有 {{ blockedLines }} 行 SKU 已停用，詳見下方標示。</q-banner>
         <p>{{ warehouseName(selected.sourceWarehouseId) }} → {{ warehouseName(selected.destinationWarehouseId) }} · 在途 {{ selected.inTransitQuantity }}</p>
         <h3 :id="historyHeadingId" class="text-subtitle1 q-mb-xs">調撥歷程（香港時間）</h3>
         <ol :aria-labelledby="historyHeadingId" class="transfer-history q-my-sm">
@@ -214,12 +224,19 @@ onUnmounted(() => { detailGeneration++; binLookupController?.abort(); });
         <div v-if="canOperate" class="row q-gutter-sm q-mb-md">
           <template v-if="selected.status === 'DRAFT'">
             <q-btn outline label="編輯草稿" @click="mode = 'edit'" /><q-btn outline label="取消草稿" @click="cancelDraft" :disable="busy" />
-            <q-btn color="primary" label="準備整張出庫" @click="prepareDispatch" :disable="busy" />
+            <q-btn color="primary" label="準備整張出庫" @click="prepareDispatch" :disable="busy || !!blockedLines"
+              :aria-describedby="blockedLines ? skuWarningId : undefined" />
           </template>
-          <q-btn v-if="selected.status === 'IN_TRANSIT'" color="primary" label="準備整張收貨" @click="openReceive" />
+          <q-btn v-if="selected.status === 'IN_TRANSIT'" color="primary" label="準備整張收貨" @click="openReceive"
+            :disable="!!blockedLines" :aria-describedby="blockedLines ? skuWarningId : undefined" />
+          <span v-if="blockedLines && ['DRAFT', 'IN_TRANSIT'].includes(selected.status)" :id="skuWarningId" class="self-center">
+            有 SKU 已停用或資料不可用，無法整張{{ selected.status === 'DRAFT' ? '出庫' : '收貨' }}。
+          </span>
         </div>
-        <q-list bordered separator><q-item v-for="line in selected.lines" :key="line.id"><q-item-section>
+        <q-list bordered separator><q-item v-for="line in selected.lines" :key="line.id"
+          :aria-describedby="skuWarning(line) ? `${skuWarningId}-${line.id}` : undefined"><q-item-section>
           <q-item-label>{{ line.skuCode }} · {{ line.lotNumber || '無批號' }} · {{ line.expiryDate || '無效期' }}</q-item-label>
+          <q-item-label v-if="skuWarning(line)" :id="`${skuWarningId}-${line.id}`" class="bg-warning text-black q-pa-xs">{{ skuWarning(line) }}</q-item-label>
           <q-item-label>來源庫位 {{ binCode(selected.sourceWarehouseId, line.sourceBinId) }} →
             {{ line.destinationBinId ? `目的庫位 ${binCode(selected.destinationWarehouseId, line.destinationBinId)}` : '目的未入' }} ·
             {{ stockStatusLabel(line.dispatchStockStatus) }} → {{ stockStatusLabel(line.receiveStockStatus) || '未收貨' }}</q-item-label>

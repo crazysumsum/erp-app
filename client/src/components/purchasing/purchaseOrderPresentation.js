@@ -18,6 +18,29 @@ export function addressText(address) {
 export function masterStatusLabel(status) {
   return masterStatusLabels.get(status) ?? status;
 }
+// 差異清單也包括只改了名稱或編碼的貨品。以 PO 行 ID 比對，讓同一 SKU 的多行可分別移除或結清。
+export function skuWarnings(order, actions = [], lines = order?.lines) {
+  const warnings = new Map();
+  const receiving = ["CONFIRMED", "PARTIALLY_RECEIVED"].includes(order?.status);
+  if (!receiving && !["DRAFT", "PENDING_APPROVAL"].includes(order?.status)) return warnings;
+
+  let advice = "請移除此行，或取消整張單據";
+  if (receiving) {
+    advice = "如仍要收貨，須填寫貨品例外原因";
+    const alternatives = [];
+    if (actions.includes("withdrawConfirmation")) alternatives.push("撤回確認");
+    if (actions.includes("cancel")) alternatives.push("取消採購單");
+    if (actions.includes("closeRemaining")) alternatives.push("按「結清餘量」");
+    if (alternatives.length) advice += `；不再收貨請${alternatives.join("或")}`;
+  }
+  const openIds = new Set(lines.filter((line) => !receiving || line.outstandingBaseQuantity !== "0").map((line) => line.id));
+  for (const { lineId, skuStatus, itemStatus } of order.currentMasterDifferences?.lines ?? []) {
+    if (!openIds.has(lineId) || (skuStatus === "active" && itemStatus === "active")) continue;
+    const problem = skuStatus && itemStatus ? "此 SKU 已停用" : "此 SKU 資料不可用";
+    warnings.set(lineId, `${problem}：${advice}。`);
+  }
+  return warnings;
+}
 export function warningText({ code, field, lineNumber }) {
   if (code === "SUPPLIER_NOT_PURCHASABLE") return "供應商目前不可採購；提交前請更換或恢復供應商。";
   if (code === "SKU_NOT_PURCHASABLE") return `第 ${lineNumber} 行的貨品目前不可採購；提交前請修正。`;

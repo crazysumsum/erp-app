@@ -150,6 +150,25 @@ integrationTest("DEV-029-API-01 Draft full replacement, filters and cancellation
   assert.equal(JSON.stringify((await db.query("SELECT * FROM inventory_stock_balances ORDER BY id"))[0]), before);
 });
 
+integrationTest("FR-035 disabling a Draft SKU blocks Dispatch without changing balances or movements", async () => {
+  const draft = await create();
+  await db.execute("UPDATE item_skus SET status='inactive' WHERE id=?", [skuId]);
+  try {
+    const before = await snapshot();
+    const response = await request(`/${draft.id}/dispatch`, { source: source(), version: draft.version });
+    assert.equal(response.status, 400, JSON.stringify(response.body));
+    assert.equal(response.body.error.code, "INVENTORY_INPUT_INVALID");
+    assert.equal(response.body.error.details.field, "skuId");
+    assert.equal(await snapshot(), before);
+    const detail = await success(`/${draft.id}`);
+    assert.equal(detail.status, "DRAFT");
+    assert.equal(detail.lines[0].currentSkuStatus, "inactive");
+    assert.equal(detail.lines[0].currentItemStatus, "active");
+  } finally {
+    await db.execute("UPDATE item_skus SET status='active' WHERE id=?", [skuId]);
+  }
+});
+
 integrationTest("DEV-029-API-02 whole Dispatch and Receive conserve stock with paired immutable legs", async () => {
   const [[before]] = await db.query("SELECT on_hand_quantity FROM inventory_stock_balances WHERE bin_id = ? AND stock_status='AVAILABLE'", [sourceBinId]);
   const readStock = async (path, query) => {

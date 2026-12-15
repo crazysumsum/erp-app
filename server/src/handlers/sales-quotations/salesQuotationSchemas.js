@@ -94,7 +94,11 @@ const summary = { type: "object", additionalProperties: false, required: summary
   properties: Object.fromEntries(summaryFields.map(field => [field, QUOTATION_DETAIL.properties[field]])) };
 export const QUOTATION_LIST_RESPONSE = { type: "object", additionalProperties: false, required: ["items", "total", "page", "pageSize"],
   properties: { items: { type: "array", maxItems: 100, items: summary }, total: { type: "integer", minimum: 0 }, page: ID, pageSize: { type: "integer", minimum: 1, maximum: 100 } } };
-export const QUOTATION_READ_RESPONSE = { ...QUOTATION_DETAIL, required: [...QUOTATION_DETAIL.required, "allowedActions", "conversion"], properties: {
+export const QUOTATION_READ_RESPONSE = { ...QUOTATION_DETAIL, required: [...QUOTATION_DETAIL.required, "allowedActions", "conversion", "currentMaster"], properties: {
   ...QUOTATION_DETAIL.properties, allowedActions: { type: "array", uniqueItems: true, items: { enum: ["edit", "issue", "cancel", "convert", "print"] } },
+  currentMaster: { type: "object", additionalProperties: false, required: ["skus"], properties: {
+    skus: { type: "array", maxItems: 100, items: { type: "object", additionalProperties: false,
+      required: ["skuId", "skuStatus", "itemStatus"], properties: { skuId: ID, skuStatus: { type: "string" }, itemStatus: { type: "string" } } } }
+  } },
   conversion: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: false, required: ["salesOrderId", "salesOrderNumber", "differenceSummary"],
     properties: { salesOrderId: ID, salesOrderNumber: ORDER_RESULT.properties.number, differenceSummary: QUOTATION_DIFFERENCE } }] } } };

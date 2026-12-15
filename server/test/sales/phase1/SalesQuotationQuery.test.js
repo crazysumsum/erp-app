@@ -30,4 +30,9 @@ test("TC-011/018 Read metadata requires view and exposes only bounded named list
   assert.equal(QUOTATION_LIST_RESPONSE.properties.items.items.additionalProperties, false);
   assert.equal(QUOTATION_READ_RESPONSE.additionalProperties, false);
   assert.ok(QUOTATION_READ_RESPONSE.required.includes("conversion"));
+  assert.ok(QUOTATION_READ_RESPONSE.required.includes("currentMaster"));
+  const { skus } = QUOTATION_READ_RESPONSE.properties.currentMaster.properties;
+  assert.equal(skus.maxItems, 100);
+  assert.equal(skus.items.additionalProperties, false);
+  assert.deepEqual(skus.items.required, ["skuId", "skuStatus", "itemStatus"]);
 });

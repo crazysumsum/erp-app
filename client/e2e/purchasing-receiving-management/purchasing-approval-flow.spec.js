@@ -206,6 +206,23 @@ async function createPo(page, key) {
   await page.waitForURL(`**/purchasing/purchase-orders/${data.id}/edit`);
 }
 
+const inactiveBanner = (page, count) => page.getByRole("alert").filter({ hasText: `本單有 ${count} 行 SKU 已停用，詳見下方標示。` });
+const draftWarning = "此 SKU 已停用：請移除此行，或取消整張單據。";
+const receiptWarning = "此 SKU 已停用：如仍要收貨，須填寫貨品例外原因";
+
+async function withInactiveSku(page, check, parent = false) {
+  const sql = parent ? "UPDATE items SET status = ? WHERE id = (SELECT item_id FROM item_skus WHERE id = ?)"
+    : "UPDATE item_skus SET status = ? WHERE id = ?";
+  await db.execute(sql, [parent ? "draft" : "inactive", skuId]);
+  try {
+    await page.reload();
+    await check();
+  } finally {
+    await db.execute(sql, ["active", skuId]);
+  }
+  await page.reload();
+}
+
 async function submitPo(page, key) {
   const { id } = po[key];
   await page.getByRole("button", { name: "提交", exact: true }).click();
@@ -253,6 +270,25 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   ({ context, page } = await actorPage(browser));
   await login(page, users.U1);
   await createPo(page, "A");
+  await test.step("FR-035: count draft lines, allow removal and prevent submission until active", async () => {
+    const submit = page.getByRole("button", { name: "提交", exact: true });
+    await expect(submit).toBeEnabled();
+    await withInactiveSku(page, async () => {
+      await expect(inactiveBanner(page, 2)).toBeVisible();
+      await expect(page.getByTestId("po-line").filter({ hasText: draftWarning })).toHaveCount(2);
+      await expect(submit).toBeDisabled();
+      await expect(page.getByText("有不可用的 SKU，無法提交。")).toBeVisible();
+      await expect(page.getByRole("button", { name: "儲存草稿" })).toBeEnabled();
+      await page.getByRole("button", { name: "刪除明細 1" }).click();
+      await expect(inactiveBanner(page, 1)).toBeVisible();
+      await page.getByRole("button", { name: "刪除明細 1" }).click();
+      await expect(inactiveBanner(page, 1)).toHaveCount(0);
+      await expect(submit).toBeDisabled();
+    });
+    await expect(submit).toBeEnabled();
+    await expect(inactiveBanner(page, 2)).toHaveCount(0);
+    await expect(page.getByText(draftWarning)).toHaveCount(0);
+  });
   await submitPo(page, "A");
   await createPo(page, "B");
   await submitPo(page, "B");
@@ -303,6 +339,16 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
 
   const approveButton = page.getByRole("button", { name: "批准", exact: true });
   const rejectButton = page.getByRole("button", { name: "拒絕", exact: true });
+  await test.step("FR-035: inactive parent item prevents approval but allows rejection", async () => {
+    await withInactiveSku(page, async () => {
+      await expect(inactiveBanner(page, 2)).toBeVisible();
+      await expect(page.getByRole("row").filter({ hasText: draftWarning })).toHaveCount(2);
+      await expect(approveButton).toBeDisabled();
+      await expect(page.getByText("有不可用的 SKU，無法批准。")).toBeVisible();
+      await expect(rejectButton).toBeEnabled();
+    }, true);
+    await expect(approveButton).toBeEnabled();
+  });
   const approvePath = `/api/v1/purchase-orders/${po.A.id}/approval/approve`;
   const password = page.getByLabel("密碼 *", { exact: true });
 
@@ -416,6 +462,14 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await expect(orderReceipts.getByText(/^批准：/u)).toBeVisible();
   await expect(page.getByRole("region", { name: "審批歷程" }).getByText("已批准", { exact: true })).toBeVisible();
   await expectResponsiveWidths(page, orderReceipts, "Purchase order details");
+  await test.step("FR-035: confirmed order keeps receipt, withdrawal and cancellation available", async () => {
+    await withInactiveSku(page, async () => {
+      await expect(inactiveBanner(page, 2)).toBeVisible();
+      await expect(page.getByRole("row").filter({ hasText: receiptWarning + "；不再收貨請撤回確認或取消採購單。" })).toHaveCount(2);
+      await expect(orderReceipts.getByRole("link", { name: "建立收貨單" })).toBeEnabled();
+      for (const name of ["撤回確認", "取消採購單"]) await expect(page.getByRole("button", { name, exact: true })).toBeEnabled();
+    });
+  });
   const deliveryNote = `PW-DN-${run}`;
   const createReceipt = async () => {
     await orderReceipts.getByRole("link", { name: "建立收貨單" }).click();
@@ -567,6 +621,13 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
     expect([await onHand(), await movementCount(), await progress()]).toEqual(before);
   });
 
+  await test.step("FR-035: receipt line identifies the exception reason", async () => {
+    await withInactiveSku(page, async () => {
+      await expect(selected.getByText(receiptWarning + "。")).toBeVisible();
+      await expect(selected.getByLabel(/^貨品例外原因/u)).toBeEditable();
+      await expect(openConfirmation).toBeEnabled();
+    });
+  });
   await expectResponsiveWidths(page, quantity, "Goods receipt editor");
   await test.step("reviews the submitted receipt snapshot and cancels without posting", async () => {
     const overReason = page.getByLabel("超收原因（超收時必填）");
@@ -641,6 +702,14 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await page.waitForURL(`**${orderPath}`);
   await expect(orderReceipts.getByRole("link", { name: new RegExp(receipt.number, "u") })).toHaveAttribute("href", receiptPath);
   await expect(orderReceipts.getByText(/^收貨：.*部分收貨/u)).toBeVisible();
+  await test.step("FR-035: partially received order offers closure or receipt with a reason", async () => {
+    await withInactiveSku(page, async () => {
+      await expect(inactiveBanner(page, 2)).toBeVisible();
+      await expect(page.getByRole("row").filter({ hasText: receiptWarning + "；不再收貨請按「結清餘量」。" })).toHaveCount(2);
+      await expect(page.getByRole("button", { name: "結清餘量", exact: true })).toBeEnabled();
+      await expect(orderReceipts.getByRole("link", { name: "建立收貨單" })).toBeEnabled();
+    });
+  });
 
   await page.goto(`/inventory/stocks?q=${encodeURIComponent(skuCode)}&skuId=${skuId}`);
   const stockSummary = page.locator('[aria-label="SKU 數量摘要"]');

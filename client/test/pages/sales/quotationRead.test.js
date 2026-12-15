@@ -9,7 +9,7 @@ import sales from "@/services/sales.js";
 import List, { page as listPage } from "@/pages/sales/SalesQuotationsPage.vue";
 import Detail, { page as detailPage } from "@/pages/sales/SalesQuotationDetailPage.vue";
 import { useSessionStore } from "@/stores/session.js";
-const doc={id:8,number:"QT-202610-000008",status:"ISSUED",version:2,customerId:2,customerCode:"C2",customerName:"合成客戶",currencyCode:"HKD",quotationDate:"2026-10-06",validUntil:"2026-10-30",paymentTermName:"30天",externalReference:"PO",notes:"合成備註",totalAmount:"6.6666",lineCount:1,lines:[{id:11,lineNo:1,skuId:3,skuUomId:5,skuCode:"SKU3",skuName:"合成貨品",uomCode:"EA",quantity:"2.000000",unitSellingPrice:"3.3333",lineAmount:"6.6666",lineNote:""}],allowedActions:["print","convert","cancel"],conversion:null};
+const doc={id:8,number:"QT-202610-000008",status:"ISSUED",version:2,customerId:2,customerCode:"C2",customerName:"合成客戶",currencyCode:"HKD",quotationDate:"2026-10-06",validUntil:"2026-10-30",paymentTermName:"30天",externalReference:"PO",notes:"合成備註",totalAmount:"6.6666",lineCount:1,currentMaster: { skus: [{ skuId: 3, skuStatus: "active", itemStatus: "active" }] }, lines:[{id:11,lineNo:1,skuId:3,skuUomId:5,skuCode:"SKU3",skuName:"合成貨品",uomCode:"EA",quantity:"2.000000",unitSellingPrice:"3.3333",lineAmount:"6.6666",lineNote:""}],allowedActions:["print","convert","cancel"],conversion:null};
 let wrapper;
 async function open(path,permissions=["sales.view"]){const router=createRouter({history:createMemoryHistory(),routes:[{...listPage,component:List},{...detailPage,component:Detail}]});await router.push(path);await router.isReady();useSessionStore().user={id:1,permissions,roles:[]};wrapper=mount({render:()=>h(RouterView)},{global:{plugins:[Quasar,router]},attachTo:document.body});await flushPromises();return router;}
 beforeEach(()=>{setActivePinia(createPinia());vi.clearAllMocks();sales.listQuotations.mockResolvedValue({rows:[doc],rowsNumber:1});sales.getQuotation.mockResolvedValue(doc);});
@@ -25,4 +25,22 @@ describe("TC-019 Quotation inquiry",()=>{
  it("freezes an uncertain cancellation and keeps its event across route guard and retry",async()=>{sales.cancelQuotation.mockRejectedValueOnce({code:"NETWORK_ERROR"}).mockResolvedValue({quotation:doc});const router=await open("/sales/quotations/8",["sales.view","sales.mgmt"]);await wrapper.findAll("button").find(b=>b.text()==="取消報價").trigger("click");await flushPromises();const body=new DOMWrapper(document.body);await body.find('textarea').setValue("合成取消原因");await body.find('form').trigger("submit");await flushPromises();expect(body.text()).toContain("結果尚未確認");expect(body.find('textarea').attributes("disabled")).toBeDefined();const first=sales.cancelQuotation.mock.calls[0];const confirm=vi.spyOn(window,"confirm").mockReturnValue(false);await router.push("/sales/quotations/9");await flushPromises();expect(router.currentRoute.value.params.id).toBe("8");expect(confirm).toHaveBeenCalled();await body.find('form').trigger("submit");await flushPromises();expect(sales.cancelQuotation.mock.calls[1]).toEqual(first);expect(sales.getQuotation).toHaveBeenCalledTimes(2);});
  it("offers explicit reload after a stale cancellation and closes the old intent",async()=>{sales.cancelQuotation.mockRejectedValue({code:"VERSION_CONFLICT"});await open("/sales/quotations/8",["sales.view","sales.mgmt"]);await wrapper.findAll("button").find(b=>b.text()==="取消報價").trigger("click");await flushPromises();const body=new DOMWrapper(document.body);await body.find('textarea').setValue("合成取消原因");await body.find('form').trigger("submit");await flushPromises();expect(body.text()).toContain("版本已更改");await body.findAll('button').find(b=>b.text()==="重新讀取報價").trigger("click");await flushPromises();expect(sales.getQuotation).toHaveBeenCalledTimes(2);});
 
+});
+
+it("FR-035 blocks issue but retains edit and cancel on a Draft quotation with a discontinued SKU", async () => {
+ sales.getQuotation.mockResolvedValue({ ...doc, status: "DRAFT", allowedActions: ["edit", "issue", "cancel"],
+  currentMaster: { skus: [{ skuId: 3, skuStatus: "discontinued", itemStatus: "active" }] } });
+ await open("/sales/quotations/8", ["sales.view", "sales.mgmt"]);
+ expect(wrapper.get('[role="alert"]').text()).toContain("本單有 1 行 SKU 已停用");
+ expect(wrapper.get("tbody").text()).toContain("請移除此行");
+ expect(wrapper.findAll("button").find(b => b.text() === "發出報價").attributes("disabled")).toBeDefined();
+ expect(wrapper.findAll("button").find(b => b.text() === "取消報價").attributes("disabled")).toBeUndefined();
+ expect(wrapper.get('a[href="/sales/quotations/8/edit"]').text()).toBe("編輯 Draft");
+});
+it("FR-035 keeps an Issued quotation accessible for conversion edits when its SKU is inactive", async () => {
+ sales.getQuotation.mockResolvedValue({ ...doc, currentMaster: { skus: [{ skuId: 3, skuStatus: "inactive", itemStatus: "active" }] } });
+ await open("/sales/quotations/8", ["sales.view", "sales.mgmt"]);
+ expect(wrapper.get("tbody").text()).toContain("此 SKU 已停用");
+ expect(wrapper.get('a[href="/sales/quotations/8/edit?convert=1"]').text()).toBe("轉為銷售訂單");
+ expect(wrapper.findAll("button").find(b => b.text() === "取消報價").attributes("disabled")).toBeUndefined();
 });

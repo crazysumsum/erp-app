@@ -88,7 +88,7 @@ export function quotationDifferences(source, target) {
 
 export class SalesQuotationService {
   constructor({ database, time, logger, customerProvider, itemProvider, businessMaster, audit } = {}) {
-    this.database = database; this.time = time;
+    this.database = database; this.time = time; this.logger = logger;
     this.customers = customerProvider ?? new CustomerLookupService({ database });
     this.items = itemProvider ?? new ItemLookupService({ database, time, logger });
     this.businessMaster = businessMaster ?? new BusinessMasterProvider({ database, repository: new BusinessMasterRepository() });
@@ -104,11 +104,14 @@ export class SalesQuotationService {
       const actor = await requireSalesActor(tx, claims, "sales.view");
       const detail = await this.#detail(tx, id, false), conversion = await this.#conversion(tx, id, false);
       detail.status = effectiveQuotationStatus(detail.status, detail.validUntil, formatDateForFile(this.time.at(this.time.nowMs()), "Asia/Hong_Kong"));
+      const items = new ItemLookupService({ database: tx, time: this.time, logger: this.logger });
+      const skus = await items.findManyByIds(detail.lines.map(line => line.skuId), { includeInactive: true });
+      const currentMaster = { skus: [...skus.values()].map(({ skuId, skuStatus, itemStatus }) => ({ skuId, skuStatus, itemStatus })) };
       const management = actor.permissions.includes("sales.mgmt");
       const allowedActions = detail.status === "DRAFT" ? management ? ["edit", "issue", "cancel"] : [] :
         detail.status === "ISSUED" ? management ? ["print", "convert", "cancel"] : ["print"] :
           ["EXPIRED", "CONVERTED"].includes(detail.status) ? ["print"] : [];
-      return { ...detail, allowedActions, conversion: conversion ? { salesOrderId: conversion.salesOrder.id,
+      return { ...detail, currentMaster, allowedActions, conversion: conversion ? { salesOrderId: conversion.salesOrder.id,
         salesOrderNumber: conversion.salesOrder.number, differenceSummary: conversion.differenceSummary } : null };
     });
   }

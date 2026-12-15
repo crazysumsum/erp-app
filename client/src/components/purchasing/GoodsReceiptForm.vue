@@ -4,6 +4,7 @@ import FormPanel from "@/framework/ui/FormPanel.vue";
 import purchasing from "@/services/purchasing.js";
 import { expiryLifePreviewText, expiryLifeRule } from "./goodsReceiptPresentation.js";
 import GoodsReceiptConfirmDialog from "./GoodsReceiptConfirmDialog.vue";
+import { skuWarnings } from "./purchaseOrderPresentation.js";
 import ReceiptLineEditor from "./ReceiptLineEditor.vue";
 import { baseReceiptQuantity, newLine, receiptTotals, toForm, toPayload, withFieldDetails } from "./receiptForm.js";
 
@@ -33,6 +34,7 @@ onMounted(async () => {
   try { warehouses.value = await purchasing.lookupReceivingWarehouses(); } catch (failure) { optionsError.value = failure.message || "未能載入倉庫"; }
 });
 
+const lineWarnings = computed(() => skuWarnings(props.purchaseOrder));
 const poLines = computed(() => new Map(props.purchaseOrder.lines.map((line) => [line.id, line])));
 // 只可以加入仲有未收數量而且未關閉嘅 PO line；已經喺表單嘅唔再出現。
 const addable = computed(() => props.purchaseOrder.lines.filter((line) => line.closedRemainingBaseQuantity === "0" && line.outstandingBaseQuantity !== "0"
@@ -148,6 +150,7 @@ async function submit() {
         <p v-if="!form.lines.length" class="text-body2">尚未加入任何採購單行；請從下方選擇。</p>
         <template v-for="(line, index) in form.lines" :key="line.purchaseOrderLineId">
           <ReceiptLineEditor v-if="poLines.get(line.purchaseOrderLineId)" v-model="form.lines[index]" :po-line="poLines.get(line.purchaseOrderLineId)"
+            :sku-warning="lineWarnings.get(line.purchaseOrderLineId)"
             :warehouses="warehouses" :expiry-rule="expiryLifeRule(document, line.purchaseOrderLineId, form.businessReceiptDate)"
             :index="index" :field-error="fieldError" @remove="form.lines.splice(index, 1)" />
         </template>

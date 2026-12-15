@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "decision": "PM 6046c64f and 9821b945 approved the Purchasing source. Preserve the dedicated P1 Purchasing spec's one exact named registration and existing functional discovery. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
-  "purpose": "Retain the approved functional regression and its exact support inputs.",
+  "decision": "PM 6046c64f and 9821b945 approved the Purchasing source. Preserve the dedicated P1 Purchasing spec's one exact named registration and existing functional discovery. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Batch eleven FR-035. PM fc6256bf and bc49df77 under the functional CI delegation. TL f4c42860 reviewed Purchasing source c680ece4d32a19fd03037c32266532f46db4740a.",
+  "purpose": "Retain the approved functional regression and its exact support inputs. FR-035. Receipt line warnings use the existing purchase receipt flow. Support change only.",
   "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. Fifth batch delta: Purchasing receipt search, decimal and expiry previews, confirmation, reversals, cross-warehouse foreign keys and validation. Synthetic orders include two warehouses and alternate stock statuses.",
   "concurrency": "Keep existing functional workers and local browser configuration.",
   "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
@@ -12,7 +12,7 @@
     {
       "path": "client/src/components/purchasing/ReceiptLineEditor.vue",
       "mode": "100644",
-      "blob": "05d3e1152aff67bd6666064279953ce3f551adc1",
+      "blob": "24b2a7c4f39b3670167ee56173d9baffa9ad795a",
       "kind": "support"
     },
     {
