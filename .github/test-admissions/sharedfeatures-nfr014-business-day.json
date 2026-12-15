@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "decision": "PM dd35ca6c assigned NFR-014 under the pre-launch functional delegation. TL contract a3e936ef. Source 704963a7759bac7c32e81caf5117316b90a2dcbe. Independent review and CI administrator registration are separate.",
+  "purpose": "Prevent local browser time from shifting Hong Kong dates and audit URL filters.",
+  "data": "Fixed timestamps and invalid inputs. Two Vue mounts with empty mock pages. No database.",
+  "concurrency": "Existing client workers only.",
+  "repetitions": "Each of four new cases once. The system audit case is in user-management-audit-action-filters.",
+  "thresholds": "Exact inclusive bounds 1797177600000 and 1797263999999, Hong Kong midnight transition, invalid inputs ignored, URL restored as 2026-12-14. Keep all coverage floors.",
+  "trigger": "Existing functional client suite only. No additional job or capacity run.",
+  "cost": "Estimated under one second incremental suite time. Hosted cost unmeasured.",
+  "files": [
+    {
+      "path": "client/src/framework/time/businessDay.js",
+      "mode": "100644",
+      "blob": "2e2737d00b33cf7f1443827a13f3f1714dcdb687",
+      "kind": "support"
+    },
+    {
+      "path": "client/test/framework/time/businessDay.test.js",
+      "mode": "100644",
+      "blob": "c19bfe4af1f8094bd99f3cb0b95a4486a4d4c6a7",
+      "kind": "functional",
+      "cases": [
+        "changes date at Hong Kong midnight and includes the last millisecond",
+        "ignores empty or invalid dates instead of rolling them forward"
+      ]
+    },
+    {
+      "path": "client/test/business-master/pages.test.js",
+      "mode": "100644",
+      "blob": "38e41efa34ffa5edc17fe3a8751f06a2dfba2267",
+      "kind": "functional",
+      "cases": [
+        "稽核頁以香港日界查詢單日記錄",
+        "稽核頁以香港日期還原 URL 的起始時間"
+      ]
+    }
+  ]
+}
