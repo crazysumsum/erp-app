@@ -112,6 +112,6 @@ it("FR-035 confirmed order guidance follows the available actions and live manag
  expect(warning()).not.toContain("關閉剩餘數量");
  useSessionStore().user = { id: 7, roles: [], permissions: ["sales.view"] };
  await flushPromises();
- expect(warning()).toContain("系統不會為此行出貨或收貨");
+ expect(warning()).toBe("此 SKU 已停用，系統不會為此行出貨。");
  expect(warning()).not.toMatch(/撤回|取消|關閉剩餘數量/u);
 });
