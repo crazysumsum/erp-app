@@ -11,7 +11,7 @@ export function salesSkuWarnings(document, lines = document?.lines ?? [], lifecy
     if (document.status === "DRAFT") guidance = "：請移除此行，或取消整張單據。";
     if (document.status === "ISSUED") guidance = "：請在轉單時移除此行，或取消報價。";
     if (["CONFIRMED", "PARTIALLY_FULFILLED"].includes(document.status)) {
-      guidance = "，系統不會為此行出貨或收貨";
+      guidance = "，系統不會為此行出貨";
       if (lifecycleOptions.length) guidance += "：請聯絡貨品主管重新啟用，或" + lifecycleOptions.join("，或");
       guidance += "。";
     }
