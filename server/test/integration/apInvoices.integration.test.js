@@ -622,3 +622,38 @@ integrationTest("AP invoice and payment permissions do not grant each other's fi
     (SELECT COUNT(*) FROM ap_payments WHERE supplier_id = ?) AS payments`, [invoiceEvent, paymentEvent, party.id, party.id]);
   assert.deepEqual(Object.values(counts).map(Number), [0, 0, 0]);
 });
+
+integrationTest("AP SEC-008 rejects and audits the first update of a self-created draft loaded before permission revocation", async () => {
+  const f = await fixture(), party = await f.supplier();
+  const actor = await f.person("sec008", ["ap.view", "ap.invoice.mgmt"]);
+  const draft = ok(await f.post("", { supplierId: party.id, currencyCode: "HKD", supplierInvoiceNumber: "SEC-008",
+    invoiceDate, dueDate: "2026-11-30", noPoReason: "Service fee", expenses: [{ description: "Freight", lineAmount: "24.00" }] }, actor.token));
+  const before = ok(await f.request(`${base}/${draft.id}`, undefined, actor.token));
+  assert.ok(before.allowedActions.includes("update"));
+  assert.deepEqual([before.status, before.version, before.number, before.allocatedAmount, before.outstandingAmount],
+    ["DRAFT", 1, null, "0.0000", "24.0000"]);
+  const sequences = async () => (await f.db.query(
+    "SELECT business_year, next_value FROM ap_document_sequences WHERE document_type = 'INVOICE' ORDER BY business_year"))[0];
+  const numbers = await sequences();
+
+  // Keep the original session valid so the command must recheck the actor's permissions in MySQL.
+  const [revoked] = await f.db.execute(`DELETE FROM role_permissions WHERE role_id = ?
+    AND permission_id = (SELECT id FROM permissions WHERE name = 'ap.invoice.mgmt')`, [actor.roleId]);
+  assert.equal(revoked.affectedRows, 1);
+  const eventId = randomUUID();
+  const result = await f.post(`/${draft.id}/update`, { eventId, version: before.version,
+    supplierTotalAmount: "30.00", expenses: [{ description: "Freight", lineAmount: "30.00" }] }, actor.token);
+  denied(result, 403, "PERMISSION_STALE");
+
+  const [audit] = await f.db.execute(`SELECT actor_user_id, action, outcome, target_type, target_id, detail
+    FROM ap_audit_logs WHERE request_id = ?`, [result.requestId]);
+  assert.equal(audit.length, 1);
+  const [row] = audit;
+  assert.deepEqual([Number(row.actor_user_id), row.action, row.outcome, row.target_type, Number(row.target_id)],
+    [actor.userId, "invoice.updated", "REJECTED", "INVOICE", draft.id]);
+  assert.deepEqual(typeof row.detail === "string" ? JSON.parse(row.detail) : row.detail, { code: "PERMISSION_STALE", eventId });
+  const [commands] = await f.db.execute("SELECT id FROM ap_operation_requests WHERE event_id = ?", [eventId]);
+  assert.equal(commands.length, 0);
+  assert.deepEqual(ok(await f.read(draft.id)), before);
+  assert.deepEqual(await sequences(), numbers);
+});
