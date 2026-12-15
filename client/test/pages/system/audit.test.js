@@ -172,6 +172,19 @@ describe("pages/system/AuditLogsPage.vue", () => {
     expect(row.text()).toContain("—");
   });
 
+  it("以香港日界查詢單日稽核記錄", async () => {
+    const { wrapper } = await mountAuditLogsPage();
+    const [from, to] = wrapper.findAll('input[type="date"]');
+    await from.setValue("2026-12-14");
+    await to.setValue("2026-12-14");
+    await flushPromises();
+
+    expect(auditService.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ from: 1797177600000, to: 1797263999999 })
+    );
+    wrapper.unmount();
+  });
+
   it("「從」「到」設定日期範圍就重新 fetch，帶埋嗰一日嘅起訖 epoch", async () => {
     const { body } = await mountAuditLogsPage();
     auditService.list.mockClear();
@@ -181,7 +194,7 @@ describe("pages/system/AuditLogsPage.vue", () => {
     await flushPromises();
 
     expect(auditService.list).toHaveBeenCalledWith(
-      expect.objectContaining({ from: new Date("2025-01-01T00:00:00").getTime() })
+      expect.objectContaining({ from: 1735660800000 })
     );
 
     const toInput = body.findAll(".q-field").find((f) => f.text().includes("到")).find("input");
@@ -189,7 +202,7 @@ describe("pages/system/AuditLogsPage.vue", () => {
     await flushPromises();
 
     expect(auditService.list).toHaveBeenCalledWith(
-      expect.objectContaining({ to: new Date("2025-01-31T23:59:59.999").getTime() })
+      expect.objectContaining({ to: 1738339199999 })
     );
   });
 });

@@ -12,6 +12,7 @@ import { ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
+import { businessDate, dayEndMs, dayStartMs } from "@/framework/time/businessDay.js";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import businessMasterService from "@/services/businessMaster.js";
@@ -56,18 +57,9 @@ const actionLabel = {
   CHANGE_PRECISION: "變更小數位", CHANGE_RULE: "變更到期規則"
 };
 
-function dateStart(value) { return value ? new Date(`${value}T00:00:00`).getTime() : undefined; }
-function dateEnd(value) { return value ? new Date(`${value}T23:59:59.999`).getTime() : undefined; }
 function dateQueryValue(value) {
   if (typeof value !== "string" || !value.trim()) return "";
-  const timestamp = Number(value);
-  if (!Number.isFinite(timestamp)) return "";
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return "";
-  const year = String(date.getFullYear()).padStart(4, "0");
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return businessDate(Number(value)) ?? "";
 }
 
 async function fetchAudit({ page, rowsPerPage }) {
@@ -77,8 +69,8 @@ async function fetchAudit({ page, rowsPerPage }) {
     entityKey: entityKey.value || undefined,
     action: action.value || undefined,
     actorUserId: actorUserId.value ? Number(actorUserId.value) : undefined,
-    from: dateStart(from.value),
-    to: dateEnd(to.value),
+    from: dayStartMs(from.value),
+    to: dayEndMs(to.value),
     page,
     rowsPerPage
   };

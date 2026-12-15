@@ -10,6 +10,7 @@ export const page = {
 
 <script setup>
 import { computed, ref } from "vue";
+import { dayEndMs, dayStartMs } from "@/framework/time/businessDay.js";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -55,12 +56,8 @@ const targetFilter = ref("");
 const actionFilter = ref(null);
 
 // 日期輸入是「哪一天」，查詢要的是那一天的起訖時刻（epoch 毫秒）。
-const fromMs = computed(() =>
-  fromDate.value ? new Date(`${fromDate.value}T00:00:00`).getTime() : undefined
-);
-const toMs = computed(() =>
-  toDate.value ? new Date(`${toDate.value}T23:59:59.999`).getTime() : undefined
-);
+const fromMs = computed(() => dayStartMs(fromDate.value));
+const toMs = computed(() => dayEndMs(toDate.value));
 
 function fetchAuditLogs({ page, rowsPerPage }) {
   return auditService.list({

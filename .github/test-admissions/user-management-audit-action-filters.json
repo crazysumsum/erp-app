@@ -1,21 +1,23 @@
 {
   "version": 1,
-  "decision": "PM 8ab0dd34 under Sam's functional CI delegation approved one server unit, one client unit, and one functional integration case in the existing audit suite. TL 03e6d184 independently reviewed exact e8c6e334. PM 586d10d4 combines this with Supplier AUDIT-004 in one standard PR. Exact non-author review and trusted CI administrator registration apply. PM 6046c64f approved the Shared Features source with TL 7a260314. PM f16e9f0a retains the User Management native browser case as local-only under its dedicated config. It runs with one worker when directly selected, with no added CI trigger.",
-  "purpose": "Keep the translated audit filter options aligned with API actions and prove a device approval filter only returns matching audit records.",
-  "data": "Unit tests use the existing component/API mocks and inspect tracked action declarations. The HTTP/MySQL case uses one isolated synthetic role, one user and two audit rows for a unique target, with explicit cleanup.",
+  "decision": "PM 8ab0dd34 under Sam's functional CI delegation approved one server unit, one client unit, and one functional integration case in the existing audit suite. TL 03e6d184 independently reviewed exact e8c6e334. PM 586d10d4 combines this with Supplier AUDIT-004 in one standard PR. Exact non-author review and trusted CI administrator registration apply. PM 6046c64f approved the Shared Features source with TL 7a260314. PM f16e9f0a retains the User Management native browser case as local-only under its dedicated config. It runs with one worker when directly selected, with no added CI trigger. PM dd35ca6c assigned NFR-014 under the pre-launch functional delegation. TL contract a3e936ef. Source 704963a7759bac7c32e81caf5117316b90a2dcbe. Independent review and CI administrator registration are separate.",
+  "purpose": "Keep the translated audit filter options aligned with API actions and prove a device approval filter only returns matching audit records. NFR-014 covers Hong Kong audit date filters in browsers outside Hong Kong.",
+  "data": "Unit tests use the existing component/API mocks and inspect tracked action declarations. The HTTP/MySQL case uses one isolated synthetic role, one user and two audit rows for a unique target, with explicit cleanup. One existing mock audit page fixture and two date fields.",
   "concurrency": "Existing client and server test workers. No additional jobs, processes in parallel, or runner slots.",
-  "repetitions": "Run each of the three approved new cases once inside the existing test suites. Private exact browser evidence is outside CI.",
-  "thresholds": "Compare the exact action set and four labels, verify implemented action coverage, and require HTTP 200 with exactly the one matching approval row. Existing coverage thresholds are unchanged.",
+  "repetitions": "Run each of the three approved new cases once inside the existing test suites. Private exact browser evidence is outside CI. One new client unit case and one corrected existing range check each run once.",
+  "thresholds": "Compare the exact action set and four labels, verify implemented action coverage, and require HTTP 200 with exactly the one matching approval row. Existing coverage thresholds are unchanged. Require exact Hong Kong epoch boundaries for the day and January range.",
   "trigger": "Existing routine functional CI through the standard controller.",
-  "cost": "Two unit cases and one additional startup of the existing private application fixture inside the existing MySQL integration job. Added wall-clock duration is unmeasured. No additional runner job.",
+  "cost": "Two unit cases and one additional startup of the existing private application fixture inside the existing MySQL integration job. Added wall-clock duration is unmeasured. No additional runner job. No new job for NFR-014. Estimated incremental runtime under one second, hosted cost unmeasured.",
   "files": [
     {
       "path": "client/test/pages/system/audit.test.js",
       "mode": "100644",
-      "blob": "0acaa642a731259b9329279d1b1c0a3e7f043001",
+      "blob": "9fd46f133cbbb1ca4e1629b354b2b207443f8aac",
       "kind": "functional",
       "cases": [
-        "動作選單涵蓋 API 的所有稽核動作並顯示中文標籤"
+        "動作選單涵蓋 API 的所有稽核動作並顯示中文標籤",
+        "以香港日界查詢單日稽核記錄",
+        "「從」「到」設定日期範圍就重新 fetch，帶埋嗰一日嘅起訖 epoch"
       ]
     },
     {
@@ -39,7 +41,7 @@
     {
       "path": "client/src/pages/system/AuditLogsPage.vue",
       "mode": "100644",
-      "blob": "93454824bf22af8293b5eb680a7e0a522b56ed4c",
+      "blob": "6b8861df248d9233167e3862e8806c95cc791e61",
       "kind": "support"
     }
   ]

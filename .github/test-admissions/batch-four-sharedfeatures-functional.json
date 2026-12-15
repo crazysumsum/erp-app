@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM 6046c64f approved the Shared Features source with TL 7a260314. PM f16e9f0a retains the User Management native browser case as local-only under its dedicated config. It runs with one worker when directly selected, with no added CI trigger.",
+  "decision": "PM 6046c64f approved the Shared Features source with TL 7a260314. PM f16e9f0a retains the User Management native browser case as local-only under its dedicated config. It runs with one worker when directly selected, with no added CI trigger. PM dd35ca6c assigned NFR-014 under the pre-launch functional delegation. TL contract a3e936ef. Source 704963a7759bac7c32e81caf5117316b90a2dcbe. Independent review and CI administrator registration are separate.",
   "purpose": "Retain the approved functional regression and its exact support inputs.",
   "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
   "concurrency": "Keep existing functional workers and local browser configuration.",
@@ -36,7 +36,7 @@
     {
       "path": "client/src/pages/business-master/BusinessMasterAuditPage.vue",
       "mode": "100644",
-      "blob": "4815bc471f620550d6711bc0ac7b64953faad3a2",
+      "blob": "dfb211c7698b6973f486993338ae659cd7a2a773",
       "kind": "support"
     },
     {
