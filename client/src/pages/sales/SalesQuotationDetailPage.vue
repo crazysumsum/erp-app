@@ -2,8 +2,11 @@
 export const page = { name: "sales-quotation-detail", path: "/sales/quotations/:id", title: "報價詳情", requires: { permissions: ["sales.view"] } };
 </script>
 <script setup>
+import SalesSkuCell from "@/components/sales/SalesSkuCell.vue";
+import SalesSkuAlert from "@/components/sales/SalesSkuAlert.vue";
+import { salesSkuWarnings } from "@/components/sales/salesSkuWarnings.js";
 import { formatLineAmount, formatMoney, formatQuantity } from "@/framework/ui/numberFormat.js";
-import { onBeforeUnmount, ref, toRaw, watch } from "vue";
+import { computed, onBeforeUnmount, ref, toRaw, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -13,6 +16,7 @@ import FormPanel from "@/framework/ui/FormPanel.vue";
 import QuotationDifferencePanel from "@/components/sales/QuotationDifferencePanel.vue";
 import sales from "@/services/sales.js";
 const route=useRoute(),document=ref(null),loading=ref(false),error=ref(""),dialog=ref(false),action=ref(null),reason=ref(""),intent=ref(null),uncertain=ref(false),busy=ref(false),stale=ref(false);
+const skuWarnings = computed(() => salesSkuWarnings(document.value));
 const labels={DRAFT:"草稿",ISSUED:"已發出",EXPIRED:"已過期",CANCELLED:"已取消",CONVERTED:"已轉單"};
 const colors={DRAFT:"grey",ISSUED:"positive",EXPIRED:"warning",CANCELLED:"negative",CONVERTED:"primary"};
 const columns=[{name:"lineNo",label:"行",field:"lineNo"},{name:"sku",label:"SKU",field:"skuName",align:"left"},{name:"quantity",label:"數量／單位",field:"quantity",align:"right"},
@@ -26,8 +30,9 @@ onBeforeRouteLeave(canLeave);onBeforeRouteUpdate((to,from)=>to.params.id===from.
 function beforeUnload(event){if(busy.value || uncertain.value){event.preventDefault();event.returnValue="";}}
 window.addEventListener("beforeunload",beforeUnload);
 onBeforeUnmount(()=>{controller?.abort();window.removeEventListener("beforeunload",beforeUnload);});
-function openAction(kind){action.value=kind;reason.value="";intent.value=null;uncertain.value=false;stale.value=false;dialog.value=true;}
+function openAction(kind){if(kind==="issue" && skuWarnings.value.size)return;action.value=kind;reason.value="";intent.value=null;uncertain.value=false;stale.value=false;dialog.value=true;}
 async function mutate(){
+ if(action.value==="issue" && skuWarnings.value.size && !intent.value)throw new Error("請先移除不可用的明細再發出報價。");
  if(stale.value)throw new Error("版本已更改，請先重新讀取報價。");
  if(!intent.value)intent.value={eventId:crypto.randomUUID(),version:document.value.version,...(action.value==="cancel"?{reason:reason.value.trim()}: {})};
  busy.value=true;
@@ -42,9 +47,11 @@ function reload(){dialog.value=false;intent.value=null;uncertain.value=false;loa
  <q-skeleton v-if="loading" type="rect" aria-label="載入報價" />
  <q-banner v-else-if="error" role="alert" class="bg-negative text-white">{{ error }}<template #action><q-btn flat label="重試" @click="load" /></template></q-banner>
  <template v-else-if="document">
+  <SalesSkuAlert :count="skuWarnings.size" />
   <div class="row items-center q-gutter-sm q-mb-md"><q-badge :color="colors[document.status]" :label="labels[document.status]" /><span>版本 {{ document.version }}</span>
    <q-btn v-if="document.allowedActions.includes('edit')" label="編輯 Draft" :to="`/sales/quotations/${document.id}/edit`" />
-   <q-btn v-if="document.allowedActions.includes('issue')" label="發出報價" @click="openAction('issue')" />
+   <q-btn v-if="document.allowedActions.includes('issue')" label="發出報價" :disable="skuWarnings.size > 0" @click="openAction('issue')" />
+   <span v-if="skuWarnings.size && document.allowedActions.includes('issue')">有不可用的 SKU，請先編輯草稿移除相關明細再發出報價。</span>
    <q-btn v-if="document.allowedActions.includes('cancel')" label="取消報價" @click="openAction('cancel')" />
    <q-btn v-if="document.allowedActions.includes('print')" label="列印" :to="`/sales/quotations/${document.id}/print`" />
    <q-btn v-if="document.allowedActions.includes('convert')" color="primary" label="轉為銷售訂單" :to="`/sales/quotations/${document.id}/edit?convert=1`" />
@@ -58,7 +65,7 @@ function reload(){dialog.value=false;intent.value=null;uncertain.value=false;loa
    <div class="col-12"><dt>備註</dt><dd class="q-ml-none pre-line">{{ document.notes || '—' }}</dd></div>
   </dl></q-card-section></q-card>
   <h2 class="text-h6 q-ma-none q-mb-md">報價明細</h2><DataTable :rows="document.lines" :columns="columns" :initial-pagination="{page:1,rowsPerPage:appConfig.defaultPageSize,sortBy:null,descending:false}">
-   <template #body-cell-sku="{row}"><EllipsisCell :text="`${row.skuCode} — ${row.skuName}`" /></template>
+   <template #body-cell-sku="{row}"><SalesSkuCell :line="row" :warning="skuWarnings.get(row.id)" /></template>
    <template #body-cell-quantity="{row}"><q-td class="text-right">{{ formatQuantity(row.quantity) }} {{ row.uomCode }}</q-td></template>
    <template #body-cell-lineNote="{row}"><EllipsisCell :text="row.lineNote" /></template>
   </DataTable>

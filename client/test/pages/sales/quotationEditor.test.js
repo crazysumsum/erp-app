@@ -12,7 +12,7 @@ import { page as createPage } from "@/pages/sales/SalesQuotationCreatePage.vue";
 import EditPage, { page as editPage } from "@/pages/sales/SalesQuotationEditPage.vue";
 const customer = { customerId: 2, customerCode: "C2", displayName: "合成客戶", defaultCurrencyCode: "HKD", defaultPaymentTermId: 4, credit: { status: "normal", creditLimit: "10000.0000", currencyCode: "HKD" } };
 const sku = { skuId: 3, skuCode: "SKU3", skuName: "合成貨品", itemName: "貨品", suggestedPrice: { amount: "3.3333", currency: "HKD" }, uoms: [{ skuUomId: 5, uomCode: "EA", uomName: "件", isDefaultSale: true }] };
-const document = { id: 8, number: "QT-202610-000008", version: 2, status: "DRAFT", customerId: 2, customerCode: "C2", customerName: "合成客戶", currencyCode: "HKD", paymentTermId: 4, paymentTermName: "30 天", quotationDate: "2026-10-06", validUntil: "2026-10-30", externalReference: "", notes: "", totalAmount: "6.6666", lines: [{ id: 11, skuId: 3, skuUomId: 5, skuCode: "SKU3", skuName: "合成貨品", uomCode: "EA", quantity: "2.000000", unitSellingPrice: "3.3333", lineNote: "" }] };
+const document = { id: 8, number: "QT-202610-000008", version: 2, status: "DRAFT", customerId: 2, customerCode: "C2", customerName: "合成客戶", currencyCode: "HKD", paymentTermId: 4, paymentTermName: "30 天", quotationDate: "2026-10-06", validUntil: "2026-10-30", externalReference: "", notes: "", totalAmount: "6.6666", currentMaster: { skus: [{ skuId: 3, skuStatus: "active", itemStatus: "active" }] }, lines: [{ id: 11, skuId: 3, skuUomId: 5, skuCode: "SKU3", skuName: "合成貨品", uomCode: "EA", quantity: "2.000000", unitSellingPrice: "3.3333", lineNote: "" }] };
 let wrapper;
 async function mountForm(props = {}) {
  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/edit", component: { render: () => h(Form, props) } }, { path: "/other", component: { template: "<div>other</div>" } }] });
@@ -30,7 +30,8 @@ describe("TC-019 Quotation editor", () => {
    { ...document.lines[0], quantity: "1.5", unitSellingPrice: "1.0033" },
    { ...document.lines[0], id: 12, skuId: 4, skuUomId: 6, skuCode: "SKU4", quantity: "2", unitSellingPrice: "1.0025" }
   ];
-  await mountForm({ document: { ...document, lines, totalAmount: "3.5100" } });
+  const skus = [...document.currentMaster.skus, { skuId: 4, skuStatus: "active", itemStatus: "active" }];
+  await mountForm({ document: { ...document, lines, currentMaster: { skus }, totalAmount: "3.5100" } });
   const amounts = () => wrapper.findAll('[data-testid="quotation-line"] p').map(row => row.text());
   expect(amounts()).toEqual(["明細金額 1.5050", "明細金額 2.0050"]);
   expect(wrapper.text()).toContain("HKD 預計總額 3.51；");
@@ -62,4 +63,20 @@ describe("TC-019 reused route and line-limit regression",()=>{
 
 describe("TC-019 persisted conversion difference pagination",()=>{
  it("pages all persisted differences locally without a zero server count",async()=>{const difference={added:[],removed:[],priceChanged:[],quantityChanged:Array.from({length:25},(_,i)=>({skuId:i+1,skuUomId:i+10,beforeQuantity:"1.000000",afterQuantity:"2.000000"}))};wrapper=mount(DifferencePanel,{props:{difference},global:{plugins:[Quasar]}});await flushPromises();expect(wrapper.text()).toContain("1–20 of 25");await wrapper.find('button[aria-label="Next page"]').trigger("click");await flushPromises();expect(wrapper.text()).toContain("21–25 of 25");expect(wrapper.findAll("tbody tr")).toHaveLength(5);});
+});
+
+it("FR-035 blocks submission with missing SKU status until the affected line is removed", async () => {
+ const save = vi.fn().mockResolvedValue({});
+ const lines = [...document.lines, { ...document.lines[0], id: 12, skuId: 9, skuUomId: 10 }];
+ const skus = [...document.currentMaster.skus, { skuId: 9, skuStatus: "active", itemStatus: null }];
+ await mountForm({ document: { ...document, lines, currentMaster: { skus } }, onSave: save });
+ expect(wrapper.findAll('[data-testid="quotation-line"]')[1].text()).toContain("此 SKU 資料不可用");
+ expect(wrapper.get('[type="submit"]').attributes("disabled")).toBeDefined();
+ await submit();
+ expect(save).not.toHaveBeenCalled();
+ await wrapper.findAll("button").find(b => b.text() === "刪除明細 2").trigger("click");
+ expect(wrapper.get('[type="submit"]').attributes("disabled")).toBeUndefined();
+ await submit();
+ expect(save).toHaveBeenCalledOnce();
+ expect(save.mock.calls[0][0].lines.map(line => line.skuId)).toEqual([3]);
 });

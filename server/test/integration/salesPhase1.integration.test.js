@@ -183,6 +183,7 @@ integrationTest("TC-011/012 Quotation HTTP contracts preserve decimal types and 
   const detail = await request(`/api/v1/sales-quotations/${created.data.data.quotation.id}`);
   assert.equal(detail.status, 200, JSON.stringify(detail.data));
   assert.deepEqual(detail.data.data.allowedActions, ["print"]);
+  assert.deepEqual(detail.data.data.currentMaster.skus, [{ skuId: f.skuId, skuStatus: "active", itemStatus: "active" }]);
   assert.equal(detail.data.data.conversion.salesOrderId, converted.data.data.salesOrder.id);
   assert.equal(detail.data.data.conversion.salesOrderNumber, converted.data.data.salesOrder.number);
   assert.deepEqual(detail.data.data.conversion.differenceSummary, converted.data.data.differenceSummary);
@@ -337,6 +338,16 @@ integrationTest("TC-015 Existing conversion replays in an exhausted period witho
     await assert.rejects(() => f.quotation.convert({ claims: f.claims, id: newQuote.quotation.id, input: request() }), { code: "SALES_SEQUENCE_EXHAUSTED" });
   } finally { await f.db.execute("UPDATE sales_document_sequences SET next_value=? WHERE document_type='SALES_ORDER' AND period_key=?", [before, period]); }
 });
+integrationTest("FR-035 Quotation reads current SKU status without changing the saved line snapshot", async t => {
+  const f = await setup(t);
+  const { quotation } = await f.quotation.create({ claims: f.claims, input: f.input() });
+  await f.db.execute("UPDATE item_skus SET status='inactive', sku_name='Changed since quotation' WHERE id=?", [f.skuId]);
+  const detail = await f.quotation.get({ claims: f.claims, id: quotation.id });
+  assert.deepEqual(detail.currentMaster.skus, [{ skuId: f.skuId, skuStatus: "inactive", itemStatus: "active" }]);
+  assert.deepEqual(detail.lines, quotation.lines);
+  assert.equal(detail.version, quotation.version);
+});
+
 integrationTest("TC-011/018 Quotation query pagination/effective status and fresh view permissions are consistent", async t => {
   const f = await setup(t), created = await f.quotation.create({ claims: f.claims, input: f.input() });
   const expired = await f.quotation.create({ claims: f.claims, input: { ...f.input(), quotationDate: "2000-01-01", validUntil: "2000-01-02" } });
