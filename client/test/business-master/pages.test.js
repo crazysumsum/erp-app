@@ -163,6 +163,28 @@ describe("TC-016 Business Master pages", () => {
     }));
   });
 
+  it("稽核頁以香港日界查詢單日記錄", async () => {
+    businessMasterService.auditList.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
+    const { wrapper } = await mountPage(BusinessMasterAuditPage, "/system/business-master/audit");
+    const [from, to] = wrapper.findAll('input[type="date"]');
+    await from.setValue("2026-12-14");
+    await to.setValue("2026-12-14");
+    await flushPromises();
+
+    expect(businessMasterService.auditList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ from: 1797177600000, to: 1797263999999 })
+    );
+    wrapper.unmount();
+  });
+
+  it("稽核頁以香港日期還原 URL 的起始時間", async () => {
+    businessMasterService.auditList.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
+    const { wrapper } = await mountPage(BusinessMasterAuditPage, "/system/business-master/audit?from=1797177600000");
+
+    expect(wrapper.get('input[type="date"]').element.value).toBe("2026-12-14");
+    wrapper.unmount();
+  });
+
   it("稽核頁忽略無效日期 query，不因 URL 被竄改而崩潰", async () => {
     businessMasterService.auditList.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
 
