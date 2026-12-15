@@ -1,4 +1,6 @@
 <script setup>
+import SalesSkuAlert from "@/components/sales/SalesSkuAlert.vue";
+import { salesSkuWarnings } from "@/components/sales/salesSkuWarnings.js";
 import { formatMoney } from "@/framework/ui/numberFormat.js";
 import { computed,onBeforeUnmount,reactive,ref,toRaw,watch } from "vue";
 import { onBeforeRouteLeave,onBeforeRouteUpdate } from "vue-router";
@@ -11,6 +13,8 @@ const props=defineProps({document:{type:Object,default:null},onSave:{type:Functi
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Hong_Kong",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const form=reactive({}),customers=ref([]),warehouses=ref([]),customer=ref(null),lookupError=ref(""),loading=reactive({customers:false,warehouses:false});
 const stale=ref(false),intent=ref(null),uncertain=ref(false),saving=ref(false);const pristine=ref("");const controllers={};
+const skuWarnings = computed(() => salesSkuWarnings(props.document, form.lines));
+const blocked = computed(() => !uncertain.value && skuWarnings.value.size > 0);
 function reset(document){
  Object.assign(form,{customerId:document?.customerId ?? null,currencyCode:document?.currencyCode ?? "",paymentTermId:document?.paymentTermId ?? null,
   fulfillmentWarehouseId:document?.fulfillmentWarehouseId ?? null,orderDate:document?.orderDate ?? today(),requestedDeliveryDate:document?.requestedDeliveryDate ?? null,
@@ -37,7 +41,9 @@ const required=value=>Boolean(value)||"必填";
 function payload(){return {customerId:form.customerId,currencyCode:form.currencyCode,paymentTermId:form.paymentTermId,fulfillmentWarehouseId:form.fulfillmentWarehouseId,
  orderDate:form.orderDate,requestedDeliveryDate:form.requestedDeliveryDate || null,customerPoReference:form.customerPoReference,notes:form.notes,...(props.document?{version:props.document.version}:{}),
  lines:form.lines.map(line=>({...((props.document&&line.id)?{id:line.id}:{}),skuId:line.skuId,skuUomId:line.skuUomId,quantity:line.quantity,unitSellingPrice:line.unitSellingPrice,lineNote:line.lineNote ?? ""}))};}
-async function save(){if(stale.value)throw new Error("資料已被修改；你的輸入仍保留，請載入最新資料。");if(!form.lines.length)throw new Error("請新增至少一項明細。");
+async function save(){
+ if(blocked.value)throw new Error("請先移除不可用的明細再提交。");
+ if(stale.value)throw new Error("資料已被修改；你的輸入仍保留，請載入最新資料。");if(!form.lines.length)throw new Error("請新增至少一項明細。");
  if(!intent.value)intent.value={...payload(),eventId:crypto.randomUUID()};saving.value=true;
  try{const result=await props.onSave(structuredClone(toRaw(intent.value)));pristine.value=JSON.stringify(form);intent.value=null;uncertain.value=false;saving.value=false;emit("saved",result);return result;}
  catch(error){uncertain.value=["TIMEOUT","NETWORK_ERROR","TRANSACTION_OUTCOME_UNKNOWN","IDEMPOTENCY_IN_PROGRESS"].includes(error.code)||error.status>=500;stale.value=error.code==="VERSION_CONFLICT";if(!uncertain.value)intent.value=null;
@@ -47,6 +53,7 @@ async function save(){if(stale.value)throw new Error("資料已被修改；你�
 function reload(){if(!dirty.value||window.confirm("載入最新資料會取代未儲存輸入，確定繼續？"))emit("reload");}
 </script>
 <template><div>
+ <SalesSkuAlert :count="skuWarnings.size" />
  <q-banner v-if="lookupError" role="alert" class="bg-negative text-white q-mb-md">{{ lookupError }}；請重新搜尋。</q-banner>
  <q-banner v-if="stale" role="alert" class="bg-warning text-dark q-mb-md">資料已更改，你的輸入仍保留。<template #action><q-btn flat label="載入最新資料" @click="reload" /></template></q-banner>
  <q-banner v-if="uncertain" role="status" class="bg-warning text-dark q-mb-md">結果尚未確認；請先重試同一提交以確認結果。</q-banner>
@@ -64,7 +71,8 @@ function reload(){if(!dirty.value||window.confirm("載入最新資料會取代�
   <q-banner v-if="customer?.defaultCurrencyCode&&form.currencyCode!==customer.defaultCurrencyCode" class="bg-warning text-dark q-mb-md">貨幣與客戶預設不同；售價不自動換算。</q-banner>
   <q-banner v-if="customer?.credit?.status==='on_hold'" class="bg-warning text-dark q-mb-md">客戶信用暫停；Draft 可儲存，確認訂單時會重新驗證信用。</q-banner>
   <p v-else-if="customer?.credit?.creditLimit" class="text-caption">信用限額參考：{{ customer.credit.currencyCode }} {{ formatMoney(customer.credit.creditLimit, customer.credit.currencyCode) }}；不代表可用信用或庫存承諾。</p>
-  <SalesOrderLineEditor v-model="form.lines" :currency-code="form.currencyCode" :field-error="fieldError" />
- </fieldset><div class="sales-order-summary"><SalesOrderQuantitySummary :lines="form.lines" :currency-code="form.currencyCode" :saved-total="document?.totalAmount ?? null" :saved-currency-code="document?.currencyCode" /><q-btn class="q-mt-md" color="primary" type="submit" :label="uncertain?'重試確認結果':'儲存 Draft 銷售訂單'" :loading="submitting" :disable="stale" /></div></FormPanel>
+  <SalesOrderLineEditor v-model="form.lines" :sku-warnings="skuWarnings" :currency-code="form.currencyCode" :field-error="fieldError" />
+ </fieldset><div class="sales-order-summary"><SalesOrderQuantitySummary :lines="form.lines" :currency-code="form.currencyCode" :saved-total="document?.totalAmount ?? null" :saved-currency-code="document?.currencyCode" /><q-btn class="q-mt-md" color="primary" type="submit" :label="uncertain?'重試確認結果':'儲存 Draft 銷售訂單'" :loading="submitting" :disable="stale || blocked" />
+   <span v-if="blocked" class="q-ml-sm">有不可用的 SKU，請先移除相關明細再儲存。</span></div></FormPanel>
 </div></template>
 <style scoped>fieldset { border:0; min-width:0; }.sales-order-summary { position:sticky; bottom:0; z-index:1; background:var(--app-bg); padding:.5rem 0; border-top:1px solid var(--app-border); }</style>

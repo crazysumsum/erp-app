@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/services/sales.js", () => ({ default: { lookupCustomers: vi.fn(), lookupSkus: vi.fn(), lookupWarehouses: vi.fn() } }));
 import sales from "@/services/sales.js";
 import Form from "@/components/sales/SalesOrderForm.vue";
-export const order = { id: 8, number: "SO-202610-000008", version: 2, status: "DRAFT", source: "QUOTATION", sourceQuotationId: 19, customerId: 2, customerCode: "C2", customerName: "合成客戶", currencyCode: "HKD", paymentTermId: 4, paymentTermName: "30 天", fulfillmentWarehouseId: 6, warehouseCode: "W6", warehouseName: "倉庫", orderDate: "2026-10-06", requestedDeliveryDate: null, customerPoReference: "", notes: "", totalAmount: "6.6666", lines: [{ id: 11, skuId: 3, skuUomId: 5, skuCode: "SKU3", skuName: "合成貨品", uomCode: "EA", quantity: "2.000000", unitSellingPrice: "3.3333", orderedBase: "20000", reservedBase: "0", lineNote: "" }] };
+export const order = { id: 8, number: "SO-202610-000008", version: 2, status: "DRAFT", source: "QUOTATION", sourceQuotationId: 19, customerId: 2, customerCode: "C2", customerName: "合成客戶", currencyCode: "HKD", paymentTermId: 4, paymentTermName: "30 天", fulfillmentWarehouseId: 6, warehouseCode: "W6", warehouseName: "倉庫", orderDate: "2026-10-06", requestedDeliveryDate: null, customerPoReference: "", notes: "", totalAmount: "6.6666", currentMaster: { skus: [{ skuId: 3, skuStatus: "active", itemStatus: "active" }] }, lines: [{ id: 11, skuId: 3, skuUomId: 5, skuCode: "SKU3", skuName: "合成貨品", uomCode: "EA", quantity: "2.000000", unitSellingPrice: "3.3333", orderedBase: "20000", reservedBase: "0", lineNote: "" }] };
 const customer = { customerId: 2, customerCode: "C2", displayName: "合成客戶", defaultCurrencyCode: "HKD", defaultPaymentTermId: 4, credit: { status: "on_hold", creditLimit: "10000.0000", currencyCode: "HKD" } };
 const sku = { skuId: 3, skuCode: "SKU3", skuName: "合成貨品", suggestedPrice: { amount: "3.3333", currency: "HKD" }, uoms: [{ skuUomId: 5, uomCode: "EA", uomName: "件", isDefaultSale: true }] };
 let wrapper;
@@ -44,4 +44,20 @@ describe("TC-019 Manual Draft SO form", () => {
  it("clears a previously evaluated dirty guard after a successful save",async()=>{
   const save=vi.fn().mockResolvedValue({salesOrder:order});const {router}=await mountForm({document:order,onSave:save,onSaved:()=>router.push("/other")});await input("備註").setValue("changed");const confirm=vi.spyOn(window,"confirm").mockReturnValue(false);await router.push("/other");expect(router.currentRoute.value.path).toBe("/edit");await submit();await flushPromises();expect(router.currentRoute.value.path).toBe("/other");expect(confirm).toHaveBeenCalledTimes(1);
  });
+});
+
+it("FR-035 blocks submission with missing SKU status until the affected line is removed", async () => {
+ const save = vi.fn().mockResolvedValue({});
+ const lines = [...order.lines, { ...order.lines[0], id: 12, skuId: 9, skuUomId: 10 }];
+ const skus = [...order.currentMaster.skus];
+ await mountForm({ document: { ...order, lines, currentMaster: { skus } }, onSave: save });
+ expect(wrapper.findAll('[data-testid="sales-order-line"]')[1].text()).toContain("此 SKU 資料不可用");
+ expect(wrapper.get('[type="submit"]').attributes("disabled")).toBeDefined();
+ await submit();
+ expect(save).not.toHaveBeenCalled();
+ await wrapper.findAll("button").find(b => b.text() === "刪除明細 2").trigger("click");
+ expect(wrapper.get('[type="submit"]').attributes("disabled")).toBeUndefined();
+ await submit();
+ expect(save).toHaveBeenCalledOnce();
+ expect(save.mock.calls[0][0].lines.map(line => line.skuId)).toEqual([3]);
 });

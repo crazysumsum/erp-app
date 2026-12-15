@@ -8,7 +8,7 @@ vi.mock("@/services/sales.js",()=>({default:{getOrder:vi.fn(),confirmOrder:vi.fn
 import sales from "@/services/sales.js";
 import Detail,{page} from "@/pages/sales/SalesOrderDetailPage.vue";
 import {useSessionStore} from "@/stores/session.js";
-const order={id:8,number:"SO-8",status:"DRAFT",sourceType:"MANUAL",version:3,customerId:2,customerCode:"C2",customerName:"客戶",fulfillmentWarehouseId:6,warehouseCode:"W6",warehouseName:"倉庫",currencyCode:"HKD",orderDate:"2026-10-07",totalAmount:"0.0000",lineCount:1,hasBackorder:false,lines:[{id:11,lineNo:1,skuId:3,skuCode:"S3",skuName:"貨品",uomCode:"EA",quantity:"2.000000",unitSellingPrice:"0.0000",orderedBaseQuantity:"2",reservedBaseQuantity:"0",backorderedBaseQuantity:"0",fulfilledBaseQuantity:"0",cancelledBaseQuantity:"0",lineAmount:"0.0000"}],allowedActions:["edit","confirm"],history:[],currentMaster:{customer:{customerCode:"C2",customerName:"目前客戶",status:"active"},skus:[]}};
+const order={id:8,number:"SO-8",status:"DRAFT",sourceType:"MANUAL",version:3,customerId:2,customerCode:"C2",customerName:"客戶",fulfillmentWarehouseId:6,warehouseCode:"W6",warehouseName:"倉庫",currencyCode:"HKD",orderDate:"2026-10-07",totalAmount:"0.0000",lineCount:1,hasBackorder:false,lines:[{id:11,lineNo:1,skuId:3,skuCode:"S3",skuName:"貨品",uomCode:"EA",quantity:"2.000000",unitSellingPrice:"0.0000",orderedBaseQuantity:"2",reservedBaseQuantity:"0",backorderedBaseQuantity:"0",fulfilledBaseQuantity:"0",cancelledBaseQuantity:"0",lineAmount:"0.0000"}],allowedActions:["edit","confirm"],history:[],currentMaster:{customer:{customerCode:"C2",customerName:"目前客戶",status:"active"},skus:[{skuId:3,skuStatus:"active",itemStatus:"active",skuCode:"S3",skuName:"貨品"}]}};
 let wrapper;
 async function open(permissions=["sales.view","sales.mgmt"]){const router=createRouter({history:createMemoryHistory(),routes:[{...page,component:Detail}]});await router.push("/sales/orders/8");await router.isReady();useSessionStore().user={id:7,roles:[],permissions};wrapper=mount({render:()=>h(RouterView)},{global:{plugins:[Quasar,router]},attachTo:document.body});await flushPromises();return router;}
 async function click(label){const button=[...document.querySelectorAll("button")].find(el=>el.textContent===label);expect(button).toBeTruthy();button.click();await flushPromises();}
@@ -64,4 +64,54 @@ it("TC-024 Customer-031 shows a definitive customer rejection without polling th
   expect(wrapper.text()).not.toContain("確認結果仍在處理或未確定");
   expect(sessionStorage.getItem("sales.confirm:7:8")).toBeNull();
  }finally{vi.useRealTimers();}
+});
+
+it("FR-035 blocks only confirmation for an inactive SKU on a Draft SO", async () => {
+ const sku = { ...order.currentMaster.skus[0], skuStatus: "inactive" };
+ sales.getOrder.mockResolvedValue({ ...order, currentMaster: { ...order.currentMaster, skus: [sku] }, allowedActions: ["edit", "confirm", "cancel"] });
+ await open();
+ expect(wrapper.text()).toContain("本單有 1 行 SKU 已停用");
+ expect(wrapper.get("tbody").text()).toContain("此 SKU 已停用：請移除此行，或取消整張單據。");
+ const button = label => wrapper.findAll("button").find(b => b.text() === label);
+ expect(button("確認訂單").attributes("disabled")).toBeDefined();
+ expect(button("取消訂單").attributes("disabled")).toBeUndefined();
+ expect(wrapper.get('a[href="/sales/orders/8/edit"]').text()).toBe("編輯草稿");
+ await click("確認訂單");
+ expect(sales.lookupCustomers).not.toHaveBeenCalled();
+});
+it("FR-035 allows confirmation without warnings when both the Item and SKU are active", async () => {
+ await open();
+ expect(wrapper.text()).not.toMatch(/SKU 已停用|SKU 資料不可用/u);
+ expect(wrapper.findAll("button").find(b => b.text() === "確認訂單").attributes("disabled")).toBeUndefined();
+});
+it("FR-035 counts affected lines and retains close remaining on a partially fulfilled SO", async () => {
+ sales.getOrder.mockResolvedValue({ ...order, status: "PARTIALLY_FULFILLED", allowedActions: ["closeRemaining"],
+  lines: [order.lines[0], { ...order.lines[0], id: 12, lineNo: 2, skuUomId: 7 }],
+  currentMaster: { ...order.currentMaster, skus: [{ ...order.currentMaster.skus[0], itemStatus: "inactive" }] } });
+ await open();
+ expect(wrapper.text()).toContain("本單有 2 行 SKU 已停用");
+ expect(wrapper.get("tbody").text()).toContain("請聯絡貨品主管重新啟用");
+ expect(wrapper.get('[role="note"]').text()).toContain("關閉剩餘數量");
+ expect(wrapper.get('[role="note"]').text()).not.toMatch(/取消|撤回/u);
+ expect(wrapper.findAll("button").find(b => b.text() === "關閉剩餘數量").attributes("disabled")).toBeUndefined();
+});
+it("FR-035 does not advise further action for a completed order with a now inactive SKU", async () => {
+ sales.getOrder.mockResolvedValue({ ...order, status: "COMPLETED", allowedActions: [],
+  currentMaster: { ...order.currentMaster, skus: [{ ...order.currentMaster.skus[0], skuStatus: "inactive" }] } });
+ await open();
+ expect(wrapper.text()).not.toMatch(/SKU 已停用|SKU 資料不可用/u);
+});
+
+it("FR-035 confirmed order guidance follows the available actions and live management permission", async () => {
+ sales.getOrder.mockResolvedValue({ ...order, status: "CONFIRMED", allowedActions: ["withdraw", "cancel"],
+  currentMaster: { ...order.currentMaster, skus: [{ ...order.currentMaster.skus[0], skuStatus: "inactive" }] } });
+ await open();
+ const warning = () => wrapper.get('[role="note"]').text();
+ expect(warning()).toContain("撤回確認");
+ expect(warning()).toContain("取消訂單");
+ expect(warning()).not.toContain("關閉剩餘數量");
+ useSessionStore().user = { id: 7, roles: [], permissions: ["sales.view"] };
+ await flushPromises();
+ expect(warning()).toContain("系統不會為此行出貨或收貨");
+ expect(warning()).not.toMatch(/撤回|取消|關閉剩餘數量/u);
 });

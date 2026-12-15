@@ -2,6 +2,9 @@
 export const page={name:"sales-order-detail",path:"/sales/orders/:id",title:"銷售訂單詳情",requires:{permissions:["sales.view"]}};
 </script>
 <script setup>
+import SalesSkuCell from "@/components/sales/SalesSkuCell.vue";
+import SalesSkuAlert from "@/components/sales/SalesSkuAlert.vue";
+import { salesSkuWarnings } from "@/components/sales/salesSkuWarnings.js";
 import { formatLineAmount, formatMoney, formatQuantity } from "@/framework/ui/numberFormat.js";
 import { computed,onBeforeUnmount,ref,watch } from "vue";
 import { useRoute } from "vue-router";
@@ -76,10 +79,14 @@ const validReason=computed(()=>[...reason.value.trim()].length>=5&&[...reason.va
 function openLifecycle(action){if(!actions.value.includes(action))return;lifecycleAction.value=action;reason.value="";lifecycleDialog.value=true;}
 async function submitLifecycle(){if(!validReason.value||!actions.value.includes(lifecycleAction.value))return;const action=lifecycleAction.value;lifecycleDialog.value=false;await lifecycle.start(document.value.id,document.value.version,{action,reason:reason.value.trim()});}
 
-const canConfirm=computed(()=>session.permissions.includes("sales.mgmt")&&actions.value.includes("confirm"));
-const masterChanged=computed(()=>{const value=document.value;if(!value)return false;const current=value.currentMaster.customer;
+const lifecycleActions = computed(() => actions.value.filter(action => lifecycleLabels[action]));
+const skuWarnings = computed(() => ["DRAFT", "CONFIRMED", "PARTIALLY_FULFILLED"].includes(document.value?.status)
+ ? salesSkuWarnings(document.value, document.value.lines, lifecycleActions.value.map(action => lifecycleLabels[action])) : new Map());
+const showConfirm = computed(() => actions.value.includes("confirm"));
+const canConfirm = computed(() => showConfirm.value && !skuWarnings.value.size);
+const masterChanged=computed(()=>{const value=document.value;if(!value)return false;const current=value.currentMaster?.customer;
  return !current||current.customerCode!==value.customerCode||current.customerName!==value.customerName||
-  value.lines.some(line=>{const sku=value.currentMaster.skus.find(row=>row.skuId===line.skuId);return !sku||sku.skuName!==line.skuName||sku.skuCode!==line.skuCode;});});
+  value.lines.some(line=>{const sku=value.currentMaster.skus?.find(row=>row?.skuId===line.skuId);return !sku||sku.skuName!==line.skuName||sku.skuCode!==line.skuCode;});});
 async function load(){command.stop();lifecycle.stop();controller?.abort();creditController?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";showAudit.value=false;document.value=null;downstream.value=null;dialog.value=false;lifecycleDialog.value=false;allocationDialog.value=false;
  try{const value=await sales.getOrder(Number(route.params.id),{signal});if(!signal.aborted){document.value=value;if(canViewFulfillment.value)void loadDownstream(value.id,signal);if(session.permissions.includes("sales.mgmt")){await command.resume(value.id);if(!signal.aborted)await lifecycle.resume(value.id);}}}
  catch(e){if(!signal.aborted)error.value=e.message||"載入銷售訂單失敗";}finally{if(!signal.aborted)loading.value=false;}
@@ -110,7 +117,11 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
  <q-banner v-if="commandError" role="alert" class="bg-warning text-dark q-mb-md">{{ commandError }}<template #action><q-btn v-if="retryable" flat label="重查原操作並重試" :loading="busy" @click="command.retry" /></template></q-banner>
  <q-skeleton v-if="loading" type="rect" aria-label="載入銷售訂單" />
  <q-banner v-else-if="error" role="alert" class="bg-negative text-white">{{ error }}<template #action><q-btn flat label="重試" @click="load" /></template></q-banner>
- <template v-else-if="document"><div class="row items-center q-gutter-sm q-mb-md"><q-badge color="primary" label="未封存" /><q-badge :color="statusColors[document.status]" :label="statusLabels[document.status]" /><span>版本 {{ document.version }}</span><q-btn v-if="actions.includes('edit')" label="編輯草稿" :to="`/sales/orders/${document.id}/edit`" /><q-btn v-if="canConfirm" color="primary" label="確認訂單" :disable="busy" @click="openConfirm" /><q-btn v-for="action in actions.filter(value=>lifecycleLabels[value])" :key="action" :label="lifecycleLabels[action]" :disable="busy||lifecycleBusy" @click="openLifecycle(action)" /><q-btn flat label="返回訂單列表" to="/sales/orders" /></div>
+ <template v-else-if="document">
+  <SalesSkuAlert :count="skuWarnings.size" />
+  <div class="row items-center q-gutter-sm q-mb-md"><q-badge color="primary" label="未封存" /><q-badge :color="statusColors[document.status]" :label="statusLabels[document.status]" /><span>版本 {{ document.version }}</span><q-btn v-if="actions.includes('edit')" label="編輯草稿" :to="`/sales/orders/${document.id}/edit`" /><q-btn v-if="showConfirm" color="primary" label="確認訂單" :disable="busy || !canConfirm" @click="openConfirm" />
+   <span v-if="showConfirm && skuWarnings.size">有不可用的 SKU，請先編輯草稿移除相關明細再確認。</span>
+   <q-btn v-for="action in lifecycleActions" :key="action" :label="lifecycleLabels[action]" :disable="busy||lifecycleBusy" @click="openLifecycle(action)" /><q-btn flat label="返回訂單列表" to="/sales/orders" /></div>
   <q-banner v-if="document.hasBackorder" role="status" class="bg-warning text-dark q-mb-md">有欠貨：{{ document.backorderLineCount }} 行。同一倉庫內的同一商品規格，會按訂單確認順序補配。庫存不足時會等待下一輪。<template #action><q-btn v-if="canWake" flat label="安排欠貨補配" @click="allocationDialog=true" /><q-btn flat label="重新讀取訂單" @click="load" /></template></q-banner>
   <q-card flat bordered class="q-mb-md"><q-card-section><h2 class="text-h6 q-ma-none q-mb-md">訂單資料</h2><dl class="row q-col-gutter-md break-word">
    <div class="col-12 col-md-6"><dt>客戶</dt><dd class="q-ml-none">{{ document.customerCode }} — {{ document.customerName }}</dd></div><div class="col-12 col-md-6"><dt>履約倉庫</dt><dd class="q-ml-none">{{ document.warehouseCode }} — {{ document.warehouseName }}</dd></div>
@@ -119,7 +130,7 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
   </dl></q-card-section></q-card>
   <h2 class="text-h6 q-ma-none q-mb-md">訂單明細</h2><p v-if="document.status==='DRAFT'" class="text-caption">草稿尚未承諾或預留庫存。數量以訂單儲存時的基本單位顯示。</p>
   <DataTable :rows="document.lines" :columns="columns" :initial-pagination="{page:1,rowsPerPage:appConfig.defaultPageSize,sortBy:null,descending:false}">
-   <template #body-cell-sku="{row}"><EllipsisCell :text="`${row.skuCode} — ${row.skuName}`" /></template><template #body-cell-quantity="{row}"><q-td class="text-right">{{ formatQuantity(row.quantity) }} {{ row.uomCode }}</q-td></template>
+   <template #body-cell-sku="{row}"><SalesSkuCell :line="row" :warning="skuWarnings.get(row.id)" /></template><template #body-cell-quantity="{row}"><q-td class="text-right">{{ formatQuantity(row.quantity) }} {{ row.uomCode }}</q-td></template>
    <template #body-cell-base="{row}"><q-td><div>{{ quantityLabels.ordered }} {{ formatQuantity(row.orderedBaseQuantity) }}</div><div>{{ quantityLabels.reserved }} {{ formatQuantity(row.reservedBaseQuantity) }}</div><div>{{ quantityLabels.backordered }} {{ formatQuantity(row.backorderedBaseQuantity) }}</div><div>{{ quantityLabels.fulfilled }} {{ formatQuantity(row.fulfilledBaseQuantity) }}</div><div>{{ quantityLabels.cancelled }} {{ formatQuantity(row.cancelledBaseQuantity) }}</div></q-td></template>
    <template #body-cell-lineNote="{row}"><EllipsisCell :text="row.lineNote" /></template>
   </DataTable>
@@ -150,7 +161,7 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
     <template #no-data><p role="status">沒有此訂單的審計紀錄。</p></template>
    </DataTable>
   </section>
-  <q-card flat bordered class="q-my-md"><q-card-section><h2 class="text-h6 q-ma-none q-mb-md">最新客戶及商品資料</h2><p>上方訂單資料以儲存時為準。以下為目前的客戶及商品資料。</p><p v-if="document.currentMaster.customer" class="break-word">客戶：{{ document.currentMaster.customer.customerCode }} — {{ document.currentMaster.customer.customerName }}（{{ masterStatusLabels[document.currentMaster.customer.status] ?? document.currentMaster.customer.status }}）</p><p v-else>無法取得最新客戶資料。</p><ul><li v-for="sku in document.currentMaster.skus" :key="sku.skuId" class="break-word">{{ sku.skuCode }} — {{ sku.skuName }}／{{ sku.itemName }}（商品規格：{{ masterStatusLabels[sku.skuStatus] ?? sku.skuStatus }}；商品：{{ masterStatusLabels[sku.itemStatus] ?? sku.itemStatus }}）</li></ul></q-card-section></q-card>
+  <q-card flat bordered class="q-my-md"><q-card-section><h2 class="text-h6 q-ma-none q-mb-md">最新客戶及商品資料</h2><p>上方訂單資料以儲存時為準。以下為目前的客戶及商品資料。</p><p v-if="document.currentMaster?.customer" class="break-word">客戶：{{ document.currentMaster.customer.customerCode }} — {{ document.currentMaster.customer.customerName }}（{{ masterStatusLabels[document.currentMaster.customer.status] ?? document.currentMaster.customer.status }}）</p><p v-else>無法取得最新客戶資料。</p><ul><li v-for="sku in document.currentMaster?.skus" :key="sku.skuId" class="break-word">{{ sku.skuCode }} — {{ sku.skuName }}／{{ sku.itemName }}（商品規格：{{ masterStatusLabels[sku.skuStatus] ?? sku.skuStatus }}；商品：{{ masterStatusLabels[sku.itemStatus] ?? sku.itemStatus }}）</li></ul></q-card-section></q-card>
  </template>
  <q-dialog v-model="dialog" aria-labelledby="sales-confirm-title"><q-card class="confirmation-dialog"><q-card-section>
   <h2 id="sales-confirm-title" class="text-h6 q-ma-none q-mb-md">確認銷售訂單</h2>
