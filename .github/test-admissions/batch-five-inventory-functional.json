@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
-  "purpose": "Inventory role and signature refusals, valuation, ATP, expiry, stage history, recovery and location deletion. One role-boundary case and seven signoff cases use private MySQL data. The status race issues two writes on one version and expects one success and one conflict.",
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Batch eleven FR-035. PM fc6256bf and bc49df77 under the functional CI delegation. TL d4976f5e reviewed Inventory source 04bbd6f3cacc8744fe0a0bfe01a374f8a69a8d22.",
+  "purpose": "Inventory role and signature refusals, valuation, ATP, expiry, stage history, recovery and location deletion. One role-boundary case and seven signoff cases use private MySQL data. The status race issues two writes on one version and expects one success and one conflict. FR-035. Bind the transfer response schema and the 15 transfer handler unit cases. One new case checks two nullable, read-only master status fields on a synthetic detail line.",
   "data": "One private role-boundary scenario and seven signoff scenarios, with synthetic warehouses, bins, lots, transfers, opening rows and permission grants. Preserve existing transfer and master checks.",
   "concurrency": "Existing workers and serial execution in each server shard. One two-command version conflict on the same synthetic balance.",
   "repetitions": "Once through the existing functional entry points, no extra retries.",
   "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
   "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
-  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured. FR-035 adds no job, worker, trigger or retry. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "client/src/components/inventory/stocktakeIntent.js",
@@ -24,7 +24,7 @@
     {
       "path": "server/src/handlers/inventory/inventorySchemas.js",
       "mode": "100644",
-      "blob": "605bba51d3c7bc0ebbb98e2e58efd247c674bacf",
+      "blob": "5b1691243428fb62aadb60ae11a4f4521b310510",
       "kind": "support"
     },
     {
@@ -104,6 +104,29 @@
         "TASK-028 Receive preserves physical quantity/Lot/Expiry even when expiry elapses in transit",
         "TASK-028 keeping QUARANTINED/DAMAGED needs no new status-change reason and drains FIFO anchor",
         "TASK-028 destination quantity overflow cannot clear In Transit or create a Movement"
+      ]
+    },
+    {
+      "path": "server/test/inventoryTransferHandlers.test.js",
+      "mode": "100644",
+      "blob": "0d34b13355abafc7765bbd1f6e0e4e2bce6026ca",
+      "kind": "functional",
+      "cases": [
+        "TASK-029 Transfer exposes exactly seven approved JWT routes and permissions",
+        "FR-035 Transfer detail requires both nullable current statuses and keeps them read-only",
+        "TASK-029 Transfer list validates paging, filters and epoch time bounds",
+        "TASK-029 Transfer Draft schema rejects bad quantities and injected actor/source fields",
+        "TASK-029 Transfer replacement requires header and retained-line versions",
+        "TASK-029 Dispatch and Cancel reject partial selection and missing reason",
+        "TASK-029 Receive accepts only bounded lines, versions and destination fields",
+        "TASK-029 Transfer writes bind trusted actor, fixed permission and path ownership",
+        "TASK-029 Transfer reads forward only validated filters and detail ID",
+        "TASK-029 Transfer does not swallow transactional conflicts or manufacture success",
+        "TASK-029 lookup uses Inventory view only and strict request/response contracts",
+        "TASK-029 lookup trims Code, keeps literal wildcards and confines Item reads to one executor",
+        "TASK-029 lookup preserves Item inventory eligibility, including discontinued Item",
+        "TASK-029 lookup rejects unknown SKU and invalid Base UOM without manufacturing a result",
+        "TASK-029 lookup rejects blank and non-string raw input before any Item query"
       ]
     }
   ]
