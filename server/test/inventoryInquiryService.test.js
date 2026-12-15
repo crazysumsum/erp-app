@@ -39,12 +39,15 @@ test("TASK-027 Transfer list bounds filters/paging and excludes private columns"
 });
 
 test("TASK-027 Transfer detail reads one transaction and scopes all children", async () => {
-  const database = databaseWith([[transferRow()]], [[{
+  const line = {
     id: "51", line_number: "1", sku_id: "12", lot_id: null, source_bin_id: "1", destination_bin_id: null,
     dispatch_stock_status: "AVAILABLE", receive_stock_status: null, quantity: "5", in_transit_quantity: "0",
     sku_code_snapshot: "SKU-12", lot_number_snapshot: "", expiry_date_snapshot: null, version: "1",
-    internal_cost: "private"
-  }]], [[]]);
+    current_sku_status: "inactive", current_item_status: "discontinued", internal_cost: "private"
+  };
+  const database = databaseWith([[transferRow()]], [[line,
+    { ...line, id: "52", line_number: "2", sku_id: "13", sku_code_snapshot: "SKU-13", current_sku_status: null, current_item_status: null }
+  ]], [[]]);
   let transactions = 0;
   database.withTransaction = async (work) => { transactions += 1; return work(database); };
   const result = await new InventoryInquiryService({ database, time }).getTransfer(41);
@@ -53,7 +56,11 @@ test("TASK-027 Transfer detail reads one transaction and scopes all children", a
   assert.equal(result.lines[0].version, 1);
   assert.equal(Object.hasOwn(result.lines[0], "internal_cost"), false);
   assert.ok(database.calls.every((call) => call.params[0] === 41));
-  assert.match(database.calls[1].sql, /WHERE transfer_id = \?/u);
+  assert.deepEqual(result.lines.map(row => [row.skuCode, row.currentSkuStatus, row.currentItemStatus]),
+    [["SKU-12", "inactive", "discontinued"], ["SKU-13", null, null]]);
+  assert.match(database.calls[1].sql, /LEFT JOIN item_skus/u);
+  assert.match(database.calls[1].sql, /LEFT JOIN items/u);
+  assert.match(database.calls[1].sql, /WHERE l\.transfer_id = \?/u);
   assert.match(database.calls[2].sql, /m\.transfer_id = \?/u);
 });
 

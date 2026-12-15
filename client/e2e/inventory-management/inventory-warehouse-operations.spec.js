@@ -146,6 +146,27 @@ test("TASK-029 @technical Inventory-only two-line Draft Dispatch Receive conserv
   await expect(page.getByRole("region", { name: "調撥詳情" })).toHaveCount(0);
   await page.getByRole("button", { name: "取消編輯", exact: true }).click(); await expect(page.getByRole("dialog")).toBeHidden();
 });
+test("FR-035 @technical inactive SKU blocks Draft Dispatch and In Transit Receive until reactivated", async ({ page }) => {
+  const draft = await seededDraft(), transit = await seededDraft();
+  await api(`/${transit.id}/dispatch`, { source: source(), version: transit.version });
+  await db.execute("UPDATE item_skus SET status='inactive' WHERE id=?", [fixture.plain.id]);
+  const detail = page.getByRole("region", { name: "調撥詳情" });
+  await page.goto(`/inventory/transfers?id=${draft.id}`);
+  await expect(detail.getByRole("alert")).toHaveText("本單有 1 行 SKU 已停用，詳見下方標示。");
+  await expect(detail.getByText("此 SKU 已停用：請移除此行，或取消整張單據。")).toBeVisible();
+  await expect(detail.getByRole("button", { name: "準備整張出庫" })).toBeDisabled();
+  for (const name of ["編輯草稿", "取消草稿"]) await expect(detail.getByRole("button", { name })).toBeEnabled();
+  await page.goto(`/inventory/transfers?id=${transit.id}`);
+  const receive = detail.getByRole("button", { name: "準備整張收貨" });
+  await expect(receive).toBeDisabled();
+  await expect(receive).toHaveAccessibleDescription("有 SKU 已停用或資料不可用，無法整張收貨。");
+  await expect(detail.getByText(/此 SKU 已停用，系統不會為此行出貨或收貨/u)).toBeVisible();
+  await db.execute("UPDATE item_skus SET status='active' WHERE id=?", [fixture.plain.id]);
+  await detail.getByRole("button", { name: "重載詳情" }).click();
+  await expect(receive).toBeEnabled();
+  await expect(detail.getByRole("alert")).toHaveCount(0);
+});
+
 test("TASK-029 @technical view-only actor sees real In Transit but no write controls", async ({ page }) => {
   const draft = await seededDraft(); await api(`/${draft.id}/dispatch`, { source: source(), version: draft.version });
   await page.addInitScript(value => localStorage.setItem("erp.token", value), viewerToken);

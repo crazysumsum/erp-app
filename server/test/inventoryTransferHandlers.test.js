@@ -39,6 +39,26 @@ test("TASK-029 Transfer exposes exactly seven approved JWT routes and permission
   }
 });
 
+test("FR-035 Transfer detail requires both nullable current statuses and keeps them read-only", () => {
+  const { api } = transfers.GetInventoryTransferHandler;
+  const schema = api.responseSchema[200].properties.lines.items;
+  const check = new ResponseValidator().compile({ 200: schema }, api.path);
+  const row = { id: 11, lineNumber: 1, skuId: 12, lotId: null, sourceBinId: 10, destinationBinId: null,
+    dispatchStockStatus: "AVAILABLE", receiveStockStatus: null, quantity: 5, inTransitQuantity: 0, skuCode: "SKU-12",
+    currentSkuStatus: null, currentItemStatus: null, lotNumber: "", expiryDate: null,
+    dispatchMovementGroupId: null, receiveMovementGroupId: null, version: 1 };
+  check(200, row);
+  check(200, { ...row, currentSkuStatus: "active", currentItemStatus: "discontinued" });
+  for (const key of ["currentSkuStatus", "currentItemStatus"]) {
+    const missing = { ...row };
+    delete missing[key];
+    assert.throws(() => check(200, missing), { code: "RESPONSE_VALIDATION_FAILED" });
+    assert.throws(() => check(200, { ...row, [key]: 1 }), { code: "RESPONSE_VALIDATION_FAILED" });
+    assert.throws(() => validate(transfers.CreateInventoryTransferHandler,
+      { ...draft, lines: [{ ...line, [key]: "active" }] }, {}), { code: "REQUEST_VALIDATION_FAILED" });
+  }
+});
+
 test("TASK-029 Transfer list validates paging, filters and epoch time bounds", () => {
   const { query } = validate(transfers.ListInventoryTransfersHandler, undefined, {}, {
     page: "2", pageSize: "100", status: "IN_TRANSIT", sourceWarehouseId: "1", createdFrom: "0", createdTo: "10"
