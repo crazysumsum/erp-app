@@ -30,6 +30,7 @@ describe("TC-019 Active SO inquiry",()=>{
    .mockResolvedValueOnce({ items:[{id:"32",number:"SHP-32",status:"SHIPPED"}], total:1, page:1, pageSize:100, hasMore:false });
   sales.getOrder.mockResolvedValue({...order,allowedActions:[]});
   await open("/sales/orders/8", ["sales.view","sales.mgmt","fulfillment.view"]);
+  expect(wrapper.get("tbody").text()).toContain("6.6666");
   expect(wrapper.text()).not.toContain("編輯草稿");
   for (const text of ["未封存","歷史客戶","目前客戶","歷史貨品","目前貨品",order.notes,"合成用戶"])
    expect(wrapper.text()).toContain(text);

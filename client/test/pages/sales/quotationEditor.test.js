@@ -25,7 +25,19 @@ beforeEach(() => { setActivePinia(createPinia());vi.clearAllMocks();sales.lookup
 afterEach(() => { wrapper?.unmount();wrapper=null;vi.restoreAllMocks();window.document.body.innerHTML=""; });
 describe("TC-019 Quotation editor", () => {
  it("protects direct create/edit routes with both Sales permissions", () => { expect(createPage.requires.permissions).toEqual(["sales.view","sales.mgmt"]);expect(editPage.requires.permissions).toEqual(["sales.view","sales.mgmt"]); });
- it("retains exact editable decimal strings and existing IDs, excludes server-owned fields", async () => { const save=vi.fn().mockResolvedValue({quotation:document,warnings:[]});await mountForm({document,onSave:save});await submit();expect(save).toHaveBeenCalledWith(expect.objectContaining({version:2,lines:[{id:11,skuId:3,skuUomId:5,quantity:"2.000000",unitSellingPrice:"3.3333",lineNote:""}]}));expect(save.mock.calls[0][0]).not.toHaveProperty("totalAmount");expect(wrapper.get('[data-testid="quotation-line"]').text()).toContain("明細金額 6.67");expect(wrapper.text()).toContain("上次儲存總額 HKD 6.67"); });
+ it("displays the exact HKD line amounts and rounds only the quotation total", async () => {
+  const lines = [
+   { ...document.lines[0], quantity: "1.5", unitSellingPrice: "1.0033" },
+   { ...document.lines[0], id: 12, skuId: 4, skuUomId: 6, skuCode: "SKU4", quantity: "2", unitSellingPrice: "1.0025" }
+  ];
+  await mountForm({ document: { ...document, lines, totalAmount: "3.5100" } });
+  const amounts = () => wrapper.findAll('[data-testid="quotation-line"] p').map(row => row.text());
+  expect(amounts()).toEqual(["明細金額 1.5050", "明細金額 2.0050"]);
+  expect(wrapper.text()).toContain("HKD 預計總額 3.51；");
+  await input("售價 2").setValue("1.0000");
+  expect(amounts()).toEqual(["明細金額 1.5050", "明細金額 2.00"]);
+ });
+ it("retains exact editable decimal strings and existing IDs, excludes server-owned fields", async () => { const save=vi.fn().mockResolvedValue({quotation:document,warnings:[]});await mountForm({document,onSave:save});await submit();expect(save).toHaveBeenCalledWith(expect.objectContaining({version:2,lines:[{id:11,skuId:3,skuUomId:5,quantity:"2.000000",unitSellingPrice:"3.3333",lineNote:""}]}));expect(save.mock.calls[0][0]).not.toHaveProperty("totalAmount");expect(wrapper.get('[data-testid="quotation-line"]').text()).toContain("明細金額 6.6666");expect(wrapper.text()).toContain("上次儲存總額 HKD 6.67"); });
  it("reuses the same immutable event and payload after an uncertain outcome", async () => { const save=vi.fn().mockRejectedValueOnce(Object.assign(new Error("逾時"),{code:"TIMEOUT"})).mockResolvedValue({quotation:document,warnings:[]});await mountForm({document,onSave:save});await submit();expect(wrapper.text()).toContain("結果尚未確認");expect(input("數量 1").element.matches(":disabled")).toBe(true);await submit();expect(save.mock.calls[1][0]).toEqual(save.mock.calls[0][0]); });
  it("surfaces object-shaped domain errors safely and retains stale inputs until explicit reload", async () => { const save=vi.fn().mockRejectedValue(Object.assign(new Error("版本已更改"),{code:"VERSION_CONFLICT",details:{currentVersion:3}}));const {form}=await mountForm({document,onSave:save});await input("備註").setValue("保留輸入");await submit();expect(wrapper.text()).toContain("保留");expect(form.emitted("reload")).toBeUndefined();vi.spyOn(window,"confirm").mockReturnValue(true);await wrapper.findAll("button").find(b=>b.text()==="載入最新資料").trigger("click");expect(form.emitted("reload")).toHaveLength(1); });
  it("takes Customer defaults and never invents an FX price for another currency", async () => { await mountForm({onSave:vi.fn()});select("客戶 *").vm.$emit("update:modelValue",customer);await flushPromises();expect(input("貨幣 *").element.value).toBe("HKD");select("搜尋 SKU").vm.$emit("update:modelValue",sku);await flushPromises();await wrapper.findAll("button").find(b=>b.text()==="新增明細").trigger("click");await flushPromises();expect(input("售價 1").element.value).toBe("3.3333");await input("貨幣 *").setValue("USD");await flushPromises();expect(input("售價 1").element.value).toBe("");expect(wrapper.text()).toContain("不自動換算"); });

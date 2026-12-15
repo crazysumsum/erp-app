@@ -87,8 +87,8 @@ test("TC-019 Quotation read actions, validation and browser print reflect server
   await authenticate(page);
   await page.goto(origin + "/sales/quotations");
   for (const [currencyCode, price, lineAmount, total, rawTotal] of [
-    ["HKD", "0.0049", "0.00", "0.01", "0.0098"],
-    ["JPY", "0.4999", "0", "1", "0.9998"]
+    ["HKD", "0.0049", "0.0049", "0.01", "0.0098"],
+    ["JPY", "0.4999", "0.4999", "1", "0.9998"]
   ]) {
     const { quotation } = await command(page, "createQuotation", {
       eventId: randomUUID(), customerId: f.customerId, currencyCode,
@@ -255,7 +255,7 @@ test("Sales Must quotation applies customer terms, currency-specific suggestions
   const quantity = page.getByLabel("數量 1 *", { exact: true });
   await quantity.fill("1.5");
   await expect(page.getByRole("status").filter({ hasText: "預計總額" })).toContainText(`${f.currency} 預計總額 ${expectedCurrencyAmount("1.8518", f.currency)}；`);
-  await expect(page.getByTestId("quotation-line").getByText(`明細金額 ${expectedCurrencyAmount("1.8518", f.currency)}`, { exact: true })).toBeVisible();
+  await expect(page.getByTestId("quotation-line").getByText("明細金額 1.8518", { exact: true })).toBeVisible();
   await quantity.fill("2");
   await expect(page.getByRole("status").filter({ hasText: "預計總額" })).toContainText(`${f.currency} 預計總額 ${expectedCurrencyAmount("2.4690", f.currency)}；`);
   await page.getByRole("button", { name: "儲存報價 Draft", exact: true }).click();
