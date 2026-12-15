@@ -18,7 +18,8 @@ describe("TC-019 protected browser print",()=>{
   expect(rows).toHaveLength(25);
   expect(wrapper.find("script").exists()).toBe(false);
   expect(wrapper.text()).toContain("<script>alert(1)</script>");
-  expect(rows.map(row=>row.get("td:last-child").text())).toEqual(Array(25).fill("6.67"));
+  expect(rows.map(row=>row.get("td:last-child").text())).toEqual(Array(25).fill("6.6666"));
+  expect(rows[0].findAll("td").slice(-2).map(cell=>cell.text())).toEqual(["3.3333","6.6666"]);
   expect(total).toBe("總額：HKD 166.67");
   expect(wrapper.text()).not.toContain("已保留庫存");
   const print=vi.spyOn(window,"print").mockImplementation(()=>{});

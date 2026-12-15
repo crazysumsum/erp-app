@@ -2,7 +2,7 @@
 export const page={name:"sales-order-detail",path:"/sales/orders/:id",title:"銷售訂單詳情",requires:{permissions:["sales.view"]}};
 </script>
 <script setup>
-import { formatMoney, formatQuantity } from "@/framework/ui/numberFormat.js";
+import { formatLineAmount, formatMoney, formatQuantity } from "@/framework/ui/numberFormat.js";
 import { computed,onBeforeUnmount,ref,watch } from "vue";
 import { useRoute } from "vue-router";
 import appConfig from "@config/app.js";
@@ -97,7 +97,7 @@ watch(dialog,value=>{if(!value)creditController?.abort();});
 async function confirm(){if(!canConfirm.value||creditLoading.value||credit.value?.status==="on_hold")return;dialog.value=false;await command.start(document.value.id,document.value.version);}
 const masterStatusLabels={draft:"草稿",pending_approval:"待審批",active:"啟用中",inactive:"已停用",suspended:"已暫停",blocked:"已封鎖",discontinued:"已停產",archived:"已封存"};
 const columns=[{name:"lineNo",label:"行",field:"lineNo"},{name:"sku",label:"SKU",field:"skuName",align:"left"},{name:"quantity",label:"訂購數量／單位",field:"quantity",align:"right"},
- {name:"base",label:"數量（基本單位）",field:"orderedBaseQuantity",align:"left"},{name:"unitSellingPrice",label:"售價",field:"unitSellingPrice",format:value=>formatMoney(value, document.value?.currencyCode, 4),align:"right"},{name:"lineAmount",label:"明細總額",field:"lineAmount",format:value=>formatMoney(value, document.value?.currencyCode),align:"right"},{name:"lineNote",label:"備註",field:"lineNote",align:"left"}];
+ {name:"base",label:"數量（基本單位）",field:"orderedBaseQuantity",align:"left"},{name:"unitSellingPrice",label:"售價",field:"unitSellingPrice",format:value=>formatMoney(value, document.value?.currencyCode, 4),align:"right"},{name:"lineAmount",label:"明細總額",field:"lineAmount",format:value=>formatLineAmount(value, document.value?.currencyCode),align:"right"},{name:"lineNote",label:"備註",field:"lineNote",align:"left"}];
 const auditColumns=[{name:"occurredAt",field:"occurredAt",label:"時間",sortable:true},{name:"actorLabel",field:"actorLabel",label:"操作人",align:"left"},{name:"action",field:"action",label:"操作"},{name:"outcome",field:"outcome",label:"結果"},{name:"reason",field:"reason",label:"原因",align:"left"}];
 async function fetchAudit(params){return sales.listAudit({...params,targetType:"ORDER",targetId:document.value.id,signal:controller.signal});}
 function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia/Hong_Kong",dateStyle:"short",timeStyle:"short"}).format(new Date(value));}

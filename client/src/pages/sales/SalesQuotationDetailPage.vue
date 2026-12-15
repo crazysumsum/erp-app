@@ -2,7 +2,7 @@
 export const page = { name: "sales-quotation-detail", path: "/sales/quotations/:id", title: "報價詳情", requires: { permissions: ["sales.view"] } };
 </script>
 <script setup>
-import { formatMoney, formatQuantity } from "@/framework/ui/numberFormat.js";
+import { formatLineAmount, formatMoney, formatQuantity } from "@/framework/ui/numberFormat.js";
 import { onBeforeUnmount, ref, toRaw, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
 import appConfig from "@config/app.js";
@@ -16,7 +16,7 @@ const route=useRoute(),document=ref(null),loading=ref(false),error=ref(""),dialo
 const labels={DRAFT:"草稿",ISSUED:"已發出",EXPIRED:"已過期",CANCELLED:"已取消",CONVERTED:"已轉單"};
 const colors={DRAFT:"grey",ISSUED:"positive",EXPIRED:"warning",CANCELLED:"negative",CONVERTED:"primary"};
 const columns=[{name:"lineNo",label:"行",field:"lineNo"},{name:"sku",label:"SKU",field:"skuName",align:"left"},{name:"quantity",label:"數量／單位",field:"quantity",align:"right"},
- {name:"unitSellingPrice",label:"售價",field:"unitSellingPrice",format:value=>formatMoney(value, document.value?.currencyCode, 4),align:"right"},{name:"lineAmount",label:"明細總額",field:"lineAmount",format:value=>formatMoney(value, document.value?.currencyCode),align:"right"},{name:"lineNote",label:"備註",field:"lineNote",align:"left"}];
+ {name:"unitSellingPrice",label:"售價",field:"unitSellingPrice",format:value=>formatMoney(value, document.value?.currencyCode, 4),align:"right"},{name:"lineAmount",label:"明細總額",field:"lineAmount",format:value=>formatLineAmount(value, document.value?.currencyCode),align:"right"},{name:"lineNote",label:"備註",field:"lineNote",align:"left"}];
 let controller;
 async function load(){controller?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";document.value=null;dialog.value=false;intent.value=null;uncertain.value=false;stale.value=false;
  try{const value=await sales.getQuotation(Number(route.params.id),{signal});if(!signal.aborted)document.value=value;}catch(e){if(!signal.aborted)error.value=e.message || "載入報價失敗";}finally{if(!signal.aborted)loading.value=false;}}
