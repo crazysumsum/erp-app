@@ -160,7 +160,7 @@ test("FR-035 @technical inactive SKU blocks Draft Dispatch and In Transit Receiv
   const receive = detail.getByRole("button", { name: "準備整張收貨" });
   await expect(receive).toBeDisabled();
   await expect(receive).toHaveAccessibleDescription("有 SKU 已停用或資料不可用，無法整張收貨。");
-  await expect(detail.getByText(/此 SKU 已停用，系統不會為此行出貨或收貨/u)).toBeVisible();
+  await expect(detail.getByText("此 SKU 已停用，系統不會為此行收貨：請聯絡貨品主管暫時重新啟用後再收貨。", { exact: true })).toBeVisible();
   await db.execute("UPDATE item_skus SET status='active' WHERE id=?", [fixture.plain.id]);
   await detail.getByRole("button", { name: "重載詳情" }).click();
   await expect(receive).toBeEnabled();

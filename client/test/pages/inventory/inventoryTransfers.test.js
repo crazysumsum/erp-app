@@ -108,7 +108,7 @@ describe("TASK-029 Transfer page boundaries", () => {
       { ...line, id: 6, currentItemStatus: undefined }
     ]);
     expect(wrapper.get('[role="alert"]').text()).toContain("本單有 3 行");
-    expect(wrapper.text()).toContain("此 SKU 已停用，系統不會為此行出貨或收貨：請聯絡貨品主管重新啟用，或取消此行或單據。");
+    expect(wrapper.text()).toContain("此 SKU 已停用，系統不會為此行收貨：請聯絡貨品主管暫時重新啟用後再收貨。");
     expect(wrapper.text().split("此 SKU 資料不可用")).toHaveLength(3);
     expect(button(wrapper, "準備整張收貨").element.disabled).toBe(true);
     expect(button(wrapper, "取消草稿")).toBeUndefined();

@@ -34,7 +34,7 @@ function skuWarning(line) {
   if (line.currentSkuStatus == null || line.currentItemStatus == null) return "此 SKU 資料不可用";
   if (line.currentSkuStatus === "active" && line.currentItemStatus !== "archived") return "";
   if (selected.value.status === "DRAFT") return "此 SKU 已停用：請移除此行，或取消整張單據。";
-  if (selected.value.status === "IN_TRANSIT") return "此 SKU 已停用，系統不會為此行出貨或收貨：請聯絡貨品主管重新啟用，或取消此行或單據。";
+  if (selected.value.status === "IN_TRANSIT") return "此 SKU 已停用，系統不會為此行收貨：請聯絡貨品主管暫時重新啟用後再收貨。";
   return "此 SKU 已停用";
 }
 const blockedLines = computed(() => selected.value?.lines.filter(skuWarning).length ?? 0);
