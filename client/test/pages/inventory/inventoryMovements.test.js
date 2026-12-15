@@ -41,6 +41,17 @@ describe("TASK033 Movement high-risk entry", () => {
     inventory.getMovement.mockImplementation(async id => detail(id));
   });
   afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = ""; });
+  it("NFR-014 sends inclusive Hong Kong day boundaries and keeps calendar dates in the URL", async () => {
+    const { wrapper, router } = await open();
+    const [from, to] = wrapper.findAll('input[type="date"]');
+    await from.setValue("2026-12-14");
+    await to.setValue("2026-12-14");
+    await flushPromises();
+    expect(inventory.listMovements).toHaveBeenLastCalledWith(expect.objectContaining({
+      postedFrom: 1797177600000, postedTo: 1797263999999
+    }));
+    expect(router.currentRoute.value.query).toMatchObject({ postedFrom: "2026-12-14", postedTo: "2026-12-14" });
+  });
   it("UI033-AUTH keeps history view-only and hides write actions for read-only and operation/FEFO actors", async () => {
     expect(page.requires).toEqual({ permissions: ["inventory.view"] });
     const { wrapper, body } = await open(["inventory.view", "inventory.operation", "inventory.fefo.override"]);
