@@ -318,6 +318,7 @@ function projectTransferLine(row) {
     skuId: positiveId(row.sku_id, "skuId"), lotId: positiveId(row.lot_id, "lotId", { optional: true }),
     sourceBinId: positiveId(row.source_bin_id, "sourceBinId"),
     destinationBinId: positiveId(row.destination_bin_id, "destinationBinId", { optional: true }),
+    currentSkuStatus: row.current_sku_status ?? null, currentItemStatus: row.current_item_status ?? null,
     dispatchStockStatus: row.dispatch_stock_status, receiveStockStatus: row.receive_stock_status,
     quantity: positiveId(row.quantity, "quantity"), inTransitQuantity: nonNegativeInteger(row.in_transit_quantity, "inTransitQuantity"),
     skuCode: row.sku_code_snapshot, lotNumber: row.lot_number_snapshot, expiryDate: row.expiry_date_snapshot ?? null,
@@ -633,8 +634,12 @@ export class InventoryInquiryService {
         LEFT JOIN users canceller ON canceller.id = t.cancelled_by
         WHERE t.id = ?`, [id]);
       if (!header) throw notFound();
-      const [rows] = await tx.query(`SELECT *, DATE_FORMAT(expiry_date_snapshot, '%Y-%m-%d') AS expiry_date_snapshot
-        FROM inventory_transfer_lines WHERE transfer_id = ? ORDER BY line_number, id`, [id]);
+      const [rows] = await tx.query(`SELECT l.*, DATE_FORMAT(l.expiry_date_snapshot, '%Y-%m-%d') AS expiry_date_snapshot,
+          s.status AS current_sku_status, i.status AS current_item_status
+        FROM inventory_transfer_lines l
+        LEFT JOIN item_skus s ON s.id = l.sku_id
+        LEFT JOIN items i ON i.id = s.item_id
+        WHERE l.transfer_id = ? ORDER BY l.line_number, l.id`, [id]);
       const lines = rows.map(projectTransferLine);
       const inTransitQuantity = nonNegativeInteger(lines.reduce((sum, line) => sum + line.inTransitQuantity, 0), "inTransitQuantity");
       const [movements] = await tx.query(`${MOVEMENT_SELECT} WHERE m.transfer_id = ? ORDER BY m.posted_at, m.id`, [id]);

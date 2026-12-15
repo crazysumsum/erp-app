@@ -916,8 +916,10 @@ export const TRANSFER_LIST_RESPONSE = listResponse(TRANSFER);
 const TRANSFER_LINE = Object.freeze({
   type: "object", additionalProperties: false,
   required: ["id", "lineNumber", "skuId", "lotId", "sourceBinId", "destinationBinId", "dispatchStockStatus", "receiveStockStatus",
-    "quantity", "inTransitQuantity", "skuCode", "lotNumber", "expiryDate", "dispatchMovementGroupId", "receiveMovementGroupId", "version"],
+    "currentSkuStatus", "currentItemStatus", "quantity", "inTransitQuantity", "skuCode", "lotNumber", "expiryDate",
+    "dispatchMovementGroupId", "receiveMovementGroupId", "version"],
   properties: { id: ID, lineNumber: ID, skuId: ID, lotId: NULLABLE_ID, sourceBinId: ID, destinationBinId: NULLABLE_ID,
+    currentSkuStatus: { type: ["string", "null"] }, currentItemStatus: { type: ["string", "null"] },
     dispatchStockStatus: { type: "string", enum: [...INVENTORY_STOCK_STATUSES] },
     receiveStockStatus: { type: ["string", "null"], enum: [...INVENTORY_STOCK_STATUSES, null] },
     quantity: ID, inTransitQuantity: NONNEGATIVE, skuCode: { type: "string" }, lotNumber: { type: "string" }, expiryDate: DATE_ONLY,
