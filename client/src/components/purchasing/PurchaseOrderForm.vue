@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import FormPanel from "@/framework/ui/FormPanel.vue";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import purchasing from "@/services/purchasing.js";
+import { skuWarnings } from "./purchaseOrderPresentation.js";
 import PurchaseOrderLineEditor from "./PurchaseOrderLineEditor.vue";
 import { formatMoney } from "@/framework/ui/numberFormat.js";
 import { isZeroPrice, previewLineAmount, previewTotal } from "./purchasingEditorMath.js";
@@ -109,7 +110,8 @@ const paymentTermOptions = computed(() => {
 });
 const total = computed(() => previewTotal(form.lines.map((line) => previewLineAmount(line.orderedQuantity, line.unitPrice, places.value)), places.value));
 const zeroPriceLines = computed(() => form.lines.filter((line) => isZeroPrice(line.unitPrice)).length);
-const canSubmit = computed(() => props.document?.allowedActions?.includes("submit") && !dirty.value && !stale.value && !uncertain.value && !busy.value);
+const lineWarnings = computed(() => skuWarnings(props.document, [], form.lines));
+const canSubmit = computed(() => !lineWarnings.value.size && props.document?.allowedActions?.includes("submit") && !dirty.value && !stale.value && !uncertain.value && !busy.value);
 
 function nextSignal(kind) {
   controllers[kind]?.abort();
@@ -243,6 +245,7 @@ async function submit() {
 
 <template>
   <div>
+    <q-banner v-if="lineWarnings.size" role="alert" class="bg-warning text-dark q-mb-md">本單有 {{ lineWarnings.size }} 行 SKU 已停用，詳見下方標示。</q-banner>
     <q-banner v-if="lookupError" role="alert" class="bg-negative text-white q-mb-md">{{ lookupError }}；請重新搜尋。</q-banner>
     <q-banner v-if="optionsError" role="alert" class="bg-negative text-white q-mb-md">{{ optionsError }}<template #action><q-btn flat label="重試" @click="loadOptions" /></template></q-banner>
     <q-banner v-if="stale" role="alert" class="bg-warning text-dark q-mb-md">資料已被其他人修改（最新版本 {{ conflictVersion }}），你的輸入仍保留。{{ copied }}<template #action><q-btn flat label="複製我的輸入" @click="copyInput" /><q-btn flat label="載入最新資料" @click="reload" /></template></q-banner>
@@ -290,7 +293,7 @@ async function submit() {
           <q-banner v-if="defaultCurrency && form.currencyCode !== defaultCurrency" class="bg-warning text-dark q-mb-md">貨幣與供應商預設（{{ defaultCurrency }}）不同。</q-banner>
           <q-banner v-if="form.lines.length && entryCurrency && form.currencyCode !== entryCurrency" class="bg-warning text-dark q-mb-md">貨幣已更改；單價不自動換算，請檢查每行單價。</q-banner>
         </section>
-        <PurchaseOrderLineEditor v-model="form.lines" :currency-code="form.currencyCode" :currency-places="places" :order-date="form.orderDate" :field-error="fieldError" @sku-selected="pendingSku = $event" />
+        <PurchaseOrderLineEditor v-model="form.lines" :line-warnings="lineWarnings" :currency-code="form.currencyCode" :currency-places="places" :order-date="form.orderDate" :field-error="fieldError" @sku-selected="pendingSku = $event" />
         <section aria-labelledby="po-notes-heading">
           <h2 id="po-notes-heading" class="text-h6 q-my-md">備註及參考</h2>
           <div class="row q-col-gutter-md">
@@ -307,7 +310,8 @@ async function submit() {
           <li v-if="!form.paymentTermId">未選擇付款條款。</li>
         </ul>
         <q-btn color="primary" type="submit" :label="uncertain ? '重試確認結果' : '儲存草稿'" :loading="panelSubmitting || saving" :disable="stale || (saving && !panelSubmitting)" />
-        <q-btn v-if="document" class="q-ml-sm" outline color="primary" label="提交" :disable="!canSubmit" @click="openSubmit" />
+        <q-btn v-if="document" class="q-ml-sm" outline color="primary" label="提交" :disable="!canSubmit" :aria-describedby="lineWarnings.size ? 'po-submit-blocked' : undefined" @click="openSubmit" />
+        <span v-if="lineWarnings.size" id="po-submit-blocked" class="text-negative q-ml-sm">有不可用的 SKU，無法提交。</span>
         <span v-if="document && dirty" class="text-caption q-ml-sm">請先儲存變更才可提交。</span>
       </section>
     </FormPanel>

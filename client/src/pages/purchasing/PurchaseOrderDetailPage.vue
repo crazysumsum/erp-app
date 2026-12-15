@@ -13,7 +13,7 @@ import ApprovalSnapshotPanel from "@/components/purchasing/ApprovalSnapshotPanel
 import PurchaseOrderLifecycleDialog from "@/components/purchasing/PurchaseOrderLifecycleDialog.vue";
 import PurchaseOrderProgress from "@/components/purchasing/PurchaseOrderProgress.vue";
 import PurchaseOrderReceipts from "@/components/purchasing/PurchaseOrderReceipts.vue";
-import { addressText, masterStatusLabel, printKind, statusColors, statusLabels, timestamp, warningText } from "@/components/purchasing/purchaseOrderPresentation.js";
+import { addressText, masterStatusLabel, printKind, skuWarnings, statusColors, statusLabels, timestamp, warningText } from "@/components/purchasing/purchaseOrderPresentation.js";
 import { isZeroPrice } from "@/components/purchasing/purchasingEditorMath.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import { usePurchaseOrder } from "@/composables/purchasing/usePurchaseOrder.js";
@@ -99,6 +99,7 @@ const LIFECYCLE = {
 const actions = computed(() => (document.value?.allowedActions ?? [])
   .filter((action) => session.permissions.includes(DECISIONS.includes(action) ? "purchasing.approval" : "purchasing.mgmt")));
 const sum = (field) => document.value.lines.reduce((total, line) => total + BigInt(line[field]), 0n).toString();
+const lineWarnings = computed(() => skuWarnings(document.value, actions.value));
 const master = computed(() => document.value?.currentMasterDifferences);
 const orderAmount = (value) => formatMoney(value, document.value.currencyCode, document.value.currencyDecimalPlaces);
 const overview = computed(() => {
@@ -262,6 +263,7 @@ async function askCopy() {
       <q-skeleton v-if="loading" type="rect" aria-label="載入採購單" />
       <q-banner v-else-if="error" role="alert" class="bg-negative text-white">{{ error }}<template #action><q-btn flat label="重試" @click="load()" /><q-btn flat label="返回採購單列表" to="/purchasing/purchase-orders" /></template></q-banner>
       <template v-else-if="document">
+        <q-banner v-if="lineWarnings.size" role="alert" class="bg-warning text-dark q-mb-md">本單有 {{ lineWarnings.size }} 行 SKU 已停用，詳見下方標示。</q-banner>
         <q-banner v-if="lifecyclePending" role="status" class="bg-warning text-dark q-mb-md">
           {{ LIFECYCLE[lifecyclePending.meta.action].label }}結果尚未確認。請以原資料重試。
           <div v-if="lifecycle.message">{{ lifecycle.message }}</div>
@@ -284,7 +286,7 @@ async function askCopy() {
           <q-btn flat label="返回採購單列表" to="/purchasing/purchase-orders" />
         </div>
         <ApprovalSnapshotPanel v-if="document.approval" :key="document.approval.id" :approval="document.approval" :actions="actions.filter((action) => DECISIONS.includes(action))"
-          :uncertain-action="panelPending?.meta.action ?? null" :pending-reason="panelPending?.payload.reason ?? ''" :busy="decisionCommand.isBusy(panelKey)"
+          :approval-blocked="lineWarnings.size > 0" :uncertain-action="panelPending?.meta.action ?? null" :pending-reason="panelPending?.payload.reason ?? ''" :busy="decisionCommand.isBusy(panelKey)"
           :error-message="decision.key === panelKey ? decision.message : ''" :stale="decision.key === panelKey && decision.stale" @decide="decide" @reload="load({ keep: true })" />
         <q-card flat bordered class="q-mb-md">
           <q-card-section>
@@ -298,7 +300,13 @@ async function askCopy() {
         </q-card>
         <h2 class="text-h6 q-ma-none q-mb-md">明細</h2>
         <DataTable :rows="document.lines" :columns="columns" :initial-pagination="{ page: 1, rowsPerPage: appConfig.defaultPageSize, sortBy: null, descending: false }">
-          <template #body-cell-sku="{ row }"><EllipsisCell :text="`${row.skuCode} — ${row.skuName}`" max-width="160px" /></template>
+          <template #body-cell-sku="{ row }">
+            <q-td v-if="lineWarnings.has(row.id)" class="sku-warning-cell break-word" :aria-describedby="`po-sku-warning-${row.id}`">
+              {{ row.skuCode }} — {{ row.skuName }}
+              <div :id="`po-sku-warning-${row.id}`" class="bg-warning text-dark q-pa-xs">{{ lineWarnings.get(row.id) }}</div>
+            </q-td>
+            <EllipsisCell v-else :text="`${row.skuCode} — ${row.skuName}`" max-width="160px" />
+          </template>
           <template #body-cell-ordered="{ row }"><q-td class="text-right">{{ formatQuantity(row.orderedQuantity) }} {{ row.purchaseUomCode }}</q-td></template>
           <template #body-cell-unitPrice="{ row }">
             <q-td class="text-right">{{ formatMoney(row.unitPrice) }}<div v-if="isZeroPrice(row.unitPrice)" class="text-caption break-word"><q-icon name="money_off" aria-hidden="true" /> 零價：{{ row.zeroPriceReason }}</div></q-td>
@@ -365,5 +373,6 @@ async function askCopy() {
 
 <style scoped>
 .pre-line { white-space: pre-line; }
+.sku-warning-cell { min-width: 160px; max-width: 240px; white-space: normal; }
 .break-word { overflow-wrap: anywhere; }
 </style>

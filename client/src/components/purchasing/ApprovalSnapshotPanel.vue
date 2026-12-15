@@ -12,6 +12,7 @@ import { addressText, timestamp } from "./purchaseOrderPresentation.js";
  * 密碼送出即清；原因保留（P2-T03）。未確定期間原因用原 payload、唔准改，只准重試同一動作，相反動作鎖住。
  */
 const props = defineProps({ approval: { type: Object, required: true }, actions: { type: Array, default: () => [] },
+  approvalBlocked: { type: Boolean, default: false },
   uncertainAction: { type: String, default: null }, pendingReason: { type: String, default: "" }, busy: { type: Boolean, default: false },
   errorMessage: { type: String, default: "" }, stale: { type: Boolean, default: false } });
 const emit = defineEmits(["decide", "reload"]);
@@ -98,8 +99,10 @@ async function decide(action) {
       </q-input>
       <q-input v-model="password" label="密碼 *" type="password" autocomplete="current-password" class="q-mt-sm" outlined dense />
       <div class="row q-gutter-sm q-mt-sm">
-        <q-btn v-if="actions.includes('approve')" color="primary" label="批准" :loading="busy && clicked === 'approve'" :disable="busy || (!!uncertainAction && uncertainAction !== 'approve')" @click="decide('approve')" />
+        <q-btn v-if="actions.includes('approve')" color="primary" label="批准" :loading="busy && clicked === 'approve'"
+          :disable="busy || (uncertainAction ? uncertainAction !== 'approve' : approvalBlocked)" :aria-describedby="approvalBlocked && !uncertainAction ? 'po-approve-blocked' : undefined" @click="decide('approve')" />
         <q-btn v-if="actions.includes('reject')" outline color="negative" label="拒絕" :loading="busy && clicked === 'reject'" :disable="busy || (!!uncertainAction && uncertainAction !== 'reject')" @click="decide('reject')" />
+        <span v-if="approvalBlocked && !uncertainAction && actions.includes('approve')" id="po-approve-blocked" class="text-negative self-center">有不可用的 SKU，無法批准。</span>
       </div>
     </q-card-section>
   </q-card>
