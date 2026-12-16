@@ -14,6 +14,7 @@ import { useRoute, useRouter } from "vue-router";
 import appConfig from "@config/app.js";
 import ImpactConfirmationDialog from "@/components/business-master/ImpactConfirmationDialog.vue";
 import PageHeader from "@/framework/layout/PageHeader.vue";
+import { businessDate } from "@/framework/time/businessDay.js";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import FormPanel from "@/framework/ui/FormPanel.vue";
@@ -81,13 +82,12 @@ function fetchTerms(request) {
 
 watch(statusFilter, () => dataTableRef.value?.reload());
 
-const today = new Date().toISOString().slice(0, 10);
 const showFormDialog = ref(false);
 const formMode = ref("create");
 const editing = ref(null);
 const form = ref(emptyForm());
 const formError = ref("");
-const previewBaseDate = ref(today);
+const previewBaseDate = ref("");
 const duePreview = computed(() => previewDueDate(
   previewBaseDate.value,
   form.value.calculationType,
@@ -108,7 +108,7 @@ function openCreate() {
   editing.value = null;
   formError.value = "";
   form.value = emptyForm();
-  previewBaseDate.value = today;
+  previewBaseDate.value = businessDate();
   showFormDialog.value = true;
 }
 
@@ -123,7 +123,6 @@ function openEdit(row) {
     calculationType: row.calculationType,
     dueDays: row.dueDays
   };
-  previewBaseDate.value = today;
   showFormDialog.value = true;
 }
 
@@ -170,7 +169,7 @@ async function activate(row) {
 
 const showRuleDialog = ref(false);
 const ruleTarget = ref(null);
-const ruleForm = ref({ calculationType: "IMMEDIATE", dueDays: null, baseDate: today });
+const ruleForm = ref({ calculationType: "IMMEDIATE", dueDays: null, baseDate: "" });
 const ruleDuePreview = computed(() => previewDueDate(
   ruleForm.value.baseDate,
   ruleForm.value.calculationType,
@@ -183,7 +182,7 @@ watch(() => ruleForm.value.calculationType, (type) => {
 
 function openRule(row) {
   ruleTarget.value = row;
-  ruleForm.value = { calculationType: row.calculationType, dueDays: row.dueDays, baseDate: today };
+  ruleForm.value = { calculationType: row.calculationType, dueDays: row.dueDays, baseDate: businessDate() };
   showRuleDialog.value = true;
 }
 
