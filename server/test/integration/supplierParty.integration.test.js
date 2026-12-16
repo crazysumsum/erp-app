@@ -81,13 +81,14 @@ async function addressFixture(t) {
     supplierIds.push(Number(result.insertId));
   }
 
-  const service = new SupplierAddressService({
-    database: database(pool), logger: { warn() {} }, time: { nowMs: () => Date.now() },
+  const dependencies = {
+    logger: { warn() {} }, time: { nowMs: () => Date.now() },
     authorize: async () => ({ id: Number(actor.id), username: actor.username })
-  });
+  };
+  const service = new SupplierAddressService({ database: database(pool), ...dependencies });
   const base = { actorId: Number(actor.id), claimedRoles: [], claimedPermissions: [], supplierId: supplierIds[0], addressLine1: "1 Test Road", purposes: [{ purposeCode: "ordering", isPrimary: true }] };
-  const lookup = new SupplierLookupService({ database: database(pool), logger: {}, time: { nowMs: () => Date.now() } });
-  return { pool, supplierIds, service, base, lookup };
+  const lookup = new SupplierLookupService({ database: database(pool), logger: dependencies.logger, time: dependencies.time });
+  return { pool, supplierIds, service, base, lookup, dependencies };
 }
 
 integrationTest("FR-020: only active ordering addresses of this supplier are listed and accepted", async (t) => {
@@ -116,7 +117,7 @@ integrationTest("FR-020: only active ordering addresses of this supplier are lis
 });
 
 integrationTest("FR-020: a draft read waits for the supplier lock and sees a committed address deactivation", async (t) => {
-  const { pool, service, base, lookup } = await addressFixture(t);
+  const { pool, service, base, lookup, dependencies } = await addressFixture(t);
   const address = await service.create({ ...base, label: "Main" });
   const observer = await mysql.createConnection(ADMIN_CONFIG());
   const writer = await pool.getConnection();
@@ -127,8 +128,7 @@ integrationTest("FR-020: a draft read waits for the supplier lock and sees a com
     await reader.query("SELECT status FROM supplier_addresses WHERE id = ?", [address.id]);
     await writer.beginTransaction();
     const held = new SupplierAddressService({
-      database: { withTransaction: (work) => work(writer) },
-      authorize: service.authorize, time: service.time, logger: service.logger
+      ...dependencies, database: { withTransaction: (work) => work(writer) }
     });
     await held.deactivate({ ...base, addressId: address.id, version: address.version });
     const pending = lookup.getOrderingAddressInTransaction(reader, base.supplierId, address.id);
