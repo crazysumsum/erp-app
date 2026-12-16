@@ -91,3 +91,14 @@ test("Sales operation projects raw and wrapped lock failures without retry or ma
   const cause = Object.assign(new Error("lock while committing"), { code: "ER_LOCK_DEADLOCK" });
   await assert.rejects(() => service.run({ async withTransaction() { throw Object.assign(new Error("unknown", { cause }), { code: "DATABASE_TRANSACTION_INDETERMINATE" }); } }, () => {}), { code: "TRANSACTION_OUTCOME_UNKNOWN" });
 });
+
+test("Sales report audit refuses arbitrary status, inconsistent row counts and invalid identity before SQL", async () => {
+  const service = new SalesAuditService();
+  const tx = { execute: () => assert.fail("Invalid report event reached SQL") };
+  const entry = { actor: { id: 1, username: "synthetic" }, nowMs: 1, resultCode: "EXPORT", rowCount: 0,
+    query: { dateFrom: "2026-12-01", dateTo: "2026-12-01" }, trace: { requestId: randomUUID(), correlationId: "", ipAddress: "" } };
+  for (const patch of [{ resultCode: "UNLISTED" }, { rowCount: -1 }, { resultCode: "QUERY_FAILED" },
+    { actor: { id: null, username: "synthetic" } }, { trace: { ...entry.trace, requestId: "" } }]) {
+    await assert.rejects(service.recordReportExport(tx, { ...entry, ...patch }), TypeError);
+  }
+});

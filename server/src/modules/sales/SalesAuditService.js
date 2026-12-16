@@ -1,5 +1,5 @@
 import { normalizeMoney } from "./salesMoneyMath.js";
-import { salesEventId, salesReason } from "./salesValidation.js";
+import { salesDate, salesEventId, salesReason } from "./salesValidation.js";
 
 export const SALES_IMPORT_SYSTEM_ACTOR = "sales.importWorker";
 
@@ -43,6 +43,27 @@ function detailsFor(action, details) {
 }
 
 export class SalesAuditService {
+  async recordReportExport(connection, { actor, query, trace, nowMs, rowCount, resultCode }) {
+    const success = resultCode === "EXPORT";
+    if (!["EXPORT", "REPORT_TOO_LARGE", "QUERY_FAILED", "RENDER_FAILED"].includes(resultCode)
+        || !Number.isSafeInteger(nowMs) || nowMs < 0
+        || (success ? !Number.isSafeInteger(rowCount) || rowCount < 0 : rowCount !== null)) {
+      throw new TypeError("Invalid Sales report audit");
+    }
+    const details = {
+      dateFrom: salesDate(query.dateFrom), dateTo: salesDate(query.dateTo),
+      hasCustomerFilter: Boolean(query.customerCode?.trim()), hasSkuFilter: Boolean(query.skuCode?.trim()),
+      rowCount, resultCode
+    };
+    await connection.execute(`INSERT INTO sales_audit_logs
+      (occurred_at, actor_user_id, actor_label, action, target_type, target_id, target_number, outcome,
+       reason, details, event_id, request_id, correlation_id, ip_address)
+      VALUES (?, ?, ?, 'sales.report.export', 'REPORT_EXPORT', NULL, 'SALES_ORDERS_CSV', ?, ?, ?, '', ?, ?, ?)`,
+    [nowMs, positive(actor.id), bounded(actor.username, 190), success ? "SUCCESS" : "FAILED",
+      resultCode, JSON.stringify(details), bounded(trace.requestId, 64, { ascii: true }),
+      bounded(trace.correlationId, 64, { ascii: true, empty: true }), bounded(trace.ipAddress, 45, { ascii: true, empty: true })]);
+  }
+
   async record(connection, { actor, action, targetId, targetNumber, eventId, details, nowMs, reason = "", requestId = "", correlationId = "", ipAddress = "" }) {
     const summary = detailsFor(action, details);
     const outcome = action === "sales_order.confirm_failed" ? "FAILED" : "SUCCESS";

@@ -56,7 +56,7 @@ function reportApi({ path, description, pagination = {}, response, download }) {
 class ReportHandler extends BaseRequestHandler {
   constructor(services = {}) {
     super(services);
-    this.report = new SalesReportService({ database: services.require("mysqldatabase") });
+    this.report = new SalesReportService({ database: services.require("mysqldatabase"), time: this.time, logger: this.logger });
   }
 
   reportRequest(req) {
@@ -92,13 +92,15 @@ export class ExportSalesOrderReportHandler extends ReportHandler {
 
   async execute(req) {
     const { dateFrom, dateTo } = req.input.query;
-    const rows = await this.report.exportRows(this.reportRequest(req));
-    const csv = stringify([csvColumns, ...rows.map(row => csvColumns.map(column => safeSalesCsvCell(row[column])))], {
+    const buffer = await this.report.exportCsv({
+      ...this.reportRequest(req),
+      trace: { requestId: req.requestId, correlationId: req.correlationId ?? "", ipAddress: req.ip ?? "" }
+    }, rows => Buffer.from(stringify([csvColumns, ...rows.map(row => csvColumns.map(column => safeSalesCsvCell(row[column])))], {
       bom: true,
       record_delimiter: "\r\n"
-    });
+    }), "utf8"));
     return this.file({
-      buffer: Buffer.from(csv, "utf8"),
+      buffer,
       fileName: `sales-report-${dateFrom}-to-${dateTo}.csv`,
       contentType: "text/csv; charset=utf-8"
     });
