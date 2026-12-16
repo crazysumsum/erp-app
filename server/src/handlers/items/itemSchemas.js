@@ -311,7 +311,7 @@ export const ITEM_CREATE_REQUEST_SCHEMA = Object.freeze({
 // 整組覆蓋，唔係 PATCH——同 catalogSchemas.js 嘅 update 系列同一個慣例
 // （見 ItemCatalogService.updateCategory() 開頭嘅說明）。冇 `productType`：
 // 呢期唔開放喺 Item 層面改變（理由見 ItemAdminService.updateItem()）；
-// 冇 attribute values（T23）。
+// 商品描述屬性只更新 attributeChanges 指明的值，規格屬性不在此修改。
 
 export const ITEM_UPDATE_REQUEST_SCHEMA = Object.freeze({
   type: "object",
@@ -327,6 +327,16 @@ export const ITEM_UPDATE_REQUEST_SCHEMA = Object.freeze({
     manufacturer: { type: "string", maxLength: 190, default: "" },
     defaultTrackingPolicy: { type: "string", enum: [...TRACKING_POLICIES], default: "none" },
     defaultShelfLifeDays: { type: "integer", minimum: 1 },
+    // The definition determines the type. Preserve false, 0 and explicit null without Ajv coercion.
+    attributeChanges: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["attributeId", "value"],
+        additionalProperties: false,
+        properties: { attributeId: {}, value: {} }
+      }
+    },
     version: { type: "integer", minimum: 1 }
   }
 });

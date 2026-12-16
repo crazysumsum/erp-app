@@ -59,6 +59,7 @@ import { assertSkuActivatable, normalizeAndValidateSkuCode, skuShelfLifeIssues }
 import { normalizeBarcode, normalizeBarcodeForLookup } from "./barcodeValidation.js";
 import { sanitizeCsvCell } from "./csvSafety.js";
 import { computeVariantSignature, typedValueToCanonicalString } from "./variantSignature.js";
+import { applyItemAttributeChanges } from "./itemAttributeValues.js";
 import { ItemAuditLogService } from "./ItemAuditLogService.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 
@@ -393,6 +394,7 @@ export class ItemAdminService {
     manufacturer,
     defaultTrackingPolicy,
     defaultShelfLifeDays,
+    attributeChanges,
     version,
     requestId,
     ip
@@ -454,6 +456,12 @@ export class ItemAdminService {
       }
 
       const detail = {};
+      if (attributeChanges?.length) {
+        await applyItemAttributeChanges(connection, {
+          itemId: id, categoryId: nextCategoryId, active: current.status === "active",
+          changes: attributeChanges, actorId, nowMs, detail
+        });
+      }
       if (normalizedName !== current.name) {
         detail.name = { before: current.name, after: normalizedName };
       }

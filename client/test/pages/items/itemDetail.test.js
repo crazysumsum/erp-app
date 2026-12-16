@@ -5,6 +5,14 @@ import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { h } from "vue";
 
+vi.mock("@/services/itemCatalog.js", () => ({
+  default: {
+    categoryTree: vi.fn().mockResolvedValue([]),
+    brandList: vi.fn().mockResolvedValue({ rows: [] }),
+    getCategoryAttributes: vi.fn(),
+    attributeList: vi.fn()
+  }
+}));
 vi.mock("@/services/item.js", () => ({
   default: {
     getItem: vi.fn(),
@@ -33,6 +41,7 @@ vi.mock("@/framework/ui/notify.js", () => ({
   notifyError: vi.fn()
 }));
 
+import catalog from "@/services/itemCatalog.js";
 import itemService from "@/services/item.js";
 import { promptPassword, promptReason } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
@@ -93,6 +102,119 @@ describe("pages/items/ItemDetailPage.vue", () => {
     setActivePinia(createPinia());
     document.body.innerHTML = "";
     vi.clearAllMocks();
+  });
+
+  describe("FR-025 商品描述屬性", () => {
+    const item = {
+      ...ITEM, categoryId: 1, attributeValues: [
+        { attributeId: 1, name: "成分", dataType: "text", value: "水" },
+        { attributeId: 2, name: "說明", dataType: "long_text", value: "舊資料" },
+        { attributeId: 8, name: "舊欄位", dataType: "text", value: "保留資料" }
+      ]
+    };
+    beforeEach(() => {
+      catalog.getCategoryAttributes.mockResolvedValue({
+        assignments: [1, 2, 3, 4, 5, 6, 7].map(attributeId => ({ attributeId, requiredForActivation: attributeId === 1 }))
+      });
+      const rows = [
+        { id: 1, name: "成分", dataType: "text" }, { id: 2, name: "說明", dataType: "long_text" },
+        { id: 3, name: "重量", dataType: "decimal" }, { id: 4, name: "易碎", dataType: "boolean" },
+        { id: 5, name: "日期", dataType: "date" },
+        { id: 6, name: "材質", dataType: "single_option", options: [
+          { id: 11, label: "玻璃", status: "active" }, { id: 12, label: "鋁", status: "inactive" }
+        ] },
+        { id: 7, name: "規格顏色", dataType: "text", isVariant: true },
+        { id: 9, name: "未指派", dataType: "text" }
+      ].map(row => ({ ...row, status: "active" }));
+      catalog.attributeList.mockResolvedValue({ rows, rowsNumber: rows.length });
+      itemService.updateItem.mockResolvedValue({ ...item, version: 2 });
+    });
+
+    async function editPage() {
+      const { wrapper, body } = await mountPage({ item });
+      const click = async label => {
+        await body.findAll(".q-btn").find(btn => btn.text() === label).trigger("click");
+        await flushPromises();
+      };
+      await click("編輯");
+      return {
+        body, click,
+        field: label => body.findAll(".q-field").find(f => f.text().includes(label)).find("input,textarea"),
+        select: label => wrapper.findAllComponents({ name: "QSelect" }).find(f => f.props("label") === label)
+      };
+    }
+
+    it("六種欄位按型別送出，排除規格、未指派及已停用選項", async () => {
+      const { body, field, select, click } = await editPage();
+      expect(body.text()).toContain("保留資料");
+      expect(body.text()).not.toMatch(/規格顏色|未指派/);
+      expect(body.find('[aria-label="清除成分"]').exists()).toBe(false);
+      await field("成分").setValue("純水");
+      await field("說明").setValue("玻璃瓶");
+      await field("重量").setValue("0.100001");
+      select("易碎").vm.$emit("update:modelValue", false);
+      await field("日期").setValue("2026-01-01");
+      expect(select("材質").props("options")).toEqual([{ label: "玻璃", value: 11 }]);
+      select("材質").vm.$emit("update:modelValue", 11);
+      await click("儲存");
+      expect(itemService.updateItem).toHaveBeenCalledWith(1, expect.objectContaining({
+        version: 1, categoryId: 1, attributeChanges: ["純水", "玻璃瓶", "0.100001", false, Date.UTC(2025, 11, 31, 16), 11]
+          .map((value, index) => ({ attributeId: index + 1, value }))
+      }));
+    });
+
+    it("只有明確清除才送 null，復原及未修改的屬性不送出", async () => {
+      const { body, field, click } = await editPage();
+      await field("成分").setValue("其他");
+      await body.get('[aria-label="復原成分"]').trigger("click");
+      await field("說明").setValue("");
+      await click("儲存");
+      expect(body.text()).toContain("如要刪除原值");
+      expect(itemService.updateItem).not.toHaveBeenCalled();
+      await body.get('[aria-label="清除說明"]').trigger("click");
+      await click("儲存");
+      expect(itemService.updateItem.mock.calls[0][1].attributeChanges).toEqual([{ attributeId: 2, value: null }]);
+    });
+
+    it("拒絕超出精度的數字，版本衝突後保留輸入，取消後不再提交", async () => {
+      const { body, field, click } = await editPage();
+      await field("重量").setValue("0.1234567");
+      await click("儲存");
+      expect(body.text()).toContain("6 位小數");
+      expect(itemService.updateItem).not.toHaveBeenCalled();
+      await field("重量").setValue("0.123456");
+      itemService.updateItem.mockRejectedValueOnce(Object.assign(new Error("衝突"), { code: "VERSION_CONFLICT" }));
+      await click("儲存");
+      expect(field("重量").element.value).toBe("0.123456");
+      await click("取消");
+      await click("編輯");
+      await click("儲存");
+      expect(itemService.updateItem.mock.calls[1][1]).not.toHaveProperty("attributeChanges");
+    });
+
+    it("切換至無指派分類時阻止遺失草稿，切回原分類可繼續儲存", async () => {
+      const { field, select, body, click } = await editPage();
+      await field("成分").setValue("草稿");
+      catalog.getCategoryAttributes.mockResolvedValueOnce({ assignments: [] });
+      select("分類").vm.$emit("update:modelValue", 2);
+      await flushPromises();
+      await click("儲存");
+      expect(body.text()).toContain("尚有其他分類的屬性修改");
+      expect(itemService.updateItem).not.toHaveBeenCalled();
+      select("分類").vm.$emit("update:modelValue", 1);
+      await flushPromises();
+      expect(field("成分").element.value).toBe("草稿");
+      await click("儲存");
+      expect(itemService.updateItem.mock.calls[0][1].attributeChanges).toEqual([{ attributeId: 1, value: "草稿" }]);
+    });
+
+    it("載入指派失敗會提示並阻止提交", async () => {
+      catalog.getCategoryAttributes.mockRejectedValueOnce(new Error("離線"));
+      const { body, click } = await editPage();
+      expect(body.text()).toContain("未能載入商品屬性");
+      await click("儲存");
+      expect(itemService.updateItem).not.toHaveBeenCalled();
+    });
   });
 
   it("item.view-only：睇得到詳情，但冇「編輯」按鈕", async () => {

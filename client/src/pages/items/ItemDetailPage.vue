@@ -16,6 +16,7 @@ import { promptPassword, promptReason } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import { itemActivationIssueMessages, mapValidationDetailsToFieldErrors } from "@/framework/ui/validationIssues.js";
 import ItemBasicForm from "@/components/items/ItemBasicForm.vue";
+import ItemAttributeEditor from "@/components/items/ItemAttributeEditor.vue";
 import AttributeValueList from "@/components/items/AttributeValueList.vue";
 import ItemMediaPanel from "@/components/items/ItemMediaPanel.vue";
 import SkuActivationIssuesDialog from "@/components/items/SkuActivationIssuesDialog.vue";
@@ -48,6 +49,7 @@ const loading = ref(true);
 const loadError = ref("");
 const item = ref(null);
 const editing = ref(false);
+const attributeEditor = ref(null);
 const submitting = ref(false);
 const fieldErrors = ref({});
 const errorMessage = ref("");
@@ -125,7 +127,9 @@ function cancelEdit() {
  * 欄位（`countryOfOrigin`、`defaultShelfLifeDays`）唔接受 `null` 或者空
  * 字串——有畀就要係啱嘅形狀，冇就要整個屬性都唔存在。 */
 function buildPayload() {
+  const attributeChanges = attributeEditor.value.changes();
   return {
+    ...(attributeChanges.length ? { attributeChanges } : {}),
     name: form.name,
     shortName: form.shortName,
     description: form.description || null,
@@ -507,7 +511,11 @@ async function submitCopy() {
 
         <ItemBasicForm v-model="form" :field-error="fieldError" :readonly="!editing" />
 
-        <AttributeValueList title="商品屬性" :values="item.attributeValues" />
+        <ItemAttributeEditor
+          v-if="editing" :key="item.version" ref="attributeEditor" :category-id="form.categoryId"
+          :values="item.attributeValues" :active="item.status === 'active'"
+        />
+        <AttributeValueList v-else title="商品屬性" :values="item.attributeValues" />
 
         <div v-if="editing" class="row q-gutter-sm q-mt-md">
           <q-btn color="primary" label="儲存" :disable="staleNotice" :loading="submitting" @click="save" />
