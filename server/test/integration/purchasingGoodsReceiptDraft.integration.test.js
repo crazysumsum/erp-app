@@ -2,7 +2,7 @@
  * TASK-029／TC-005（Draft 部分）：GR Draft create／update／cancel 經真 HTTP、真 JWT 同真 MySQL（設計 §3.4、§5.3、§8.5；AC-021～024、AC-035）。
  * Fixture（全檔共用一次）：2 名用戶（receiver：view＋receiving.operation；viewer：只有 view）、1 個 Supplier、2 個 SKU
  * （A：tracking none、Base EA＋Purchase BOX×12；B：tracking batch、只有 EA）、2 個倉 3 個 Bin；PO 用 SQL 直接寫。
- * 每案最多 3 張 PO、2 張 GR、4 個 detail。完咗刪走用戶、角色同 token version，關 application；其餘留喺私人 DB，隨 DB 一齊棄置。
+ * 每案最多 3 張 PO、2 張 GR、4 個已儲存 detail。NFR-002 額外送一次 201 筆明細嘅超限請求。完咗刪走用戶、角色同 token version，關 application；其餘留喺私人 DB，隨 DB 一齊棄置。
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -237,4 +237,25 @@ integrationTest("TASK-029 G9 同 Supplier 近 90 日用過同一個 Delivery Not
   assert.deepEqual(first.body.data.warnings, []);
   const second = await f.create(po.id, { supplierDeliveryNote: note });
   assert.deepEqual([second.status, second.body.data.warnings], [201, [{ code: "DUPLICATE_DELIVERY_NOTE", field: "supplierDeliveryNote", count: 1 }]]);
+});
+
+integrationTest("NFR-002 GR Draft 兩行合共 201 筆明細超出全單上限，拒絕更新並保留原草稿", async () => {
+  const f = await fixture();
+  const po = await f.order("CONFIRMED");
+  const { id } = (await f.create(po.id)).body.data;
+  const saved = await f.update(id, 1, [{ purchaseOrderLineId: po.lineA, details: [detail(f)] }]);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+  const snapshot = async () => ({
+    header: await f.header(id), details: await f.details(id), progress: await f.progress(po.id),
+    movements: await f.movements(), updates: await f.audits(id, "goods_receipt.updated")
+  });
+  const before = await snapshot();
+  // 每行都符合 200 筆上限，批號各異，只觸發跨行合計檢查。
+  const rejected = await f.update(id, saved.body.data.version, [
+    { purchaseOrderLineId: po.lineA, details: [detail(f, { receivedQuantity: "2" })] },
+    { purchaseOrderLineId: po.lineB, details: Array.from({ length: 200 }, (_, i) => detail(f, { lotNumber: `LOT-${i + 1}` })) }
+  ]);
+  assert.deepEqual([...failure(rejected), rejected.body.error?.details?.field], [400, "PURCHASING_INPUT_INVALID", "lines"]);
+  assert.deepEqual(await snapshot(), before);
 });
