@@ -44,6 +44,23 @@ These are Supplier's own APIs for the relation tab. Purchasing does not call the
 - **Purchase UOM must be active.** Choosing a purchase UOM, on create or when changing it, needs that UOM to be active, otherwise 409 `SUPPLIER_SKU_UOM_INACTIVE`. A UOM that belongs to another SKU stays 400 `SUPPLIER_SKU_UOM_INVALID`. An update that keeps the current UOM is accepted even if that UOM has since been deactivated, because it is history. The exception is reactivating a `stopped` relation: like a new purchase target, that needs the UOM to be active, or no UOM (HD-099, REV-088 M-4 A).
 - **Error order on create:** a missing Supplier (404) or an archived one (`SUPPLIER_SKU_RELATION_NOT_ALLOWED`) is reported before any SKU or UOM problem, the same as on update (REV-088 L-3).
 
+## Choosing an ordering address (Purchasing FR-020)
+
+Purchasing authorizes the caller. `getPurchaseDefaults*` still supplies the initial primary address.
+To offer alternatives, call `listOrderingAddresses(supplierId, { atMs, page = 1, pageSize = 20 })`.
+It returns `{ items, total }` for active addresses with the ordering purpose, primary first, then by
+display order and ID. Page size is 1–100. A page beyond the end still returns the full count.
+
+When saving a draft with an address, including a copied draft, call
+`getOrderingAddressInTransaction(connection, supplierId, addressId, { atMs })` at the Supplier
+locking step. It locks and validates the Supplier, then locks the address and its ordering
+purpose. A missing, inactive, non-ordering or other Supplier's address returns `null`.
+Build the snapshot from the transaction result. Handle an explicitly cleared address in Purchasing.
+
+Both methods return only `id`, `addressLine1`, `addressLine2`, `addressLine3`, `city`, `stateRegion`,
+`postalCode`, `countryCode` and `phone` per address. Both raise `SUPPLIER_NOT_FOUND` for a missing
+Supplier or `SUPPLIER_NOT_USABLE` for one ineligible for purchase.
+
 ## At submit time
 
 A list result is only a suggestion. When Purchasing saves an order, it must check the Supplier again, inside its own transaction (BR-032):

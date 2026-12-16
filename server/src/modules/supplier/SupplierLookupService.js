@@ -11,6 +11,26 @@ const SUPPLIER_SELECT = `SELECT id, supplier_code, supplier_name, display_name,
        default_currency_code, default_payment_term_id, status, version
   FROM suppliers`;
 
+const ORDERING_ADDRESS_COLUMNS = `a.id, a.address_line1, a.address_line2, a.address_line3, a.city,
+  a.state_region, a.postal_code, a.country_code, a.phone`;
+const ORDERING_ADDRESS_FROM = `FROM supplier_addresses a
+  JOIN supplier_address_purposes p ON p.address_id = a.id AND p.supplier_id = a.supplier_id
+  WHERE a.supplier_id = ? AND a.status = 'active' AND p.purpose_code = 'ordering'`;
+
+function toOrderingAddress(row) {
+  return {
+    id: Number(row.id),
+    addressLine1: row.address_line1,
+    addressLine2: row.address_line2,
+    addressLine3: row.address_line3,
+    city: row.city,
+    stateRegion: row.state_region,
+    postalCode: row.postal_code,
+    countryCode: row.country_code,
+    phone: row.phone
+  };
+}
+
 function requireConnection(connection) {
   if (!connection || typeof connection.query !== "function") {
     throw new TypeError("A caller-owned transaction connection is required");
@@ -150,6 +170,39 @@ export class SupplierLookupService {
     const id = requireSupplierId(supplierId);
     const normalized = lookupOptions(options);
     return this.#assertUsable(connection, id, normalized, true);
+  }
+
+  async listOrderingAddresses(supplierId, { atMs, page = 1, pageSize = 20 } = {}) {
+    const id = requireSupplierId(supplierId);
+    const options = lookupOptions({ purpose: "purchase", atMs });
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize) || pageSize < 1 ||
+        pageSize > 100 || !Number.isSafeInteger((page - 1) * pageSize)) {
+      throw new TypeError("Invalid ordering address pagination");
+    }
+    return this.#read(async (connection) => {
+      // 地址寫入都先鎖供應商，令同一頁嘅總數同內容一致。
+      await this.#assertUsable(connection, id, options, true);
+      const [[{ total }]] = await connection.query(`SELECT COUNT(*) AS total ${ORDERING_ADDRESS_FROM}`, [id]);
+      const [rows] = await connection.query(
+        `SELECT ${ORDERING_ADDRESS_COLUMNS} ${ORDERING_ADDRESS_FROM}
+          ORDER BY p.is_primary DESC, a.sort_order, a.id LIMIT ? OFFSET ?`,
+        [id, pageSize, (page - 1) * pageSize]
+      );
+      return { items: rows.map(toOrderingAddress), total: Number(total) };
+    });
+  }
+
+  async getOrderingAddressInTransaction(connection, supplierId, addressId, { atMs } = {}) {
+    requireConnection(connection);
+    const id = requireSupplierId(supplierId);
+    const options = lookupOptions({ purpose: "purchase", atMs });
+    if (!Number.isSafeInteger(addressId) || addressId < 1) throw new TypeError("Invalid ordering address ID");
+    await this.#assertUsable(connection, id, options, true);
+    const [[row]] = await connection.query(
+      `SELECT ${ORDERING_ADDRESS_COLUMNS} ${ORDERING_ADDRESS_FROM} AND a.id = ? FOR UPDATE`,
+      [id, addressId]
+    );
+    return row ? toOrderingAddress(row) : null;
   }
 
   async getPurchaseDefaults(supplierId, { atMs } = {}) {

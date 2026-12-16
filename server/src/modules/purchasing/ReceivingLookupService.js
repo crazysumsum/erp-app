@@ -2,6 +2,7 @@ import { asciiPredicate } from "../../services/mysqldatabase/asciiPredicate.js";
 import { permissionStaleError } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { purchasingError } from "./purchasingErrors.js";
+import { positiveId } from "./purchasingValidation.js";
 
 const MAX_ROWS = 100;
 const prefix = (q) => `${q.replace(/[!%_]/gu, (match) => `!${match}`)}%`;
@@ -16,9 +17,10 @@ function term(q) {
  * 提交時 service 會再驗，所以呢度只係選項。最多 100 行。
  */
 export class ReceivingLookupService {
-  constructor({ database }) {
+  constructor({ database, items }) {
     if (!database) throw new TypeError("ReceivingLookupService requires a database");
     this.database = database;
+    this.items = items;
   }
 
   purchaseOrders({ claims, q }) {
@@ -30,6 +32,28 @@ export class ReceivingLookupService {
         ORDER BY id DESC LIMIT ?`, [...(like ? [...number.params, like, like] : []), MAX_ROWS]);
       return { items: rows.map((row) => ({ id: Number(row.id), number: row.po_number, status: row.status, supplierCode: row.supplier_code_snapshot,
         supplierName: row.supplier_name_snapshot, version: Number(row.version) })) };
+    });
+  }
+
+  // FR-065：按 Item 正規化後精確比對，GTIN-12／13／14 不互轉。僅供定位，入帳仍須在鎖內重驗。
+  barcode({ claims, purchaseOrderId, barcode }) {
+    positiveId(purchaseOrderId, "id");
+    if (!barcode.trim() || barcode.length > 190 || /\p{Cc}/u.test(barcode)) throw purchasingError("PURCHASING_INPUT_INVALID", { field: "barcode" });
+    return this.#read(claims, async (tx) => {
+      const unit = await this.items.findReceiptUomByBarcode(tx, barcode);
+      if (!unit) return { items: [] };
+      const [rows] = await tx.query(`SELECT l.id, l.base_uom_id, l.purchase_sku_uom_id, l.uom_to_base_factor_snapshot
+        FROM purchase_order_lines l JOIN purchase_orders po ON po.id = l.purchase_order_id
+        WHERE po.id = ? AND po.status IN ('CONFIRMED', 'PARTIALLY_RECEIVED') AND po.has_outstanding = 1
+          AND l.sku_id = ? AND l.has_outstanding = 1 AND l.closed_at IS NULL AND l.closed_remaining_base_quantity = 0
+          AND l.ordered_base_quantity > l.net_received_base_quantity ORDER BY l.line_number`, [purchaseOrderId, unit.skuId]);
+      return { items: rows.map((line) => {
+        const compatible = unit.status === "active" && unit.baseUomId === Number(line.base_uom_id) && (unit.isBase
+          ? unit.uomId === unit.baseUomId && unit.toBaseFactor === 1
+          : unit.skuUomId === Number(line.purchase_sku_uom_id) && unit.toBaseFactor === Number(line.uom_to_base_factor_snapshot));
+        // 不符的行仍計入多行歧義，不可靜默選取另一行。
+        return { purchaseOrderLineId: Number(line.id), inputUomId: compatible ? unit.uomId : null };
+      }) };
     });
   }
 

@@ -16,6 +16,7 @@ const run = Date.now().toString(36);
 const PASSWORD_INVALID = "請確認你目前的密碼";
 const orderDate = "2025-10-01";
 const supplierCode = `PW-SUP-${run}`.toUpperCase();
+const packBarcode = `00PW${run}`;
 const packCode = `BOX${run.toUpperCase()}`;
 const skuCode = `PW-SKU-${run}`.toUpperCase();
 const warehouseCode = `PW-WH-${run}`.toUpperCase();
@@ -32,7 +33,7 @@ const users = Object.fromEntries(["U1", "U2", "U3"].map((k) => [k, {
 }]));
 const R = { R1: "E2E 開啟採購審批", R5: "E2E 撤回重交", R11: "E2E 拒絕測試" };
 
-let db, app, skuId;
+let db, app, skuId, originalApproval;
 const po = {};
 
 const createUser = (username, name, password) =>
@@ -53,14 +54,21 @@ test.beforeAll(async () => {
     await db.query("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name IN (?)", [role.insertId, perms]);
     await db.execute("INSERT INTO user_roles (user_id, role_id) SELECT id, ? FROM users WHERE username = ?", [role.insertId, users[key].username]);
   }
-  // Approval starts off, so U3's switch turns it on (also on a reused database). Deliberate set-up write to the shared
-  // settings row: in CI this step runs after coverage and the shard identity record, on a per-job throwaway erp_dev.
+  // U3 turns approval on. Preserve the original switch for other suites sharing this test database.
+  const [[settings]] = await db.execute("SELECT require_po_approval FROM purchasing_settings WHERE id = 1");
+  originalApproval = settings.require_po_approval;
   await db.execute("UPDATE purchasing_settings SET require_po_approval = 0 WHERE id = 1");
   const ins = async (table, row) => (await db.query(`INSERT INTO ${table} SET ?`, [row]))[0].insertId;
   const paymentTermId = await ins("payment_terms", { code: paymentTermCode, code_key: paymentTermCode.toLowerCase(), name: paymentTermName,
     calculation_type: "NET_DAYS", due_days: 30, status: "ACTIVE", version: 1, created_at: now, updated_at: now });
-  await ins("suppliers", { supplier_code: supplierCode, supplier_code_key: supplierCode.toLowerCase(), supplier_name: `PW Supplier ${run}`,
+  const vendorId = await ins("suppliers", { supplier_code: supplierCode, supplier_code_key: supplierCode.toLowerCase(), supplier_name: `PW Supplier ${run}`,
     display_name: `PW Supplier ${run}`, supplier_name_key: `pw supplier ${run}`, default_currency_code: "HKD", default_payment_term_id: paymentTermId, status: "active", created_at: now, updated_at: now });
+  for (const [street, primary] of [["1 Main Road", 1], ["2 Side Road", 0]]) {
+    const addressId = await ins("supplier_addresses", { supplier_id: vendorId, label: street, address_line1: street, city: "Hong Kong",
+      country_code: "HK", created_at: now, updated_at: now });
+    await ins("supplier_address_purposes", { supplier_id: vendorId, address_id: addressId, purpose_code: "ordering", is_primary: primary,
+      created_at: now, updated_at: now });
+  }
   const [[each]] = await db.execute("SELECT id FROM item_uoms WHERE code = 'EA' AND status = 'active'");
   const eachId = each?.id ?? await ins("item_uoms", { code: "EA", name: "Each", status: "active", created_at: now, updated_at: now });
   const packId = await ins("item_uoms", { code: packCode, name: "Box", status: "active", created_at: now, updated_at: now });
@@ -70,7 +78,9 @@ test.beforeAll(async () => {
     purchasable: 1, inventory_tracked: 1, min_receipt_life_days: 30, created_at: now, updated_at: now });
   await ins("item_sku_uoms", { sku_id: skuId, uom_id: eachId, to_base_factor: 1, is_base: 1, created_at: now, updated_at: now });
   await ins("item_sku_uoms", { sku_id: skuId, uom_id: uomId, to_base_factor: 1, is_default_purchase: 1, created_at: now, updated_at: now });
-  await ins("item_sku_uoms", { sku_id: skuId, uom_id: packId, to_base_factor: 100, created_at: now, updated_at: now });
+  const packMapping = await ins("item_sku_uoms", { sku_id: skuId, uom_id: packId, to_base_factor: 100, created_at: now, updated_at: now });
+  await ins("item_sku_barcodes", { sku_id: skuId, sku_uom_id: packMapping, barcode: packBarcode, normalized_barcode: packBarcode,
+    barcode_type: "internal", is_primary: 1, created_at: now, updated_at: now });
   const warehouseId = await ins("inventory_warehouses", { warehouse_code: warehouseCode, normalized_code: warehouseCode.toLowerCase(), warehouse_name: `PW Warehouse ${run}`, created_at: now, updated_at: now });
   await ins("inventory_bins", { warehouse_id: warehouseId, bin_code: binCode, normalized_code: binCode.toLowerCase(), created_at: now, updated_at: now });
   const secondWarehouseId = await ins("inventory_warehouses", { warehouse_code: secondWarehouseCode,
@@ -94,8 +104,17 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await app?.shutdown("purchasing_approval_browser_complete");
-  await db?.end();
+  try {
+    await app?.shutdown("purchasing_approval_browser_complete");
+  } finally {
+    try {
+      if (originalApproval !== undefined) {
+        await db.execute("UPDATE purchasing_settings SET require_po_approval = ? WHERE id = 1", [originalApproval]);
+      }
+    } finally {
+      await db?.end();
+    }
+  }
 });
 
 /** A fresh context per actor; uncaught errors and console errors are collected. The expected 403s and the deliberately
@@ -176,6 +195,15 @@ async function createPo(page, key) {
   await add.click();
   await page.waitForURL("**/purchasing/purchase-orders/new");
   await pickLookup(page, { label: "供應商 *", kind: "suppliers", text: supplierCode, optionPrefix: `${supplierCode} — `, defaults: true });
+  if (key === "A") {
+    await expect(page.getByTestId("ordering-address")).toContainText("1 Main Road");
+    const lookup = page.waitForResponse((result) => result.request().method() === "GET"
+      && /^\/api\/v1\/purchasing-lookups\/suppliers\/\d+\/ordering-addresses$/u.test(new URL(result.url()).pathname));
+    await page.getByRole("button", { name: "選擇訂購地址" }).click();
+    expect((await lookup).status()).toBe(200);
+    await page.getByRole("button", { name: /2 Side Road/u }).click();
+    await expect(page.getByTestId("ordering-address")).toContainText("2 Side Road");
+  }
   const date = page.getByLabel("訂單日期 *", { exact: true });
   await date.fill(orderDate);
   await expect(date).toHaveValue(orderDate);
@@ -204,6 +232,7 @@ async function createPo(page, key) {
   expect(data).toMatchObject({ status: "DRAFT", version: 1, replayed: false });
   po[key] = { id: data.id, number: data.number };
   await page.waitForURL(`**/purchasing/purchase-orders/${data.id}/edit`);
+  await expect(page.getByTestId("ordering-address")).toContainText(key === "A" ? "2 Side Road" : "1 Main Road");
 }
 
 const inactiveBanner = (page, count) => page.getByRole("alert").filter({ hasText: `本單有 ${count} 行 SKU 已停用，詳見下方標示。` });
@@ -497,6 +526,28 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await warning.getByRole("button", { name: "關閉", exact: true }).click();
   await expect(warning).toHaveCount(0);
 
+  const scan = async (code) => {
+    const barcode = page.getByRole("textbox", { name: "掃描條碼" });
+    await barcode.fill(code);
+    const lookup = response(page, "GET", `/api/v1/receiving-lookups/purchase-orders/${po.A.id}/barcode`);
+    await barcode.press("Enter");
+    const result = await lookup;
+    expect(result.status()).toBe(200);
+    expect(new URL(result.url()).searchParams.get("barcode")).toBe(code);
+  };
+  await test.step("FR-065: require a choice for the same SKU, use the scanned pack and leave quantity blank", async () => {
+    await scan(packBarcode.slice(1));
+    await expect(page.getByRole("status").filter({ hasText: "找不到條碼" })).toBeVisible();
+    await scan(packBarcode);
+    const choose = page.getByRole("button", { name: /選取第 2 行/u });
+    await expect(choose).toBeVisible();
+    const scanned = page.getByTestId("receipt-line-0");
+    await expect(scanned).toHaveCount(0);
+    await choose.click();
+    await expect(scanned.getByText(`${packCode}（× 100）`, { exact: true })).toBeVisible();
+    await expect(scanned.getByLabel("數量 *", { exact: true })).toHaveValue("");
+    await scanned.getByRole("button", { name: "移除此行" }).click();
+  });
   const lineSearch = page.getByRole("textbox", { name: "搜尋 SKU Code 或行號" });
   await lineSearch.fill("UNKNOWN-SKU");
   await lineSearch.press("Enter");
@@ -625,6 +676,12 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
     await withInactiveSku(page, async () => {
       await expect(selected.getByText(receiptWarning + "。")).toBeVisible();
       await expect(selected.getByLabel(/^貨品例外原因/u)).toBeEditable();
+      await scan(packBarcode);
+      await page.getByRole("button", { name: /選取第 2 行/u }).click();
+      const exception = page.getByTestId("receipt-line-1");
+      await expect(exception.getByText(receiptWarning + "。")).toBeVisible();
+      await expect(exception.getByLabel(/^貨品例外原因/u)).toBeEditable();
+      await exception.getByRole("button", { name: "移除此行" }).click();
       await expect(openConfirmation).toBeEnabled();
     });
   });

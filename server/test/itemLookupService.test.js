@@ -823,3 +823,52 @@ test("Inventory transaction methods preserve null for a missing SKU or UOM", asy
   assert.equal(await service.resolveUomInTransaction(fakeDatabase([[]]), 10, 5), null);
   assert.equal(await service.resolveUomInTransaction(inventoryTransaction(), 10, 999), null);
 });
+
+const receiptBox = {
+  barcode_id: 8, sku_id: 10, sku_uom_id: 91, uom_id: 6, uom_code: "BOX", uom_status: "inactive",
+  base_uom_id: 5, base_factor: 1, to_base_factor: 12, is_base: 0
+};
+
+test("FR-042 receipt lookup uses only tx and preserves leading zeroes and inactive UOM status", async () => {
+  const database = fakeDatabase([]);
+  const { service } = createService({ database });
+  const tx = fakeDatabase([[receiptBox], []]);
+  assert.deepEqual(await service.findReceiptUomByBarcode(tx, " 0123-4567 8905 "), {
+    skuId: 10, skuUomId: 91, uomId: 6, uomCode: "BOX", baseUomId: 5, toBaseFactor: 12, status: "inactive", isBase: false
+  });
+  assert.equal(await service.findReceiptUomByBarcode(tx, "0012345678905"), null);
+  assert.deepEqual(tx.calls.map(call => call.params), [["012345678905", "012345678905"], ["0012345678905", "0012345678905"]]);
+  for (const { sql } of tx.calls) assert.doesNotMatch(sql, /FOR UPDATE|FOR SHARE/i);
+  assert.equal(database.calls.length, 0);
+});
+
+test("FR-042 receipt rejects invalid barcode input before SQL", async () => {
+  const tx = fakeDatabase([]);
+  const { service } = createService({ database: tx });
+  for (const value of [null, 123, " ", "x".repeat(191)]) {
+    await assert.rejects(service.findReceiptUomByBarcode(tx, value), TypeError);
+  }
+  assert.equal(tx.calls.length, 0);
+  assert.equal(await service.findReceiptUomByBarcode(tx, "x".repeat(190)), null);
+});
+
+test("FR-042 duplicate barcode registrations log an error and never choose a row", async () => {
+  const { service, logger } = createService({ database: fakeDatabase([]) });
+  const tx = fakeDatabase([[receiptBox, { ...receiptBox, barcode_id: 9 }]]);
+  await assert.rejects(service.findReceiptUomByBarcode(tx, "BX"), { code: "BARCODE_LOOKUP_INCONSISTENT" });
+  assert.equal(logger.entries.length, 1);
+  assert.equal(logger.entries[0].event, "item.barcode_lookup_inconsistent");
+  assert.equal(logger.entries[0].level, "error");
+});
+
+test("FR-042 missing or ambiguous mappings and invalid conversion factors fail closed", async () => {
+  const { service } = createService({ database: fakeDatabase([]) });
+  const invalid = [
+    { sku_uom_id: null }, { uom_code: null }, { sku_id: "9007199254740992" }, { base_uom_id: null },
+    { base_factor: 2 }, { to_base_factor: 0 }, { to_base_factor: 1.5 }, { to_base_factor: 1000001 },
+    { is_base: 1, uom_id: 5 }, { is_base: 1, to_base_factor: 1 }
+  ];
+  for (const rows of [...invalid.map(change => [{ ...receiptBox, ...change }]), [receiptBox, { ...receiptBox, base_uom_id: 7 }]]) {
+    await assert.rejects(service.findReceiptUomByBarcode(fakeDatabase([rows]), "BX"), { code: "UOM_CONVERSION_INVALID" });
+  }
+});

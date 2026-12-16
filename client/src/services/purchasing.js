@@ -19,6 +19,9 @@ export default {
     return lookup("suppliers", { q, signal });
   },
   getSupplierDefaults(id, { signal } = {}) { return httpClient.get(`/api/v1/purchasing-lookups/suppliers/${id}/defaults`, { signal }); },
+  listOrderingAddresses(id, { signal, ...params } = {}) {
+    return httpClient.get(`/api/v1/purchasing-lookups/suppliers/${id}/ordering-addresses`, { params, signal });
+  },
   lookupSkus(query) { return lookup("skus", query); },
   lookupCurrencies(query) { return lookup("currencies", query); },
   lookupPaymentTerms(query) { return lookup("payment-terms", query); },
@@ -77,6 +80,7 @@ export default {
   reverseGoodsReceipt(id, payload) { return write(`/api/v1/goods-receipts/${id}/reversals/create`, payload, { signed: true }); },
   getOperationByEvent(eventId, { signal } = {}) { return httpClient.get(`/api/v1/purchasing-operations/by-event/${eventId}`, { signal }); },
   lookupReceivablePurchaseOrders({ signal, ...params } = {}) { return receiving("purchase-orders", params, signal); },
+  lookupReceiptBarcode(id, barcode, { signal } = {}) { return receiving(`purchase-orders/${id}/barcode`, { barcode }, signal); },
   lookupReceivingWarehouses({ signal } = {}) { return receiving("warehouses", {}, signal); },
   lookupReceivingBins(warehouseId, { signal } = {}) { return receiving(`warehouses/${warehouseId}/bins`, {}, signal); }
 };

@@ -16,7 +16,7 @@ import {
   skuNotUsable,
   uomConversionInvalid
 } from "./itemErrors.js";
-import { ITEM_LOOKUP_PURPOSES, ITEM_PRICE_CURRENCY, ITEM_PRICE_TAX_BASIS } from "./itemConstants.js";
+import { INTERNAL_BARCODE_MAX_LENGTH, ITEM_LOOKUP_PURPOSES, ITEM_PRICE_CURRENCY, ITEM_PRICE_TAX_BASIS } from "./itemConstants.js";
 import { normalizeBarcodeForLookup } from "./barcodeValidation.js";
 
 const SKU_JOIN_ITEM_SELECT = `
@@ -106,6 +106,46 @@ export class ItemLookupService {
     }
 
     return this.#toProjectionOrNull(rows[0], options);
+  }
+
+  // Receiving uses the caller's snapshot. This read never authorizes posting.
+  async findReceiptUomByBarcode(tx, barcode) {
+    if (typeof barcode !== "string" || !barcode.trim() || barcode.length > INTERNAL_BARCODE_MAX_LENGTH) {
+      throw new TypeError("Receipt barcode must be a non-empty string of at most 190 characters");
+    }
+    const normalized = normalizeBarcodeForLookup(barcode);
+    // Keep the indexed lookup, then require exact bytes even under a case-insensitive collation.
+    const [rows] = await tx.query(
+      `SELECT b.id AS barcode_id, b.sku_id, su.id AS sku_uom_id, su.uom_id, su.to_base_factor, su.is_base,
+              u.code AS uom_code, u.status AS uom_status, base.uom_id AS base_uom_id, base.to_base_factor AS base_factor
+         FROM item_sku_barcodes b
+         LEFT JOIN item_sku_uoms su ON su.id = b.sku_uom_id AND su.sku_id = b.sku_id
+         LEFT JOIN item_uoms u ON u.id = su.uom_id
+         LEFT JOIN item_sku_uoms base ON base.sku_id = b.sku_id AND base.is_base = 1
+        WHERE b.normalized_barcode = ? AND CAST(b.normalized_barcode AS BINARY) = CAST(? AS BINARY)`,
+      [normalized, normalized]
+    );
+    if (!rows.length) return null;
+    const [row] = rows;
+    if (rows.some(match => match.barcode_id !== row.barcode_id)) {
+      void this.logger.error("item.barcode_lookup_inconsistent", "A barcode matched more than one registration", {
+        barcode: normalized, skuIds: [...new Set(rows.map(match => match.sku_id))]
+      });
+      throw barcodeLookupInconsistent(normalized);
+    }
+    const skuId = Number(row.sku_id);
+    const skuUomId = Number(row.sku_uom_id);
+    const uomId = Number(row.uom_id);
+    const baseUomId = Number(row.base_uom_id);
+    const toBaseFactor = Number(row.to_base_factor);
+    const isBase = Boolean(row.is_base);
+    if (rows.length !== 1 || !row.uom_code || !row.uom_status ||
+        ![skuId, skuUomId, uomId, baseUomId, toBaseFactor].every(id => Number.isSafeInteger(id) && id > 0) ||
+        toBaseFactor > 1_000_000 || Number(row.base_factor) !== 1 ||
+        isBase !== (uomId === baseUomId) || (isBase && toBaseFactor !== 1)) {
+      throw uomConversionInvalid("Receipt barcode requires a valid SKU UOM and exactly one Base UOM with factor 1");
+    }
+    return { skuId, skuUomId, uomId, uomCode: row.uom_code, baseUomId, toBaseFactor, status: row.uom_status, isBase };
   }
 
   /** 100 個 id 都係固定兩條 query（呢度＋佢自己嘅 UOM query），唔逐個 id

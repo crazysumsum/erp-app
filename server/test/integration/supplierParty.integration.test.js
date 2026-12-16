@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import mysql from "mysql2/promise";
 
+import { ADMIN_CONFIG } from "./supplierScratchDatabase.js";
+import { SupplierLookupService } from "../../src/modules/supplier/SupplierLookupService.js";
 import { SupplierAddressService } from "../../src/modules/supplier/SupplierAddressService.js";
 import { SupplierContactService } from "../../src/modules/supplier/SupplierContactService.js";
 import { SupplierIdentifierService } from "../../src/modules/supplier/SupplierIdentifierService.js";
@@ -51,7 +53,7 @@ async function cleanupActor(pool, actorId) {
   await pool.query("DELETE FROM users WHERE id = ?", [actorId]);
 }
 
-integrationTest("TC-042 (PARTY-003): Address ownership, primary switching, concurrency and deactivation are enforced by service and MySQL", async (t) => {
+async function addressFixture(t) {
   const pool = mysql.createPool({ ...config(), connectionLimit: 6 });
   const suffix = String(Date.now());
   const supplierIds = [];
@@ -79,11 +81,85 @@ integrationTest("TC-042 (PARTY-003): Address ownership, primary switching, concu
     supplierIds.push(Number(result.insertId));
   }
 
-  const service = new SupplierAddressService({
-    database: database(pool), logger: { warn() {} }, time: { nowMs: () => Date.now() },
+  const dependencies = {
+    logger: { warn() {} }, time: { nowMs: () => Date.now() },
     authorize: async () => ({ id: Number(actor.id), username: actor.username })
-  });
+  };
+  const service = new SupplierAddressService({ database: database(pool), ...dependencies });
   const base = { actorId: Number(actor.id), claimedRoles: [], claimedPermissions: [], supplierId: supplierIds[0], addressLine1: "1 Test Road", purposes: [{ purposeCode: "ordering", isPrimary: true }] };
+  const lookup = new SupplierLookupService({ database: database(pool), logger: dependencies.logger, time: dependencies.time });
+  return { pool, supplierIds, service, base, lookup, dependencies };
+}
+
+integrationTest("FR-020: only active ordering addresses of this supplier are listed and accepted", async (t) => {
+  const { pool, supplierIds, service, base, lookup } = await addressFixture(t);
+  const [id, otherId] = supplierIds;
+  const secondary = await service.create({ ...base, label: "Second", addressLine1: "2 Test Road", notes: "internal" });
+  const primary = await service.create({ ...base, label: "Main" });
+  const office = await service.create({ ...base, label: "Office", purposes: [{ purposeCode: "office" }] });
+  const inactive = await service.create({ ...base, label: "Closed", purposes: [{ purposeCode: "ordering" }] });
+  await service.deactivate({ ...base, addressId: inactive.id, version: inactive.version });
+  const foreign = await service.create({ ...base, supplierId: otherId, label: "Other" });
+
+  const first = await lookup.listOrderingAddresses(id, { pageSize: 1 });
+  const second = await lookup.listOrderingAddresses(id, { page: 2, pageSize: 1 });
+  assert.equal(first.total, 2);
+  assert.deepEqual(first.items.map((row) => row.id), [primary.id]);
+  assert.deepEqual(second.items.map((row) => row.id), [secondary.id]);
+  assert.equal(second.items[0].addressLine1, "2 Test Road");
+  assert.equal("notes" in second.items[0], false);
+  await database(pool).withTransaction(async (tx) => {
+    assert.deepEqual(await lookup.getOrderingAddressInTransaction(tx, id, secondary.id), second.items[0]);
+    for (const addressId of [foreign.id, inactive.id, office.id, Number.MAX_SAFE_INTEGER]) {
+      assert.equal(await lookup.getOrderingAddressInTransaction(tx, id, addressId), null);
+    }
+  });
+});
+
+integrationTest("FR-020: a draft read waits for the supplier lock and sees a committed address deactivation", async (t) => {
+  const { pool, service, base, lookup, dependencies } = await addressFixture(t);
+  const address = await service.create({ ...base, label: "Main" });
+  const observer = await mysql.createConnection(ADMIN_CONFIG());
+  const writer = await pool.getConnection();
+  const reader = await pool.getConnection();
+  try {
+    await reader.beginTransaction();
+    // 先建立舊快照，確保等候後用鎖定讀取重新核對地址。
+    await reader.query("SELECT status FROM supplier_addresses WHERE id = ?", [address.id]);
+    await writer.beginTransaction();
+    const held = new SupplierAddressService({
+      ...dependencies, database: { withTransaction: (work) => work(writer) }
+    });
+    await held.deactivate({ ...base, addressId: address.id, version: address.version });
+    const pending = lookup.getOrderingAddressInTransaction(reader, base.supplierId, address.id);
+    const finished = pending.then(() => null);
+    let waited = false;
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const locks = observer.query(
+        `SELECT 1 FROM performance_schema.data_lock_waits w
+           JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+           JOIN performance_schema.threads t ON t.THREAD_ID = w.REQUESTING_THREAD_ID
+          WHERE t.PROCESSLIST_ID = ? AND l.OBJECT_SCHEMA = ? AND l.OBJECT_NAME = 'suppliers'`,
+        [reader.threadId, process.env.DB_NAME]);
+      const result = await Promise.race([locks, finished]);
+      if (!result) break;
+      if (result[0].length) { waited = true; break; }
+      await new Promise((resolve) => { setTimeout(resolve, 25); });
+    }
+    await writer.commit();
+    assert.equal(await pending, null);
+    assert.equal(waited, true);
+  } finally {
+    await writer.rollback();
+    await reader.rollback();
+    writer.release();
+    reader.release();
+    await observer.end();
+  }
+});
+
+integrationTest("TC-042 (PARTY-003): Address ownership, primary switching, concurrency and deactivation are enforced by service and MySQL", async (t) => {
+  const { pool, supplierIds, service, base } = await addressFixture(t);
   const first = await service.create({ ...base, label: "A" });
   const second = await service.create({ ...base, label: "B" });
   const [[primaryCount]] = await pool.query(

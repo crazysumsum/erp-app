@@ -23,6 +23,9 @@ describe("Purchasing client contract（§10.4）", () => {
     expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchase-orders", { params: { page: 2, pageSize: 20, q: "PO-", status: ["DRAFT"] }, signal: "abort" });
     await purchasing.getPurchaseOrder(8, { signal: "detail" });
     expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchase-orders/8", { signal: "detail" });
+    httpClient.get.mockResolvedValueOnce({ items: [], total: 2 });
+    await expect(purchasing.listOrderingAddresses(4, { page: 3, pageSize: 1, signal: "address" })).resolves.toEqual({ items: [], total: 2 });
+    expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchasing-lookups/suppliers/4/ordering-addresses", { params: { page: 3, pageSize: 1 }, signal: "address" });
     await purchasing.getSupplierDefaults(4, { signal: "defaults" });
     expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchasing-lookups/suppliers/4/defaults", { signal: "defaults" });
     for (const [method, kind] of [["lookupSuppliers", "suppliers"], ["lookupSkus", "skus"], ["lookupCurrencies", "currencies"], ["lookupPaymentTerms", "payment-terms"], ["lookupWarehouses", "warehouses"], ["lookupBuyers", "buyers"]]) {
@@ -209,6 +212,7 @@ describe("收貨 client contract（TASK-030）", () => {
     await purchasing.getOperationByEvent("intent", { signal: "op" });
     expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchasing-operations/by-event/intent", { signal: "op" });
     for (const [call, path, params] of [[() => purchasing.lookupReceivablePurchaseOrders({ q: "PO-", signal: "s" }), "purchase-orders", { q: "PO-" }],
+      [() => purchasing.lookupReceiptBarcode(5, "001", { signal: "s" }), "purchase-orders/5/barcode", { barcode: "001" }],
       [() => purchasing.lookupReceivingWarehouses({ signal: "s" }), "warehouses", {}], [() => purchasing.lookupReceivingBins(7, { signal: "s" }), "warehouses/7/bins", {}]]) {
       httpClient.get.mockResolvedValue({ items: [{ id: path }] });
       await expect(call()).resolves.toEqual([{ id: path }]);

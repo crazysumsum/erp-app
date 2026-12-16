@@ -1,7 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { QSelect, Quasar } from "quasar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/services/purchasing.js", () => ({ default: { lookupReceivingWarehouses: vi.fn(), lookupReceivingBins: vi.fn() } }));
+vi.mock("@/services/purchasing.js", () => ({ default: { lookupReceiptBarcode: vi.fn(), lookupReceivingWarehouses: vi.fn(), lookupReceivingBins: vi.fn() } }));
 import purchasing from "@/services/purchasing.js";
 import GoodsReceiptForm from "@/components/purchasing/GoodsReceiptForm.vue";
 import { toPayload } from "@/components/purchasing/receiptForm.js";
@@ -50,6 +50,69 @@ describe("GoodsReceiptForm（TASK-030）", () => {
     purchasing.lookupReceivingBins.mockImplementation(async (id) => (id === 3 ? [{ id: 31, code: "A1" }] : [{ id: 41, code: "B1" }]));
   });
   afterEach(() => wrapper?.unmount());
+
+  const scan = async (code) => {
+    await type("掃描條碼", code);
+    await button("查找條碼").trigger("click");
+    await flushPromises();
+  };
+  const match = (purchaseOrderLineId, inputUomId) => ({ purchaseOrderLineId, inputUomId });
+
+  it("FR-065：保留前導零，帶入基本單位，數量留空，重掃不新增或過帳", async () => {
+    const { onSave, onConfirm } = await mountForm();
+    purchasing.lookupReceiptBarcode.mockResolvedValue([match(11, 1)]);
+    await scan("001");
+    expect(purchasing.lookupReceiptBarcode).toHaveBeenCalledWith(5, "001");
+    expect(select("單位 *")[0].props("modelValue")).toBe(1);
+    expect(wrapper.get('input[aria-label="數量 *"]').element.value).toBe("");
+    await scan("001");
+    expect(wrapper.text()).toContain("已加入");
+    expect(select("單位 *")).toHaveLength(1);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("FR-065：相同條碼對應多行須明選，不可自動選取不符單位的行", async () => {
+    await mountForm();
+    purchasing.lookupReceiptBarcode.mockResolvedValueOnce([match(11, 2), match(12, null)]);
+    await scan("MULTI");
+    expect(select("單位 *")).toHaveLength(0);
+    expect(wrapper.text()).toContain("手動核對");
+    expect(button("選取第 2 行")).toBeUndefined();
+    await button("選取第 1 行").trigger("click");
+    expect(select("單位 *")[0].props("modelValue")).toBe(2);
+  });
+
+  it("FR-065：未命中、換算不符及查詢失敗可改用手動選擇", async () => {
+    await mountForm();
+    purchasing.lookupReceiptBarcode.mockResolvedValueOnce([]).mockResolvedValueOnce([match(11, null)]).mockRejectedValueOnce(new Error("offline"));
+    await scan("1".repeat(191));
+    expect(wrapper.text()).toContain("190");
+    expect(purchasing.lookupReceiptBarcode).not.toHaveBeenCalled();
+    await scan("NOT-FOUND");
+    expect(wrapper.text()).toContain("找不到條碼");
+    await scan("INVALID");
+    expect(wrapper.text()).toContain("手動核對");
+    await scan("ERROR");
+    expect(wrapper.text()).toContain("條碼查詢失敗");
+    expect(select("單位 *")).toHaveLength(0);
+    await pick(select("加入採購單行")[0], purchaseOrder.lines[0]);
+    expect(select("單位 *")).toHaveLength(1);
+  });
+
+  it("FR-065：修改條碼或換單後，捨棄過期回應", async () => {
+    await mountForm();
+    for (const change of [() => type("掃描條碼", "EDIT"), () => wrapper.setProps({ document: { ...draft, id: 9 } })]) {
+      const pending = Promise.withResolvers();
+      purchasing.lookupReceiptBarcode.mockReturnValueOnce(pending.promise);
+      await scan("OLD");
+      expect(wrapper.text()).toContain("查詢中");
+      await change();
+      pending.resolve([match(11, 2)]);
+      await flushPromises();
+      expect(select("單位 *")).toHaveLength(0);
+    }
+  });
 
   it("只可加入有未收數量的行；預設 Purchase UOM 及 PO 預設倉；可分拆兩個明細；換倉清走庫位；儲存送完整 replace body", async () => {
     const { onSave } = await mountForm();

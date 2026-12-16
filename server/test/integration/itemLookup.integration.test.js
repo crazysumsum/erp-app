@@ -9,7 +9,7 @@
  * test/itemLookupService.test.js 用假 database 覆蓋晒。
  */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import test from "node:test";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
@@ -615,4 +615,40 @@ test("item_sku_barcodes 嘅 UNIQUE key 真係防到兩個 SKU 用同一個正規
 
   const result = await lookupService(application).findByBarcode(barcode);
   assert.equal(result.skuId, fixtureA.skuId, "重複插入失敗之後，原本嗰粒 SKU 依然係唯一嘅結果");
+});
+
+test("FR-042 MySQL receipt lookup sees exact uncommitted base and inactive pack mappings on tx", { skip }, async (t) => {
+  const application = await startApplication();
+  const db = application.services.require("mysqldatabase");
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSku(db, catalog);
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const lookup = lookupService(application);
+  const barcode = "0" + String(randomInt(10 ** 11)).padStart(11, "0");
+  await db.withTransaction(async tx => {
+    const [units] = await tx.query(
+      "SELECT su.id, u.code FROM item_sku_uoms su JOIN item_uoms u ON u.id=su.uom_id WHERE su.sku_id=? ORDER BY su.is_base DESC",
+      [fixture.skuId]
+    );
+    const id = await seedBarcode(tx, { skuId: fixture.skuId, skuUomId: fixture.skuUomIdA, barcode });
+    assert.equal(await lookup.findReceiptUomByBarcode(tx, "0" + barcode), null);
+    assert.deepEqual(await lookup.findReceiptUomByBarcode(tx, barcode), {
+      skuId: fixture.skuId, skuUomId: fixture.skuUomIdA, uomId: catalog.uomIdA, uomCode: units[0].code,
+      baseUomId: catalog.uomIdA, toBaseFactor: 1, status: "active", isBase: true
+    });
+    const pack = "Box-" + barcode;
+    await tx.execute("UPDATE item_sku_barcodes SET sku_uom_id=?, barcode=?, normalized_barcode=? WHERE id=?",
+      [units[1].id, pack, pack, id]);
+    await tx.execute("UPDATE item_uoms SET status='inactive' WHERE id=?", [catalog.uomIdB]);
+    assert.equal(await lookup.findReceiptUomByBarcode(tx, pack.toLowerCase()), null);
+    assert.deepEqual(await lookup.findReceiptUomByBarcode(tx, pack), {
+      skuId: fixture.skuId, skuUomId: Number(units[1].id), uomId: catalog.uomIdB, uomCode: units[1].code,
+      baseUomId: catalog.uomIdA, toBaseFactor: 12, status: "inactive", isBase: false
+    });
+  });
 });

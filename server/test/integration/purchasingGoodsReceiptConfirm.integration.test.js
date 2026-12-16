@@ -86,7 +86,7 @@ async function setup() {
       created_at: now, updated_at: now });
     const b1 = await bin(w1, "1"), b3 = await bin(w1, "3"), b2 = await bin(w2, "2");
     /** line A（SKU A，BOX×12，訂 2 BOX＝24）同 line B（SKU B，batch，訂 10 EA）；最後先改表頭狀態（line trigger）。 */
-    const order = async (status = "CONFIRMED", { minLifeB = null, supplierId = supplier, currencyCode = "HKD", paymentTerm = null, supplierItemCode = "", trackingB = "batch", factorA = 12 } = {}) => {
+    const order = async (status = "CONFIRMED", { minLifeB = null, supplierId = supplier, currencyCode = "HKD", paymentTerm = null, supplierItemCode = "", trackingB = "batch", factorA = 12, sameSku = false } = {}) => {
       const [[{ next }]] = await db.query("SELECT COALESCE(MAX(sequence_no), 0) + 1 AS next FROM purchase_orders WHERE document_year_month = ?", [MONTH]);
       const [[vendor]] = await db.query("SELECT supplier_code, supplier_name FROM suppliers WHERE id = ?", [supplierId]);
       const [[currency]] = await db.query("SELECT name, decimal_places FROM currencies WHERE code = ?", [currencyCode]);
@@ -98,10 +98,11 @@ async function setup() {
         has_outstanding: 1, created_at: now, updated_at: now, created_by: receiver.id, created_by_label: "receiver", updated_by: receiver.id, updated_by_label: "receiver" });
       const line = (number, fields) => insert("purchase_order_lines", { purchase_order_id: id, line_number: number, inventory_tracked_snapshot: 1,
         base_uom_id: each, base_uom_code_snapshot: `E${tag}`, unit_price: "1.0000", line_amount: "1.0000", has_outstanding: 1, created_at: now, updated_at: now, ...fields });
-      const lineA = await line(1, { sku_id: skuA, sku_code_snapshot: `GRC-${tag}-a`, sku_name_snapshot: "Confirm SKU a", tracking_policy_snapshot: "none",
+      const skuLine = { sku_id: skuA, sku_code_snapshot: `GRC-${tag}-a`, sku_name_snapshot: "Confirm SKU a", tracking_policy_snapshot: "none",
         purchase_sku_uom_id: boxA, purchase_uom_code_snapshot: `X${tag}`, supplier_item_code_snapshot: supplierItemCode,
-        uom_to_base_factor_snapshot: factorA, ordered_quantity: "2", ordered_base_quantity: 2 * factorA });
-      const lineB = await line(2, { sku_id: skuB, sku_code_snapshot: `GRC-${tag}-b`, sku_name_snapshot: "Confirm SKU b", tracking_policy_snapshot: trackingB,
+        uom_to_base_factor_snapshot: factorA, ordered_quantity: "2", ordered_base_quantity: 2 * factorA };
+      const lineA = await line(1, skuLine);
+      const lineB = await line(2, sameSku ? skuLine : { sku_id: skuB, sku_code_snapshot: `GRC-${tag}-b`, sku_name_snapshot: "Confirm SKU b", tracking_policy_snapshot: trackingB,
         purchase_sku_uom_id: eachB, purchase_uom_code_snapshot: `E${tag}`, uom_to_base_factor_snapshot: 1, ordered_quantity: "10", ordered_base_quantity: 10,
         minimum_receipt_life_days_snapshot: minLifeB });
       await db.query("UPDATE purchase_orders SET status = ?, confirmed_at = ? WHERE id = ?", [status, now, id]);
@@ -1297,6 +1298,58 @@ integrationTest("收貨列表多狀態篩選沿用單狀態行為及統一分頁
     assert.equal(result.body.error.code, "PURCHASING_INPUT_INVALID");
     assert.equal(result.body.error.details.field, "status");
   }
+});
+
+async function receiptBarcode(t, f, skuId, uomId) {
+  const [[mapping]] = await f.db.query("SELECT id FROM item_sku_uoms WHERE sku_id = ? AND uom_id = ?", [skuId, uomId]);
+  const barcode = "00" + String(mapping.id).padStart(11, "0"), now = Date.now();
+  const id = await f.insert("item_sku_barcodes", { sku_id: skuId, sku_uom_id: mapping.id, barcode, normalized_barcode: barcode,
+    barcode_type: "internal", is_primary: 1, created_at: now, updated_at: now });
+  t.after(() => f.db.query("DELETE FROM item_sku_barcodes WHERE id = ?", [id]));
+  return barcode;
+}
+const scanPath = (po, barcode) => `/api/v1/receiving-lookups/purchase-orders/${po.id}/barcode?barcode=${encodeURIComponent(barcode)}`;
+async function scanOrder(f, po, barcode) {
+  const result = await f.read(scanPath(po, barcode));
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  return result.body.data.items;
+}
+
+integrationTest("FR-065：精確條碼保留前導零，未命中及其他 PO 的 SKU 同樣回空", async (t) => {
+  const f = await fixture(), po = await f.order(), other = await f.order("CONFIRMED", { sameSku: true });
+  const [[line]] = await f.db.query("SELECT sku_id FROM purchase_order_lines WHERE id = ?", [po.lineB]);
+  const code = await receiptBarcode(t, f, line.sku_id, f.each);
+  assert.deepEqual(await scanOrder(f, po, code), [{ purchaseOrderLineId: po.lineB, inputUomId: f.each }]);
+  assert.deepEqual(await scanOrder(f, po, code.slice(1)), []);
+  assert.deepEqual(await scanOrder(f, other, code), []);
+});
+
+integrationTest("FR-065：草稿不可收，缺少收貨權限回 403，拒絕空白和過長條碼", async (t) => {
+  const f = await fixture(), po = await f.order(), draftPo = await f.order("DRAFT");
+  const code = await receiptBarcode(t, f, f.skuA, f.box);
+  assert.deepEqual(await scanOrder(f, draftPo, code), []);
+  assert.equal((await f.read(scanPath(po, code), f.viewer.token)).status, 403);
+  for (const invalid of [" ", "1".repeat(191)]) assert.equal((await f.read(scanPath(po, invalid))).status, 400);
+});
+
+integrationTest("FR-065：基本單位條碼列出同 SKU 全部可收行，部分收貨後排除已收足的行", async (t) => {
+  const f = await fixture(), po = await f.order("CONFIRMED", { sameSku: true });
+  const code = await receiptBarcode(t, f, f.skuA, f.each);
+  const matches = [po.lineA, po.lineB].map((purchaseOrderLineId) => ({ purchaseOrderLineId, inputUomId: f.each }));
+  assert.deepEqual(await scanOrder(f, po, code), matches);
+  const confirmed = await f.confirm(await f.draft(po.id), 1, [{ purchaseOrderLineId: po.lineA, details: [detail(f, { receivedQuantity: "24" })] }]);
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  assert.deepEqual(await scanOrder(f, po, code), [matches[1]]);
+});
+
+integrationTest("FR-065：採購單位須與快照一致，係數漂移或單位停用均不可自選", async (t) => {
+  const f = await fixture(), po = await f.order(), changed = await f.order("CONFIRMED", { factorA: 6 });
+  const code = await receiptBarcode(t, f, f.skuA, f.box);
+  assert.deepEqual(await scanOrder(f, po, code), [{ purchaseOrderLineId: po.lineA, inputUomId: f.box }]);
+  assert.deepEqual(await scanOrder(f, changed, code), [{ purchaseOrderLineId: changed.lineA, inputUomId: null }]);
+  await f.db.query("UPDATE item_uoms SET status = 'inactive' WHERE id = ?", [f.box]);
+  t.after(() => f.db.query("UPDATE item_uoms SET status = 'active' WHERE id = ?", [f.box]));
+  assert.deepEqual(await scanOrder(f, po, code), [{ purchaseOrderLineId: po.lineA, inputUomId: null }]);
 });
 
 integrationTest("收貨頁面選項：可收貨 PO（q 篩）、Active 倉、倉內 Active Bin；停用 Bin 唔出；冇 receiving.operation 403", async () => {

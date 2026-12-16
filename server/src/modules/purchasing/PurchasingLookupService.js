@@ -3,7 +3,7 @@ import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { ADDRESS, TRACKING } from "./PurchaseOrderService.js";
 import { purchasingError } from "./purchasingErrors.js";
 
-// ponytail: 每個清單最多 100 行、冇分頁，同 Supplier 表單選項一樣；太多就叫用戶收窄搜尋，真係唔夠先加分頁。
+// 訂購地址分頁；其他清單最多 100 行，太多就叫用戶收窄搜尋。
 const MAX_ROWS = 100;
 const prefix = (q) => `${q.replace(/[!%_]/gu, (match) => `!${match}`)}%`;
 const pick = (source, fields) => Object.fromEntries(fields.map((field) => [field, source[field] ?? null]));
@@ -20,7 +20,7 @@ function toSku(sku) {
 const purchasable = (sku) => Boolean(sku?.usable && sku.inventoryTracked && TRACKING.includes(sku.trackingPolicy)
   && sku.uoms.some((uom) => uom.isBase) && sku.uoms.some((uom) => uom.status === "active"));
 
-/** §5.5 同 HD-019：PO 表單嘅選項，全部只要 purchasing.mgmt（六個權限互不繼承）。只讀、唔鎖，提交時 service 會再驗。 */
+/** §5.5 同 HD-019：PO 表單嘅選項，全部只要 purchasing.mgmt（六個權限互不繼承）。只供顯示，提交時 service 會再驗。 */
 export class PurchasingLookupService {
   constructor({ database, time, suppliers, items, businessMaster } = {}) {
     Object.assign(this, { database, time, supplierProvider: suppliers, itemProvider: items, businessMaster });
@@ -59,6 +59,18 @@ export class PurchasingLookupService {
     const { currency, paymentTerm, orderingAddress } = defaults;
     return { supplierId, currency: toCurrency(currency), paymentTerm: paymentTerm ? toPaymentTerm(paymentTerm) : null,
       orderingAddress: orderingAddress ? pick(orderingAddress, ["id", ...ADDRESS]) : null };
+  }
+
+  async orderingAddresses({ claims, supplierId, page = 1, pageSize = 20 }) {
+    await this.#actor(claims);
+    if (!Number.isSafeInteger((page - 1) * pageSize)) throw purchasingError("PURCHASING_INPUT_INVALID", { field: "page" });
+    try {
+      const { items, total } = await this.supplierProvider.listOrderingAddresses(supplierId, { page, pageSize, atMs: this.time.nowMs() });
+      return { items: items.map((row) => pick(row, ["id", ...ADDRESS])), total };
+    } catch (error) {
+      if (["SUPPLIER_NOT_USABLE", "SUPPLIER_NOT_FOUND"].includes(error?.code)) throw purchasingError("SUPPLIER_NOT_PURCHASABLE", { field: "supplierId" });
+      throw error;
+    }
   }
 
   async skus({ claims, q = "", barcode }) {

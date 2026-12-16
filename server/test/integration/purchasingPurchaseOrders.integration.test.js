@@ -578,12 +578,12 @@ integrationTest("copy 只抄仍然合法嘅值：選填主檔清空、Buyer 換�
       { skuId: f.skuA, purchaseSkuUomId: f.eachA, orderedQuantity: "2", unitPrice: "1", expectedDeliveryDate: "2099-12-01" },
       { skuId: f.skuB, purchaseSkuUomId: f.eachB, orderedQuantity: "3", unitPrice: "1" }] }) });
 
-    await tx.query("UPDATE supplier_address_purposes SET is_primary = 0 WHERE address_id = ?", [f.primaryAddress]);
+    await tx.query("UPDATE supplier_addresses SET status = 'inactive' WHERE id = ?", [f.primaryAddress]);
     const addressOnly = await orders.copy({ claims: f.claims, purchaseOrderId: source.id, input: { eventId: randomUUID() } });
     assert.deepEqual(addressOnly.warnings.filter((warning) => warning.lineNumber === undefined).map((warning) => warning.field),
-      ["orderingAddressId", "expectedDeliveryDate"], "已經唔係主要訂購地址就清空，其他值照抄");
+      ["orderingAddressId", "expectedDeliveryDate"], "已停用訂購地址就清空，其他值照抄");
     assert.equal((await order(tx, addressOnly.id)).payment_term_id, f.paymentTerm);
-    await tx.query("UPDATE supplier_address_purposes SET is_primary = 1 WHERE address_id = ?", [f.primaryAddress]);
+    await tx.query("UPDATE supplier_addresses SET status = 'active' WHERE id = ?", [f.primaryAddress]);
 
     await tx.query("UPDATE payment_terms SET status = 'INACTIVE' WHERE id = ?", [f.paymentTerm]);
     await tx.query("UPDATE inventory_warehouses SET status = 'INACTIVE' WHERE id = ?", [f.warehouse]);
@@ -753,7 +753,7 @@ integrationTest("submit 嚴格重驗已保存嘅值：Draft 期間失效嘅主�
       ["UPDATE payment_terms SET status = 'INACTIVE' WHERE id = ?", [f.paymentTerm], "UPDATE payment_terms SET status = 'ACTIVE' WHERE id = ?", "PAYMENT_TERM_NOT_ACTIVE", undefined],
       ["UPDATE inventory_warehouses SET status = 'INACTIVE' WHERE id = ?", [f.warehouse], "UPDATE inventory_warehouses SET status = 'ACTIVE' WHERE id = ?", "WAREHOUSE_INVALID", "defaultReceivingWarehouseId"],
       ["UPDATE users SET status = 'disabled' WHERE id = ?", [f.buyer], "UPDATE users SET status = 'active' WHERE id = ?", "PURCHASING_INPUT_INVALID", "buyerId"],
-      ["UPDATE supplier_address_purposes SET is_primary = 0 WHERE address_id = ?", [f.primaryAddress], "UPDATE supplier_address_purposes SET is_primary = 1 WHERE address_id = ?", "PURCHASING_INPUT_INVALID", "orderingAddressId"]
+      ["UPDATE supplier_addresses SET status = 'inactive' WHERE id = ?", [f.primaryAddress], "UPDATE supplier_addresses SET status = 'active' WHERE id = ?", "PURCHASING_INPUT_INVALID", "orderingAddressId"]
     ];
     for (const [breakSql, params, restoreSql, code, field] of failing) {
       await tx.query(breakSql, params);
@@ -906,6 +906,25 @@ integrationTest("FR-042: a confirmed PO retains its address snapshot when the Su
     const stored = await order(tx, draft.id);
     assert.deepEqual([Number(stored.ordering_address_id), stored.ordering_address_snapshot, stored.status, Number(stored.version)],
       [f.primaryAddress, snapshot, "CONFIRMED", confirmed.version]);
+  });
+});
+
+integrationTest("FR-020：仍啟用的非主要訂購地址可儲存、複製和提交，地址失效時不能再選", async (t) => {
+  const db = database(t);
+  await inRollback(db, async (tx) => {
+    const f = await masters(tx), orders = service(db, tx);
+    const draft = await orders.create({ claims: f.claims, input: body(f) });
+    await tx.query("UPDATE supplier_address_purposes SET is_primary = 0 WHERE address_id = ?", [f.primaryAddress]);
+    await tx.query("INSERT INTO supplier_address_purposes SET ?", [{ address_id: f.otherAddress, supplier_id: f.supplierA,
+      purpose_code: "ordering", is_primary: 1, created_at: NOW, updated_at: NOW }]);
+    const copy = await orders.copy({ claims: f.claims, purchaseOrderId: draft.id, input: { eventId: randomUUID() } });
+    assert.equal(copy.warnings.some((warning) => warning.field === "orderingAddressId"), false);
+    const header = await order(tx, copy.id);
+    assert.deepEqual([header.ordering_address_id, header.ordering_address_snapshot.addressLine1], [f.primaryAddress, "1 Probe Road"]);
+    await orders.submit({ claims: f.claims, purchaseOrderId: draft.id, input: { eventId: randomUUID(), version: 1 } });
+    assert.equal((await order(tx, draft.id)).ordering_address_id, f.primaryAddress);
+    await tx.query("UPDATE supplier_addresses SET status = 'inactive' WHERE id = ?", [f.primaryAddress]);
+    await assert.rejects(orders.create({ claims: f.claims, input: body(f) }), coded("PURCHASING_INPUT_INVALID", { field: "orderingAddressId" }));
   });
 });
 
