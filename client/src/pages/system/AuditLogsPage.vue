@@ -29,6 +29,7 @@ const ACTION_LABELS = {
   "role.update": "編輯角色",
   "role.delete": "刪除角色",
   "role.permissions": "配置權限",
+  "device.lookup": "查詢已核准設備",
   "device.approve": "核准設備",
   "device.reject": "拒絕設備",
   "device.revoke": "撤銷設備"

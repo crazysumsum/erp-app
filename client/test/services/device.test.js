@@ -20,6 +20,16 @@ describe("device service", () => {
     expect(service.name).toBe("device");
   });
 
+  it("按完整帳號查已核准設備，撤銷時帶回同一帳號與綁定編號", async () => {
+    httpClient.post.mockResolvedValueOnce({ items: [{ id: 5 }] });
+    const [row] = await deviceService.listApproved("Alice");
+    expect(httpClient.post).toHaveBeenCalledWith("/api/v1/device/bindings/approved", { body: { username: "Alice" } });
+    await deviceService.revoke(row.id, "secret", "", "Alice");
+    expect(httpClient.post).toHaveBeenLastCalledWith("/api/v1/device/bindings/5/revoke", {
+      body: { password: "secret", note: "", username: "Alice" }
+    });
+  });
+
   it("清單只攞信封入面嘅 items", async () => {
     httpClient.get.mockResolvedValue({ items: [{ id: 1 }] });
 

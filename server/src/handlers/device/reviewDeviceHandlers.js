@@ -7,6 +7,7 @@ import {
   BINDING_ID_PARAMS_SCHEMA,
   DEVICE_MGMT_POLICY,
   EMPTY_OBJECT_SCHEMA,
+  EXACT_USERNAME_SCHEMA,
   REVIEW_BODY_SCHEMA,
   REVIEW_RESULT_SCHEMA
 } from "./deviceBindingSchemas.js";
@@ -46,8 +47,11 @@ class ReviewDeviceHandler extends BaseRequestHandler {
 
     const binding = await this.database.withTransaction(async connection => {
       const actor = await assertDeviceReviewer(connection, req.auth.claims);
-      const existing = await this.deviceBinding.findById(bindingId, connection);
-      if (!existing) return null;
+      const username = req.input.body?.username;
+      const existing = username === undefined
+        ? await this.deviceBinding.findById(bindingId, connection)
+        : await this.deviceBinding.lockForRevoke(bindingId, connection);
+      if (!existing || (username !== undefined && existing.username !== username)) return null;
       if (Number(existing.user_id) === actor.id) {
         throw new ApplicationError("Device review requires another reviewer", {
           statusCode: 403, code: "DEVICE_SELF_REVIEW_DENIED", publicCode: "DEVICE_SELF_REVIEW_DENIED"
@@ -89,7 +93,7 @@ class ReviewDeviceHandler extends BaseRequestHandler {
   }
 }
 
-function reviewApi({ path, description }) {
+function reviewApi({ path, description, body = REVIEW_BODY_SCHEMA }) {
   return {
     method: "POST",
     path,
@@ -99,7 +103,7 @@ function reviewApi({ path, description }) {
     requestSchema: {
       params: BINDING_ID_PARAMS_SCHEMA,
       query: EMPTY_OBJECT_SCHEMA,
-      body: REVIEW_BODY_SCHEMA
+      body
     },
     responseSchema: { 200: REVIEW_RESULT_SCHEMA }
   };
@@ -139,6 +143,10 @@ export class RevokeDeviceHandler extends ReviewDeviceHandler {
   static requiredStatus = "approved";
   static api = reviewApi({
     path: "/api/v1/device/bindings/:id/revoke",
+    body: {
+      ...REVIEW_BODY_SCHEMA,
+      properties: { ...REVIEW_BODY_SCHEMA.properties, username: EXACT_USERNAME_SCHEMA }
+    },
     description: "撤銷一台已核准的設備，並讓該使用者手上的 token 失效。"
   });
 
