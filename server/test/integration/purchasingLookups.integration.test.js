@@ -96,9 +96,9 @@ const conflict = (result, code, field) => {
   if (field) assert.deepEqual(result.body.error.details, { field });
 };
 
-const pathsFor = ({ suppliers }) => ["suppliers", `suppliers/${suppliers.main}/defaults`, "skus", "currencies", "payment-terms", "warehouses", "buyers"];
+const pathsFor = ({ suppliers }) => ["suppliers", `suppliers/${suppliers.main}/defaults`, `suppliers/${suppliers.main}/ordering-addresses`, "skus", "currencies", "payment-terms", "warehouses", "buyers"];
 
-integrationTest("七條 lookup 只要 purchasing.mgmt；purchasing.view 403、冇 token 401", async (t) => {
+integrationTest("八條 lookup 只要 purchasing.mgmt；purchasing.view 403、冇 token 401", async (t) => {
   const context = await setup(t), { get, viewer } = context;
   for (const path of pathsFor(context)) {
     const allowed = await get(path);
@@ -112,7 +112,7 @@ integrationTest("七條 lookup 只要 purchasing.mgmt；purchasing.view 403、�
 });
 
 // 分開一個 application：連續 403 會觸發 rate limit。
-integrationTest("DB 權限收走之後，七條 lookup 都係 PERMISSION_STALE", async (t) => {
+integrationTest("DB 權限收走之後，八條 lookup 都係 PERMISSION_STALE", async (t) => {
   const context = await setup(t), { db, get, buyer } = context;
   await db.query("DELETE FROM role_permissions WHERE role_id = ?", [buyer.role]);
   for (const path of pathsFor(context)) {
@@ -156,6 +156,12 @@ integrationTest("Supplier 預設值帶 Currency、Payment Term、主要地址，
   assert.equal(main.body.data.currency.code, "HKD");
   assert.equal(typeof main.body.data.currency.decimalPlaces, "number");
 
+  const path = `suppliers/${suppliers.main}/ordering-addresses`;
+  assert.deepEqual((await get(path)).body.data, { items: [main.body.data.orderingAddress], total: 1 });
+  assert.deepEqual((await get(`${path}?page=2&pageSize=1`)).body.data, { items: [], total: 1 });
+  invalid(await get(`${path}?pageSize=101`), "pageSize");
+  invalid(await get(`${path}?page=${Number.MAX_SAFE_INTEGER}`), "page");
+  conflict(await get(`suppliers/${suppliers.stopped}/ordering-addresses`), "SUPPLIER_NOT_PURCHASABLE", "supplierId");
   const plain = await get(`suppliers/${suppliers.other}/defaults`);
   assert.deepEqual([plain.body.data.paymentTerm, plain.body.data.orderingAddress], [null, null]);
 

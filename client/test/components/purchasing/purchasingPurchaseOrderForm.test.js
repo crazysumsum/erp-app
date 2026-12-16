@@ -3,7 +3,7 @@ import { QSelect, Quasar } from "quasar";
 import { h } from "vue";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/services/purchasing.js", () => ({ default: Object.fromEntries(["lookupSuppliers", "getSupplierDefaults", "lookupSkus", "lookupCurrencies", "lookupPaymentTerms", "lookupWarehouses", "lookupBuyers", "createPurchaseOrder", "updatePurchaseOrder", "submitPurchaseOrder", "lookupApprovers"].map((name) => [name, vi.fn()])) }));
+vi.mock("@/services/purchasing.js", () => ({ default: Object.fromEntries(["lookupSuppliers", "getSupplierDefaults", "listOrderingAddresses", "lookupSkus", "lookupCurrencies", "lookupPaymentTerms", "lookupWarehouses", "lookupBuyers", "createPurchaseOrder", "updatePurchaseOrder", "submitPurchaseOrder", "lookupApprovers"].map((name) => [name, vi.fn()])) }));
 import purchasing from "@/services/purchasing.js";
 import Form from "@/components/purchasing/PurchaseOrderForm.vue";
 import { previewBaseQuantity, previewLineAmount, previewTotal } from "@/components/purchasing/purchasingEditorMath.js";
@@ -132,6 +132,58 @@ describe("TC-003 PO form", () => {
     purchasing.createPurchaseOrder.mockResolvedValue(saved);
     await submit();
     expect(purchasing.createPurchaseOrder.mock.calls[0][0].orderingAddressId).toBeNull();
+  });
+
+  const openAddresses = async (label = "選擇訂購地址") => {
+    await button(label).trigger("click");
+    await flushPromises();
+  };
+
+  it("FR-020：翻頁選取非主要訂購地址並儲存 ID", async () => {
+    await mountForm({ document: draft });
+    purchasing.listOrderingAddresses.mockResolvedValueOnce({ items: [defaults(2).orderingAddress], total: 6 })
+      .mockResolvedValueOnce({ items: [{ id: 101, addressLine1: "Side Road" }], total: 6 });
+    await openAddresses();
+    await openAddresses("下一頁");
+    expect(purchasing.listOrderingAddresses).toHaveBeenLastCalledWith(2, { page: 2, pageSize: 5, signal: expect.any(AbortSignal) });
+    await openAddresses("Side Road");
+    expect(wrapper.get('[data-testid="ordering-address"]').text()).toContain("Side Road");
+    purchasing.updatePurchaseOrder.mockResolvedValue(saved);
+    await submit();
+    expect(purchasing.updatePurchaseOrder).toHaveBeenCalledWith(8, expect.objectContaining({ orderingAddressId: 101 }));
+  });
+
+  it("FR-020：換供應商丟棄舊頁，查詢失敗可重試，空頁不清掉已選地址", async () => {
+    await mountForm();
+    await pick("供應商 *", supplierA);
+    const old = Promise.withResolvers();
+    purchasing.listOrderingAddresses.mockReturnValueOnce(old.promise).mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ items: [], total: 0 });
+    await openAddresses();
+    expect(wrapper.text()).toContain("載入訂購地址");
+    await pick("供應商 *", supplierB);
+    old.resolve({ items: [{ id: 101, addressLine1: "Old Road" }], total: 1 });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Old Road");
+    await openAddresses();
+    expect(wrapper.text()).toContain("未能載入訂購地址");
+    await openAddresses("重試");
+    expect(wrapper.text()).toContain("沒有可選的訂購地址");
+    expect(wrapper.get('[data-testid="ordering-address"]').text()).toContain("3 Road");
+  });
+
+  it("FR-020：手動改選不會被遲到的預設地址覆蓋", async () => {
+    const pending = Promise.withResolvers();
+    purchasing.getSupplierDefaults.mockReturnValueOnce(pending.promise);
+    purchasing.listOrderingAddresses.mockResolvedValueOnce({ items: [{ id: 103, addressLine1: "New Road" }], total: 1 });
+    await mountForm();
+    await pick("供應商 *", supplierA);
+    await openAddresses();
+    await openAddresses("New Road");
+    pending.resolve(defaults(2));
+    await flushPromises();
+    expect(wrapper.get('[data-testid="ordering-address"]').text()).toContain("New Road");
+    expect(select("貨幣 *").props("modelValue")).toBe("HKD");
   });
 
   it("關閉主要地址之後唔送地址，再開返就送", async () => {
