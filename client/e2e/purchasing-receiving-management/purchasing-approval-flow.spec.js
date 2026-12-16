@@ -32,7 +32,7 @@ const users = Object.fromEntries(["U1", "U2", "U3"].map((k) => [k, {
 }]));
 const R = { R1: "E2E 開啟採購審批", R5: "E2E 撤回重交", R11: "E2E 拒絕測試" };
 
-let db, app, skuId;
+let db, app, skuId, originalApproval;
 const po = {};
 
 const createUser = (username, name, password) =>
@@ -53,8 +53,9 @@ test.beforeAll(async () => {
     await db.query("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name IN (?)", [role.insertId, perms]);
     await db.execute("INSERT INTO user_roles (user_id, role_id) SELECT id, ? FROM users WHERE username = ?", [role.insertId, users[key].username]);
   }
-  // Approval starts off, so U3's switch turns it on (also on a reused database). Deliberate set-up write to the shared
-  // settings row: in CI this step runs after coverage and the shard identity record, on a per-job throwaway erp_dev.
+  // U3 turns approval on. Preserve the original switch for other suites sharing this test database.
+  const [[settings]] = await db.execute("SELECT require_po_approval FROM purchasing_settings WHERE id = 1");
+  originalApproval = settings.require_po_approval;
   await db.execute("UPDATE purchasing_settings SET require_po_approval = 0 WHERE id = 1");
   const ins = async (table, row) => (await db.query(`INSERT INTO ${table} SET ?`, [row]))[0].insertId;
   const paymentTermId = await ins("payment_terms", { code: paymentTermCode, code_key: paymentTermCode.toLowerCase(), name: paymentTermName,
@@ -94,8 +95,17 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await app?.shutdown("purchasing_approval_browser_complete");
-  await db?.end();
+  try {
+    await app?.shutdown("purchasing_approval_browser_complete");
+  } finally {
+    try {
+      if (originalApproval !== undefined) {
+        await db.execute("UPDATE purchasing_settings SET require_po_approval = ? WHERE id = 1", [originalApproval]);
+      }
+    } finally {
+      await db?.end();
+    }
+  }
 });
 
 /** A fresh context per actor; uncaught errors and console errors are collected. The expected 403s and the deliberately
