@@ -93,9 +93,10 @@ export class SalesReportService {
 
   async #auditExport(record) {
     try {
+      // An omitted signal inherits HTTP cancellation. Let only DB timeouts bound this audit commit.
       await this.database.withTransaction(tx => this.audit.recordReportExport(tx, {
         ...record, nowMs: this.time.nowMs()
-      }));
+      }), { signal: new AbortController().signal });
     } catch (error) {
       const event = error.code === "DATABASE_TRANSACTION_INDETERMINATE"
         ? "sales.report.audit_commit_indeterminate" : "sales.report.audit_failed";

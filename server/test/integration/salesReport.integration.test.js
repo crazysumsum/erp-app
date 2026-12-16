@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import test from "node:test";
 import { parse } from "csv-parse/sync";
 import { SalesAuditService } from "../../src/modules/sales/SalesAuditService.js";
@@ -17,7 +18,7 @@ async function startReport(f) {
     subject: String(f.userId), version: await f.app.services.require("tokenRevocation").currentVersion(String(f.userId)),
     authTime: Math.floor(f.now / 1000)
   });
-  return (path, { auth = true } = {}) => fetch(url + path, { headers: auth ? { Authorization: `Bearer ${token}` } : {} });
+  return (path, { auth = true, signal } = {}) => fetch(url + path, { signal, headers: auth ? { Authorization: `Bearer ${token}` } : {} });
 }
 
 async function audits(f) {
@@ -201,4 +202,38 @@ integrationTest("Sales CSV reversed dates preserve the validation error without 
   assert.equal(invalid.status, 400);
   assert.equal((await invalid.json()).error.code, "SALES_DATE_INVALID");
   assert.deepEqual(await audits(f), []);
+});
+
+integrationTest("Sales CSV client disconnect during the query still commits one failed audit", { timeout: 15000 }, async t => {
+  const f = await setup(t);
+  const request = await startReport(f);
+  const client = new AbortController();
+  const errors = t.mock.method(f.logger, "error");
+  const exports = t.mock.method(SalesReportService.prototype, "exportCsv");
+  const transact = f.database.withTransaction.bind(f.database);
+  t.mock.method(f.database, "withTransaction", (work, options) => transact(async (tx, context) => {
+    const query = tx.query.bind(tx);
+    tx.query = async (sql, ...args) => {
+      if (sql.includes("FROM sales_orders o")) {
+        // Disconnect after authorization, before the report transaction can finish.
+        const disconnected = once(options.signal, "abort");
+        client.abort();
+        await disconnected;
+        options.signal.throwIfAborted();
+      }
+      return query(sql, ...args);
+    };
+    return work(tx, context);
+  }, options));
+
+  await assert.rejects(request(`${report}/csv?dateFrom=2026-01-01&dateTo=2026-01-02`, { signal: client.signal }),
+    { name: "AbortError" });
+  assert.equal(exports.mock.callCount(), 1);
+  const call = exports.mock.calls[0];
+  await assert.rejects(call.result);
+  assert.equal(call.arguments[0].signal.reason.message, "Client disconnected");
+  const rows = await audits(f);
+  assert.deepEqual(rows.map(row => [row.request_id, row.outcome, row.reason, row.details.resultCode]),
+    [[call.arguments[0].trace.requestId, "FAILED", "QUERY_FAILED", "QUERY_FAILED"]]);
+  assert.equal(errors.mock.calls.some(entry => entry.arguments[0] === "sales.report.audit_failed"), false);
 });
