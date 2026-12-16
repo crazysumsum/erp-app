@@ -238,9 +238,16 @@ export class ArInvoiceService {
         if (Number(invoice.version) !== request.version) throw arError("VERSION_CONFLICT", { currentVersion: Number(invoice.version) });
         if (invoice.status !== from) throw arError("AR_STATE_CONFLICT");
         if (checkShipmentDate) {
-          const currentShipmentIds = await draftShipmentIds(tx, id, request.version);
-          if (!currentShipmentIds.length || currentShipmentIds.length !== shipmentIds.length ||
-              currentShipmentIds.some((shipmentId, index) => shipmentId !== shipmentIds[index])) {
+          const expected = new Set();
+          for (const shipment of shipments) {
+            for (const line of shipment.lines) {
+              if (BigInt(line.shippedBaseQuantity) > 0n) expected.add(`${shipment.id}:${line.id}`);
+            }
+          }
+          const [lines] = await tx.query(`SELECT shipment_id, shipment_line_id, active_shipment_line_id
+            FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_no FOR UPDATE`, [id]);
+          if (!lines.length || lines.length !== expected.size || lines.some(line =>
+            line.active_shipment_line_id !== line.shipment_line_id || !expected.delete(`${line.shipment_id}:${line.shipment_line_id}`))) {
             throw arError("AR_STATE_CONFLICT");
           }
           assertInvoiceDate(invoice.invoice_date, shipments);

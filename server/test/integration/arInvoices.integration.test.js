@@ -93,6 +93,26 @@ integrationTest("發票確認取年度流水號；取消只限草稿；作廢須
     ["invoice.voided", confirmed.number, REASON], ["invoice.cancelled", "", ""], ["invoice.cancelled", "", ""]]);
 });
 
+integrationTest("AR FR-052 confirmation rejects a missing or mismatched shipment line claim before numbering", async (t) => {
+  const f = await arHttpShipmentFixture(t, { includeSecond: true });
+  const draft = f.ok(await f.invoicePost("", { shipmentIds: f.shipmentIds, dueDate: f.day(30) }));
+  const confirm = (eventId) => f.invoicePost(`/${draft.id}/confirm`, { version: draft.version }, f.biller.token, eventId);
+  const counters = async () => (await f.db.query("SELECT * FROM ar_document_sequences WHERE document_type = 'INVOICE' ORDER BY business_year"))[0];
+  const before = await counters();
+  const [[line]] = await f.db.query("SELECT id, shipment_line_id FROM ar_invoice_lines WHERE invoice_id = ? AND line_no = 2", [draft.id]);
+  for (const claim of [null, "18446744073709551615"]) {
+    await f.db.query("UPDATE ar_invoice_lines SET active_shipment_line_id = ? WHERE id = ?", [claim, line.id]);
+    assert.deepEqual(failure(await confirm()).slice(0, 2), [409, "AR_STATE_CONFLICT"]);
+    const [[row]] = await f.db.query("SELECT status, version, invoice_number FROM ar_invoices WHERE id = ?", [draft.id]);
+    assert.deepEqual([row.status, row.version, row.invoice_number], ["DRAFT", draft.version, null]);
+    assert.deepEqual(await counters(), before);
+  }
+  await f.db.query("UPDATE ar_invoice_lines SET active_shipment_line_id = shipment_line_id WHERE id = ?", [line.id]);
+  const eventId = randomUUID(), issued = f.ok(await confirm(eventId));
+  assert.equal(issued.status, "CONFIRMED");
+  assert.equal(f.ok(await confirm(eventId)).number, issued.number);
+});
+
 integrationTest("AR FR-052 FR-056 FR-058 invoice confirmation checks ownership, preserves draft pricing and due date, and freezes snapshots through void", async (t) => {
   const f = await arHttpShipmentFixture(t, { includeSecond: true });
   const draft = f.ok(await f.invoicePost("", { shipmentIds: f.shipmentIds, dueDate: f.day(30), notes: "Synthetic snapshot" }));
