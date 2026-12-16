@@ -612,6 +612,46 @@ test("an approver can clear the queue over HTTP, and the approved user then gets
   assert.equal(revokedAgain.status, 409);
 });
 
+test("approved device lookup is case-sensitive and revocation locks both the binding and its account", { skip }, async (t) => {
+  const application = await startApplication();
+  const db = application.services.require("mysqldatabase");
+  const devices = application.services.require("deviceBinding");
+  const username = `it-Device-${randomUUID().slice(0, 8)}`;
+  const user = await seedUser(db, { username, password: "Integration-Test-Pass-4!" });
+  t.after(async () => {
+    await cleanupUser(db, user);
+    await application.shutdown("integration_test_complete");
+  });
+
+  const { deviceId, publicKeyDer } = await createTestDevice();
+  const { id } = await devices.requestBinding({ userId: user.userId, deviceId, publicKeyDer, label: "IT device" });
+  await devices.approve(id);
+
+  await db.withTransaction(async connection => {
+    assert.deepEqual(await devices.listApprovedByUsername(username.toLowerCase(), connection), []);
+    const rows = await devices.listApprovedByUsername(username, connection);
+    assert.deepEqual(rows.map(row => row.id), [id]);
+
+    // 普通查詢不應阻擋另一筆交易更新設備的 last_used_at。
+    await db.withTransaction(other => other.query("SELECT id FROM user_devices WHERE id = ? FOR UPDATE NOWAIT", [id]));
+
+    const locked = await devices.lockForRevoke(id, connection);
+    assert.equal(locked.username, username);
+    assert.equal(locked.status, "approved");
+
+    // 另一筆交易連共享鎖都拿不到，證明 JOIN 的兩邊都持有排他鎖。
+    for (const [sql, key] of [
+      ["SELECT id FROM user_devices WHERE id = ? FOR SHARE NOWAIT", id],
+      ["SELECT id FROM users WHERE id = ? FOR SHARE NOWAIT", user.userId]
+    ]) {
+      await assert.rejects(
+        () => db.withTransaction(other => other.query(sql, [key])),
+        error => (error.cause?.code ?? error.code) === "ER_LOCK_NOWAIT"
+      );
+    }
+  });
+});
+
 test("five consecutive failed logins lock the account for fifteen minutes", { skip }, async (t) => {
   const application = await startApplication();
   const db = application.services.require("mysqldatabase");

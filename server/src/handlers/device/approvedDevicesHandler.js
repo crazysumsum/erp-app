@@ -74,7 +74,7 @@ export class ApprovedDevicesHandler extends BaseRequestHandler {
         requestedAt: Number(row.requested_at),
         reviewedAt: row.reviewed_at == null ? null : Number(row.reviewed_at)
       }));
-    }, { isolationLevel: "SERIALIZABLE" });
+    });
 
     return this.response({ items });
   }
