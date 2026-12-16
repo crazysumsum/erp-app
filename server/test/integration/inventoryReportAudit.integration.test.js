@@ -70,7 +70,7 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
         tx.query = async (sql, ...args) => {
           const rows = await query(sql, ...args);
           if (sql.includes("SELECT username FROM users WHERE id = ? AND status = 'active'")) actorChecks++;
-          if (/FROM inventory_(stock_balances b|movements m)\b/.test(sql)) {
+          if (/FROM inventory_(stock_balances b|movements m|lots l)\b/.test(sql)) {
             reportRead = true;
             if (tooLarge) throw inventoryError("INVENTORY_REPORT_TOO_LARGE");
           }
@@ -101,7 +101,8 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
     });
     const auth = deny ? app.services.require("jwt").issue({ roles: [username], permissions: [] },
       { subject: String(userId), version: 0, authTime: Math.floor(Date.now() / 1000) }) : token;
-    const response = await fetch(origin + "/api/v1/inventory/reports/" + path, { headers: { Authorization: "Bearer " + auth } });
+    const prefix = path.startsWith("expiry") ? "/api/v1/inventory/exports/" : "/api/v1/inventory/reports/";
+    const response = await fetch(origin + prefix + path, { headers: { Authorization: "Bearer " + auth } });
     const body = await response.text();
     const id = response.headers.get("x-request-id");
     assert.ok(id);
@@ -233,5 +234,86 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
     assert.equal(JSON.parse(body).error.code, "SERVICE_UNAVAILABLE");
     assert.deepEqual(events, ["read released", "insert", "committed", "headers"]);
     assert.deepEqual(rows.map(row => row.outcome), ["SUCCEEDED"]);
+  });
+
+  describe("Expiry CSV", () => {
+    const code = "EX" + randomBytes(5).toString("hex");
+    const header = "skuCode,lotNumber,expiryDate,baseUomCode,totalOnHand,availableOnHand,quarantined,damaged";
+    let skuId, warehouseId, tomorrow;
+    const cleanup = [];
+
+    before(async () => {
+      async function insert(table, fields, values) {
+        const [row] = await observer.query("INSERT INTO ?? (??) VALUES (?)", [table, fields.split(" "), values]);
+        if (table === "item_sku_uoms") cleanup.unshift(["DELETE FROM item_sku_uoms WHERE sku_id=? AND uom_id=?", values.slice(0, 2)]);
+        else cleanup.unshift(["DELETE FROM ?? WHERE id=?", [table, row.insertId]]);
+        return row.insertId;
+      }
+      const today = app.services.require("time").fileDate();
+      const day = n => new Date(Date.parse(today + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+      tomorrow = day(1);
+      async function location(name) {
+        const id = await insert("inventory_warehouses", "warehouse_code normalized_code warehouse_name created_at updated_at",
+          [name, name, "Expiry fixture", 1, 1]);
+        const bin = await insert("inventory_bins", "warehouse_id bin_code normalized_code created_at updated_at",
+          [id, "B1", "B1", 1, 1]);
+        return [id, bin];
+      }
+      const primary = await location(code);
+      warehouseId = primary[0];
+      const other = await location(code + "X");
+      const uomId = await insert("item_uoms", "code name status created_at updated_at", [code, "Each", "active", 1, 1]);
+      const itemId = await insert("items", "name product_type status created_at updated_at", ["Expiry", "standard", "active", 1, 1]);
+      skuId = await insert("item_skus", "item_id sku_code sku_name tracking_policy inventory_tracked status created_at updated_at",
+        [itemId, code, "Expiry", "batch_expiry", 1, "active", 1, 1]);
+      await insert("item_sku_uoms", "sku_id uom_id to_base_factor is_base created_at updated_at", [skuId, uomId, 1, 1, 1, 1]);
+      for (const [lot, expiry] of [["OLD", "2001-01-01"], ["SOON", tomorrow], ["LATER", day(5)]]) {
+        const lotId = await insert("inventory_lots", "sku_id lot_number normalized_lot_number expiry_date first_receipt_date sku_code_snapshot created_at",
+          [skuId, lot, lot, expiry, "2000-01-01", code, 1]);
+        const quantities = [[primary, "AVAILABLE", 4], [primary, "QUARANTINED", 2], [primary, "DAMAGED", 1]];
+        if (lot === "SOON") quantities.push([other, "QUARANTINED", 9]);
+        for (const [place, status, count] of quantities) {
+          await insert("inventory_stock_balances", "warehouse_id bin_id sku_id lot_id stock_status on_hand_quantity created_at updated_at",
+            [...place, skuId, lotId, status, count, 1, 1]);
+        }
+      }
+    });
+
+    after(async () => {
+      for (const [sql, params] of cleanup) await observer.query(sql, params);
+    });
+
+    test("Expiry CSV defaults to expired lots and sums all matching quantities", async t => {
+      const { response, body, rows, events, actorChecks } = await request(t, "expiry?skuId=" + skuId);
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-disposition"), /inventory-expiry\.csv/);
+      assert.equal(actorChecks, 2);
+      assert.equal(body, header + "\r\n" + code + ",OLD,2001-01-01," + code + ",7,4,2,1\r\n");
+      assert.deepEqual(events, ["read released", "insert", "committed", "headers"]);
+      assert.deepEqual(rows.map(r => [r.target_label, r.outcome, r.before_summary.rowCount]), [["INVENTORY_EXPIRY_CSV", "SUCCEEDED", 1]]);
+    });
+
+    test("Expiry CSV narrows the date window and warehouse status without disclosing filter values to audit", async t => {
+      const { response, body, rows } = await request(t, "expiry?expiryState=WITHIN_DAYS&withinDays=2&status=QUARANTINED&warehouseId=" + warehouseId);
+      assert.equal(response.status, 200);
+      assert.equal(body, header + "\r\n" + code + ",SOON," + tomorrow + "," + code + ",2,0,2,0\r\n");
+      assert.deepEqual(rows.map(r => r.before_summary), [{ hasWarehouseFilter: true, hasBinFilter: false, hasSkuFilter: false,
+        hasStatusFilter: true, hasLotFilter: false, hasExpiryFilter: true, rowCount: 1, resultCode: "EXPORT" }]);
+    });
+
+    test("Expiry CSV rejects a reversed date range without an export audit", async t => {
+      const { response, rows, body, actorChecks } = await request(t, "expiry?expiryFrom=2026-12-02&expiryTo=2026-12-01");
+      assert.equal(response.status, 400);
+      assert.equal(JSON.parse(body).error.code, "INVENTORY_INPUT_INVALID");
+      assert.equal(actorChecks, 1);
+      assert.deepEqual(rows, []);
+    });
+
+    test("Expiry CSV denies access without inventory.view and sends no file", async t => {
+      const { response, events, rows } = await request(t, "expiry", { deny: true });
+      assert.equal(response.status, 403);
+      assert.deepEqual(events, ["headers"]);
+      assert.deepEqual(rows, []);
+    });
   });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ExportInventoryStocksHandler, ExportInventoryMovementsHandler } from "../src/handlers/inventory/reportHandlers.js";
+import { ExportInventoryStocksHandler, ExportInventoryMovementsHandler, ExportInventoryExpiryHandler } from "../src/handlers/inventory/reportHandlers.js";
 import { InventoryAuditService } from "../src/modules/inventory/InventoryAuditService.js";
 import { inventoryError } from "../src/modules/inventory/inventoryErrors.js";
 
@@ -19,8 +19,9 @@ function setup(Handler = ExportInventoryStocksHandler) {
   };
   const database = { query: tx.query, async withTransaction(work) {
     events.push("write");
-    await work(tx);
+    const result = await work(tx);
     events.push("commit");
+    return result;
   } };
   const logger = { async error(...args) { logs.push(args); } };
   const time = { nowMs: () => 123, fileDate: () => "2026-12-16" };
@@ -112,4 +113,70 @@ test("SEC-012 invalid report descriptions and generic audit filter keys are reje
   await assert.rejects(audit.recordSucceeded(tx, { actorUserId: 41, actorLabel: "verified", action: "inventory.export",
     targetType: "stocktake", targetLabel: "stocktake", beforeSummary: { hasSkuFilter: true } }), /Unsupported/);
   assert.equal(writes.length, 0);
+});
+
+function expiryFixture(rows = []) {
+  const f = setup(ExportInventoryExpiryHandler);
+  const calls = [];
+  const query = f.tx.query;
+  f.tx.query = async (sql, params) => {
+    if (!sql.includes("FROM inventory_lots l")) return query(sql, params);
+    calls.push({ sql, params });
+    return [rows];
+  };
+  return { ...f, calls };
+}
+
+test("Expiry export defaults to expired lots and bounds the single query before CSV", async () => {
+  const { handler, req, calls, writes } = expiryFixture();
+  const file = await handler.execute(req);
+  assert.equal(file.fileName, "inventory-expiry.csv");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /l\.expiry_date < \?/);
+  assert.deepEqual(calls[0].params, ["2026-12-16", 5001, 0]);
+  assert.equal(JSON.parse(writes[0][10]).rowCount, 0);
+});
+
+test("Expiry export includes today through the final day and preserves status, warehouse, sort and escaping", async () => {
+  const { handler, req, calls, writes } = expiryFixture();
+  req.input.query = { expiryState: "WITHIN_DAYS", withinDays: 2, warehouseId: 123, skuId: 67,
+    lot: "private%_", status: "DAMAGED", sortBy: "expiryDate", descending: true };
+  await handler.execute(req);
+  assert.match(calls[0].sql, /l\.expiry_date >= \? AND l\.expiry_date <= \?/);
+  assert.match(calls[0].sql, /ORDER BY l\.expiry_date DESC, l\.id DESC/);
+  assert.deepEqual(calls[0].params, [67, 123, "%private!%!_%", "DAMAGED", "2026-12-16", "2026-12-18", 5001, 0]);
+  assert.deepEqual(JSON.parse(writes[0][10]), { hasWarehouseFilter: true, hasSkuFilter: true, hasBinFilter: false,
+    hasLotFilter: true, hasStatusFilter: true, hasExpiryFilter: true, resultCode: "EXPORT", rowCount: 0 });
+});
+
+test("Expiry CSV protects text cells and includes only batch identification, expiry and base quantities", () => {
+  const { handler } = expiryFixture();
+  const file = handler.render([{ sku: { code: "=sku", name: "hidden" }, lotNumber: "+lot", expiryDate: "2026-12-16",
+    baseUom: { uomCode: "EA" }, totalOnHand: 6, availableOnHand: 3, quarantined: 2, damaged: 1, cost: "secret" }]);
+  assert.equal(file.buffer.toString(), "\uFEFFskuCode,lotNumber,expiryDate,baseUomCode,totalOnHand,availableOnHand,quarantined,damaged\r\n'=sku,'+lot,2026-12-16,EA,6,3,2,1\r\n");
+});
+
+test("Expiry export rejects invalid dates before reporting a query failure", async () => {
+  const { handler, req, calls, writes } = expiryFixture();
+  req.input.query = { expiryFrom: "2026-02-30" };
+  await assert.rejects(handler.execute(req), { code: "INVENTORY_INPUT_INVALID" });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(writes, []);
+});
+
+test("Expiry export rejects the overflow sentinel without generating a partial file", async () => {
+  const { handler, req, writes } = expiryFixture({ length: 5001 });
+  await assert.rejects(handler.execute(req), { code: "INVENTORY_REPORT_TOO_LARGE" });
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].slice(6, 9), ["INVENTORY_EXPIRY_CSV", "FAILED", "REPORT_TOO_LARGE"]);
+  assert.equal(JSON.parse(writes[0][10]).rowCount, null);
+});
+
+test("Expiry export rechecks permissions after reading lots and rejects stale access without export audit", async () => {
+  const { handler, req, calls, writes, tx } = expiryFixture();
+  const query = tx.query;
+  tx.query = (sql, params) => calls.length && sql.includes("FROM users") ? [[]] : query(sql, params);
+  await assert.rejects(handler.execute(req), { code: "PERMISSION_STALE" });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(writes, []);
 });

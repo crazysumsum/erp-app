@@ -44,6 +44,9 @@ function reportSummary(report, query, rowCount, resultCode) {
       hasStatusFilter: (query.status ?? "ALL") !== "ALL", hasAvailabilityFilter: (query.availability ?? "ALL") !== "ALL"
     };
   }
+  if (report === "INVENTORY_EXPIRY_CSV") {
+    return { ...common, hasLotFilter: !!query.lot, hasExpiryFilter: true, hasStatusFilter: (query.status ?? "ALL") !== "ALL" };
+  }
   if (report === "INVENTORY_MOVEMENTS_CSV") {
     const { postedFrom, postedTo } = query;
     for (const value of [postedFrom, postedTo]) {

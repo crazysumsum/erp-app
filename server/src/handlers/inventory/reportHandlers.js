@@ -7,7 +7,7 @@ import { assertActorFresh } from "../../modules/authorization/directoryLookups.j
 import { InventoryInquiryService } from "../../modules/inventory/InventoryInquiryService.js";
 import { readInventoryValuation } from "../../modules/inventory/inventoryValuation.js";
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
-import { EMPTY, MOVEMENT_LIST_QUERY, STOCK_LIST_QUERY, VIEW_POLICY } from "./inventorySchemas.js";
+import { EMPTY, EXPIRY_LIST_QUERY, MOVEMENT_LIST_QUERY, STOCK_LIST_QUERY, VIEW_POLICY } from "./inventorySchemas.js";
 
 function reportApi(path, description, schema, authorizationPolicies = VIEW_POLICY) {
   const { page: _page, pageSize: _pageSize, ...properties } = schema.properties;
@@ -22,6 +22,9 @@ function reportApi(path, description, schema, authorizationPolicies = VIEW_POLIC
 const STOCK_COLUMNS = [
   "warehouseCode", "binCode", "skuCode", "skuName", "lotNumber", "expiryDate", "stockStatus",
   "baseUomCode", "onHand", "allocated", "bucketFree"
+];
+const EXPIRY_COLUMNS = [
+  "skuCode", "lotNumber", "expiryDate", "baseUomCode", "totalOnHand", "availableOnHand", "quarantined", "damaged"
 ];
 const MOVEMENT_COLUMNS = [
   "movementId", "postedAtUtc", "movementType", "locationKind", "warehouseCode", "binCode",
@@ -142,6 +145,21 @@ export class ExportInventoryMovementsHandler extends AuditedReportHandler {
       row.stockStatus, row.direction, row.quantity, row.balanceBefore, row.balanceAfter, row.source.module,
       row.source.documentType, row.source.documentId, row.source.lineId
     ]), MOVEMENT_COLUMNS, "inventory-movements.csv");
+  }
+}
+
+export class ExportInventoryExpiryHandler extends AuditedReportHandler {
+  static reportCode = "INVENTORY_EXPIRY_CSV";
+  static handlerName = "exportInventoryExpiry";
+  static api = reportApi("/api/v1/inventory/exports/expiry", "匯出已過期或指定日數內到期的批次及數量。", EXPIRY_LIST_QUERY);
+
+  read(query, options) { return this.inventory.readExpiryReport(query, options); }
+
+  render(rows) {
+    return this.report(rows.map(row => [
+      row.sku.code, row.lotNumber, row.expiryDate, row.baseUom.uomCode,
+      row.totalOnHand, row.availableOnHand, row.quarantined, row.damaged
+    ]), EXPIRY_COLUMNS, "inventory-expiry.csv", 4);
   }
 }
 
