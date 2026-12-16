@@ -12,7 +12,7 @@ import {useSessionStore} from "@/stores/session.js";
 import menu from "@config/menu.js";
 const order={id:"1",salesOrderNumber:"SO-1",salesOrderStatus:"CONFIRMED",version:1,customerId:"2",customerCode:"C2",customerName:"<script>unsafe</script>",warehouseId:"3",warehouseCode:"W3",warehouseName:"倉庫",orderDate:"2026-10-01",requestedDeliveryDate:null,updatedAt:Date.UTC(2026,9,1,18,23),hasBackorder:true,hasActiveWork:false,lines:[{id:"11",lineNo:1,skuId:"7",skuCode:"SKU1",skuName:"貨品",orderedBaseQuantity:"9",reservedOutstandingBaseQuantity:"5",activeClaimedBaseQuantity:"2",fulfillableBaseQuantity:"3",backorderedBaseQuantity:"4",fulfilledBaseQuantity:"0"}]};
 const result=items=>({items,page:1,pageSize:20,hasMore:false,nextCursor:null});let wrapper;
-async function open(component,definition,path=definition.path,permissions=["fulfillment.view"]){const router=createRouter({history:createMemoryHistory(),routes:[{path:definition.path,component,meta:{title:definition.title}},{path:"/fulfillments/:id",component:{template:"<p>詳情</p>"}}]});await router.push(path);await router.isReady();useSessionStore().user={id:1,roles:[],permissions};wrapper=mount(component,{global:{plugins:[Quasar,router]},attachTo:document.body});await flushPromises();return router;}
+async function open(component,definition,path=definition.path,permissions=["fulfillment.view"]){const router=createRouter({history:createMemoryHistory(),routes:[{path:queuePage.path,component:Queue,meta:{title:queuePage.title}},{path:listPage.path,component:List,meta:{title:listPage.title}},{path:"/fulfillments/:id",component:{template:"<p>詳情</p>"}}]});await router.push(path);await router.isReady();useSessionStore().user={id:1,roles:[],permissions};wrapper=mount(component,{global:{plugins:[Quasar,router]},attachTo:document.body});await flushPromises();return router;}
 beforeEach(()=>{setActivePinia(createPinia());vi.clearAllMocks();sessionStorage.clear();service.listQueue.mockResolvedValue(result([order]));service.listFulfillments.mockResolvedValue(result([{id:"9",number:"FUL-1",status:"PICKED",salesOrderNumber:"SO-1",customer:{code:"C2",name:"客戶"},warehouse:{code:"W3",name:"倉庫"},lineCount:1,hasShortPick:false,updatedAt:1700000000000}]));});
 afterEach(()=>{wrapper?.unmount();wrapper=null;document.body.innerHTML="";vi.restoreAllMocks();});
 describe("TASK021 Queue/Create/List",()=>{
@@ -43,6 +43,32 @@ describe("TASK021 Queue/Create/List",()=>{
   const link=new URL(wrapper.get('a[href^="/fulfillments/9?"]').attributes("href"),"https://erp.test");
   expect(link.pathname).toBe("/fulfillments/9");
   expect(Object.fromEntries(link.searchParams)).toEqual({view:"finalized",page:"2",cursor:"opaque"});
+ });
+ it("round-trips and clears created and picked Hong Kong day boundaries across an offset change",async()=>{
+  const router=await open(List,listPage);
+  // Hong Kong advanced its clocks on 1979-05-13. A fixed +08:00 would include an extra hour.
+  const dates=[
+   ["建立日期由","createdFrom","1979-05-13",Date.parse("1979-05-12T16:00:00Z")],
+   ["建立日期至","createdTo","1979-05-13",Date.parse("1979-05-13T14:59:59.999Z")],
+   ["揀貨日期由","pickedFrom","1979-05-14",Date.parse("1979-05-13T15:00:00Z")],
+   ["揀貨日期至","pickedTo","1979-05-15",Date.parse("1979-05-15T14:59:59.999Z")]
+  ];
+  const input=label=>wrapper.get(`input[aria-label="${label}（香港時間）"]`);
+  const search=async()=>{await wrapper.findAll("button").find(button=>button.text()==="搜尋").trigger("click");await flushPromises();};
+  for(const [label,,date] of dates)await input(label).setValue(date);
+  await search();
+  for(const [label,key,date,ms] of dates){
+   expect(router.currentRoute.value.query[key]).toBe(String(ms));
+   expect(service.listFulfillments).toHaveBeenLastCalledWith(expect.objectContaining({[key]:ms}));
+   expect(input(label).element.value).toBe(date);
+   await input(label).setValue("");
+  }
+  await search();
+  for(const [label,key] of dates){
+   expect(router.currentRoute.value.query).not.toHaveProperty(key);
+   expect(service.listFulfillments.mock.lastCall[0]).not.toHaveProperty(key);
+   expect(input(label).element.value).toBe("");
+  }
  });
  it("refuses invalid date URL without a render exception or HTTP call",async()=>{await open(List,listPage,"/fulfillments?createdFrom=bogus");expect(service.listFulfillments).not.toHaveBeenCalled();expect(wrapper.find('[role="alert"]').exists()).toBe(true);});
  it("preserves Create quantities on409 and requires explicit reload",async()=>{const router=createRouter({history:createMemoryHistory(),routes:[{path:"/",component:{template:"<div/>"}}]});await router.push("/");await router.isReady();useSessionStore().user={id:1,roles:[],permissions:["fulfillment.view","fulfillment.operation"]};wrapper=mount(Create,{props:{source:order,onSave:service.createFulfillment},global:{plugins:[Quasar,router]},attachTo:document.body});await flushPromises();service.createFulfillment.mockRejectedValueOnce({status:409,code:"FULFILLABLE_QUANTITY_CHANGED"});await wrapper.find("form").trigger("submit");await flushPromises();expect(wrapper.find('input[aria-label="計劃數量：SKU1"]').element.value).toBe("3");expect(wrapper.text()).toContain("重新載入");expect(wrapper.find('[role="alert"]').exists()).toBe(true);});
