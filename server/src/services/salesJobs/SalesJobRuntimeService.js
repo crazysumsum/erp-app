@@ -1,3 +1,4 @@
+import { SalesImportMetrics } from "../../modules/sales/salesImportMetrics.js";
 import {SalesImportService} from "../../modules/sales/SalesImportService.js";
 import { BaseService } from "../../framework/services/BaseService.js";
 import { SalesQuotationService } from "../../modules/sales/SalesQuotationService.js";
@@ -33,6 +34,7 @@ export class SalesJobRuntimeService extends BaseService {
     const job=scheduler.jobs.get("sales.importWorker");
     if(job?.serviceName!=="job.salesImport"||job.scope!=="cluster"||job.method!=="run")throw new Error("Sales Import job registration invalid");
     this.importScheduler=scheduler;this.importJob=job;
+    this.importMetrics=new SalesImportMetrics(this.services.require("mysqldatabase"),this.services.require("time"),this.logger);
     this.importer=new SalesImportService({database:this.services.require("mysqldatabase"),time:this.services.require("time"),logger:this.logger,config:this.config?.sales,authorizeSalesImport:()=>this.importPrincipal()});
   }
   importPrincipal() {
@@ -45,6 +47,8 @@ export class SalesJobRuntimeService extends BaseService {
     const principal=this.importPrincipal();if(!principal||signal!==principal.signal)throw new Error("Sales Import worker unavailable");
     const context=this.services.require("mysqldatabase").context;if(typeof context?.storage?.run!=="function")throw new Error("Sales Import worker unavailable");
     return context.storage.run({signal,auth:null,databaseTransaction:null},async()=>{
+      await this.importMetrics.sample(signal);
+      signal.throwIfAborted();
       let result,intake;try{result=await this.importer.runPrecheckBatch({signal});intake=await this.importer.runProcessingBatch({signal});}catch{throw new Error("Sales Import processing failed");}
       if(result.processed)await this.logger.info("sales.import_precheck_completed","Import precheck batch completed",result);
       if(intake.processed)await this.logger.info("sales.intake_processing_completed","Intake processing batch completed",intake);

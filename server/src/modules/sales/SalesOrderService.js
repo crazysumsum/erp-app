@@ -73,13 +73,14 @@ export class SalesOrderService {
       return result;
     },{eventAdmissionId:input?.eventId});
   }
-  createIntakeDraftInTransaction(tx,{document,actor,eventId,nowMs,number,source}) {
+  createIntakeDraftInTransaction(tx,{document,actor,eventId,nowMs,number,source,trace={}}) {
     if(!tx||typeof tx.query!=="function"||typeof tx.execute!=="function"||!source||Object.keys(source).sort().join(",")!=="channelCode,externalOrderId,externalOrderKeyId,intakeOrderId,type"||
       !["CSV","CHANNEL"].includes(source.type)||![source.intakeOrderId,source.externalOrderKeyId].every(id=>Number.isSafeInteger(id)&&id>0)||
       typeof source.channelCode!=="string"||!/^[A-Z][A-Z0-9_]{0,49}$/u.test(source.channelCode)||typeof source.externalOrderId!=="string"||!source.externalOrderId.trim()||[...source.externalOrderId].length>190||/[\p{Cc}\p{Cf}]/u.test(source.externalOrderId)||
       typeof number!=="string"||!/^SO-\d{6}-\d{6}$/u.test(number)||!Number.isSafeInteger(nowMs)||nowMs<0||document?.eventId!==eventId)throw salesError("SALES_INPUT_INVALID");
     const validated=validateSalesDocument(document);
-    return this.#writeDraft(tx,{document:validated.document,warnings:validated.warnings,actor,eventId,nowMs,allocatedNumber:number,source,update:false});
+    return this.#writeDraft(tx,{document:validated.document,warnings:validated.warnings,actor,eventId,nowMs,allocatedNumber:number,source,update:false,
+      trace:{requestId:trace.requestId,correlationId:trace.correlationId}});
   }
   async #writeDraft(tx,{document,warnings,id,input,actor,eventId,nowMs,update,allocatedNumber,source,trace={}}) {
       let number=allocatedNumber,version;

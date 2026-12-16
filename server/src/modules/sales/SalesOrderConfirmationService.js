@@ -180,10 +180,10 @@ export class SalesOrderConfirmationService {
   async confirmDraftInTransaction(tx, { order,actor,eventId,nowMs }) {
     return this.#confirmDraft(tx,{order,actor,eventId,nowMs},false);
   }
-  async confirmIntakeDraftInTransaction(tx, { order,actor,eventId,nowMs }) {
-    return this.#confirmDraft(tx,{order,actor,eventId,nowMs},true);
+  async confirmIntakeDraftInTransaction(tx, { order,actor,eventId,nowMs,trace }) {
+    return this.#confirmDraft(tx,{order,actor,eventId,nowMs,trace},true);
   }
-  async #confirmDraft(tx, { order,actor,eventId,nowMs }, intake) {
+  async #confirmDraft(tx, { order,actor,eventId,nowMs,trace }, intake) {
     this.customers ??= new CustomerLookupService({ database: this.database });
     this.items ??= new ItemLookupService({ database: this.database,time: this.time,logger: this.logger });
     this.businessMaster ??= new BusinessMasterProvider({ database: this.database,repository: new BusinessMasterRepository() });
@@ -240,16 +240,17 @@ export class SalesOrderConfirmationService {
     const salesOrder = await readSalesOrderDetail(tx, order.id), before = masterProjection(order), after = masterProjection(salesOrder);
     const changed = salesPayloadHash(before) !== salesPayloadHash(after);
     const reason = changed ? `MASTER_DIFFERENCE ${salesPayloadHash({ before,after })}` : "";
-    await this.#transition(tx, { order,actor,eventId,nowMs,status: "CONFIRMED",action: "confirmed",reason });
+    await this.#transition(tx, { order,actor,eventId,nowMs,status: "CONFIRMED",action: "confirmed",reason,trace });
     return { salesOrder,operation: { id: order.id,number: order.number,status: "CONFIRMED",version: order.version + 1 },
       warnings: [...(backorderCount ? [{ code: "PARTIAL_BACKORDER" }] : []),...(credit.creditLimit === null ? [] : [{ code: "CREDIT_LIMIT_ADVISORY" }]),...(changed ? [{ code: "MASTER_DATA_CHANGED" }] : [])] };
   }
 
-  async #transition(tx, { order,actor,eventId,nowMs,status,action,reason = "" }) {
+  async #transition(tx, { order,actor,eventId,nowMs,status,action,reason = "",trace = {} }) {
     await tx.execute(`INSERT INTO sales_order_status_history (sales_order_id,sequence_no,from_status,to_status,action,order_version_after,event_id,actor_user_id,actor_label,occurred_at,reason)
       SELECT ?,COALESCE(MAX(sequence_no),0)+1,?,?,?,?,?,?,?,?,? FROM sales_order_status_history WHERE sales_order_id=?`,
     [order.id,order.status,status,action,order.version + 1,eventId,actor.id,actor.username,nowMs,reason,order.id]);
     await this.audit.record(tx, { actor,action: `sales_order.${action}`,targetId: order.id,targetNumber: order.number,eventId,nowMs,reason,
+      requestId:trace.requestId,correlationId:trace.correlationId,
       details: { fromStatus: order.status,toStatus: status,version: order.version + 1 } });
   }
 
