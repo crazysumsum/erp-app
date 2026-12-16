@@ -143,6 +143,7 @@ test("customer return persists across refresh, cancels a draft, and posts to qua
   await page.reload();
   await expect(page.getByText("已過帳", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "退貨明細" }).getByText("隔離", { exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "退貨行 ID" })).toHaveCount(0);
   expect(failures).toEqual([]);
 });
 
@@ -153,13 +154,22 @@ test("supplier return starts from the receipt and stays posted after refresh", a
   await expect(page.getByRole("heading", { name: "退回供應商", exact: true })).toBeVisible();
   expect((await (await list).json()).data.items).toEqual([]);
 
+  const detail = page.waitForResponse(response => response.request().method() === "GET" &&
+    /^\/api\/v1\/supplier-returns\/\d+$/u.test(new URL(response.url()).pathname));
   await createDraft(page, {
     createLabel: "新增退回供應商", resource: "收貨單", sourceNumber: receipt.number,
     reason: "Synthetic supplier return", quantity: "2", numberPattern: /^SRT-\d+$/u
   });
+  const { data } = await (await detail).json();
+  const table = page.getByRole("region", { name: "退貨明細" });
+  const lineId = table.getByRole("cell").first();
+  await expect(table.getByRole("columnheader", { name: "退貨行 ID" })).toBeVisible();
+  await expect(lineId).toHaveText(data.lines[0].id);
   await page.getByRole("button", { name: "確認過帳", exact: true }).click();
   await expect(page.getByText("已過帳", { exact: true })).toBeVisible();
+  await expect(lineId).toHaveText(data.lines[0].id);
   await page.reload();
   await expect(page.getByText("已過帳", { exact: true })).toBeVisible();
+  await expect(lineId).toHaveText(data.lines[0].id);
   expect(failures).toEqual([]);
 });
