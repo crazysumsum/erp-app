@@ -1062,6 +1062,7 @@ Operation lookup先用eventId找候選，再按target resource及permission做ow
 | `GET /api/v1/purchasing-lookups/skus` | `purchasing.mgmt` | q／barcode；只回新PO可採購SKU、UOM及tracking摘要。 |
 | `GET /api/v1/purchasing-lookups/approvers` | `purchasing.mgmt` | Active且有approval permission，排除目前actor。 |
 | `GET /api/v1/receiving-lookups/purchase-orders` | view＋`receiving.operation` | Confirmed／Partially Received且hasOutstanding。 |
+| `GET /api/v1/receiving-lookups/purchase-orders/:id/barcode?barcode=…` | view＋`receiving.operation` | 交易內複核權限，以Item `findReceiptUomByBarcode(tx, barcode)`唯讀定位當張Confirmed／Partially Received PO未關閉且尚可收的行。只回`items[{purchaseOrderLineId,inputUomId}]`；未命中或僅屬其他PO均回空清單。 |
 | `GET /api/v1/receiving-lookups/warehouses` | view＋receiving | Active Warehouses；由Inventory contract提供。 |
 | `GET /api/v1/receiving-lookups/warehouses/:id/bins` | view＋receiving | 該Warehouse Active Bins；提交仍重驗。 |
 
@@ -1258,7 +1259,9 @@ Submit前顯示Supplier、Line數、總額、Currency、交期、零價及缺Pay
 
 - 頂部固定顯示PO、Supplier、Receipt Date、Delivery Note及整體warning。
 - 左側／上方為PO Lines與歷史進度；右側／下方為本次Physical Details。
-- Barcode掃描只定位這張PO內唯一合法Line；0或多個匹配均要求人工選擇，不靜默取第一個。
+- Barcode與SKU／行號分欄。掃描器輸出須與登記格式相同，按`normalizeBarcodeForLookup`正規化後精確比對，區分大小寫並保留前導零，GTIN-12／13／14不互轉；未命中可改手動選擇。
+- 同SKU多行須明選，即使只剩一行可加入。已加入的行不重複。只有Active且Base UOM與PO一致才可帶入單位：基本單位須為Base且係數1，採購單位須與PO的SKU UOM ID和換算快照相符。否則`inputUomId`回null，提示手動核對。
+- 掃描不帶數量、不過帳；停用SKU仍須按原規則填例外原因。查詢不鎖行，入帳時照常在鎖內重驗。
 - 每個PO Line可「新增分拆」，輸入UOM、quantity、Warehouse、Bin、Lot、Expiry、Manufacture及Status。
 - Warehouse選中後只列該Warehouse Active Bins；更換Warehouse會清空Bin，不能保留舊owner ID。
 - Tracking欄位由PO snapshot決定顯示與必填；當目前Tracking不同，顯示差異warning及SKU reason欄。

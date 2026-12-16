@@ -209,6 +209,7 @@ describe("收貨 client contract（TASK-030）", () => {
     await purchasing.getOperationByEvent("intent", { signal: "op" });
     expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchasing-operations/by-event/intent", { signal: "op" });
     for (const [call, path, params] of [[() => purchasing.lookupReceivablePurchaseOrders({ q: "PO-", signal: "s" }), "purchase-orders", { q: "PO-" }],
+      [() => purchasing.lookupReceiptBarcode(5, "001", { signal: "s" }), "purchase-orders/5/barcode", { barcode: "001" }],
       [() => purchasing.lookupReceivingWarehouses({ signal: "s" }), "warehouses", {}], [() => purchasing.lookupReceivingBins(7, { signal: "s" }), "warehouses/7/bins", {}]]) {
       httpClient.get.mockResolvedValue({ items: [{ id: path }] });
       await expect(call()).resolves.toEqual([{ id: path }]);
