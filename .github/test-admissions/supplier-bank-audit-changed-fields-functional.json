@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM 5a9657c9 and f56082d2 approve extending the existing TC-071 integration and REV-113 M-3 client assertions only. Independent TL 5bfe552b passed source 98260134.",
+  "decision": "PM 5a9657c9 and f56082d2 approve extending the existing TC-071 integration and REV-113 M-3 client assertions only. Independent TL 5bfe552b passed source 98260134. GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302.",
   "purpose": "Verify that Supplier bank update audit detail records only names of changed fields, keeps the existing mask and account-change flag, and displays approved Traditional Chinese labels.",
-  "data": "Reuse the existing synthetic audit record, one Supplier bank account and the two original updates. No fixture or workload expansion.",
+  "data": "Reuse the existing synthetic audit record, one Supplier bank account and the two original updates. No fixture or workload expansion. GCP C. dd01dcfc. Inactive supplier bank accounts are opt-in, masked and read-only. Synthetic active and inactive records cover filtering, reveal refusal and clearing plaintext on filter changes.",
   "concurrency": "Existing client worker configuration and existing Supplier MySQL integration fixture.",
   "repetitions": "Existing TC-071 and REV-113 M-3 run under their original functional entry points. No added case, retry or browser job.",
   "thresholds": "Audit data uses the approved field-name allowlist without raw account values. The client shows the existing mask and Chinese labels and ignores unrecognized names. Existing gates and coverage apply.",
   "trigger": "Existing client and server functional discovery and the original Supplier integration fixture controls.",
-  "cost": "Additional assertions and audit readback within the existing fixture. Hosted incremental time unmeasured.",
+  "cost": "Additional assertions and audit readback within the existing fixture. Hosted incremental time unmeasured. GCP C uses existing workers. Hosted incremental time is unmeasured.",
   "files": [
     {
       "path": "client/test/pages/suppliers/audit.test.js",
@@ -33,7 +33,7 @@
     {
       "path": "server/test/integration/supplierBankAcceptance.integration.test.js",
       "mode": "100644",
-      "blob": "4839f93ce1efd4b479452d0503362cff87dd3d67",
+      "blob": "bdcca2e2aeb8f21d417c0f2f8da083fd936a7ff4",
       "kind": "functional",
       "cases": [
         "TC-062 (BANK-001): every role that may list Bank rows sees only masks, short accounts fully masked, no crypto metadata",
@@ -47,7 +47,8 @@
         "TC-068 (BANK-007): a Supplier locked by a lost lookup key is recovered by the --from-lost reindex (HD-038)",
         "TC-071 (BANK-010): an update that keeps the account keeps every encrypted byte; one that changes it replaces them all",
         "TC-072 (BANK-011): deactivation clears the default and keeps the row; there is no route that deletes one",
-        "TC-073 (BANK-012): when the audit cannot be written, no Bank write lands and no reveal returns an account"
+        "TC-073 (BANK-012): when the audit cannot be written, no Bank write lands and no reveal returns an account",
+        "inactive accounts are opt-in, masked, scoped to one supplier and never revealed"
       ]
     }
   ]

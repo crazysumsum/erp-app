@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "decision": "GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302.",
+  "purpose": "Inactive supplier bank accounts are opt-in, masked and read-only. Synthetic active and inactive records cover filtering, reveal refusal and clearing plaintext on filter changes.",
+  "data": "GCP C source dd01dcfc. Inactive supplier bank accounts are opt-in, masked and read-only. Synthetic active and inactive records cover filtering, reveal refusal and clearing plaintext on filter changes.",
+  "concurrency": "Existing serial server workers and current client worker settings.",
+  "repetitions": "Once per existing functional run.",
+  "thresholds": "All assertions and existing global and per-file coverage floors must pass.",
+  "trigger": "Existing queue-head PR and daily main functional runs.",
+  "cost": "Estimated seconds for bounded functional checks. No new jobs. Hosted impact unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/suppliers/SupplierBankPanel.vue",
+      "mode": "100644",
+      "blob": "683966c2bb0f638b08b5d2488bb39796a69f07a9",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/services/supplierBank.js",
+      "mode": "100644",
+      "blob": "14b0b737d27783d42e2a5b02f0137354b7c813c5",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/test/pages/suppliers/bank.test.js",
+      "mode": "100644",
+      "blob": "72763909dd9a509d90f9af888847df1d9505a9b3",
+      "kind": "functional",
+      "cases": [
+        "TC-075 (BANK-014): renders masked rows on load and never calls reveal by itself",
+        "lets a viewer include inactive accounts, recover from a list error and return to active only",
+        "offers no reveal without bank.view and no write controls without bank.mgmt",
+        "TC-075 (BANK-014): reveals one row for thirty seconds with a countdown, then clears it from the DOM",
+        "clears on elapsed time even if the tab was throttled to one tick",
+        "is not extended by the system clock jumping backwards",
+        "TC-075 (BANK-014): keeps the plaintext out of Pinia, storage, the URL and notifications",
+        "TC-075 (BANK-014): clears the plaintext when the row is closed by hand",
+        "TC-075 (BANK-014): clears the plaintext when only the :id changes and the panel is reused",
+        "does not re-hold the account if reveal resolves after the panel is gone",
+        "drops a reveal that lands after the Supplier has changed",
+        "TC-075 (BANK-014): wipes a half-typed write dialog on a Supplier change and on session expiry",
+        "forgets the plaintext when a session refresh revokes the entitlement",
+        "forgets both step-up passwords from component state, not just from the DOM",
+        "replaces the first row's countdown when a second row is revealed",
+        "wipes the confirm dialog's password on a Supplier change and on session expiry",
+        "issues one reveal for a double-clicked confirm, because each one writes an audit row",
+        "says so when a reveal is discarded, because the server already audited it",
+        "TC-075 (BANK-014): clears the plaintext when the user navigates away",
+        "TC-075 (BANK-014): clears the plaintext on unmount and on session expiry",
+        "TC-075 (BANK-014): clears the account number and password fields after a successful create",
+        "marks the account and password inputs so browsers do not autofill or store them",
+        "TC-070 (BANK-009): blocks a same-Supplier duplicate and makes a cross-Supplier duplicate an explicit confirmation",
+        "says the previous default will be cancelled before switching",
+        "wipes the confirm password even when the dialog stays open on an error",
+        "deactivates with a version and a reason",
+        "surfaces a wrong password as a password problem, not a permission one"
+      ]
+    },
+    {
+      "path": "client/test/services/supplierBank.test.js",
+      "mode": "100644",
+      "blob": "b216bfea64f78674e4812c5f96e7ad6ba9fd10a7",
+      "kind": "functional",
+      "cases": [
+        "asks for inactive accounts only when explicitly selected",
+        "reads the masked list without asking for plaintext",
+        "signs the four writes with the device and does not sign reveal",
+        "puts the account number in the body, never in the path or a query string"
+      ]
+    },
+    {
+      "path": "server/src/handlers/suppliers/supplierBankHandlers.js",
+      "mode": "100644",
+      "blob": "7479a0e923e78bde24476197798f1a1825ffa158",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/handlers/suppliers/supplierBankSchemas.js",
+      "mode": "100644",
+      "blob": "5186abf3b90f77e4751dd82cb8d09c61a2ce2c7e",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/supplier/SupplierBankService.js",
+      "mode": "100644",
+      "blob": "49c2a7e29a1c4dbaa00c2cc8cec48c3e386569d4",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/test/supplierBankHandlers.test.js",
+      "mode": "100644",
+      "blob": "dbcf3d5f7714fd4e89dd6eaae9530af54adbdd3d",
+      "kind": "functional",
+      "cases": [
+        "the Bank routes sit exactly where design 6.6 puts them",
+        "the masked list is the widest route and reveal is a separate POST, not a flag on it",
+        "reveal demands view plus bank.view, and deliberately not bank.mgmt",
+        "every write demands all three permissions and a device password",
+        "no request schema accepts an unknown field, on any Bank route",
+        "no response schema can utter an account number or any crypto metadata",
+        "the reveal response is the only one that carries an account, and every other route's is closed",
+        "every step-up route declares password in its body schema",
+        "every write body demands a reason, because the audit is useless without one",
+        "update and the versioned commands demand a version; create must not accept one",
+        "the child routes name the account in the path, so ownership is a route parameter",
+        "reveal sets the one cache header the framework does not overwrite",
+        "the shipped config leaves output validation on, including in production",
+        "a route without a bankAccountId does not invent one",
+        "the masked schema cannot have an account field added to it at runtime"
+      ]
+    },
+    {
+      "path": "server/test/supplierBankService.test.js",
+      "mode": "100644",
+      "blob": "4b83207fb57d9f11538db444c81c1548666fa42c",
+      "kind": "functional",
+      "cases": [
+        "the service refuses to exist without a crypto, so there is no unencrypted fallback",
+        "the masked list never selects an encrypted column",
+        "TC-104 (AUD-002): create encrypts, indexes and audits, and no plaintext reaches the audit entry",
+        "TC-070 (BANK-009): a same-Supplier duplicate is blocked and a cross-Supplier one is only a warning",
+        "without supplier.view the cross-Supplier warning names no Supplier at all",
+        "duplicate checking uses every lookup key, not just the active one",
+        "TC-068 (BANK-007): a Supplier with a row on a lookup key outside the ring cannot add or change an account",
+        "update re-encrypts only when the account itself changed",
+        "re-encrypting an account keeps the row's crypto context, because it is the row's identity",
+        "setting a default clears the old one in the same transaction, after locking the active rows",
+        "deactivating clears the default so a later reactivation cannot silently retake the slot",
+        "DEF-047 (HD-142 A): every bank reveal and write by a system-admin is reported once it commits, with ids only",
+        "DEF-047: a COMMIT that fails reports nothing, and one retried after a deadlock reports once (REV-124 R4)",
+        "DEF-047: a system-admin bank operation that fails is not reported",
+        "a bank account belonging to another Supplier is not found rather than refused",
+        "TC-115 (AUTH-005): every write re-checks the permission, so a revoked token cannot keep writing",
+        "reveal needs bank.view specifically, not bank.mgmt",
+        "reveal writes the audit inside the transaction and only returns the account after it commits",
+        "TC-105 (AUD-003): a reveal whose audit fails returns no account at all",
+        "a reveal of a tampered row fails instead of returning something",
+        "an account the normalizer cannot represent is refused, and the error does not echo it",
+        "every write demands a reason, because the audit is useless without one",
+        "a stale version is a conflict on every write path",
+        "an inactive account is mask-only and cannot be revealed or logged as revealed",
+        "an inactive account cannot be updated, defaulted or deactivated again",
+        "duplicate detection asks the same question as the unique index, inactive rows included",
+        "a create that loses the race is a 409, not a 500 carrying the blind index",
+        "the masked list is gated on supplier.view",
+        "a caller who never had the permission gets 403, not a conflict",
+        "a bank account not found reports a well-formed code",
+        "the duplicate translation covers update and setDefault, not just create",
+        "the duplicate translation reads the driver code through the wrapper, not off the top-level error",
+        "an unreadable row is logged as an error, and tampering and a missing key are told apart",
+        "an INSERT that can violate two constraints is asked about both"
+      ]
+    }
+  ]
+}

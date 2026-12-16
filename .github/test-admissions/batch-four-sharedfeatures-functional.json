@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM 6046c64f approved the Shared Features source with TL 7a260314. PM f16e9f0a retains the User Management native browser case as local-only under its dedicated config. It runs with one worker when directly selected, with no added CI trigger. PM dd35ca6c assigned NFR-014 under the pre-launch functional delegation. TL contract a3e936ef. Source 704963a7759bac7c32e81caf5117316b90a2dcbe. Independent review and CI administrator registration are separate.",
+  "decision": "PM 6046c64f approved the Shared Features source with TL 7a260314. PM f16e9f0a retains the User Management native browser case as local-only under its dedicated config. It runs with one worker when directly selected, with no added CI trigger. PM dd35ca6c assigned NFR-014 under the pre-launch functional delegation. TL contract a3e936ef. Source 704963a7759bac7c32e81caf5117316b90a2dcbe. Independent review and CI administrator registration are separate. GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302.",
   "purpose": "Retain the approved functional regression and its exact support inputs.",
-  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. GCP C. 3208a2f1. Look up an approved device by exact account and revoke only on a binding match. Synthetic approved devices cover permission, audit, stale, cancellation and conflicting identity paths.",
   "concurrency": "Keep existing functional workers and local browser configuration.",
   "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
   "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
   "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
-  "cost": "Additional hosted runner and critical-path time are unmeasured.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured. GCP C uses existing workers. Hosted incremental time is unmeasured.",
   "files": [
     {
       "path": "client/e2e/user-management-native/account.spec.js",
@@ -54,7 +54,7 @@
     {
       "path": "client/src/pages/device/DeviceApprovalsPage.vue",
       "mode": "100644",
-      "blob": "756354f19751a8655ffcf3a8ea02656c453ad630",
+      "blob": "b88ac4484829397b081c311de654da5f56450727",
       "kind": "support"
     },
     {

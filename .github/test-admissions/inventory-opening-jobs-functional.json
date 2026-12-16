@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "decision": "GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302.",
+  "purpose": "Inventory opening job summaries require fresh access, correct pagination and protection of uncertain submissions. Four unit checks, three real MySQL checks with private job rows and five client cases with pages of five.",
+  "data": "GCP C source 09def34a. Inventory opening job summaries require fresh access, correct pagination and protection of uncertain submissions. Four unit checks, three real MySQL checks with private job rows and five client cases with pages of five.",
+  "concurrency": "Existing serial server workers and current client worker settings.",
+  "repetitions": "Once per existing functional run.",
+  "thresholds": "All assertions and existing global and per-file coverage floors must pass.",
+  "trigger": "Existing queue-head PR and daily main functional runs.",
+  "cost": "Estimated seconds for bounded functional checks. No new jobs. Hosted impact unmeasured.",
+  "files": [
+    {
+      "path": "server/src/handlers/inventory/openingHandlers.js",
+      "mode": "100644",
+      "blob": "c4113a93b28124f5d1006f3cf8360afed2a97e64",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/inventory/opening/InventoryOpeningService.js",
+      "mode": "100644",
+      "blob": "9ae05e4f6a7393bd42161e67d1b73068f8728ba5",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/test/integration/inventoryOpeningJobs.integration.test.js",
+      "mode": "100644",
+      "blob": "3683b2accb3973b5c72b072eaca795ebf2475ca2",
+      "kind": "functional",
+      "cases": [
+        "Opening jobs page by descending id and match detail visibility without exposing detail fields",
+        "Opening jobs reject out-of-range pages and unsupported query keys",
+        "Opening jobs reject view-only and stale credentials just like a single job"
+      ]
+    },
+    {
+      "path": "server/test/inventoryOpeningJobs.test.js",
+      "mode": "100644",
+      "blob": "32d470e102f11d0f9634aebe2a290f3ac2fbff69",
+      "kind": "functional",
+      "cases": [
+        "Opening jobs expose only the five summary fields and use default pagination",
+        "Opening jobs keep totals on an empty page without projecting a null job",
+        "Opening jobs reject invalid pagination and unsafe offsets before SQL",
+        "Opening jobs require fresh authorization both before and after the query"
+      ]
+    }
+  ]
+}

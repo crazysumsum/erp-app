@@ -1,28 +1,35 @@
 {
   "version": 1,
-  "decision": "TL 13a85b3b approved the CSV-only timestamp formatting and one unit registration. PM a6c1d523 approved the two application time-zone variants under Sam's delegated functional admission.",
+  "decision": "TL 13a85b3b approved the CSV-only timestamp formatting and one unit registration. PM a6c1d523 approved the two application time-zone variants under Sam's delegated functional admission. GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302.",
   "purpose": "Verify ISO 8601 application-time-zone offsets in Customer CSV exports and preserve the existing CSV header and formula protection.",
-  "data": "One synthetic Customer row and one fixed timestamp per time zone. Existing MySQL export fixtures keep the same rows and operating bounds.",
+  "data": "One synthetic Customer row and one fixed timestamp per time zone. Existing MySQL export fixtures keep the same rows and operating bounds. GCP C. 9cadaac7. Customer FR-005 checks active bank accounts, general attachments and bank proof separately and in combination. Eight unit cases, one export authorization case, one browser case and one HTTP case with four synthetic customers, two accounts, five attachment records and seven sequential GETs.",
   "concurrency": "Use the existing server functional worker configuration and sequential execution within the case.",
   "repetitions": "One functional registration, once per existing invocation, with one UTC and one Asia/Hong_Kong variant.",
   "thresholds": "The updatedAt CSV column keeps its header and milliseconds, emits UTC Z or Hong Kong +08:00, and preserves formula safety and integer JSON metadata. Existing MySQL export thresholds stay unchanged.",
   "trigger": "Existing server functional PR and main CI.",
-  "cost": "Estimated under one second in the existing server functional run; no new job or capacity workload.",
+  "cost": "Estimated under one second in the existing server functional run; no new job or capacity workload. GCP C uses existing workers. Hosted incremental time is unmeasured.",
   "files": [
     {
       "path": "server/src/modules/customer/CustomerExportService.js",
       "mode": "100644",
-      "blob": "d4d0906ef78673a8194726f68b36974c5f1788fe",
+      "blob": "3b4a799fe626a80c1e707f65c3ea97b95b8f2776",
       "kind": "support"
     },
     {
       "path": "server/test/customerExportService.test.js",
       "mode": "100644",
-      "blob": "e9b3e7f2bdc7e840decc7653b793a36b18c67ae7",
+      "blob": "99dfdd2a4c284729b71f1785a856fb43cc5fff19",
       "kind": "functional",
       "cases": [
         "Customer export streams the allowlisted filtered projection and publishes one durable result",
-        "Customer export timestamps use the application time zone and retain CSV safety"
+        "Customer export timestamps use the application time zone and retain CSV safety",
+        "Customer export enforces the approved row bound before publishing",
+        "Customer export fails instead of publishing when 101-row paging drifts",
+        "Customer export recovery converges staged, finalized and missing registered results",
+        "Customer export recovery ignores a stale scan after an idempotent retry registers the result",
+        "Customer export detail is owner scoped without revealing another actor's job",
+        "Customer filtered export checks bank view on create, replay, detail and both sides of file I/O",
+        "Customer export download reads outside transactions, audits, and returns 410 after expiry"
       ]
     },
     {

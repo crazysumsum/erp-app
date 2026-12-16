@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "decision": "GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302.",
+  "purpose": "Customer FR-005 checks active bank accounts, general attachments and bank proof separately and in combination. Eight unit cases, one export authorization case, one browser case and one HTTP case with four synthetic customers, two accounts, five attachment records and seven sequential GETs.",
+  "data": "GCP C source 9cadaac7. Customer FR-005 checks active bank accounts, general attachments and bank proof separately and in combination. Eight unit cases, one export authorization case, one browser case and one HTTP case with four synthetic customers, two accounts, five attachment records and seven sequential GETs.",
+  "concurrency": "Existing serial server workers and current client worker settings.",
+  "repetitions": "Once per existing functional run.",
+  "thresholds": "All assertions and existing global and per-file coverage floors must pass.",
+  "trigger": "Existing queue-head PR and daily main functional runs.",
+  "cost": "Estimated seconds for bounded functional checks. No new jobs. Hosted impact unmeasured.",
+  "files": [
+    {
+      "path": "docs/customer_management/implementation/fr005-missing-filters.md",
+      "mode": "100644",
+      "blob": "3b1288442cb5bf08a30cd460e8380ac1cfc8ce04",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/customer/customerMissingFilters.js",
+      "mode": "100644",
+      "blob": "5453f4603e8d0bfd4d68395907780113eb5fd9a7",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/test/customerHandlerContracts.test.js",
+      "mode": "100644",
+      "blob": "4ff4f16d21bcd878bf4649ddf20565b38b4397de",
+      "kind": "functional",
+      "cases": [
+        "TC-012 Customer root APIs use strict schemas, route permissions and framework idempotency"
+      ]
+    },
+    {
+      "path": "server/test/customerMissingFilters.test.js",
+      "mode": "100644",
+      "blob": "992f4d22fcb3329b4d19682eb6e73e31d08e5ded",
+      "kind": "functional",
+      "cases": [
+        "Customer missing ${filter} filters active records for an authorized reader",
+        "Customer missing ${filter} rejects stale grants in a combined filter",
+        "Customer with only bank proof lacks general attachments for both readers but has bank proof",
+        "Customer with only inactive general evidence still lacks it when filters intersect"
+      ]
+    },
+    {
+      "path": "server/test/customerServiceList.test.js",
+      "mode": "100644",
+      "blob": "74247ebc0d38dc48dc81c113b74d23f577dd0470",
+      "kind": "functional",
+      "cases": [
+        "TC-028 Customer list pages stable IDs before fetching the summary projection",
+        "TC-028 Customer list accepts a maximum-length legal-name prefix without normalizing it as a code",
+        "TC-012/013 Customer list applies the approved search, filter, missing-data and ranking contract",
+        "TC-013 Customer list rejects unknown missing filters before querying customers",
+        "TC-013 ${method} returns a stable server-paginated projection",
+        "TC-013 Customer detail caps inline children at 100 and loads purposes only for those rows",
+        "TC-012 Customer detail includes bounded party, identifier and credit projections"
+      ]
+    }
+  ]
+}
