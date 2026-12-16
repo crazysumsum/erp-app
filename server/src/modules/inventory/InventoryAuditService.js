@@ -25,6 +25,40 @@ const SUMMARY_FIELDS = new Set([
   "recommendedExpiryDate", "selectedExpiryDate", "deviceId", "signedRequestAt"
 ]);
 
+const REPORT_FIELDS = new Set([
+  "postedFromMs", "postedToMs", "hasWarehouseFilter", "hasBinFilter", "hasSkuFilter", "hasLotFilter",
+  "hasSearchFilter", "hasExpiryFilter", "hasStatusFilter", "hasAvailabilityFilter", "hasActorFilter",
+  "hasMovementTypeFilter", "hasSourceModuleFilter", "hasSourceDocumentTypeFilter", "hasSourceDocumentIdFilter",
+  "rowCount", "resultCode"
+]);
+
+function reportSummary(report, query, rowCount, resultCode) {
+  const common = {
+    hasWarehouseFilter: !!query.warehouseId, hasBinFilter: !!query.binId, hasSkuFilter: !!query.skuId,
+    rowCount, resultCode
+  };
+  if (report === "INVENTORY_STOCKS_CSV") {
+    return {
+      ...common, hasLotFilter: !!query.lot, hasSearchFilter: !!query.q,
+      hasExpiryFilter: !!(query.expiryFrom || query.expiryTo || (query.expiryState && query.expiryState !== "ALL")),
+      hasStatusFilter: (query.status ?? "ALL") !== "ALL", hasAvailabilityFilter: (query.availability ?? "ALL") !== "ALL"
+    };
+  }
+  if (report === "INVENTORY_MOVEMENTS_CSV") {
+    const { postedFrom, postedTo } = query;
+    for (const value of [postedFrom, postedTo]) {
+      if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) throw new TypeError("Invalid report timestamp");
+    }
+    return {
+      ...common, postedFromMs: postedFrom ?? null, postedToMs: postedTo ?? null,
+      hasLotFilter: !!query.lotId, hasActorFilter: !!query.actorId, hasMovementTypeFilter: !!query.movementType,
+      hasSourceModuleFilter: !!query.sourceModule, hasSourceDocumentTypeFilter: !!query.sourceDocumentType,
+      hasSourceDocumentIdFilter: !!query.sourceDocumentId
+    };
+  }
+  throw new TypeError("Unsupported Inventory report");
+}
+
 function boundedString(value, field, max, { empty = false, ascii = false } = {}) {
   if (typeof value !== "string" || (!empty && value.length === 0) ||
       Buffer.byteLength(value, "utf8") > max || inventoryStringHasInvalidCharacters(value, ascii)) {
@@ -58,6 +92,24 @@ export class InventoryAuditService {
     this.database = database;
     this.logger = logger;
     this.time = time;
+  }
+
+  async recordReportExport({ actor, report, query, rowCount, resultCode, requestId, correlationId, ip, signal }) {
+    const success = resultCode === "EXPORT";
+    if (success ? !Number.isSafeInteger(rowCount) || rowCount < 0 :
+      rowCount !== null || !["REPORT_TOO_LARGE", "QUERY_FAILED", "RENDER_FAILED"].includes(resultCode)) {
+      throw new TypeError("Invalid Inventory report outcome");
+    }
+    const values = this.#values({
+      actorUserId: positiveId(actor.id, "actor user id"), actorLabel: actor.username,
+      action: "inventory.export", targetType: "REPORT_EXPORT", targetId: null, targetLabel: report,
+      reasonCategory: resultCode, beforeSummary: reportSummary(report, query, rowCount, resultCode),
+      requestId, correlationId, ip
+    }, success ? "SUCCEEDED" : "FAILED", REPORT_FIELDS);
+    await this.database.withTransaction(async tx => {
+      const [result] = await tx.execute(AUDIT_INSERT + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values);
+      if (result?.affectedRows !== 1) throw new Error("Inventory report audit was not persisted");
+    }, { signal });
   }
 
   recordSucceeded(connection, input) {
@@ -121,7 +173,7 @@ export class InventoryAuditService {
     );
   }
 
-  #values(input, outcome) {
+  #values(input, outcome, beforeFields = SUMMARY_FIELDS) {
     if (!ACTIONS.has(input.action)) throw new TypeError(`Unsupported Inventory audit action ${input.action}`);
     const succeeded = outcome === "SUCCEEDED";
     return [
@@ -135,7 +187,7 @@ export class InventoryAuditService {
         outcome,
         boundedString(input.reasonCategory ?? "", "reason category", 40, { empty: true, ascii: true }),
         boundedReason(input.reasonText ?? ""),
-        serializeInventorySummary(input.beforeSummary, SUMMARY_FIELDS, "Inventory audit summary"),
+        serializeInventorySummary(input.beforeSummary, beforeFields, "Inventory audit summary"),
         succeeded
           ? serializeInventorySummary(input.afterSummary, SUMMARY_FIELDS, "Inventory audit summary")
           : null,
