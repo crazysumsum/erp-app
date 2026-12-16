@@ -149,6 +149,53 @@ test("assertUsable distinguishes missing from non-Active and submit-time validat
   assert.match(database.calls.at(-1).sql, /FOR UPDATE$/u);
 });
 
+test("FR-020: invalid ordering address arguments fail before querying", async () => {
+  const db = fakeDatabase();
+  const service = serviceFor(db);
+  for (const options of [{ page: 0 }, { page: 1.5 }, { page: Number.MAX_SAFE_INTEGER }, { pageSize: 0 },
+    { pageSize: 101 }, { pageSize: "20" }, { atMs: -1 }]) {
+    await assert.rejects(service.listOrderingAddresses(7, options), TypeError);
+  }
+  await assert.rejects(service.listOrderingAddresses(0), TypeError);
+  await assert.rejects(service.getOrderingAddressInTransaction(null, 7, 1), TypeError);
+  for (const id of [0, -1, 1.1, null, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(service.getOrderingAddressInTransaction(db.connection, 7, id), TypeError);
+  }
+  assert.equal(db.calls.length, 0);
+  assert.equal(db.transactions.length, 0);
+});
+
+test("FR-020: ordering address pages return only snapshot fields and retain the total past the last page", async () => {
+  const row = { id: "12", address_line1: "1 Road", address_line2: "", address_line3: "", city: "Hong Kong",
+    state_region: "", postal_code: "", country_code: "HK", phone: "1234", notes: "private", sort_order: 1 };
+  const db = fakeDatabase([[supplierRow()], [{ total: "1" }], [row], [supplierRow()], [{ total: "1" }], []]);
+  const service = serviceFor(db);
+  assert.deepEqual(await service.listOrderingAddresses(7), { total: 1, items: [{
+    id: 12, addressLine1: "1 Road", addressLine2: "", addressLine3: "", city: "Hong Kong",
+    stateRegion: "", postalCode: "", countryCode: "HK", phone: "1234"
+  }] });
+  assert.match(db.calls[0].sql, /FOR UPDATE$/u);
+  assert.match(db.calls[2].sql, /ORDER BY p\.is_primary DESC, a\.sort_order, a\.id/u);
+  assert.deepEqual(db.calls[2].params, [7, 20, 0]);
+  assert.deepEqual(await service.listOrderingAddresses(7, { page: 2, pageSize: 100 }), { total: 1, items: [] });
+  assert.deepEqual(db.calls[5].params, [7, 100, 100]);
+});
+
+test("FR-020: the caller locks the supplier before the address and an unusable supplier fails closed", async () => {
+  const suspended = supplierRow({ status: "suspended" });
+  const db = fakeDatabase([[supplierRow()], [], [suspended], [suspended], []]);
+  const service = serviceFor(db);
+  const read = () => service.getOrderingAddressInTransaction(db.connection, 7, 13);
+  assert.equal(await read(), null);
+  assert.deepEqual(db.calls.map(({ params }) => params), [[7], [7, 13]]);
+  assert.ok(db.calls.every(({ sql }) => /FOR UPDATE$/u.test(sql)));
+  await assert.rejects(read(), { code: "SUPPLIER_NOT_USABLE" });
+  assert.equal(db.transactions.length, 0);
+  await assert.rejects(service.listOrderingAddresses(7), { code: "SUPPLIER_NOT_USABLE" });
+  await assert.rejects(service.listOrderingAddresses(7), { code: "SUPPLIER_NOT_FOUND" });
+  assert.equal(db.calls.length, 5);
+});
+
 test("getPurchaseDefaults revalidates Active status and shared references in the caller transaction", async () => {
   const database = fakeDatabase([
     [supplierRow()],
