@@ -19,6 +19,9 @@ export default {
     return lookup("suppliers", { q, signal });
   },
   getSupplierDefaults(id, { signal } = {}) { return httpClient.get(`/api/v1/purchasing-lookups/suppliers/${id}/defaults`, { signal }); },
+  listOrderingAddresses(id, { signal, ...params } = {}) {
+    return httpClient.get(`/api/v1/purchasing-lookups/suppliers/${id}/ordering-addresses`, { params, signal });
+  },
   lookupSkus(query) { return lookup("skus", query); },
   lookupCurrencies(query) { return lookup("currencies", query); },
   lookupPaymentTerms(query) { return lookup("payment-terms", query); },

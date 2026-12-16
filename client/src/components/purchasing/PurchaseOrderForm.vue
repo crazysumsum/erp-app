@@ -43,6 +43,9 @@ function restoreView(view) {
 }
 const touched = new Set(), controllers = {};
 const pendingSku = ref(null);
+const addressPageSize = 5;
+const addresses = ref(null);
+const addressLabel = (row) => [row.addressLine1, row.addressLine2, row.addressLine3, row.city, row.stateRegion, row.postalCode, row.countryCode, row.phone].filter(Boolean).join("，");
 const supplierRankSku = computed(() => props.actor.canRankSuppliers
   ? form.lines?.find(({ skuId }) => skuId) ?? pendingSku.value
   : null);
@@ -59,6 +62,8 @@ function toLine(line) {
     zeroPriceReason: line.zeroPriceReason ?? "", expectedDeliveryDate: line.expectedDeliveryDate, lineNote: line.lineNote ?? "" };
 }
 function reset(document) {
+  controllers.defaults?.abort();
+  closeAddresses();
   pendingSku.value = null;
   Object.assign(form, { supplierId: document?.supplierId ?? null, orderingAddressId: document?.orderingAddressId ?? null, currencyCode: document?.currencyCode ?? "", paymentTermId: document?.paymentTermId ?? null,
     orderDate: document?.orderDate ?? today(), expectedDeliveryDate: document?.expectedDeliveryDate ?? null, defaultReceivingWarehouseId: document?.defaultReceivingWarehouseId ?? null,
@@ -142,8 +147,30 @@ onMounted(loadOptions);
 
 function touch(field, value) { touched.add(field); form[field] = value; }
 function syncAddress() { form.orderingAddressId = useAddress.value ? address.value?.id ?? null : null; }
+function closeAddresses() {
+  controllers.addresses?.abort();
+  addresses.value = null;
+}
+async function loadAddresses(page) {
+  const signal = nextSignal("addresses");
+  addresses.value = { page, loading: true };
+  try {
+    const { items, total } = await purchasing.listOrderingAddresses(form.supplierId, { page, pageSize: addressPageSize, signal });
+    if (!signal.aborted) addresses.value = { page, items, total };
+  } catch {
+    if (!signal.aborted) addresses.value = { page, error: true };
+  }
+}
+function selectAddress(row) {
+  address.value = row;
+  useAddress.value = true;
+  syncAddress();
+  closeAddresses();
+}
 /** §7.3：揀 Supplier 帶入預設，但用戶改過嘅唔蓋。地址跟 Supplier，唔可以留住上一個 Supplier 嘅 ID。 */
 async function chooseSupplier(value) {
+  controllers.defaults?.abort();
+  closeAddresses();
   supplier.value = value;
   form.supplierId = value?.supplierId ?? null;
   address.value = null; defaultCurrency.value = ""; defaultsError.value = "";
@@ -156,7 +183,7 @@ async function chooseSupplier(value) {
     defaultCurrency.value = defaults.currency.code;
     if (!touched.has("currencyCode")) { form.currencyCode = defaults.currency.code; entryCurrency.value = defaults.currency.code; }
     if (!touched.has("paymentTermId")) form.paymentTermId = defaults.paymentTerm?.id ?? null;
-    address.value = defaults.orderingAddress;
+    address.value ??= defaults.orderingAddress;
     syncAddress();
   } catch (error) {
     if (!signal.aborted) defaultsError.value = `${error.message || "未能載入供應商預設值"}；請手動選擇貨幣及付款條款。`;
@@ -281,8 +308,24 @@ async function submit() {
             <div class="col-12 col-md-3"><q-select :model-value="form.currencyCode || null" label="貨幣 *" :options="currencyOptions" option-value="code" :option-label="currencyLabel" emit-value map-options :rules="[required]" :error="!!fieldError('currencyCode')" :error-message="fieldError('currencyCode')" outlined dense @update:model-value="value => touch('currencyCode', value)" /></div>
             <div class="col-12 col-md-3"><q-select :model-value="form.paymentTermId" label="付款條款（選填）" :options="paymentTermOptions" option-value="id" :option-label="row => `${row.code} — ${row.name}`" emit-value map-options clearable :error="!!fieldError('paymentTermId')" :error-message="fieldError('paymentTermId')" outlined dense @update:model-value="value => touch('paymentTermId', value)" /></div>
             <div class="col-12 col-md-6">
-              <q-toggle v-model="useAddress" label="使用供應商主要訂購地址" :disable="!address" @update:model-value="syncAddress" />
-              <p class="text-caption q-mb-none" data-testid="ordering-address">{{ address ? [address.addressLine1, address.city, address.countryCode].filter(Boolean).join("，") : "此供應商沒有主要訂購地址。" }}</p>
+              <q-toggle v-model="useAddress" label="使用此訂購地址" :disable="!address" @update:model-value="syncAddress" />
+              <q-btn v-if="form.supplierId" flat dense type="button" color="primary" :label="addresses ? '收起地址' : '選擇訂購地址'"
+                :aria-expanded="!!addresses" @click="addresses ? closeAddresses() : loadAddresses(1)" />
+              <p class="text-caption q-mb-none" data-testid="ordering-address">{{ address ? addressLabel(address) : "未選擇訂購地址。若沒有主要訂購地址，可手動選擇。" }}</p>
+              <div v-if="addresses" class="q-mt-sm">
+                <p v-if="addresses.loading" role="status">正在載入訂購地址…</p>
+                <div v-else-if="addresses.error" role="alert">未能載入訂購地址。<q-btn flat dense type="button" label="重試" @click="loadAddresses(addresses.page)" /></div>
+                <template v-else>
+                  <p v-if="!addresses.items.length" role="status">沒有可選的訂購地址。</p>
+                  <q-btn v-for="row in addresses.items" :key="row.id" type="button" flat no-caps align="left" class="full-width text-left"
+                    :label="addressLabel(row)" :color="row.id === form.orderingAddressId ? 'primary' : undefined" @click="selectAddress(row)" />
+                  <div v-if="addresses.page > 1 || addresses.total > addressPageSize" class="row items-center">
+                    <q-btn flat dense type="button" label="上一頁" :disable="addresses.page === 1" @click="loadAddresses(addresses.page - 1)" />
+                    <span class="q-mx-sm">第 {{ addresses.page }} 頁，共 {{ addresses.total }} 筆</span>
+                    <q-btn flat dense type="button" label="下一頁" :disable="addresses.page * addressPageSize >= addresses.total" @click="loadAddresses(addresses.page + 1)" />
+                  </div>
+                </template>
+              </div>
               <p v-if="fieldError('orderingAddressId')" class="text-negative text-caption">{{ fieldError('orderingAddressId') }}</p>
             </div>
             <div class="col-12 col-md-3"><q-input v-model="form.orderDate" label="訂單日期 *" type="date" stack-label :rules="[required]" :error="!!fieldError('orderDate')" :error-message="fieldError('orderDate')" outlined dense /></div>

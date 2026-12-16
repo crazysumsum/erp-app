@@ -261,7 +261,7 @@ export const PURCHASE_ORDER_DETAIL_RESPONSE = Object.freeze({
 const SEARCH = { type: "string", maxLength: 190, pattern: "^[^\\u0000-\\u001f\\u007f-\\u009f]*$" };
 const LOOKUP_QUERY = {
   suppliers: { q: SEARCH, skuId: ID }, skus: { q: SEARCH, barcode: SEARCH }, warehouses: { q: SEARCH }, buyers: { q: SEARCH },
-  supplierDefaults: {}, currencies: {}, paymentTerms: {}, approvers: { q: SEARCH }
+  supplierDefaults: {}, orderingAddresses: { page, pageSize }, currencies: {}, paymentTerms: {}, approvers: { q: SEARCH }
 };
 const lookupValidators = Object.fromEntries(Object.entries(LOOKUP_QUERY).map(([kind, properties]) => [kind,
   queryValidator.compile({ query: { type: "object", additionalProperties: false, properties } }, `Purchasing ${kind} lookup query`)]));
@@ -280,6 +280,7 @@ const PAYMENT_TERM_CHOICE = object({ id: ID, ...PAYMENT_TERM.properties });
 const ADDRESS_CHOICE = object({ id: ID, ...ADDRESS.properties });
 export const PURCHASING_LOOKUP_RESPONSE = Object.freeze({
   suppliers: listOf(object({ supplierId: ID, supplierCode: TEXT, supplierName: TEXT, displayName: TEXT, defaultCurrencyCode: TEXT, defaultPaymentTermId: OPTIONAL_ID })),
+  orderingAddresses: object({ items: { type: "array", maxItems: 100, items: ADDRESS_CHOICE }, total: { type: "integer", minimum: 0 } }),
   supplierDefaults: object({ supplierId: ID, currency: CURRENCY_CHOICE, paymentTerm: { anyOf: [{ type: "null" }, PAYMENT_TERM_CHOICE] }, orderingAddress: { anyOf: [{ type: "null" }, ADDRESS_CHOICE] } }),
   skus: listOf(object({ skuId: ID, skuCode: TEXT, skuName: NULLABLE_TEXT, itemName: TEXT, inventoryTracked: { type: "boolean" }, trackingPolicy: TEXT,
     minimumReceiptLifeDays: { type: ["integer", "null"] }, baseUomCode: TEXT,

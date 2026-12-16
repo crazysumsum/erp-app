@@ -59,8 +59,14 @@ test.beforeAll(async () => {
   const ins = async (table, row) => (await db.query(`INSERT INTO ${table} SET ?`, [row]))[0].insertId;
   const paymentTermId = await ins("payment_terms", { code: paymentTermCode, code_key: paymentTermCode.toLowerCase(), name: paymentTermName,
     calculation_type: "NET_DAYS", due_days: 30, status: "ACTIVE", version: 1, created_at: now, updated_at: now });
-  await ins("suppliers", { supplier_code: supplierCode, supplier_code_key: supplierCode.toLowerCase(), supplier_name: `PW Supplier ${run}`,
+  const vendorId = await ins("suppliers", { supplier_code: supplierCode, supplier_code_key: supplierCode.toLowerCase(), supplier_name: `PW Supplier ${run}`,
     display_name: `PW Supplier ${run}`, supplier_name_key: `pw supplier ${run}`, default_currency_code: "HKD", default_payment_term_id: paymentTermId, status: "active", created_at: now, updated_at: now });
+  for (const [street, primary] of [["1 Main Road", 1], ["2 Side Road", 0]]) {
+    const addressId = await ins("supplier_addresses", { supplier_id: vendorId, label: street, address_line1: street, city: "Hong Kong",
+      country_code: "HK", created_at: now, updated_at: now });
+    await ins("supplier_address_purposes", { supplier_id: vendorId, address_id: addressId, purpose_code: "ordering", is_primary: primary,
+      created_at: now, updated_at: now });
+  }
   const [[each]] = await db.execute("SELECT id FROM item_uoms WHERE code = 'EA' AND status = 'active'");
   const eachId = each?.id ?? await ins("item_uoms", { code: "EA", name: "Each", status: "active", created_at: now, updated_at: now });
   const packId = await ins("item_uoms", { code: packCode, name: "Box", status: "active", created_at: now, updated_at: now });
@@ -176,6 +182,15 @@ async function createPo(page, key) {
   await add.click();
   await page.waitForURL("**/purchasing/purchase-orders/new");
   await pickLookup(page, { label: "供應商 *", kind: "suppliers", text: supplierCode, optionPrefix: `${supplierCode} — `, defaults: true });
+  if (key === "A") {
+    await expect(page.getByTestId("ordering-address")).toContainText("1 Main Road");
+    const lookup = page.waitForResponse((result) => result.request().method() === "GET"
+      && /^\/api\/v1\/purchasing-lookups\/suppliers\/\d+\/ordering-addresses$/u.test(new URL(result.url()).pathname));
+    await page.getByRole("button", { name: "選擇訂購地址" }).click();
+    expect((await lookup).status()).toBe(200);
+    await page.getByRole("button", { name: /2 Side Road/u }).click();
+    await expect(page.getByTestId("ordering-address")).toContainText("2 Side Road");
+  }
   const date = page.getByLabel("訂單日期 *", { exact: true });
   await date.fill(orderDate);
   await expect(date).toHaveValue(orderDate);
@@ -204,6 +219,7 @@ async function createPo(page, key) {
   expect(data).toMatchObject({ status: "DRAFT", version: 1, replayed: false });
   po[key] = { id: data.id, number: data.number };
   await page.waitForURL(`**/purchasing/purchase-orders/${data.id}/edit`);
+  await expect(page.getByTestId("ordering-address")).toContainText(key === "A" ? "2 Side Road" : "1 Main Road");
 }
 
 const inactiveBanner = (page, count) => page.getByRole("alert").filter({ hasText: `本單有 ${count} 行 SKU 已停用，詳見下方標示。` });

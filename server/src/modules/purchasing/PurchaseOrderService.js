@@ -74,8 +74,7 @@ function addressSnapshot(address) {
  * sequence（create）／鎖 PO 同 Lines（update）→ 主檔 → 寫 PO、Lines、Audit → complete operation（§2.5、§2.6）。
  *
  * Supplier／SKU 資格（HD-015 1B）：新揀嘅（create、換咗嘅 Supplier、新 Line、換咗 SKU 或 Purchase UOM 嘅 Line）一定要合格；
- * Update 時冇郁、但之後先失效嘅照存，回 warning，submit 再嚴格重驗。Supplier 只提供主要訂購地址（HD-015 2C），
- * 所以 orderingAddressId 只收 null 或者主要訂購地址；supplier_sku_ref_id 留 NULL、Supplier Item Code 留空。
+ * Update 時冇郁、但之後先失效嘅照存，回 warning，submit 再嚴格重驗。訂購地址可清空或選同一 Supplier 嘅有效 ordering 地址。
  * Warehouse 同 Buyer 冇 provider，跟 Sales 先例喺 transaction 入面唯讀（HD-015 3A）。
  * 冇業務寫入嘅 4xx 拒絕另開短 transaction 寫 REJECTED audit（§4.15）。
  */
@@ -374,11 +373,11 @@ export class PurchaseOrderService {
     let orderingAddressId = source.ordering_address_id === null ? null : Number(source.ordering_address_id);
     if (orderingAddressId !== null) {
       // Provider 連 Supplier 嘅預設 Currency／Payment Term 一齊驗；預設失效只係攞唔到地址，唔應該令成張 Copy 失敗。
-      const primary = await this.suppliers.getPurchaseDefaultsInTransaction(tx, supplierId, { atMs: nowMs }).catch((error) => {
+      const selected = await this.#orderingAddress(tx, supplierId, orderingAddressId, nowMs).catch((error) => {
         if (["CURRENCY_NOT_ACTIVE", "PAYMENT_TERM_NOT_ACTIVE"].includes(error?.code)) return null;
         throw error;
       });
-      if (primary?.orderingAddress?.id !== orderingAddressId) { orderingAddressId = null; changed("orderingAddressId"); }
+      if (selected?.id !== orderingAddressId) { orderingAddressId = null; changed("orderingAddressId"); }
     }
     let paymentTermId = source.payment_term_id === null ? null : Number(source.payment_term_id);
     if (paymentTermId !== null) {
@@ -428,6 +427,12 @@ export class PurchaseOrderService {
     catch (error) { if (error instanceof ApplicationError) return false; throw error; }
   }
 
+  async #orderingAddress(tx, supplierId, addressId, atMs) {
+    // 保留原有預設幣別／付款條款驗證；指定地址另外按同一 Supplier、用途及狀態鎖定重驗。
+    await this.suppliers.getPurchaseDefaultsInTransaction(tx, supplierId, { atMs });
+    return this.suppliers.getOrderingAddressInTransaction(tx, supplierId, addressId, { atMs });
+  }
+
   async #header(tx, draft, current, nowMs, warnings, { strict = false } = {}) {
     const unchanged = !strict && current !== null && Number(current.supplier_id) === draft.supplierId;
     let supplier, tolerated = false;
@@ -447,7 +452,7 @@ export class PurchaseOrderService {
       if (Number(current.ordering_address_id) !== draft.orderingAddressId) throw purchasingError("SUPPLIER_NOT_PURCHASABLE", { field: "orderingAddressId" });
       address = JSON.stringify(current.ordering_address_snapshot);
     } else if (draft.orderingAddressId !== null) {
-      const { orderingAddress } = await this.suppliers.getPurchaseDefaultsInTransaction(tx, draft.supplierId, { atMs: nowMs });
+      const orderingAddress = await this.#orderingAddress(tx, draft.supplierId, draft.orderingAddressId, nowMs);
       if (orderingAddress?.id !== draft.orderingAddressId) throw invalid("orderingAddressId");
       address = addressSnapshot(orderingAddress);
     }

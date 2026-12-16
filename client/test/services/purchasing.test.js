@@ -23,6 +23,9 @@ describe("Purchasing client contract（§10.4）", () => {
     expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchase-orders", { params: { page: 2, pageSize: 20, q: "PO-", status: ["DRAFT"] }, signal: "abort" });
     await purchasing.getPurchaseOrder(8, { signal: "detail" });
     expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchase-orders/8", { signal: "detail" });
+    httpClient.get.mockResolvedValueOnce({ items: [], total: 2 });
+    await expect(purchasing.listOrderingAddresses(4, { page: 3, pageSize: 1, signal: "address" })).resolves.toEqual({ items: [], total: 2 });
+    expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchasing-lookups/suppliers/4/ordering-addresses", { params: { page: 3, pageSize: 1 }, signal: "address" });
     await purchasing.getSupplierDefaults(4, { signal: "defaults" });
     expect(httpClient.get).toHaveBeenLastCalledWith("/api/v1/purchasing-lookups/suppliers/4/defaults", { signal: "defaults" });
     for (const [method, kind] of [["lookupSuppliers", "suppliers"], ["lookupSkus", "skus"], ["lookupCurrencies", "currencies"], ["lookupPaymentTerms", "payment-terms"], ["lookupWarehouses", "warehouses"], ["lookupBuyers", "buyers"]]) {
