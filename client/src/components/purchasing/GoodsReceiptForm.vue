@@ -51,10 +51,66 @@ const matchingLines = computed(() => {
 });
 const defaultWarehouse = computed(() => props.purchaseOrder.defaultReceivingWarehouseId ?? null);
 
-function addLine(line) {
+const barcode = ref(""), scanning = ref(false), scanMessage = ref(""), scanChoices = ref([]);
+let scanVersion = 0;
+function resetScan() {
+  scanVersion++;
+  scanning.value = false;
+  scanMessage.value = "";
+  scanChoices.value = [];
+}
+watch([barcode, () => form.lines.length], resetScan, { flush: "sync" });
+watch([() => props.document, () => props.purchaseOrder, () => props.locked], () => {
+  barcode.value = "";
+  resetScan();
+}, { flush: "sync" });
+
+function addLine(line, inputUomId = line?.purchaseUomId) {
   if (!line || !addable.value.some((candidate) => candidate.id === line.id)) return;
-  form.lines.push(newLine(line, defaultWarehouse.value));
+  const entry = newLine(line, defaultWarehouse.value);
+  entry.details[0].inputUomId = inputUomId;
+  form.lines.push(entry);
+  barcode.value = "";
   lineSearch.value = "";
+}
+function chooseScan({ line, inputUomId }) {
+  addLine(line, inputUomId);
+  scanMessage.value = `已加入第 ${line.lineNumber} 行（${line.skuCode}），請填寫數量。`;
+}
+async function scanBarcode(event) {
+  if (event.isComposing || scanning.value || !barcode.value?.trim() || props.locked) return;
+  resetScan();
+  if (barcode.value.trim().length > 190) {
+    scanMessage.value = "條碼不可超過 190 個字元，請核對後重試。";
+    return;
+  }
+  const version = scanVersion;
+  scanning.value = true;
+  try {
+    const matches = await purchasing.lookupReceiptBarcode(props.purchaseOrder.id, barcode.value.trim());
+    if (version !== scanVersion) return;
+    if (!matches.length) {
+      scanMessage.value = "找不到條碼對應的可收貨行，請核對格式或手動選擇。";
+      return;
+    }
+    const available = matches.filter((match) => addable.value.some((line) => line.id === match.purchaseOrderLineId));
+    if (!available.length) {
+      scanMessage.value = "相符行已加入或不可收貨，請核對收貨明細。";
+      return;
+    }
+    scanChoices.value = available.map(({ purchaseOrderLineId, inputUomId }) => ({ line: poLines.value.get(purchaseOrderLineId), inputUomId }))
+      .filter(({ line, inputUomId }) => inputUomId && [line.purchaseUomId, line.baseUomId].includes(inputUomId));
+    if (matches.length === 1 && scanChoices.value.length === 1) {
+      chooseScan(scanChoices.value[0]);
+      return;
+    }
+    scanMessage.value = (matches.length > 1 ? "條碼對應多行，請選擇採購單行。" : "")
+      + (scanChoices.value.length < available.length ? "有行的單位已停用或換算不符，請手動核對。" : "");
+  } catch {
+    if (version === scanVersion) scanMessage.value = "條碼查詢失敗，請重試或手動選擇。";
+  } finally {
+    if (version === scanVersion) scanning.value = false;
+  }
 }
 function locateLine(event) {
   if (event.isComposing) return;
@@ -106,6 +162,7 @@ function confirmationSummary(body) {
 }
 
 async function submit() {
+  resetScan();
   const body = toPayload(form, props.document.version);
   // 確認會即時入庫；事後更正須另外過帳沖銷單（TL 8a852727）。
   const confirming = intent.value === "confirm";
@@ -154,6 +211,17 @@ async function submit() {
             :warehouses="warehouses" :expiry-rule="expiryLifeRule(document, line.purchaseOrderLineId, form.businessReceiptDate)"
             :index="index" :field-error="fieldError" @remove="form.lines.splice(index, 1)" />
         </template>
+        <q-input v-model="barcode" label="掃描條碼" outlined dense clearable autocomplete="off" class="q-mt-sm"
+          @keydown.enter.prevent="scanBarcode">
+          <template #append>
+            <q-btn type="button" flat dense label="查找條碼" :disable="!barcode?.trim() || scanning" @click="scanBarcode" />
+          </template>
+        </q-input>
+        <p class="text-caption q-my-xs">掃描格式及大小寫須與登記時相同，GTIN-12／13／14 不互換。找不到時可手動選擇。</p>
+        <p v-if="scanning || scanMessage" role="status" class="q-my-sm">{{ scanning ? "條碼查詢中…" : scanMessage }}</p>
+        <q-btn v-for="{ line, inputUomId } in scanChoices" :key="line.id" type="button" outline dense color="primary" class="q-mr-sm q-mb-sm"
+          :label="`選取第 ${line.lineNumber} 行：${line.skuCode}（未收 ${line.outstandingBaseQuantity} ${line.baseUomCode}）`"
+          @click="chooseScan({ line, inputUomId })" />
         <q-input v-model="lineSearch" label="搜尋 SKU Code 或行號" outlined dense clearable :disable="!addable.length" class="q-mt-sm"
           @keydown.enter="locateLine">
           <template #append>

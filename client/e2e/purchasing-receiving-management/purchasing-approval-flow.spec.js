@@ -16,6 +16,7 @@ const run = Date.now().toString(36);
 const PASSWORD_INVALID = "請確認你目前的密碼";
 const orderDate = "2025-10-01";
 const supplierCode = `PW-SUP-${run}`.toUpperCase();
+const packBarcode = `00PW${run}`;
 const packCode = `BOX${run.toUpperCase()}`;
 const skuCode = `PW-SKU-${run}`.toUpperCase();
 const warehouseCode = `PW-WH-${run}`.toUpperCase();
@@ -70,7 +71,9 @@ test.beforeAll(async () => {
     purchasable: 1, inventory_tracked: 1, min_receipt_life_days: 30, created_at: now, updated_at: now });
   await ins("item_sku_uoms", { sku_id: skuId, uom_id: eachId, to_base_factor: 1, is_base: 1, created_at: now, updated_at: now });
   await ins("item_sku_uoms", { sku_id: skuId, uom_id: uomId, to_base_factor: 1, is_default_purchase: 1, created_at: now, updated_at: now });
-  await ins("item_sku_uoms", { sku_id: skuId, uom_id: packId, to_base_factor: 100, created_at: now, updated_at: now });
+  const packMapping = await ins("item_sku_uoms", { sku_id: skuId, uom_id: packId, to_base_factor: 100, created_at: now, updated_at: now });
+  await ins("item_sku_barcodes", { sku_id: skuId, sku_uom_id: packMapping, barcode: packBarcode, normalized_barcode: packBarcode,
+    barcode_type: "internal", is_primary: 1, created_at: now, updated_at: now });
   const warehouseId = await ins("inventory_warehouses", { warehouse_code: warehouseCode, normalized_code: warehouseCode.toLowerCase(), warehouse_name: `PW Warehouse ${run}`, created_at: now, updated_at: now });
   await ins("inventory_bins", { warehouse_id: warehouseId, bin_code: binCode, normalized_code: binCode.toLowerCase(), created_at: now, updated_at: now });
   const secondWarehouseId = await ins("inventory_warehouses", { warehouse_code: secondWarehouseCode,
@@ -497,6 +500,28 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
   await warning.getByRole("button", { name: "關閉", exact: true }).click();
   await expect(warning).toHaveCount(0);
 
+  const scan = async (code) => {
+    const barcode = page.getByRole("textbox", { name: "掃描條碼" });
+    await barcode.fill(code);
+    const lookup = response(page, "GET", `/api/v1/receiving-lookups/purchase-orders/${po.A.id}/barcode`);
+    await barcode.press("Enter");
+    const result = await lookup;
+    expect(result.status()).toBe(200);
+    expect(new URL(result.url()).searchParams.get("barcode")).toBe(code);
+  };
+  await test.step("FR-065: require a choice for the same SKU, use the scanned pack and leave quantity blank", async () => {
+    await scan(packBarcode.slice(1));
+    await expect(page.getByRole("status").filter({ hasText: "找不到條碼" })).toBeVisible();
+    await scan(packBarcode);
+    const choose = page.getByRole("button", { name: /選取第 2 行/u });
+    await expect(choose).toBeVisible();
+    const scanned = page.getByTestId("receipt-line-0");
+    await expect(scanned).toHaveCount(0);
+    await choose.click();
+    await expect(scanned.getByText(`${packCode}（× 100）`, { exact: true })).toBeVisible();
+    await expect(scanned.getByLabel("數量 *", { exact: true })).toHaveValue("");
+    await scanned.getByRole("button", { name: "移除此行" }).click();
+  });
   const lineSearch = page.getByRole("textbox", { name: "搜尋 SKU Code 或行號" });
   await lineSearch.fill("UNKNOWN-SKU");
   await lineSearch.press("Enter");
@@ -625,6 +650,12 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
     await withInactiveSku(page, async () => {
       await expect(selected.getByText(receiptWarning + "。")).toBeVisible();
       await expect(selected.getByLabel(/^貨品例外原因/u)).toBeEditable();
+      await scan(packBarcode);
+      await page.getByRole("button", { name: /選取第 2 行/u }).click();
+      const exception = page.getByTestId("receipt-line-1");
+      await expect(exception.getByText(receiptWarning + "。")).toBeVisible();
+      await expect(exception.getByLabel(/^貨品例外原因/u)).toBeEditable();
+      await exception.getByRole("button", { name: "移除此行" }).click();
       await expect(openConfirmation).toBeEnabled();
     });
   });
