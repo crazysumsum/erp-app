@@ -7,12 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/services/inventory.js", () => ({
   default: {
     listStockAggregates: vi.fn(), listStocks: vi.fn(), getStock: vi.fn(), getStockSummary: vi.fn(),
-    listLots: vi.fn(), listMovements: vi.fn(), getMovement: vi.fn()
+    listLots: vi.fn(), exportExpiry: vi.fn(), listMovements: vi.fn(), getMovement: vi.fn()
   },
   service: { name: "inventory" }
 }));
 
 import inventoryService from "@/services/inventory.js";
+import { useSessionStore } from "@/stores/session.js";
 import ReferencePicker from "@/framework/ui/ReferencePicker.vue";
 import LotsPage, { page as lotsDefinition } from "@/pages/inventory/LotsPage.vue";
 import MovementsPage, { page as movementsDefinition } from "@/pages/inventory/MovementsPage.vue";
@@ -181,6 +182,109 @@ describe("TASK-017 Stock / Lot / Movement UI", () => {
     expect(wrapper.text()).toContain("已過期（-1 日）");
     for (const label of ["在庫數量", "可用", "隔離數量", "損壞"]) {
       expect(wrapper.text()).toContain(label);
+    }
+  });
+
+  async function openExpiry(query) {
+    const { wrapper } = await mountPage(LotsPage, lotsDefinition, query);
+    const session = useSessionStore(wrapper.vm.$pinia);
+    session.user = { id: 1, roles: [], permissions: ["inventory.view"] };
+    await flushPromises();
+    const download = () => wrapper.findAll("button").find(b => b.text().includes("匯出效期 CSV"));
+    return { wrapper, session, download };
+  }
+
+  it("offers expiry export only for expired and within-days views with valid identifiers", async () => {
+    for (const query of ["", "?expiryState=UNEXPIRED", "?expiryState=EXPIRED&skuId=bad", "?expiryState=EXPIRED&warehouseId=-1"]) {
+      const { wrapper, download } = await openExpiry(query);
+      expect(download()).toBeUndefined();
+      wrapper.unmount();
+    }
+    const { wrapper, download } = await openExpiry("?expiryState=EXPIRED");
+    expect(download()).toBeDefined();
+    expect(inventoryService.exportExpiry).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("exports the expired list filters and sort without a page, cost or unrelated URL fields", async () => {
+    const { wrapper, download } = await openExpiry("?expiryState=EXPIRED&skuId=3&warehouseId=1&lot=LOT-4&status=DAMAGED" +
+      "&expiryFrom=2026-01-01&expiryTo=2026-09-30&page=2&sortBy=expiryDate&descending=true&withinDays=99&cost=1");
+    inventoryService.exportExpiry.mockRejectedValueOnce(new Error("暫時無法下載"));
+    await download().trigger("click");
+    await flushPromises();
+    expect(inventoryService.exportExpiry).toHaveBeenCalledExactlyOnceWith({
+      expiryState: "EXPIRED", skuId: 3, warehouseId: 1, lot: "LOT-4", status: "DAMAGED",
+      expiryFrom: "2026-01-01", expiryTo: "2026-09-30", sortBy: "expiryDate", descending: true,
+      signal: expect.any(AbortSignal)
+    });
+    expect(wrapper.get('[role="alert"]').text()).toBe("暫時無法下載");
+    wrapper.unmount();
+  });
+
+  it("preserves a zero-day expiry window and blocks invalid day counts instead of exporting a fallback", async () => {
+    const { wrapper, download } = await openExpiry("?expiryState=WITHIN_DAYS&withinDays=0");
+    inventoryService.exportExpiry.mockRejectedValueOnce(new Error("未能下載"));
+    await download().trigger("click");
+    await flushPromises();
+    expect(inventoryService.exportExpiry).toHaveBeenCalledWith(expect.objectContaining({ expiryState: "WITHIN_DAYS", withinDays: 0 }));
+    const input = wrapper.get('input[aria-label="到期日數"]');
+    for (const invalid of ["", "-1", "36501", "1.5", "abc"]) {
+      await input.setValue(invalid);
+      await flushPromises();
+      expect(download()).toBeUndefined();
+    }
+    await input.setValue("30");
+    await flushPromises();
+    expect(download()).toBeDefined();
+    expect(wrapper.text()).not.toContain("未能下載");
+    wrapper.unmount();
+  });
+
+  it("withholds expiry download for a pending label edit, failed listing and stale response", async () => {
+    let finish;
+    inventoryService.listLots.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const { wrapper, download } = await openExpiry("?expiryState=EXPIRED");
+    expect(download()).toBeUndefined();
+    inventoryService.listLots.mockRejectedValueOnce(new Error("查詢失敗"));
+    await wrapper.get('input[aria-label="SKU ID"]').setValue("3");
+    await flushPromises();
+    finish({ rows: [LOT], rowsNumber: 1 });
+    await flushPromises();
+    expect(download()).toBeUndefined();
+    await wrapper.get('input[aria-label="SKU ID"]').setValue("4");
+    await flushPromises();
+    expect(download()).toBeDefined();
+    const lotInput = wrapper.get('input[aria-label="批號"]');
+    lotInput.element.value = "new";
+    await lotInput.trigger("input");
+    expect(download()).toBeUndefined();
+    await lotInput.trigger("change");
+    await flushPromises();
+    expect(inventoryService.listLots).toHaveBeenLastCalledWith(expect.objectContaining({ lot: "new" }));
+    expect(download()).toBeDefined();
+    wrapper.unmount();
+  });
+
+  it("cancels the in-flight expiry CSV on loss of view and never saves a late blob", async () => {
+    let finish;
+    inventoryService.exportExpiry.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const { wrapper, session, download } = await openExpiry("?expiryState=WITHIN_DAYS");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      await download().trigger("click");
+      const { signal, withinDays } = inventoryService.exportExpiry.mock.calls[0][0];
+      expect(withinDays).toBe(30);
+      expect(signal.aborted).toBe(false);
+      session.user = { id: 1, roles: [], permissions: [] };
+      await flushPromises();
+      expect(signal.aborted).toBe(true);
+      expect(download()).toBeUndefined();
+      finish({ blob: new Blob(["late"]), fileName: "inventory-expiry.csv" });
+      await flushPromises();
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      wrapper.unmount();
     }
   });
 
