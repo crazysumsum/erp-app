@@ -73,12 +73,13 @@ class AuditedReportHandler extends InventoryReportHandler {
     const record = async (resultCode, rowCount) => {
       try {
         await this.audit.recordReportExport({
-          actor, report: this.constructor.reportCode, query, rowCount, resultCode, signal,
+          actor, report: this.constructor.reportCode, query, rowCount, resultCode,
           requestId: req.requestId, correlationId: req.correlationId ?? req.requestId,
           ip: req.ip || req.socket?.remoteAddress || ""
         });
-      } catch {
-        const event = resultCode === "EXPORT" ? "inventory.report.audit_commit_indeterminate" : "inventory.report.failure_audit_unavailable";
+      } catch (error) {
+        const event = resultCode !== "EXPORT" ? "inventory.report.failure_audit_unavailable" :
+          error?.code === "DATABASE_TRANSACTION_INDETERMINATE" ? "inventory.report.audit_commit_indeterminate" : "inventory.report.audit_failed";
         const context = { requestId: req.requestId, report: this.constructor.reportCode, resultCode };
         try {
           await this.logger.error(event, "Inventory report audit could not be confirmed", context);

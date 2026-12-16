@@ -96,7 +96,7 @@ test("SEC-012 failed failure-audit alerts with request ID and cannot mask query 
 test("SEC-012 ambiguous commit fails closed without a contradictory audit even when logging throws", async () => {
   const { handler, req, database, writes, logger } = setup();
   const write = database.withTransaction;
-  database.withTransaction = async work => { await write(work); throw new Error("unknown commit"); };
+  database.withTransaction = async work => { await write(work); throw Object.assign(new Error("unknown commit"), { code: "DATABASE_TRANSACTION_INDETERMINATE" }); };
   logger.error = async () => { throw new Error("logging unavailable"); };
   await assert.rejects(handler.execute(req), { statusCode: 503, publicCode: "SERVICE_UNAVAILABLE" });
   assert.deepEqual(writes.map(p => p[7]), ["SUCCEEDED"]);

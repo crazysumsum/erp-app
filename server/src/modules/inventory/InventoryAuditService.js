@@ -94,7 +94,7 @@ export class InventoryAuditService {
     this.time = time;
   }
 
-  async recordReportExport({ actor, report, query, rowCount, resultCode, requestId, correlationId, ip, signal }) {
+  async recordReportExport({ actor, report, query, rowCount, resultCode, requestId, correlationId, ip }) {
     const success = resultCode === "EXPORT";
     if (success ? !Number.isSafeInteger(rowCount) || rowCount < 0 :
       rowCount !== null || !["REPORT_TOO_LARGE", "QUERY_FAILED", "RENDER_FAILED"].includes(resultCode)) {
@@ -106,10 +106,11 @@ export class InventoryAuditService {
       reasonCategory: resultCode, beforeSummary: reportSummary(report, query, rowCount, resultCode),
       requestId, correlationId, ip
     }, success ? "SUCCEEDED" : "FAILED", REPORT_FIELDS);
+    // Without an explicit signal MySQL inherits the client disconnect. Audit uses the DB timeouts independently.
     await this.database.withTransaction(async tx => {
       const [result] = await tx.execute(AUDIT_INSERT + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values);
       if (result?.affectedRows !== 1) throw new Error("Inventory report audit was not persisted");
-    }, { signal });
+    }, { signal: new AbortController().signal });
   }
 
   recordSucceeded(connection, input) {

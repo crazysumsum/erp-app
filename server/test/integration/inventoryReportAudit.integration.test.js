@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
+import { once } from "node:events";
+import { ExportInventoryStocksHandler } from "../../src/handlers/inventory/reportHandlers.js";
 import mysql from "mysql2/promise";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
@@ -20,7 +22,8 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
     assert.ok((process.env.GITHUB_ACTIONS === "true" && database === "erp_dev") ||
       (database === "erp_inventory_sec012" && socketPath?.includes("/erp-inventory-sec012-")), "Requires isolated Inventory DB");
     assert.equal(user, "erp_user");
-    observer = await mysql.createConnection({ socketPath, database, user, password });
+    const endpoint = socketPath ? { socketPath } : { host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 3306) };
+    observer = await mysql.createConnection({ ...endpoint, database, user, password });
     const config = defaultConfigurationSource();
     app = await createApplication({
       configurationSource: { ...config, application: { ...config.application, host: "127.0.0.1", port: 0 },
@@ -43,6 +46,17 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
       authTime: Math.floor(Date.now() / 1000)
     });
   });
+
+  function reportErrors(t) {
+    const logger = app.services.require("logging").logger;
+    const write = logger.error.bind(logger);
+    const errors = [];
+    t.mock.method(logger, "error", (event, ...args) => {
+      if (event.startsWith("inventory.report.")) errors.push(event);
+      return write(event, ...args);
+    });
+    return errors;
+  }
 
   // Intercept only the report SELECT and its audit INSERT on this private app. All commits and readbacks use MySQL.
   async function request(t, path, { deny = false, tooLarge = false, failInsert = false, loseAck = false } = {}) {
@@ -75,7 +89,9 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
       if (reportRead) events.push("read released");
       if (audit) {
         events.push("committed");
-        if (loseAck) throw new Error("injected lost acknowledgement after actual commit");
+        if (loseAck) throw Object.assign(new Error("injected lost acknowledgement after actual commit"), {
+          code: "DATABASE_TRANSACTION_INDETERMINATE"
+        });
       }
       return result;
     });
@@ -150,8 +166,48 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
     });
   }
 
+  test("client disconnect after validation persists QUERY_FAILED independently of the aborted request", { timeout: 10000 }, async t => {
+    const client = new AbortController();
+    const errors = reportErrors(t);
+    const finished = Promise.withResolvers();
+    const prototype = ExportInventoryStocksHandler.prototype;
+    const execute = prototype.execute;
+    t.mock.method(prototype, "execute", async function (req) {
+      try { return await execute.call(this, req); }
+      finally { finished.resolve(req); }
+    });
+    const run = db.withTransaction.bind(db);
+    let requestSignal;
+    t.mock.method(db, "withTransaction", (work, options) => run(async (tx, context) => {
+      const query = tx.query.bind(tx);
+      tx.query = async (sql, ...args) => {
+        const rows = await query(sql, ...args);
+        if (sql.includes("FROM inventory_stock_balances b")) {
+          requestSignal = db.context.get().signal;
+          const closed = once(requestSignal, "abort", { signal: AbortSignal.timeout(5000) });
+          client.abort();
+          await closed;
+        }
+        return rows;
+      };
+      return work(tx, context);
+    }, options));
+    await assert.rejects(fetch(origin + "/api/v1/inventory/reports/stocks", {
+      signal: client.signal, headers: { Authorization: "Bearer " + token }
+    }), { name: "AbortError" });
+    const req = await finished.promise;
+    assert.equal(requestSignal, req.requestTimeout.signal);
+    assert.equal(requestSignal.aborted, true);
+    const [rows] = await observer.execute(
+      "SELECT outcome,reason_category FROM inventory_audit_logs WHERE request_id=? AND target_type='REPORT_EXPORT'", [req.requestId]);
+    assert.deepEqual(rows, [{ outcome: "FAILED", reason_category: "QUERY_FAILED" }]);
+    assert.deepEqual(errors, []);
+  });
+
   test("audit FK failure returns 503 and no file", async t => {
+    const errors = reportErrors(t);
     const { response, rows, body, events } = await request(t, "movements", { failInsert: true });
+    assert.deepEqual(errors, ["inventory.report.audit_failed"]);
     assert.equal(response.status, 503);
     assert.equal(JSON.parse(body).error.code, "SERVICE_UNAVAILABLE");
     assert.deepEqual(events, ["read released", "insert", "headers"]);
@@ -170,7 +226,9 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
   });
 
   test("injected lost commit acknowledgement returns 503 without a compensating FAILED", async t => {
+    const errors = reportErrors(t);
     const { response, rows, body, events } = await request(t, "stocks", { loseAck: true });
+    assert.deepEqual(errors, ["inventory.report.audit_commit_indeterminate"]);
     assert.equal(response.status, 503);
     assert.equal(JSON.parse(body).error.code, "SERVICE_UNAVAILABLE");
     assert.deepEqual(events, ["read released", "insert", "committed", "headers"]);
