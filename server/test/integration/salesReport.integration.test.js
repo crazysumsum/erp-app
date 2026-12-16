@@ -124,8 +124,17 @@ integrationTest("Sales CSV audit rollback blocks the file and preserves a failed
   assert.equal(response.status, 503);
   assert.equal(response.headers.has("content-disposition"), false);
   assert.equal((await response.json()).error.code, "SERVICE_UNAVAILABLE");
-  const invalid = await request(`${report}/csv?dateFrom=2026-01-02&dateTo=2026-01-01`);
-  assert.equal(invalid.status, 400);
+  const queryFailure = new Error("synthetic query failure");
+  const database = { withTransaction: work => f.database.withTransaction(tx => work({
+    query(sql, args) {
+      if (sql.includes("FROM sales_orders o")) throw queryFailure;
+      return tx.query(sql, args);
+    },
+    execute: (sql, args) => tx.execute(sql, args)
+  })) };
+  const service = new SalesReportService({ database, time: f.time, logger: f.logger });
+  await assert.rejects(service.exportCsv(exportRequest(f), () => assert.fail("unexpected rendering")),
+    error => error.code === "DATABASE_TRANSACTION_FAILED" && error.cause === queryFailure);
   assert.deepEqual(attempts, ["EXPORT", "QUERY_FAILED"]);
   assert.deepEqual(await audits(f), []);
 });
@@ -183,4 +192,13 @@ integrationTest("Sales CSV over-limit result preserves 422 and records a failed 
   assert.equal(audit.reason, "REPORT_TOO_LARGE");
   assert.equal(audit.details.rowCount, null);
   assert.equal(audit.details.resultCode, audit.reason);
+});
+
+integrationTest("Sales CSV reversed dates preserve the validation error without export audit", async t => {
+  const f = await setup(t);
+  const request = await startReport(f);
+  const invalid = await request(`${report}/csv?dateFrom=2026-01-02&dateTo=2026-01-01`);
+  assert.equal(invalid.status, 400);
+  assert.equal((await invalid.json()).error.code, "SALES_DATE_INVALID");
+  assert.deepEqual(await audits(f), []);
 });

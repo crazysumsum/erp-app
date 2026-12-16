@@ -64,8 +64,9 @@ export class SalesReportService {
     let actor, rows, buffer;
     try {
       rows = await this.database.withTransaction(async tx => {
-        actor = await requireSalesActor(tx, claims, "sales.view");
+        const authorized = await requireSalesActor(tx, claims, "sales.view");
         const { from, values } = reportSelection(query);
+        actor = authorized;
         const items = await this.#rows(tx, from, values, exportLimit + 1, 0);
         if (items.length > exportLimit) {
           throw new ApplicationError("Sales report export limit exceeded", {
