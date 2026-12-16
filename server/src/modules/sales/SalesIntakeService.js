@@ -1,3 +1,4 @@
+import {readSalesImportTrace} from "./SalesAuditService.js";
 import {SalesOrderService} from "./SalesOrderService.js";
 import {SalesOrderConfirmationService} from "./SalesOrderConfirmationService.js";
 import {SalesOperationService} from "./SalesOperationService.js";
@@ -117,9 +118,11 @@ export class SalesIntakeService {
    const number=await this.orders.sequence.nextNumberInTransaction(tx,{documentType:"SALES_ORDER",nowMs:fence.nowMs});
    const [key]=await tx.execute("INSERT INTO sales_external_order_keys (channel_code,external_order_id,external_order_id_hash,source_type,payload_hash,status,claimed_at,updated_at) VALUES (?,?,?,?,?,'PROCESSING',?,?)",[intake.channel_code,intake.external_order_id,hash,intake.source_type,intake.payload_hash,fence.nowMs,fence.nowMs]);
    await tx.execute("UPDATE sales_intake_orders SET status='PROCESSING',external_order_key_id=? WHERE id=?",[key.insertId,intakeOrderId]);
-   const draft=await this.orders.createIntakeDraftInTransaction(tx,{document:stored.document,actor,eventId:intake.processing_event_id,nowMs:fence.nowMs,number,source:{type:intake.source_type,intakeOrderId,externalOrderKeyId:Number(key.insertId),channelCode:intake.channel_code,externalOrderId:intake.external_order_id}});
+   const trace=intake.source_type==="CSV"
+    ?await readSalesImportTrace(tx,Number(intake.import_job_id),actor.id,"sales_import.confirmed"):{};
+   const draft=await this.orders.createIntakeDraftInTransaction(tx,{trace,document:stored.document,actor,eventId:intake.processing_event_id,nowMs:fence.nowMs,number,source:{type:intake.source_type,intakeOrderId,externalOrderKeyId:Number(key.insertId),channelCode:intake.channel_code,externalOrderId:intake.external_order_id}});
    await tx.execute("UPDATE sales_intake_orders SET sales_order_id=?,sales_order_number=? WHERE id=?",[draft.salesOrder.id,number,intakeOrderId]);
-   const confirmed=await this.confirmation.confirmIntakeDraftInTransaction(tx,{order:draft.salesOrder,actor,eventId:intake.processing_event_id,nowMs:fence.nowMs}),result={status:"SUCCEEDED",salesOrderId:confirmed.salesOrder.id,salesOrderNumber:number,isArchived:false,warnings:[...new Set([...draft.warnings,...confirmed.warnings].map(w=>w.code))]};
+   const confirmed=await this.confirmation.confirmIntakeDraftInTransaction(tx,{trace,order:draft.salesOrder,actor,eventId:intake.processing_event_id,nowMs:fence.nowMs}),result={status:"SUCCEEDED",salesOrderId:confirmed.salesOrder.id,salesOrderNumber:number,isArchived:false,warnings:[...new Set([...draft.warnings,...confirmed.warnings].map(w=>w.code))]};
    await tx.execute("UPDATE sales_external_order_keys SET status='SUCCEEDED',sales_order_id=?,sales_order_number=?,updated_at=? WHERE id=? AND status='PROCESSING'",[result.salesOrderId,number,fence.nowMs,key.insertId]);await this.#complete(tx,intake,operation,result,fence.nowMs);await this.#endEffect(tx,intake,jobClaimToken,actor,signal,fence);return result;
   },{signal,timeoutMs:this.config.transactionTimeoutMs,eventAdmissionId});}
   catch(error){if(!original||!businessErrors.includes(error.code))throw error;

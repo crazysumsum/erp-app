@@ -72,7 +72,7 @@ async function workerFixture(t,{batchSize=2,channels=["SYNTHETIC"]}={}){
  f.beforeParents.push(async()=>{await f.db.execute("DELETE FROM sales_audit_logs WHERE actor_user_id=?",[userId]);await f.db.execute("DELETE FROM sales_import_jobs WHERE created_by=?",[userId]);await f.db.execute("DELETE FROM sales_operation_requests WHERE actor_user_id=?",[userId]);await f.db.execute("DELETE FROM role_permissions WHERE role_id=?",[roleId]);await f.db.execute("DELETE FROM user_roles WHERE user_id=?",[userId]);if(original)await f.db.execute("UPDATE fr_job_leases SET owner=?,acquired_at=?,expires_at=? WHERE job_name=?",[original.owner,original.acquired_at,original.expires_at,name]);else await f.db.execute("DELETE FROM fr_job_leases WHERE job_name=?",[name]);});
  const [[sku]]=await f.db.query("SELECT sku_code FROM item_skus WHERE id=?",[f.skuId]),[[uom]]=await f.db.query("SELECT code FROM item_uoms WHERE id=(SELECT uom_id FROM item_sku_uoms WHERE id=?)",[f.skuUomId]),[[warehouse]]=await f.db.query("SELECT warehouse_code FROM inventory_warehouses WHERE id=?",[f.warehouseId]);
  const row={templateVersion:"1.0",sourceOrderKey:"A",channelCode:"SYNTHETIC",externalOrderId:"A-"+randomUUID(),customerId:String(f.customerId),warehouseCode:warehouse.warehouse_code,orderDate:"2026-10-08",requestedDeliveryDate:"",currencyCode:f.currency,paymentTermCode:"",customerPoReference:"",orderNotes:"",skuCode:sku.sku_code,salesUomCode:uom.code,quantity:"1",unitSellingPrice:"0",lineNote:""};
- async function upload(rows=[row],bytes,actorClaims=claims){const content=bytes??stringify([SALES_CSV_COLUMNS.map(c=>c.name),...rows.map(r=>SALES_CSV_COLUMNS.map(c=>r[c.name]))]),directory=await mkdtemp(path.join(tempRoot,"upload-")),storedName=randomUUID()+".csv";await writeFile(path.join(directory,".upload-owner"),"erp-disk-upload-v1\n",{mode:0o600});await writeFile(path.join(directory,storedName),content,{mode:0o600});return (await service.createFromUpload({claims:actorClaims,eventId:randomUUID(),file:{field:"file",path:path.join(directory,storedName),storedName,originalName:"synthetic.csv",mimeType:"text/csv",size:Buffer.byteLength(content),contentHash:createHash("sha256").update(content).digest("hex")}})).importJob;}
+ async function upload(rows=[row],bytes,actorClaims=claims,trace={}){const content=bytes??stringify([SALES_CSV_COLUMNS.map(c=>c.name),...rows.map(r=>SALES_CSV_COLUMNS.map(c=>r[c.name]))]),directory=await mkdtemp(path.join(tempRoot,"upload-")),storedName=randomUUID()+".csv";await writeFile(path.join(directory,".upload-owner"),"erp-disk-upload-v1\n",{mode:0o600});await writeFile(path.join(directory,storedName),content,{mode:0o600});return (await service.createFromUpload({claims:actorClaims,trace,eventId:randomUUID(),file:{field:"file",path:path.join(directory,storedName),storedName,originalName:"synthetic.csv",mimeType:"text/csv",size:Buffer.byteLength(content),contentHash:createHash("sha256").update(content).digest("hex")}})).importJob;}
  async function registeredWorker({intervalMs}={}){const sources={mysqldatabase:database,time,logging:{logger}},services={require:key=>sources[key]},runtimeConfig={...app.configuration,scheduler:{...app.configuration.scheduler,enabled:true,startupJitterRatio:0,jobs:intervalMs===undefined?{}:{[name]:{intervalMs}}}},scheduler=new SchedulerService({config:runtimeConfig,services}),runtime=new SalesJobRuntimeService({config:runtimeConfig,services});sources.scheduler=scheduler;sources.salesJobs=runtime;const job=new SalesImportJob({config:runtimeConfig,services});await job.initialize();runtime.importer.root=root;runtime.importer.tempRoot=tempRoot;await scheduler.start();f.beforeParents.push(()=>scheduler.stop());return {scheduler,runtime,job,async run(){await scheduler.execute(scheduler.jobs.get(name));}};}
  const facts=async id=>({job:(await f.db.query("SELECT * FROM sales_import_jobs WHERE id=?",[id]))[0][0],children:(await f.db.query("SELECT * FROM sales_intake_orders WHERE import_job_id=? ORDER BY id",[id]))[0],errors:(await f.db.query("SELECT e.* FROM sales_intake_errors e JOIN sales_intake_orders i ON i.id=e.intake_order_id WHERE i.import_job_id=? ORDER BY e.id",[id]))[0]});
  return {...f,app,database,time,logger,root,tempRoot,userId,roleId,claims,row,service,upload,registeredWorker,facts};
@@ -326,10 +326,10 @@ integrationTest("TC-038 server-verified synthetic Channel converts atomically an
  const options={channelVerifier:async value=>value?.code===identity.code&&value.serviceId===identity.serviceId?{...identity,active:true}:null},first=await f.effect(ids[0],options),duplicate=await f.effect(ids[1],options);assert.equal(first.status,"SUCCEEDED");assert.equal(duplicate.status,"DUPLICATE");assert.equal(duplicate.salesOrderId,first.salesOrderId);assert.deepEqual(await f.effect(ids[1],options),duplicate);await assert.rejects(()=>f.effect(ids[1],{channelVerifier:async()=>null}),{code:"SALES_DEPENDENCY_UNAVAILABLE"});const [[order]]=await f.db.query("SELECT source_type,created_by,confirmed_by FROM sales_orders WHERE id=?",[first.salesOrderId]);assert.deepEqual(order,{source_type:"CHANNEL",created_by:null,confirmed_by:null});
 });
 
-async function processingFixture(t,{batchSize=2,rows,stockQuantity=4}={}){
- const f=await workerFixture(t,{batchSize}),{stock}=await import("../sales/phase2/fixtures.js"),{randomUUID}=await import("node:crypto");await stock(f,stockQuantity);await f.db.execute("UPDATE currencies SET status='ACTIVE' WHERE code=?",[f.currency]);const job=await f.upload(rows?await rows(f):[f.row,{...f.row,sourceOrderKey:"Peer",externalOrderId:"Peer-"+f.row.externalOrderId}]),worker=await f.registeredWorker();
- for(let attempt=0;attempt<10&&(await f.facts(job.id)).job.status!=="READY";attempt++)await worker.run();const ready=await f.facts(job.id);assert.equal(ready.job.status,"READY");await worker.scheduler.stop();await f.service.confirm({claims:f.claims,id:job.id,input:{eventId:randomUUID(),version:Number(ready.job.version)}});
- f.beforeParents.push(async()=>{await f.db.execute("DELETE FROM sales_orders WHERE source_intake_order_id IN (SELECT id FROM sales_intake_orders WHERE import_job_id=?)",[job.id]);await f.db.execute("DELETE FROM sales_external_order_keys WHERE id IN (SELECT external_order_key_id FROM sales_intake_orders WHERE import_job_id=?)",[job.id]);});return {...f,job,ready};
+async function processingFixture(t,{batchSize=2,rows,stockQuantity=4,uploadTrace,confirmTrace}={}){
+ const f=await workerFixture(t,{batchSize}),{stock}=await import("../sales/phase2/fixtures.js"),{randomUUID}=await import("node:crypto");await stock(f,stockQuantity);await f.db.execute("UPDATE currencies SET status='ACTIVE' WHERE code=?",[f.currency]);const job=await f.upload(rows?await rows(f):[f.row,{...f.row,sourceOrderKey:"Peer",externalOrderId:"Peer-"+f.row.externalOrderId}],undefined,f.claims,uploadTrace),worker=await f.registeredWorker();
+ for(let attempt=0;attempt<10&&(await f.facts(job.id)).job.status!=="READY";attempt++)await worker.run();const ready=await f.facts(job.id);assert.equal(ready.job.status,"READY");await worker.scheduler.stop();const confirmInput={eventId:randomUUID(),version:Number(ready.job.version)};await f.service.confirm({claims:f.claims,id:job.id,input:confirmInput,trace:confirmTrace});
+ f.beforeParents.push(async()=>{await f.db.execute("DELETE FROM sales_orders WHERE source_intake_order_id IN (SELECT id FROM sales_intake_orders WHERE import_job_id=?)",[job.id]);await f.db.execute("DELETE FROM sales_external_order_keys WHERE id IN (SELECT external_order_key_id FROM sales_intake_orders WHERE import_job_id=?)",[job.id]);});return {...f,job,ready,confirmInput};
 }
 function orderedCsvRows(f) {
  return [
@@ -558,4 +558,39 @@ integrationTest("TC-035 identifier controls cannot starve valid peers or the nex
  assert.equal(result.errors.length,6);for(const error of result.errors){const child=result.children.find(row=>row.id===error.intake_order_id),index=Number(child.source_order_key.slice("Invalid-".length));assert.equal(child.status,"INVALID");assert.equal(Number(error.row_no),index+2);assert.equal(error.field_path,index<3?"skuCode":"salesUomCode");assert.equal(error.error_code,"SALES_IMPORT_ORDER_INVALID");}
  assert.equal((await f.facts(next.id)).job.status,"UPLOADED");const second=await f.registeredWorker();await second.run();await second.scheduler.stop();assert.equal((await f.facts(next.id)).job.status,"READY");assert.equal(worker.scheduler.stats.get("sales.importWorker").failures,0);assert.equal(second.scheduler.stats.get("sales.importWorker").failures,0);
  const [[effects]]=await f.db.query("SELECT (SELECT COUNT(*) FROM sales_orders WHERE created_by=?) AS orders,(SELECT COUNT(*) FROM inventory_reservations WHERE sku_id=?) AS reservations,(SELECT COUNT(*) FROM sales_external_order_keys WHERE external_order_id_hash IN (SELECT external_order_id_hash FROM sales_intake_orders WHERE import_job_id IN (?,?))) AS source_keys",[f.userId,f.skuId,first.id,next.id]);assert.deepEqual(effects,{orders:0,reservations:0,source_keys:0});
+});
+
+async function csvWorkerAudits(f) {
+ const [rows]=await f.db.query(`SELECT action,event_id,request_id,correlation_id,ip_address FROM sales_audit_logs
+  WHERE actor_user_id=? AND ((target_type='IMPORT_JOB' AND target_id=? AND action IN ('sales_import.prechecked','sales_import.completed'))
+    OR (target_type='ORDER' AND event_id=? AND action IN ('sales_order.created','sales_order.confirmed'))) ORDER BY id`,
+ [f.userId,f.job.id,f.ready.children[0].processing_event_id]);
+ assert.deepEqual(rows.map(row=>row.action),["sales_import.prechecked","sales_order.created","sales_order.confirmed","sales_import.completed"]);
+ return rows;
+}
+
+integrationTest("Sales CSV trace links precheck to upload and committed orders to the original confirmation after replay",async t=>{
+ const uploadTrace={requestId:"upload-request",correlationId:"upload-correlation"};
+ const confirmTrace={requestId:"confirm-request",correlationId:"confirm-correlation",ipAddress:"192.0.2.1"};
+ const f=await processingFixture(t,{rows:f=>[f.row],uploadTrace,confirmTrace});
+ await f.service.confirm({claims:f.claims,id:f.job.id,input:f.confirmInput,trace:{requestId:"second-request",correlationId:"second-correlation"}});
+ const worker=await f.registeredWorker();
+ await worker.run();await worker.scheduler.stop();
+ const rows=await csvWorkerAudits(f);
+ for(const [index,row] of rows.entries()){
+  const expected=index===0?uploadTrace:confirmTrace;
+  assert.equal(row.request_id,expected.requestId);
+  assert.equal(row.correlation_id,expected.correlationId);
+  assert.equal(row.ip_address,"");
+ }
+ assert.equal(rows[1].event_id,f.ready.children[0].processing_event_id);
+ assert.equal(rows[2].event_id,rows[1].event_id);
+ assert.equal(new Set(rows.map(row=>row.event_id)).size,3);
+});
+
+integrationTest("Sales CSV trace keeps legacy empty identifiers without blocking fulfillment of the import",async t=>{
+ const f=await processingFixture(t,{rows:f=>[f.row]}),worker=await f.registeredWorker();
+ await worker.run();await worker.scheduler.stop();
+ const rows=await csvWorkerAudits(f);
+ assert.ok(rows.every(row=>row.request_id===""&&row.correlation_id===""));
 });

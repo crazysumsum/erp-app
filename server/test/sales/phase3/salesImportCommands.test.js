@@ -3,7 +3,7 @@ import test from "node:test";
 import {randomUUID} from "node:crypto";
 import {SalesImportService,validateSalesImportCommand} from "../../../src/modules/sales/SalesImportService.js";
 import {SalesOperationService} from "../../../src/modules/sales/SalesOperationService.js";
-import {SalesAuditService} from "../../../src/modules/sales/SalesAuditService.js";
+import {SalesAuditService,readSalesImportTrace} from "../../../src/modules/sales/SalesAuditService.js";
 import {safeSalesCsvCell} from "../../../src/modules/sales/salesCsv.js";
 import {ConfirmSalesImportHandler,CancelSalesImportHandler} from "../../../src/handlers/sales-imports/salesImportCommandHandlers.js";
 import {DownloadSalesImportResultHandler} from "../../../src/handlers/sales-imports/downloadSalesImportResultHandler.js";
@@ -63,4 +63,17 @@ test("TC-037 result streaming preserves RFC4180, neutralizes every cell, uses bo
  const database={async query(sql,params){calls.push({sql,params});return [calls.length===1?[{id:1,error_id:2,source_order_key:"  =1,\"quoted\"",channel_code:"SYNTHETIC",external_order_id:"@cmd",status:"INVALID",sales_order_number:"",error_code:"BAD",error_field:"field",error_message:"\n+cmd"}]:[]];}};
  let csv="";for await(const chunk of createSalesImportResultStream({database,id:3}))csv+=chunk;assert.ok(csv.startsWith("\uFEFF"));const rows=parse(csv,{bom:true});assert.deepEqual(rows[0],SALES_IMPORT_RESULT_COLUMNS);assert.equal(rows[1][0],"'  =1,\"quoted\"");assert.equal(rows[1][2],"'@cmd");assert.equal(rows[1][7],"'\n+cmd");assert.deepEqual(calls[1].params,[3,1,1,2]);assert.match(calls[0].sql,/LIMIT 100/u);assert.doesNotMatch(calls[0].sql,/safe_payload|value_summary|processing_event_id/);
  const controller=new AbortController();controller.abort(Error("owned abort"));await assert.rejects(async()=>{for await(const _chunk of createSalesImportResultStream({database,id:3,signal:controller.signal})){assert.ok(_chunk);}},/owned abort/u);
+});
+
+test("Sales CSV trace does not guess a missing, ambiguous, malformed or mismatched source",async()=>{
+ const source={actor_user_id:7,request_id:"request",correlation_id:"correlation"};
+ for(const rows of [[],[source,source],[{...source,actor_user_id:8}],[{...source,correlation_id:"bad\nvalue"}]]){
+  const tx={query(sql,params){
+   assert.match(sql,/target_type='IMPORT_JOB' AND target_id=\? AND action=\? AND outcome='SUCCESS' LIMIT 2/u);
+   assert.deepEqual(params,[42,"sales_import.confirmed"]);
+   return [rows];
+  }};
+  assert.deepEqual(await readSalesImportTrace(tx,42,7,"sales_import.confirmed"),{});
+ }
+ await assert.rejects(readSalesImportTrace({},42,7,"sales_order.created"),TypeError);
 });

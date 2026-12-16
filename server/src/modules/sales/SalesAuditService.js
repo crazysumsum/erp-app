@@ -3,6 +3,21 @@ import { salesEventId, salesReason } from "./salesValidation.js";
 
 export const SALES_IMPORT_SYSTEM_ACTOR = "sales.importWorker";
 
+// An asynchronous CSV event retains its own event ID. Only a unique upstream
+// audit for this job and actor can identify the HTTP request that initiated it.
+export async function readSalesImportTrace(tx, jobId, actorId, action) {
+  if (!["sales_import.uploaded", "sales_import.confirmed"].includes(action)) {
+    throw new TypeError("Invalid Sales import trace source");
+  }
+  const [rows] = await tx.query(`SELECT actor_user_id, request_id, correlation_id FROM sales_audit_logs
+    WHERE target_type='IMPORT_JOB' AND target_id=? AND action=? AND outcome='SUCCESS' LIMIT 2`,
+  [positive(jobId), action]);
+  if (rows.length !== 1 || Number(rows[0].actor_user_id) !== positive(actorId)) return {};
+  const { request_id: requestId, correlation_id: correlationId } = rows[0];
+  if (![requestId, correlationId].every(value => typeof value === "string" && /^[\x20-\x7e]{0,64}$/u.test(value))) return {};
+  return { requestId, correlationId };
+}
+
 const DOCUMENT = ["version", "lineCount", "totalAmount", "currencyCode"];
 const TRANSITION = ["fromStatus", "toStatus", "version"];
 const CONVERSION = ["quotationId", "salesOrderId", "addedCount", "removedCount", "quantityChangedCount", "priceChangedCount", "differenceHash"];
