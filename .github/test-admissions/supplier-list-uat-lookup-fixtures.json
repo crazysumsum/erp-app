@@ -1,23 +1,24 @@
 {
   "version": 1,
-  "decision": "Supplier FR-LIST-004/006: PM 9c6e63f1 approved updating existing list cases; PM a054c0e6 approved lookup fixture updates and current pins; PM 91e1cd80 approved the existing server query assertion from TL finding ac41a3db. Reviewed scope per TL 933523e8. Product/test source c1f37fbfaa65ed18d7d3ad88dd27f6b060f00089 on base 46031117. Sam's 2026-11-24 decision (AGENTS.md in #395, cc7ca3dc) extends the functional-only per-case suspension to production go-live. PM's exact fixture approval under Sam's 2026-12-07 delegation is recorded in PM 9c6e63f1, a054c0e6 and 91e1cd80. CI administrator registration and independent review are separate.",
+  "decision": "Supplier FR-LIST-004/006: PM 9c6e63f1 approved updating existing list cases; PM a054c0e6 approved lookup fixture updates and current pins; PM 91e1cd80 approved the existing server query assertion from TL finding ac41a3db. Reviewed scope per TL 933523e8. Product/test source c1f37fbfaa65ed18d7d3ad88dd27f6b060f00089 on base 46031117. Sam's 2026-11-24 decision (AGENTS.md in #395, cc7ca3dc) extends the functional-only per-case suspension to production go-live. PM's exact fixture approval under Sam's 2026-12-07 delegation is recorded in PM 9c6e63f1, a054c0e6 and 91e1cd80. CI administrator registration and independent review are separate. GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302.",
   "purpose": "Keep existing Supplier Bank and export browser regressions functional when the list requests its two scoped lookup options.",
-  "data": "Existing browser fixtures. Both option requests return an empty mocked list. Existing Supplier and bank records are unchanged.",
+  "data": "Existing browser fixtures. Both option requests return an empty mocked list. Existing Supplier and bank records are unchanged. GCP C. dd01dcfc. Inactive supplier bank accounts are opt-in, masked and read-only. Synthetic active and inactive records cover filtering, reveal refusal and clearing plaintext on filter changes.",
   "concurrency": "Existing one-worker Supplier technical Playwright runner.",
   "repetitions": "Existing invocations and repetitions.",
   "thresholds": "All existing Bank masking and reveal lifecycle, export scopes, permissions and error assertions remain.",
   "trigger": "Existing Supplier technical Playwright discovery and related-browser invocation.",
-  "cost": "No added case, job or worker. Hosted marginal duration is unmeasured.",
+  "cost": "No added case, job or worker. Hosted marginal duration is unmeasured. GCP C uses existing workers. Hosted incremental time is unmeasured.",
   "files": [
     {
       "path": "client/e2e/supplier-management/supplier-bank.spec.js",
       "mode": "100644",
-      "blob": "997553a9230d1bd0fef18fe78e0862273da7fa77",
+      "blob": "91426d5a1dfc3251f8219378e1efaa21aa6d3827",
       "kind": "functional",
       "cases": [
         "@technical TC-075 (BANK-014): the masked list never fetches plaintext by itself",
         "@technical TC-075 (BANK-014): a revealed account lives only in the DOM, and only for thirty seconds",
-        "@technical TC-075 (BANK-014): leaving the page clears the account immediately"
+        "@technical TC-075 (BANK-014): leaving the page clears the account immediately",
+        "@technical inactive bank accounts stay read-only and switching filters clears plaintext"
       ]
     },
     {

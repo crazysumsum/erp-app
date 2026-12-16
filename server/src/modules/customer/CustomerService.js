@@ -20,6 +20,7 @@ import {
 } from "./customerNormalization.js";
 import { toCustomerDetail, toCustomerSummary } from "./customerProjections.js";
 import { CUSTOMER_ROUTE_POLICIES } from "./customerPermissions.js";
+import { assertMissingFilterAccess, CUSTOMER_MISSING_FILTERS, requiresBankView } from "./customerMissingFilters.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { BusinessMasterProvider } from "../businessMaster/BusinessMasterProvider.js";
 import { BusinessMasterRepository } from "../businessMaster/BusinessMasterRepository.js";
@@ -501,13 +502,21 @@ export class CustomerService {
     return this.#listChildren("identifier", input);
   }
 
-  async list({
+  async list(input, reader) {
+    if (!reader && (requiresBankView(input.missing) || list(input.missing).includes("generalAttachment"))) {
+      return this.database.withTransaction(connection => this.#list(input, connection));
+    }
+    return this.#list(input, reader ?? this.database);
+  }
+
+  async #list({
     actorId, claimedRoles, claimedPermissions, q = "", page = 1, pageSize = 20,
     sortBy = "updatedAt", sortDirection, descending = true, status, currencyCode,
     paymentTermId, accountManagerUserId, categoryId, industryId, territoryId, creditStatus,
     missing, createdFrom, createdTo, updatedFrom, updatedTo, includeArchived = false
-  }, reader = this.database) {
-    await this.actorVerifier(reader, { actorId, claimedRoles, claimedPermissions });
+  }, reader) {
+    const actor = await this.actorVerifier(reader, { actorId, claimedRoles, claimedPermissions });
+    assertMissingFilterAccess(actor, missing);
     const conditions = [];
     const params = [];
     const search = String(q).trim();
@@ -554,15 +563,23 @@ export class CustomerService {
     }
     const missingValues = new Set(list(missing));
     for (const value of missingValues) {
-      if (!["shippingDefault", "billingDefault", "contactDefault", "paymentTerm", "credit"].includes(value)) {
+      if (!CUSTOMER_MISSING_FILTERS.includes(value)) {
         throw new TypeError(`missing value is not supported: ${value}`);
       }
     }
-    if (missingValues.has("shippingDefault")) conditions.push("NOT EXISTS (SELECT 1 FROM customer_address_purposes cap WHERE cap.customer_id = customers.id AND cap.purpose_code = 'shipping' AND cap.is_default = 1)");
-    if (missingValues.has("billingDefault")) conditions.push("NOT EXISTS (SELECT 1 FROM customer_address_purposes cap WHERE cap.customer_id = customers.id AND cap.purpose_code = 'billing' AND cap.is_default = 1)");
-    if (missingValues.has("contactDefault")) conditions.push("NOT EXISTS (SELECT 1 FROM customer_contact_purposes ccp WHERE ccp.customer_id = customers.id AND ccp.purpose_code = 'general' AND ccp.is_default = 1)");
+    for (const purpose of ["shipping", "billing"]) {
+      if (missingValues.has(purpose + "Default")) conditions.push(`NOT EXISTS (
+        SELECT 1 FROM customer_address_purposes cap JOIN customer_addresses a ON a.id = cap.address_id AND a.customer_id = cap.customer_id
+        WHERE cap.customer_id = customers.id AND cap.purpose_code = '${purpose}' AND cap.is_default = 1 AND a.status = 'active')`);
+    }
+    if (missingValues.has("contactDefault")) conditions.push(`NOT EXISTS (
+      SELECT 1 FROM customer_contact_purposes ccp JOIN customer_contacts c ON c.id = ccp.contact_id AND c.customer_id = ccp.customer_id
+      WHERE ccp.customer_id = customers.id AND ccp.purpose_code = 'general' AND ccp.is_default = 1 AND c.status = 'active')`);
     if (missingValues.has("paymentTerm")) conditions.push("default_payment_term_id IS NULL");
     if (missingValues.has("credit")) conditions.push("NOT EXISTS (SELECT 1 FROM customer_credit_profiles cp WHERE cp.customer_id = customers.id)");
+    if (missingValues.has("bank")) conditions.push("NOT EXISTS (SELECT 1 FROM customer_bank_accounts b WHERE b.customer_id = customers.id AND b.status = 'active')");
+    if (missingValues.has("generalAttachment")) conditions.push("NOT EXISTS (SELECT 1 FROM customer_attachments a WHERE a.customer_id = customers.id AND a.sensitivity = 'general' AND a.status = 'active')");
+    if (missingValues.has("bankProof")) conditions.push("NOT EXISTS (SELECT 1 FROM customer_attachments a WHERE a.customer_id = customers.id AND a.sensitivity = 'bank_sensitive' AND a.document_type = 'bank_proof' AND a.status = 'active')");
     for (const [value, operator, column, field] of [[createdFrom, ">=", "created_at", "createdFrom"], [createdTo, "<=", "created_at", "createdTo"],
       [updatedFrom, ">=", "updated_at", "updatedFrom"], [updatedTo, "<=", "updated_at", "updatedTo"]]) {
       const timestamp = epoch(value, field);

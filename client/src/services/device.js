@@ -13,6 +13,11 @@ export default {
     return items;
   },
 
+  async listApproved(username) {
+    const { items } = await httpClient.post("/api/v1/device/bindings/approved", { body: { username } });
+    return items;
+  },
+
   /** 目前使用者自己嘅設備。 */
   async listMine() {
     const { items } = await httpClient.get("/api/v1/device/bindings");
@@ -31,7 +36,9 @@ export default {
     return httpClient.post(`/api/v1/device/bindings/${id}/reject`, { body: { password, note } });
   },
 
-  revoke(id, password, note = "") {
-    return httpClient.post(`/api/v1/device/bindings/${id}/revoke`, { body: { password, note } });
+  revoke(id, password, note = "", username) {
+    const body = { password, note };
+    if (username !== undefined) body.username = username;
+    return httpClient.post(`/api/v1/device/bindings/${id}/revoke`, { body });
   }
 };

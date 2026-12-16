@@ -99,14 +99,14 @@ describe("pages/customers/CustomersPage.vue", () => {
     customerImportService.downloadExport.mockResolvedValue({ blob: new Blob(["csv"]) });
     globalThis.URL.createObjectURL = vi.fn(() => "blob:customer-export");
     globalThis.URL.revokeObjectURL = vi.fn();
-    const { body } = await mountPage({ initialRoute: "/customers?q=evergreen&status=active&sortBy=legalName&descending=false&currencyCode=HKD&creditStatus=on_hold&createdTo=2026-12-04" });
+    const { body } = await mountPage({ initialRoute: "/customers?q=evergreen&status=active&sortBy=legalName&descending=false&currencyCode=HKD&creditStatus=on_hold&createdTo=2026-12-04&missing=generalAttachment&missing=paymentTerm" });
 
     await body.findAll("button").find((button) => button.text().includes("匯出 CSV")).trigger("click");
     await flushPromises();
 
     expect(customerImportService.createExport).toHaveBeenCalledWith({
       password: "pw", filters: { q: "evergreen", status: "active", sortBy: "legalName", sortDirection: "asc",
-        currencyCode: "HKD", creditStatus: "on_hold", createdTo: Date.parse("2026-12-04T23:59:59.999+08:00") }
+        currencyCode: "HKD", creditStatus: "on_hold", missing: ["generalAttachment", "paymentTerm"], createdTo: Date.parse("2026-12-04T23:59:59.999+08:00") }
     });
     expect(customerImportService.downloadExport).toHaveBeenCalledWith(11);
   });

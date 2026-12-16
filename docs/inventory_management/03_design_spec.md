@@ -1218,7 +1218,7 @@ child以真正OS abrupt termination驗證，不以正常finally代表crash。父
 | --- | --- | --- |
 | `GET /api/v1/inventory/opening/template` | jwt／view＋`inventory.mgmt` | UTF-8 CSV v1及欄位說明。 |
 | `POST /api/v1/inventory/opening/upload` | jwt／view＋mgmt | multipart單一CSV、size／signature／headers檢查，建立job及排precheck。 |
-| `GET /api/v1/inventory/opening/jobs` | jwt／view＋mgmt | status/date/actor；分頁。 |
+| `GET /api/v1/inventory/opening/jobs` | jwt／view＋mgmt | 上線後候選只接受 `page`（預設 1）及 `pageSize`（預設 20，1–100）。依工作 ID 倒序回傳 `items`、`total`、`page`、`pageSize`。狀態、日期、操作人篩選留待後續。 |
 | `GET /api/v1/inventory/opening/jobs/:id` | jwt／view＋mgmt | summary、safe row errors及precheck版本。 |
 | `POST /api/v1/inventory/opening/jobs/:id/confirm` | jwt-device-password／view＋mgmt | READY only；reason＋version；排posting worker。 |
 | `POST /api/v1/inventory/opening/jobs/:id/cancel` | jwt-password／view＋mgmt | 非VALIDATING／POSTING／COMPLETED才可取消。 |
@@ -1226,6 +1226,8 @@ child以真正OS abrupt termination驗證，不以正常finally代表crash。父
 | `POST /api/v1/inventory/go-live` | jwt-device-password／view＋mgmt | singleton version＋reason；不可逆關閉Opening。 |
 
 Template v1固定欄位：`warehouseCode,binCode,skuCode,lotNumber,expiryDate,stockStatus,baseQuantity`。不包含Reserved、Allocated、In Transit、成本、自訂欄位或Pack UOM。Upload上限10,000 data rows；未知header、重複header、額外欄位、公式內容、BOM／encoding問題均回row／field安全錯誤。
+
+工作清單與單筆查詢可見範圍相同。切換前後皆可查詢，沿用 READ COMMITTED 交易及讀取前後的即時授權。每次請求使用同一 SQL 讀取總數及當頁，超出末頁仍回總數及空陣列，分頁間不保證固定快照。每項僅含 `id`、`status`、`createdAt`、`completedAt`（未完成為 null）及 `readyRows`（預檢就緒筆數），時間為 epoch 毫秒。清單不提供成本、原檔、雜湊、使用者或錯誤明細，不新增入帳、取消或重開操作。
 
 Precheck只寫job／row validation資料，不寫Lot、Balance、Movement或Audit success。Confirm worker先鎖`inventory_control`確認PRE_GO_LIVE，再依固定順序處理所有scope；precheck snapshot失效則job回READY並標示`OPENING_PRECHECK_STALE`，要求重新Precheck，不能使用舊解析結果硬過帳。
 

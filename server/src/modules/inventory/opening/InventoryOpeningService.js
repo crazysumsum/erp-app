@@ -167,6 +167,32 @@ export class InventoryOpeningService {
     });
   }
 
+  async list({ page = 1, pageSize = 20 }, { authorize, signal }) {
+    const offset = (page - 1) * pageSize;
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize) ||
+        pageSize < 1 || pageSize > 100 || !Number.isSafeInteger(offset)) {
+      throw inventoryError("INVENTORY_INPUT_INVALID");
+    }
+    return this.database.withTransaction(async tx => {
+      await authorize(tx);
+      // One read view for count and page, including an offset beyond the last job.
+      const [rows] = await tx.query(
+        `SELECT totals.total, jobs.id, jobs.status, jobs.created_at, jobs.completed_at, jobs.ready_rows
+           FROM (SELECT COUNT(*) AS total FROM inventory_opening_jobs) totals
+           LEFT JOIN (SELECT id, status, created_at, completed_at, ready_rows
+                        FROM inventory_opening_jobs ORDER BY id DESC LIMIT ? OFFSET ?) jobs ON TRUE
+          ORDER BY jobs.id DESC`,
+        [pageSize, offset]
+      );
+      await authorize(tx);
+      const items = rows.filter(row => row.id !== null).map(row => ({
+        id: id(row.id), status: row.status, createdAt: Number(row.created_at),
+        completedAt: row.completed_at === null ? null : Number(row.completed_at), readyRows: Number(row.ready_rows)
+      }));
+      return { items, total: Number(rows[0].total), page, pageSize };
+    }, { isolationLevel: "READ COMMITTED", signal });
+  }
+
   async get(jobId, { authorize, signal }) {
     return this.database.withTransaction(async tx => {
       await authorize(tx);

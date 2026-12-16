@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { CustomerAuditLogService } from "./CustomerAuditLogService.js";
 import { CustomerOperationService } from "./CustomerOperationService.js";
 import { CustomerService } from "./CustomerService.js";
+import { assertMissingFilterAccess, requiresBankView } from "./customerMissingFilters.js";
 import { customerExportError } from "./customerErrors.js";
 import { assertActorFresh, loadPermissionNamesForUser } from "../authorization/directoryLookups.js";
 import { customerImportStoredName } from "../../services/customerImport/CustomerImportStorage.js";
@@ -66,7 +67,8 @@ export class CustomerExportService {
     const filters = safeFilters(rawFilters);
     let operationId; let job;
     await this.database.withTransaction(async (connection) => {
-      await this.authorize(connection, { actorId, claimedRoles, claimedPermissions });
+      const actor = await this.authorize(connection, { actorId, claimedRoles, claimedPermissions });
+      assertMissingFilterAccess(actor, filters.missing);
       const nowMs = this.time.nowMs();
       const started = await this.operations.begin(connection, {
         actorId, routeKey: "customer.export.create", idempotencyKey, payload: { filters }, nowMs
@@ -75,6 +77,7 @@ export class CustomerExportService {
       if (started.replay) {
         job = await this.#getByOperation(connection, operationId);
         if (!job) throw customerExportError("CUSTOMER_EXPORT_STATE_CONFLICT", 409, "匯出工作狀態不一致");
+        assertMissingFilterAccess(actor, snapshot(job.filter_snapshot).missing);
         if (job.status === "completed") return;
         if (job.status !== "processing") throw customerExportError("CUSTOMER_EXPORT_STATE_CONFLICT", 409, "匯出工作已失敗，請使用新的冪等鍵重試");
         await connection.execute(
@@ -101,6 +104,10 @@ export class CustomerExportService {
         await this.storage.finalizeResult(metadata);
         return await this.#activate({ actorId, claimedRoles, claimedPermissions, operationId, id: job.id, metadata, requestId, ip });
       } catch (error) {
+        if ([401, 403].includes(error?.statusCode)) {
+          await this.#fail(job.id, operationId, "AUTHORIZATION_REVOKED", "匯出完成前權限已被撤銷");
+          throw error;
+        }
         if (error?.code !== "ENOENT") {
           await this.#fail(job.id, operationId, "RESULT_STORAGE_ERROR", "客戶匯出檔案無法安全保存", { storageError: true });
           throw customerExportError("CUSTOMER_EXPORT_STORAGE_ERROR", 503, "客戶匯出檔案無法安全保存");
@@ -198,8 +205,9 @@ export class CustomerExportService {
 
   async #register({ actorId, claimedRoles, claimedPermissions, id, metadata }) {
     return this.database.withTransaction(async (connection) => {
-      await this.authorize(connection, { actorId, claimedRoles, claimedPermissions });
+      const actor = await this.authorize(connection, { actorId, claimedRoles, claimedPermissions });
       const job = await this.#get(connection, id, { forUpdate: true });
+      assertMissingFilterAccess(actor, snapshot(job.filter_snapshot).missing);
       if (job.status === "completed") return summary(job);
       if (job.status !== "processing") throw customerExportError("CUSTOMER_EXPORT_STATE_CONFLICT", 409, "匯出工作狀態不一致");
       if (job.result_sha256) {
@@ -223,6 +231,7 @@ export class CustomerExportService {
       await this.#lockOperation(connection, operationId);
       const actor = await this.authorize(connection, { actorId, claimedRoles, claimedPermissions });
       const job = await this.#get(connection, id, { forUpdate: true });
+      assertMissingFilterAccess(actor, snapshot(job.filter_snapshot).missing);
       if (job.status === "completed") return summary(job);
       if (job.status !== "processing" || job.result_storage_status !== "processing" || !job.result_sha256 ||
           job.result_stored_name !== metadata.storedName || !Buffer.from(job.result_sha256).equals(metadata.sha256)) {
@@ -233,16 +242,19 @@ export class CustomerExportService {
   }
 
   async get({ actorId, claimedRoles, claimedPermissions, id }) {
-    await this.authorize(this.database, { actorId, claimedRoles, claimedPermissions });
-    const [rows] = await this.database.query(`SELECT ${SELECT} FROM customer_export_jobs WHERE id = ? AND created_by = ?`, [id, actorId]);
-    if (!rows[0] || Number(rows[0].created_by) !== actorId) throw customerExportError("CUSTOMER_EXPORT_NOT_FOUND", 404, "找不到指定的匯出工作");
-    return summary(rows[0]);
+    return this.database.withTransaction(async connection => {
+      const actor = await this.authorize(connection, { actorId, claimedRoles, claimedPermissions });
+      const job = await this.#owned(connection, id, actorId);
+      assertMissingFilterAccess(actor, snapshot(job.filter_snapshot).missing);
+      return summary(job);
+    });
   }
 
   async download({ actorId, claimedRoles, claimedPermissions, id, requestId = "", ip = "" }) {
     const metadata = await this.database.withTransaction(async (connection) => {
-      await this.authorize(connection, { actorId, claimedRoles, claimedPermissions });
+      const actor = await this.authorize(connection, { actorId, claimedRoles, claimedPermissions });
       const job = await this.#owned(connection, id, actorId);
+      assertMissingFilterAccess(actor, snapshot(job.filter_snapshot).missing);
       this.#assertDownloadable(job);
       return { storedName: job.result_stored_name, sha256: Buffer.from(job.result_sha256), version: Number(job.version) };
     });
@@ -252,6 +264,7 @@ export class CustomerExportService {
     await this.database.withTransaction(async (connection) => {
       const actor = await this.authorize(connection, { actorId, claimedRoles, claimedPermissions });
       const job = await this.#owned(connection, id, actorId);
+      assertMissingFilterAccess(actor, snapshot(job.filter_snapshot).missing);
       this.#assertDownloadable(job);
       if (Number(job.version) !== metadata.version || job.result_stored_name !== metadata.storedName || !Buffer.from(job.result_sha256).equals(metadata.sha256)) {
         throw customerExportError("CUSTOMER_EXPORT_STATE_CONFLICT", 409, "匯出檔案狀態已變更，請重試");
@@ -294,7 +307,7 @@ export class CustomerExportService {
         if (!job || job.status !== "processing" || job.result_storage_status !== "processing" || !job.result_sha256 ||
             !Buffer.from(job.result_sha256).equals(metadata.sha256)) return "ignored";
         const actor = await this.#recoveryActor(connection, job.created_by);
-        if (!actor) {
+        if (!actor || (requiresBankView(snapshot(job.filter_snapshot).missing) && !actor.permissions.includes("customer.bank.view"))) {
           await this.#failLocked(connection, job.id, job.operation_id, "AUTHORIZATION_REVOKED", "匯出完成前權限已被撤銷");
           return "failed";
         }
@@ -341,7 +354,7 @@ export class CustomerExportService {
     if (!users[0]) return null;
     const permissions = await loadPermissionNamesForUser(connection, actorId);
     return ["customer.view", "customer.mgmt"].every((permission) => permissions.includes(permission))
-      ? { id: Number(actorId), username: users[0].username }
+      ? { id: Number(actorId), username: users[0].username, permissions }
       : null;
   }
 

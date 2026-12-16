@@ -34,7 +34,9 @@ test("TC-012 Customer root APIs use strict schemas, route permissions and framew
     assert.equal(handlers[name].api.requestSchema.query.properties.pageSize.default, 20);
     assert.deepEqual(handlers[name].api.authorizationPolicies[0].options.permissions, ["customer.view"]);
   }
-  assert.doesNotMatch(JSON.stringify(handlers.ListCustomersHandler.api.requestSchema.query.properties.missing), /bank|attachment/);
+  const missing = handlers.ListCustomersHandler.api.requestSchema.query.properties.missing;
+  const choices = { type: "string", enum: ["shippingDefault", "billingDefault", "contactDefault", "paymentTerm", "credit", "bank", "generalAttachment", "bankProof"] };
+  assert.deepEqual(missing.anyOf, [choices, { type: "array", uniqueItems: true, items: choices }]);
   assert.equal(handlers.CreateCustomerHandler.api.requestSchema.body.properties.website.pattern, "^(?:$|https?://)");
   assert.equal(handlers.CreateCustomerHandler.api.requestSchema.body.properties.generalEmail.anyOf[1].format, "email");
   assert.equal(handlers.CreateCustomerAddressHandler.api.responseSchema[201].properties.version.minimum, 1);

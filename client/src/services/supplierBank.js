@@ -27,8 +27,9 @@ export default {
    * 要自己叫一次，唔可以靠 supplier detail：`toSupplierDetailResponse` 個
    * `bankAccounts` 有 default `[]` 而冇人填佢，所以 detail payload 嗰條係恒空。
    */
-  async list(supplierId) {
-    const { items } = await httpClient.get(`/api/v1/suppliers/${supplierId}/bank-accounts`);
+  async list(supplierId, { includeInactive = false } = {}) {
+    const query = includeInactive ? "?includeInactive=true" : "";
+    const { items } = await httpClient.get(`/api/v1/suppliers/${supplierId}/bank-accounts${query}`);
     return items;
   },
 

@@ -10,6 +10,7 @@ export const page = {
 
 <script setup>
 import { ref } from "vue";
+import ApprovedDevices from "@/components/device/ApprovedDevices.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -77,6 +78,9 @@ const reject = (row) => act(row, { verb: "reject", label: "拒絕" });
     <PageHeader title="設備審批" subtitle="新設備須經管理員核准後才可使用系統" />
 
     <div class="q-px-md q-pb-md">
+    <q-expansion-item class="q-mb-md rounded-borders" icon="devices" label="查詢及撤銷已核准設備">
+      <ApprovedDevices />
+    </q-expansion-item>
     <DataTable ref="table" :fetch="fetchPending" :columns="columns" row-key="id" sticky-actions>
       <template #body-cell-label="{ value }">
         <EllipsisCell :text="value || '（未命名）'" max-width="160px" />

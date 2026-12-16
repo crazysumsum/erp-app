@@ -4,6 +4,7 @@ import { SupplierBankService } from "../../modules/supplier/SupplierBankService.
 import {
   BANK_ACCOUNT_PARAMS_SCHEMA,
   BANK_CREATE_SCHEMA,
+  BANK_LIST_QUERY_SCHEMA,
   BANK_LIST_RESPONSE_SCHEMA,
   BANK_REVEAL_POLICY,
   BANK_REVEAL_RESPONSE_SCHEMA,
@@ -95,12 +96,16 @@ export class ListSupplierBankAccountsHandler extends SupplierBankHandler {
     description: "取得供應商的遮罩銀行帳戶清單。",
     // AC-023：所有 supplier.view 持有人都攞得到遮罩清單；bank.view 唔會自動 reveal。
     authorizationPolicies: BANK_VIEW_POLICY,
-    requestSchema: { params: SUPPLIER_ID_PARAMS_SCHEMA, query: EMPTY_BANK_SCHEMA, body: EMPTY_BANK_SCHEMA },
+    requestSchema: { params: SUPPLIER_ID_PARAMS_SCHEMA, query: BANK_LIST_QUERY_SCHEMA, body: EMPTY_BANK_SCHEMA },
     responseSchema: { 200: BANK_LIST_RESPONSE_SCHEMA }
   };
 
   async execute(req) {
-    return this.response(await this.banks.list({ ...actor(req), supplierId: Number(req.input.params.id) }));
+    return this.response(await this.banks.list({
+      ...actor(req),
+      supplierId: Number(req.input.params.id),
+      includeInactive: req.input.query.includeInactive === true
+    }));
   }
 }
 

@@ -342,7 +342,13 @@ export class SupplierBankService {
         ORDER BY is_default DESC, id`,
       [supplierId]
     );
-    return { items: rows.map(toMaskedBankResponse) };
+    const items = rows.map((row) => {
+      const masked = toMaskedBankResponse(row);
+      if (row.status === ACTIVE) return masked;
+      const { id, maskedAccountNumber, status } = masked;
+      return { id, maskedAccountNumber, status };
+    });
+    return { items };
   }
 
   async create(input) {
@@ -603,12 +609,15 @@ export class SupplierBankService {
       actor = await this.authorize(connection, input);
       this.#assertMay(actor, BANK_VIEW_PERMISSION, "你目前沒有銀行資料查看權限");
       const [[row]] = await connection.query(
-        `SELECT id, supplier_id, bank_name, crypto_context, account_ciphertext, account_iv,
+        `SELECT id, supplier_id, bank_name, status, crypto_context, account_ciphertext, account_iv,
                 account_auth_tag, encryption_key_id, account_length
            FROM supplier_bank_accounts WHERE id = ? AND supplier_id = ?`,
         [input.bankAccountId, input.supplierId]
       );
       if (!row) throw supplierChildNotFound("bank");
+      if (row.status !== ACTIVE) {
+        throw supplierConflict("BANK_ACCOUNT_INACTIVE", "已停用的銀行帳戶不可查看完整帳號");
+      }
 
       // 解密失敗要係一個**具名**錯誤。第一版就咁俾 crypto 嗰個 Error 拋上去，而佢
       // 唔係 ApplicationError，所以真嘅 database wrapper 會將佢包成

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { createApplication } from "../../src/framework/application/createApplication.js";
@@ -37,7 +37,7 @@ async function fixture(t) {
     const [result] = await db.execute(
       `INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`, Object.values(fields)
     );
-    const id = Number(result.insertId);
+    const id = fields.id ?? Number(result.insertId);
     ids.push([table, id]);
     return id;
   }
@@ -97,8 +97,65 @@ async function fixture(t) {
     const response = await fetch(target, { headers: { Authorization: `Bearer ${credential}` } });
     return { status: response.status, body: await response.json() };
   }
-  return { db, tag, now, actor, token, term, catalog, currency, customer, get };
+  return { db, tag, now, actor, token, term, catalog, currency, customer, get, insert };
 }
+
+integrationTest("FR-005 Customer missing filters distinguish active bank accounts, general attachments and bank proof in MySQL", async (t) => {
+  const { tag, now, actor, token, customer, get, insert } = await fixture(t);
+  const viewer = await token(["customer.view"]);
+  const bankViewer = await token(["customer.view", "customer.bank.view"], "bank-viewer");
+  const uploader = await actor("uploader");
+  const proof = await customer("proof");
+  const general = await customer("general");
+  const bank = await customer("bank");
+  const inactive = await customer("inactive");
+  for (const [id, status] of [[bank, "active"], [inactive, "inactive"]]) {
+    await insert("customer_bank_accounts", {
+      customer_id: id, status, crypto_context: randomUUID(), account_holder_name: "Synthetic", bank_name: "Test Bank",
+      account_ciphertext: randomBytes(16), account_iv: randomBytes(12), account_auth_tag: randomBytes(16),
+      encryption_key_id: "fixture-key", account_blind_index: randomBytes(32), blind_index_key_id: "fixture-index",
+      last_four: "1010", account_length: 12, created_at: now, updated_at: now
+    });
+  }
+  for (const [id, sensitivity, documentType, status] of [
+    [proof, "bank_sensitive", "bank_proof", "active"],
+    [general, "general", "contract", "active"],
+    [bank, "bank_sensitive", "other", "active"],
+    [inactive, "general", "contract", "inactive"],
+    [inactive, "bank_sensitive", "bank_proof", "inactive"]
+  ]) {
+    const operationId = await insert("customer_operation_requests", {
+      id: randomUUID(), actor_user_id: uploader.id, route_key: "customer.attachment.upload", idempotency_key: randomUUID(),
+      payload_hash: randomBytes(32), status: "succeeded", created_at: now, updated_at: now
+    });
+    await insert("customer_attachments", {
+      customer_id: id, sensitivity, document_type: documentType, status, operation_id: operationId,
+      display_name: "Synthetic", original_filename: "synthetic.pdf", stored_name: randomBytes(32).toString("hex"),
+      mime_type: "application/pdf", extension: "pdf", size_bytes: 20, sha256: randomBytes(32),
+      storage_class: sensitivity === "general" ? "general_private" : "bank_sensitive_private",
+      scan_status: "clean", created_at: now, updated_at: now
+    });
+  }
+
+  const path = "/api/v1/customers";
+  async function expectIds(credential, missing, expected) {
+    const query = [["q", tag], ...missing.map(value => ["missing", value])];
+    const { status, body } = await get(credential, path, query);
+    assert.equal(status, 200, missing.join(","));
+    assert.equal(body.data.total, expected.length);
+    assert.deepEqual(body.data.items.map(row => row.id).sort((a, b) => a - b), expected);
+  }
+  await expectIds(bankViewer, ["bank"], [proof, general, inactive]);
+  await expectIds(bankViewer, ["bankProof"], [general, bank, inactive]);
+  await expectIds(bankViewer, ["generalAttachment"], [proof, bank, inactive]);
+  await expectIds(viewer, ["generalAttachment"], [proof, bank, inactive]);
+  await expectIds(bankViewer, ["bank", "generalAttachment", "bankProof"], [inactive]);
+  for (const missing of ["bank", "bankProof"]) {
+    const { status, body } = await get(viewer, path, { q: tag, missing });
+    assert.equal(status, 403);
+    assert.equal(Object.hasOwn(body, "data"), false);
+  }
+});
 
 integrationTest("Customer list filters retain inclusive Hong Kong date bounds and safe list/detail labels", async (t) => {
   const { db, tag, now, actor, token, term, catalog, currency, customer, get } = await fixture(t);

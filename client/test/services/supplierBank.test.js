@@ -10,6 +10,12 @@ import supplierBankService from "@/services/supplierBank.js";
 describe("supplierBank service", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("asks for inactive accounts only when explicitly selected", async () => {
+    httpClient.get.mockResolvedValue({ items: [] });
+    await supplierBankService.list(7, { includeInactive: true });
+    expect(httpClient.get).toHaveBeenCalledWith("/api/v1/suppliers/7/bank-accounts?includeInactive=true");
+  });
+
   it("reads the masked list without asking for plaintext", async () => {
     httpClient.get.mockResolvedValue({ items: [{ id: 1, maskedAccountNumber: "****1234" }] });
     const items = await supplierBankService.list(7);
