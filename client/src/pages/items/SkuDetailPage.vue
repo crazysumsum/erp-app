@@ -149,12 +149,10 @@ function cancelEdit() {
 }
 
 function buildPayload() {
-  return {
+  const payload = {
     skuName: form.skuName,
     trackingPolicy: form.trackingPolicy,
     shelfLifeDays: form.shelfLifeDays ?? undefined,
-    minReceiptLifeDays: form.minReceiptLifeDays ?? undefined,
-    minSaleLifeDays: form.minSaleLifeDays ?? undefined,
     purchasable: form.purchasable,
     sellable: form.sellable,
     inventoryTracked: form.inventoryTracked,
@@ -169,6 +167,10 @@ function buildPayload() {
     reason: reason.value.trim() || undefined,
     version: sku.value.version
   };
+  for (const key of ["minReceiptLifeDays", "minSaleLifeDays"]) {
+    if (form[key] != null && form[key] !== "") payload[key] = form[key];
+  }
+  return payload;
 }
 
 async function save() {
@@ -193,6 +195,11 @@ async function save() {
       errorMessage.value = error.message;
     } else {
       fieldErrors.value = mapValidationDetailsToFieldErrors(error.details, { skuFieldPrefix: "" });
+      if (error.code === "REQUEST_VALIDATION_FAILED") {
+        for (const key of ["minReceiptLifeDays", "minSaleLifeDays"]) {
+          if (fieldErrors.value[key]) fieldErrors.value[key] = "請輸入 0 或以上的整數，或留空";
+        }
+      }
       if (Object.keys(fieldErrors.value).length === 0) {
         errorMessage.value = error.message || "更新失敗";
       }

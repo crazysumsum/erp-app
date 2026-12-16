@@ -192,7 +192,42 @@ describe("pages/items/SkuDetailPage.vue", () => {
       const fields = body.findAll(".q-field--error");
       expect(fields).toHaveLength(1);
       expect(fields[0].text()).toContain(label);
+      expect(fields[0].text()).toContain("請輸入 0 或以上的整數，或留空");
+      expect(body.text()).not.toContain("must be equal to constant");
     }
+  });
+
+  it("FR-029 清空已填的最低期限時省略兩欄", async () => {
+    const sku = { ...SKU, trackingPolicy: "batch_expiry", shelfLifeDays: 365, minReceiptLifeDays: 30, minSaleLifeDays: 10 };
+    itemService.updateSku.mockResolvedValueOnce({ ...sku, minReceiptLifeDays: null, minSaleLifeDays: null, version: 2 });
+    const { body } = await mountPage({ sku });
+    await body.findAll(".q-btn").find(btn => btn.text() === "編輯").trigger("click");
+    await flushPromises();
+    for (const label of ["最短到貨可用天數", "最短銷售可用天數"]) {
+      await body.get(`input[aria-label="${label}"]`).setValue("");
+    }
+    await body.findAll(".q-btn").find(btn => btn.text() === "儲存").trigger("click");
+    await flushPromises();
+    const payload = itemService.updateSku.mock.calls[0][1];
+    expect(payload).not.toHaveProperty("minReceiptLifeDays");
+    expect(payload).not.toHaveProperty("minSaleLifeDays");
+    expect(payload.shelfLifeDays).toBe(365);
+  });
+
+  it("FR-029 最低期限明確填 0 時提交數字 0", async () => {
+    const sku = { ...SKU, trackingPolicy: "batch_expiry", shelfLifeDays: 365, minReceiptLifeDays: 30, minSaleLifeDays: 10 };
+    itemService.updateSku.mockResolvedValueOnce({ ...sku, minReceiptLifeDays: 0, minSaleLifeDays: 0, version: 2 });
+    const { body } = await mountPage({ sku });
+    await body.findAll(".q-btn").find(btn => btn.text() === "編輯").trigger("click");
+    await flushPromises();
+    for (const label of ["最短到貨可用天數", "最短銷售可用天數"]) {
+      await body.get(`input[aria-label="${label}"]`).setValue("0");
+    }
+    await body.findAll(".q-btn").find(btn => btn.text() === "儲存").trigger("click");
+    await flushPromises();
+    expect(itemService.updateSku).toHaveBeenCalledWith(10, expect.objectContaining({
+      minReceiptLifeDays: 0, minSaleLifeDays: 0, shelfLifeDays: 365
+    }));
   });
 
   it("關鍵變更冇填原因：後端 CRITICAL_CHANGE_REASON_REQUIRED 原樣顯示", async () => {
