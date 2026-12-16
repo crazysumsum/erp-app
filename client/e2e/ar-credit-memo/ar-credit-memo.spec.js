@@ -4,6 +4,7 @@ import { writeFile } from "node:fs/promises";
 import process from "node:process";
 import { expect, test } from "@playwright/test";
 import "../../../server/test-support/testEnv.js";
+import { hashPassword } from "../../../server/src/modules/user/passwordHash.js";
 import { createApplication } from "../../../server/src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../../server/src/framework/configuration/applicationConfiguration.js";
 import { migrateArShipmentFixture } from "../../../server/test/ar/arShipmentFixture.js";
@@ -12,6 +13,7 @@ import { fixtureRegistry } from "../../../server/test/fulfillment/shipmentRevers
 import { shipmentDraftFixture, shipmentTwoLineFixture } from "../../../server/test/fulfillment/p1CancellationFixture.js";
 import { ShipmentConfirmationService } from "../../../server/src/modules/fulfillment/ShipmentConfirmationService.js";
 
+const password = randomUUID();
 const clientOrigin = `http://127.0.0.1:${process.env.AR_TEST_CLIENT_PORT}`;
 const creditsPath = "/ar/credit-notes";
 const apiPath = "/api/v1/ar-credit-notes";
@@ -30,7 +32,7 @@ async function issueActor(app, db, granted, now) {
   const name = `arc-browser-${randomUUID()}`;
   const roleId = await insert(db, "roles", { name, created_at: now });
   const actorId = await insert(db, "users", {
-    username: name, display_name: name, password_hash: "synthetic-only", created_at: now, updated_at: now
+    username: name, display_name: name, password_hash: await hashPassword(password), created_at: now, updated_at: now
   });
   await db.query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [actorId, roleId]);
   const [{ affectedRows }] = await db.query(
@@ -163,6 +165,15 @@ const saveDraft = (page) => page.getByRole("button", { name: "儲存草稿", exa
 const availableAmount = (page) => page.locator("dl > div").filter({ has: page.getByText("可用額", { exact: true }) });
 const waitForCommand = (page, path) => page.waitForResponse((response) =>
   new URL(response.url()).pathname === apiPath + path && response.request().method() === "POST");
+async function voidDocument(page, action, reason) {
+  await page.getByRole("button", { name: action, exact: true }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill(reason);
+  await page.getByRole("dialog").getByRole("button", { name: "作廢", exact: true }).click();
+  await page.getByLabel("你的密碼").fill(password);
+  await page.getByRole("button", { name: "確認作廢", exact: true }).click();
+  await expect(page.getByText(reason, { exact: true })).toBeVisible();
+}
+
 async function clickAndConfirm(page, label) {
   await page.getByRole("button", { name: label, exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: label, exact: true }).click();
@@ -245,9 +256,7 @@ test("creates, edits, confirms, applies, unapplies and voids an opening invoice 
     expectBrowserClean(viewerObserved);
   } finally { await viewer.close(); }
 
-  await page.getByRole("button", { name: "作廢貸項單", exact: true }).click();
-  await page.getByRole("dialog").getByRole("textbox").fill("Synthetic void reason");
-  await page.getByRole("dialog").getByRole("button", { name: "作廢", exact: true }).click();
+  await voidDocument(page, "作廢貸項單", "Synthetic void reason");
   await expect(page.getByText("已作廢", { exact: true })).toBeVisible();
   await expect(available).toContainText("HKD 0.00");
   await page.getByRole("link", { name: "返回貸項單列表", exact: true }).click();
@@ -405,6 +414,10 @@ test("selects a regular invoice line, rejects the rounded-up excess and confirms
   await page.getByLabel("到期日至", { exact: true }).fill(previousDueDate);
   await page.getByRole("button", { name: "搜尋", exact: true }).click();
   await expect(page.getByText(/沒有符合條件的發票/u)).toBeVisible();
+  await page.goto(`/ar/receipts/${receipt.id}`);
+  await page.getByRole("button", { name: `解除 ${data.regularInvoice.number} 的核銷` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "解除", exact: true }).click();
+  await voidDocument(page, "作廢收款", "合成收款更正測試");
   expectBrowserClean(observed, [[409, apiPath], [409, apiPath]]);
 });
 
@@ -577,6 +590,25 @@ test("AR invoice confirmation recovers its event after a lost reply and preserve
   await expect(page).toHaveURL(new RegExp("/ar/invoices/" + draft.id + "$", "u"));
   const [[{ baseUom }]] = await data.db.execute("SELECT base_uom_code_snapshot AS baseUom FROM shipment_lines WHERE shipment_id = ?", [shipment.id]);
   await expect(page.getByRole("cell", { name: `3 ${baseUom}（單價 10.0000 為每 BOX）`, exact: true })).toBeVisible();
+  const editNotes = page.getByRole("button", { name: "編輯備註", exact: true });
+  const noteField = page.getByLabel("草稿備註", { exact: true });
+  const saveNotes = page.getByRole("button", { name: "儲存備註", exact: true });
+  await editNotes.click();
+  await expect(saveNotes).toBeDisabled();
+  await noteField.fill("Synthetic discarded draft");
+  await expect(page.getByRole("button", { name: "確認發票", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "取消編輯", exact: true }).click();
+  await editNotes.click();
+  await expect(noteField).toHaveValue("");
+  await noteField.fill("文".repeat(2001));
+  await expect(page.getByText("備註最多 2000 字", { exact: true })).toBeVisible();
+  await expect(saveNotes).toBeDisabled();
+  const draftNote = "合成備註 <b>文字</b>\n第二行";
+  await noteField.fill(draftNote);
+  await saveNotes.click();
+  await expect(page.getByText(draftNote, { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(draftNote, { exact: true })).toBeVisible();
   const path = `/api/v1/ar-invoices/${draft.id}/confirm`, endpoint = "**" + path;
   let committed, eventId;
   await page.route(endpoint, async (route) => {
@@ -605,6 +637,8 @@ test("AR invoice confirmation recovers its event after a lost reply and preserve
   await expect(page.getByTestId("ar-invoice-uncertain")).toHaveCount(0);
   await page.reload();
   await expect(heading(page, committed.number)).toBeVisible();
+  await expect(editNotes).toHaveCount(0);
+  await expect(page.getByText(draftNote, { exact: true })).toBeVisible();
   const [[counts]] = await data.db.execute(`SELECT
     (SELECT COUNT(*) FROM ar_operation_requests WHERE event_id = ?) AS requests,
     (SELECT COUNT(*) FROM ar_audit_logs WHERE action = 'invoice.confirmed' AND target_id = ?) AS audits`, [eventId, draft.id]);
@@ -614,6 +648,8 @@ test("AR invoice confirmation recovers its event after a lost reply and preserve
   await searchShipments.click();
   await expect(chosen).toBeDisabled();
   await expect(page.getByRole("link", { name: committed.number, exact: true })).toHaveAttribute("href", `/ar/invoices/${draft.id}`);
+  await page.goto(`/ar/invoices/${draft.id}`);
+  await voidDocument(page, "作廢發票", "合成發票更正測試");
   expect(observed.failed.splice(0)).toEqual([["net::ERR_FAILED", path]]);
   observed.console = observed.console.filter((message) => message !== "Failed to load resource: net::ERR_FAILED");
   expectBrowserClean(observed);

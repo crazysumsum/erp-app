@@ -7,10 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/ar.js", () => ({ default: { listInvoices: vi.fn(), listReceipts: vi.fn(), getReceipt: vi.fn(), createReceipt: vi.fn(), confirmReceipt: vi.fn(), cancelReceipt: vi.fn(),
   voidReceipt: vi.fn(), allocateReceipt: vi.fn(), unapplyAllocation: vi.fn(), getAging: vi.fn() } }));
-vi.mock("@/framework/ui/confirm.js", () => ({ confirm: vi.fn(), promptReason: vi.fn() }));
+vi.mock("@/framework/ui/confirm.js", () => ({ confirm: vi.fn(), promptReason: vi.fn(), promptPassword: vi.fn() }));
 vi.mock("@/framework/ui/notify.js", () => ({ notifySuccess: vi.fn(), notifyError: vi.fn(), notifyWarning: vi.fn() }));
 import ar from "@/services/ar.js";
-import { confirm, promptReason } from "@/framework/ui/confirm.js";
+import { confirm, promptReason, promptPassword } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import List, { page as listPage } from "@/pages/ar/ArReceiptsPage.vue";
 import Create, { page as createPage } from "@/pages/ar/ArReceiptCreatePage.vue";
@@ -229,12 +229,13 @@ describe("AR 收款詳情及核銷", () => {
     expect(wrapper.find('[data-testid="ar-receipt-uncertain"]').exists()).toBe(false);
   });
   it("作廢要原因；仍有核銷嘅拒絕會重新讀取", async () => {
+    promptPassword.mockResolvedValue("synthetic-password");
     promptReason.mockResolvedValue("客戶支票退票");
     ar.voidReceipt.mockRejectedValue(Object.assign(new Error("收款仍有核銷，請先解除核銷再作廢"), { code: "AR_RECEIPT_HAS_ALLOCATIONS", status: 409 }));
     await open("/ar/receipts/5", MANAGE);
     await button("作廢收款").trigger("click");
     await flushPromises();
-    expect(ar.voidReceipt.mock.calls[0][1]).toMatchObject({ version: 4, reason: "客戶支票退票" });
+    expect(ar.voidReceipt.mock.calls[0][1]).toMatchObject({ password: "synthetic-password", version: 4, reason: "客戶支票退票" });
     expect(notifyError).toHaveBeenCalledWith("收款仍有核銷，請先解除核銷再作廢");
     expect(ar.getReceipt).toHaveBeenCalledTimes(2);
   });

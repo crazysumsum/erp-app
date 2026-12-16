@@ -57,7 +57,7 @@ export const INVOICED_SHIPMENTS_QUERY = Object.freeze(object({ shipmentIds: { ty
 const INVOICE_SUMMARY = {
   id: ID, number: NULLABLE_TEXT, openingReference: NULLABLE_TEXT, status: { enum: INVOICE_STATUSES }, version: ID, customerId: ID, customerCode: TEXT, customerName: TEXT, currencyCode: CURRENCY,
   currencyDecimalPlaces: { type: "integer", minimum: 0, maximum: 4 }, invoiceDate: TEXT, dueDate: TEXT, totalAmount: AMOUNT, allocatedAmount: AMOUNT,
-  outstandingAmount: AMOUNT, createdAt: TIME, updatedAt: TIME, allowedActions: actions("confirm", "cancel", "void")
+  outstandingAmount: AMOUNT, createdAt: TIME, updatedAt: TIME, allowedActions: actions("confirm", "cancel", "void", "editNotes")
 };
 const INVOICE_LIST_ITEM = object({
   ...INVOICE_SUMMARY, receiptAllocatedAmount: AMOUNT, creditAllocatedAmount: AMOUNT, overdueDays: { type: ["integer", "null"], minimum: 0 }

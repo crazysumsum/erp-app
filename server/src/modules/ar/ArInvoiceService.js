@@ -173,6 +173,27 @@ export class ArInvoiceService {
     });
   }
 
+  updateNotes({ claims, invoiceId, input, context }) {
+    const id = positiveId(invoiceId, "invoiceId"), body = onlyFields(input, ["eventId", "version", "notes"]);
+    const payload = { version: positiveId(body.version, "version"), notes: text(body.notes, "notes", { maximum: 2000, multiline: true }) };
+    return this.commands.run({ claims, permission: PERMISSION, commandType: "UPDATE_INVOICE_NOTES", targetType: "INVOICE",
+      targetId: id, eventId: eventId(body.eventId), payload, context }, async (tx, { nowMs }) => {
+      const [[invoice]] = await tx.query(`SELECT status, version, customer_id, notes, opening_reference,
+        EXISTS (SELECT 1 FROM ar_invoice_lines WHERE invoice_id = i.id) AS has_lines
+        FROM ar_invoices i WHERE id = ? FOR UPDATE`, [id]);
+      if (!invoice) throw arError("AR_INVOICE_NOT_FOUND");
+      if (Number(invoice.version) !== payload.version) throw arError("VERSION_CONFLICT", { currentVersion: Number(invoice.version) });
+      if (invoice.status !== "DRAFT" || invoice.opening_reference !== null || !Number(invoice.has_lines)) throw arError("AR_STATE_CONFLICT");
+      const version = payload.version + 1;
+      await tx.query("UPDATE ar_invoices SET notes = ?, version = ?, updated_at = ? WHERE id = ?", [payload.notes, version, nowMs, id]);
+      return {
+        summary: { id, number: null, status: "DRAFT", version },
+        audit: { action: "invoice.notes_updated", targetType: "INVOICE", targetId: id, customerId: Number(invoice.customer_id),
+          detail: { version, previousLength: [...invoice.notes].length, newLength: [...payload.notes].length } }
+      };
+    });
+  }
+
   /** 確認：取號，形成應收。 */
   confirm(command) {
     return this.#transition(command, { commandType: "CONFIRM_INVOICE", from: "DRAFT", action: "invoice.confirmed", checkShipmentDate: true }, async (tx, invoice, { actor, nowMs }) => {
@@ -238,9 +259,16 @@ export class ArInvoiceService {
         if (Number(invoice.version) !== request.version) throw arError("VERSION_CONFLICT", { currentVersion: Number(invoice.version) });
         if (invoice.status !== from) throw arError("AR_STATE_CONFLICT");
         if (checkShipmentDate) {
-          const currentShipmentIds = await draftShipmentIds(tx, id, request.version);
-          if (!currentShipmentIds.length || currentShipmentIds.length !== shipmentIds.length ||
-              currentShipmentIds.some((shipmentId, index) => shipmentId !== shipmentIds[index])) {
+          const expected = new Set();
+          for (const shipment of shipments) {
+            for (const line of shipment.lines) {
+              if (BigInt(line.shippedBaseQuantity) > 0n) expected.add(`${shipment.id}:${line.id}`);
+            }
+          }
+          const [lines] = await tx.query(`SELECT shipment_id, shipment_line_id, active_shipment_line_id
+            FROM ar_invoice_lines WHERE invoice_id = ? ORDER BY line_no FOR UPDATE`, [id]);
+          if (!lines.length || lines.length !== expected.size || lines.some(line =>
+            line.active_shipment_line_id !== line.shipment_line_id || !expected.delete(`${line.shipment_id}:${line.shipment_line_id}`))) {
             throw arError("AR_STATE_CONFLICT");
           }
           assertInvoiceDate(invoice.invoice_date, shipments);

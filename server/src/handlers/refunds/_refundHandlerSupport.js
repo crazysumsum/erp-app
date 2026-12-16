@@ -1,3 +1,4 @@
+import { financialVoidAuth, prepareFinancialVoid } from "../_financialVoid.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { PAYMENT_METHODS } from "../../modules/ar/ArReceiptService.js";
 import { RefundInquiryService } from "../../modules/refunds/RefundInquiryService.js";
@@ -53,6 +54,7 @@ export function writeHandler(name, side, action, WriteHandler = BaseRequestHandl
     static api = {
       method: "POST", path: create ? side.base : `${side.base}/:id/${action}`,
       description: `${action[0].toUpperCase()}${action.slice(1)} a refund record`, authType: "jwt", authorizationPolicies: [side.write],
+      ...(action === "void" ? financialVoidAuth : {}),
       idempotency: { enabled: true },
       requestSchema: { params: create ? EMPTY : ID_PARAMS, query: EMPTY, body: {} },
       responseSchema: { 200: RESULT }
@@ -60,6 +62,7 @@ export function writeHandler(name, side, action, WriteHandler = BaseRequestHandl
 
     constructor(services) {
       super(services);
+      if (action === "void") this.prepareIdempotency = prepareFinancialVoid;
       this.refunds = side.service({ database: services.require("mysqldatabase"), time: services.require("time") });
     }
 

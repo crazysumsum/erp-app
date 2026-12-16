@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped. Sales FR-007 / BR-007, batch nine. PM c4d76d63 and 34baa859 under the functional delegation. TL ad4c31f5 reviewed source e0421b328dc976679a11c33a5deab1fc7a263c2a. Batch eleven FR-035. PM fc6256bf and bc49df77 under the functional CI delegation. TL b669e11c and dc98b5c9 reviewed Sales source 1074b3c7ed6dbcc3f87d5cec1e1763754148851c.",
+  "decision": "PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped. Sales FR-007 / BR-007, batch nine. PM c4d76d63 and 34baa859 under the functional delegation. TL ad4c31f5 reviewed source e0421b328dc976679a11c33a5deab1fc7a263c2a. Batch eleven FR-035. PM fc6256bf and bc49df77 under the functional CI delegation. TL b669e11c and dc98b5c9 reviewed Sales source 1074b3c7ed6dbcc3f87d5cec1e1763754148851c. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation.",
   "purpose": "Retain the approved functional regression and its exact support inputs. Check that quotation editing and inquiry preserve significant decimals on each line while only the total rounds to currency precision. FR-035. Four new client cases cover removal when status is missing, issue blocking and conversion edits. Bind the existing four order editor and three quotation query cases with the revised fixtures and currentMaster.skus response contract. The read exposes only three fields per SKU, up to 100 entries.",
-  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. One new client case mounts a two-line HKD quotation, then changes the second unit price once. Existing cases retain their fixtures.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. One new client case mounts a two-line HKD quotation, then changes the second unit price once. Existing cases retain their fixtures. GCP D1. 62f97d82. Check CSV trace propagation and queue observations using synthetic identifiers, counters and small native records. Reject missing or ambiguous attribution. Keep audit-14 classified and excluded from functional execution.",
   "concurrency": "Keep existing functional workers and local browser configuration.",
   "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
   "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors. Show 1.5050 and 2.0050 with an HKD total of 3.51, then show 2.00 for the edited second line.",
   "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
-  "cost": "Additional hosted runner and critical-path time are unmeasured. The new in-memory case uses the existing client job, with no additional browser, network or database workload. FR-035 adds no job, worker, trigger or retry. Incremental hosted time is unmeasured.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured. The new in-memory case uses the existing client job, with no additional browser, network or database workload. FR-035 adds no job, worker, trigger or retry. Incremental hosted time is unmeasured. Existing workers. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "client/src/components/sales/salesEditorMath.js",
@@ -79,13 +79,13 @@
     {
       "path": "server/src/modules/sales/SalesImportPrecheckWorker.js",
       "mode": "100644",
-      "blob": "a5f382a20acd0edb2bc26d2be036e481debdf079",
+      "blob": "65187742552e81f5a2f4eebc949624c859ae3fec",
       "kind": "support"
     },
     {
       "path": "server/src/modules/sales/SalesIntakeWorker.js",
       "mode": "100644",
-      "blob": "a7c29f17fe8291ecd4e6682314dae8b3fa8b6dd0",
+      "blob": "ff7874bdd900fdece62e54a268c735e3f5059831",
       "kind": "support"
     },
     {

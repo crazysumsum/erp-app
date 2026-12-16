@@ -1,3 +1,4 @@
+import { reportPrecheck } from "./salesImportMetrics.js";
 import {requireSalesImportWorker} from "./salesAuthorization.js";
 import {constants} from "node:fs";
 import {randomUUID,createHash} from "node:crypto";
@@ -9,13 +10,13 @@ import {loadPermissionNamesForUser} from "../authorization/directoryLookups.js";
 import {parseSalesCsv} from "./salesCsv.js";
 import {precheckSalesOrders,sourceOrderPayloadHash,salesSourceHash} from "./salesImportPrecheck.js";
 import {salesError} from "./salesErrors.js";
-import {SalesAuditService,SALES_IMPORT_SYSTEM_ACTOR} from "./SalesAuditService.js";
+import {SalesAuditService,SALES_IMPORT_SYSTEM_ACTOR,readSalesImportTrace} from "./SalesAuditService.js";
 import defaults from "../../../config/sales.js";
 
 const json=value=>typeof value==="string"?JSON.parse(value):value;
 export class SalesImportPrecheckWorker {
  constructor({database,time,logger,config=defaults,root,authorizeSalesImport,customerProvider,itemProvider,checkFile,audit}={}) {
-  this.database=database;this.config=config;this.root=root;this.authorize=authorizeSalesImport;this.checkFile=checkFile;this.audit=audit??new SalesAuditService();
+  this.logger=logger;this.database=database;this.config=config;this.root=root;this.authorize=authorizeSalesImport;this.checkFile=checkFile;this.audit=audit??new SalesAuditService();
   this.customers=customerProvider??new CustomerLookupService({database});this.items=itemProvider??new ItemLookupService({database,time,logger});
  }
  #lease(tx,signal){return requireSalesImportWorker(tx,this.authorize,signal);}
@@ -61,7 +62,7 @@ export class SalesImportPrecheckWorker {
      onOrder:async group=>{batch.push(group);if(batch.length===this.config.importWorkerBatchSize)await flush();}});
     await flush();
    }
-   const classified=await this.#transaction(claim,signal,async(tx,job,nowMs)=>{
+   const {classified,summary}=await this.#transaction(claim,signal,async(tx,job,nowMs)=>{
     const [[count]]=await tx.query("SELECT COUNT(*) AS n FROM sales_intake_orders WHERE import_job_id=?",[job.id]);if(Number(count.n)!==Number(job.source_order_count))throw salesError("SALES_DEPENDENCY_UNAVAILABLE");
     const [rows]=await tx.query("SELECT * FROM sales_intake_orders WHERE import_job_id=? AND status='RECEIVED' ORDER BY id LIMIT ? FOR UPDATE",[job.id,Math.min(this.config.importWorkerBatchSize,100)]);
     const groups=[],selected=[],pairs=new Set();
@@ -77,10 +78,12 @@ export class SalesImportPrecheckWorker {
     const [[counts]]=await tx.query(`SELECT COALESCE(SUM(status='VALID'),0) AS valid_count,COALESCE(SUM(status='INVALID'),0) AS invalid_count,COALESCE(SUM(status='DUPLICATE'),0) AS duplicate_count,
      COALESCE(SUM(status='RECEIVED'),0) AS pending,COALESCE(SUM(JSON_LENGTH(safe_payload,'$.warnings')>0),0) AS warning_count FROM sales_intake_orders WHERE import_job_id=?`,[job.id]);
     await tx.execute("UPDATE sales_import_jobs SET valid_count=?,invalid_count=?,duplicate_count=?,warning_count=?,status=?,version=version+1,updated_at=? WHERE id=?",[Number(counts.valid_count),Number(counts.invalid_count),Number(counts.duplicate_count),Number(counts.warning_count),Number(counts.pending)?"VALIDATING":"READY",nowMs,job.id]);
-    if(!Number(counts.pending))await this.audit.record(tx,{actor:await this.#actor(tx,job.created_by),action:"sales_import.prechecked",targetId:Number(job.id),targetNumber:job.batch_number,eventId:randomUUID(),nowMs,
+    if(!Number(counts.pending))await this.audit.record(tx,{actor:await this.#actor(tx,job.created_by),action:"sales_import.prechecked",
+     ...await readSalesImportTrace(tx,Number(job.id),Number(job.created_by),"sales_import.uploaded"),targetId:Number(job.id),targetNumber:job.batch_number,eventId:randomUUID(),nowMs,
      details:{systemActor:SALES_IMPORT_SYSTEM_ACTOR,version:Number(job.version)+1,rowCount:Number(job.total_row_count),sourceOrderCount:Number(job.source_order_count),validCount:Number(counts.valid_count),invalidCount:Number(counts.invalid_count),duplicateCount:Number(counts.duplicate_count)}});
-    return results.length;
+    return {classified:results.length,summary:Number(counts.pending)?null:counts};
    });
+   if(summary)await reportPrecheck(this.logger,summary);
    return {processed:1,classified};
   }catch(error){
    if(["SALES_IMPORT_FILE_INVALID","SALES_IMPORT_VERSION_UNSUPPORTED"].includes(error.code))await this.#transaction(claim,signal,(tx,_job,nowMs)=>tx.execute("UPDATE sales_import_jobs SET status='FAILED',completed_at=?,version=version+1,updated_at=? WHERE id=?",[nowMs,nowMs,claim.id]));

@@ -5,6 +5,7 @@
  * Fixture 見 ../ar/arHttpFixture.js；防重開票及金額分攤另見 arInvoiceFromShipments.integration.test.js。
  * 每案 1 次，無並發。沒有容量或效能斷言。
  */
+import { hashPassword } from "../../src/modules/user/passwordHash.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -22,7 +23,7 @@ integrationTest("發票確認取年度流水號；取消只限草稿；作廢須
   const read = async (id, token = f.biller.token) => f.ok(await f.send(`/api/v1/ar-invoices/${id}`, { token }));
   const create = async (id) => f.ok(await f.invoicePost("", { shipmentIds: [id], dueDate: f.day(30) })).id;
   const first = await create(f.shipmentIds[0]), second = await create(f.shipmentIds[1]);
-  assert.deepEqual([(await read(first)).allowedActions, (await read(first)).number], [["confirm", "cancel"], null]);
+  assert.deepEqual([(await read(first)).allowedActions, (await read(first)).number], [["confirm", "cancel", "editNotes"], null]);
 
   const confirmed = f.ok(await f.invoicePost(`/${first}/confirm`, { version: 1 })), next = f.ok(await f.invoicePost(`/${second}/confirm`, { version: 1 }));
   assert.match(confirmed.number, new RegExp(`^INV-${f.today.slice(0, 4)}-\\d{6}$`, "u"));
@@ -91,6 +92,26 @@ integrationTest("發票確認取年度流水號；取消只限草稿；作廢須
   const [audit] = await f.db.query("SELECT action, target_type, target_label, reason FROM ar_audit_logs WHERE customer_id = ? AND target_type = 'INVOICE' ORDER BY id", [party.id]);
   assert.deepEqual(audit.map((row) => [row.action, row.target_label, row.reason]), [["invoice.created", "", ""], ["invoice.created", "", ""], ["invoice.confirmed", confirmed.number, ""], ["invoice.confirmed", next.number, ""],
     ["invoice.voided", confirmed.number, REASON], ["invoice.cancelled", "", ""], ["invoice.cancelled", "", ""]]);
+});
+
+integrationTest("AR FR-052 confirmation rejects a missing or mismatched shipment line claim before numbering", async (t) => {
+  const f = await arHttpShipmentFixture(t, { includeSecond: true });
+  const draft = f.ok(await f.invoicePost("", { shipmentIds: f.shipmentIds, dueDate: f.day(30) }));
+  const confirm = (eventId) => f.invoicePost(`/${draft.id}/confirm`, { version: draft.version }, f.biller.token, eventId);
+  const counters = async () => (await f.db.query("SELECT * FROM ar_document_sequences WHERE document_type = 'INVOICE' ORDER BY business_year"))[0];
+  const before = await counters();
+  const [[line]] = await f.db.query("SELECT id, shipment_line_id FROM ar_invoice_lines WHERE invoice_id = ? AND line_no = 2", [draft.id]);
+  for (const claim of [null, "18446744073709551615"]) {
+    await f.db.query("UPDATE ar_invoice_lines SET active_shipment_line_id = ? WHERE id = ?", [claim, line.id]);
+    assert.deepEqual(failure(await confirm()).slice(0, 2), [409, "AR_STATE_CONFLICT"]);
+    const [[row]] = await f.db.query("SELECT status, version, invoice_number FROM ar_invoices WHERE id = ?", [draft.id]);
+    assert.deepEqual([row.status, row.version, row.invoice_number], ["DRAFT", draft.version, null]);
+    assert.deepEqual(await counters(), before);
+  }
+  await f.db.query("UPDATE ar_invoice_lines SET active_shipment_line_id = shipment_line_id WHERE id = ?", [line.id]);
+  const eventId = randomUUID(), issued = f.ok(await confirm(eventId));
+  assert.equal(issued.status, "CONFIRMED");
+  assert.equal(f.ok(await confirm(eventId)).number, issued.number);
 });
 
 integrationTest("AR FR-052 FR-056 FR-058 invoice confirmation checks ownership, preserves draft pricing and due date, and freezes snapshots through void", async (t) => {
@@ -284,7 +305,7 @@ integrationTest("AR-a preserves shipment drafts, confirmed receipts and formal a
   const draft = f.ok(await create({}));
   const readInvoice = async () => f.ok(await f.send("/api/v1/ar-invoices/" + draft.id, { token: f.biller.token }));
   const before = await readInvoice();
-  assert.deepEqual(before.allowedActions, ["confirm", "cancel"]);
+  assert.deepEqual(before.allowedActions, ["confirm", "cancel", "editNotes"]);
   assert.equal(before.currencyCode, f.currencyCode);
   assert.notEqual(before.currencyCode, foreign.currencyCode);
   assert.deepEqual(before.lines.map(({ shipmentId, quantity }) => [shipmentId, quantity]), [[first, "3"]]);
@@ -345,6 +366,37 @@ integrationTest("AR-a preserves shipment drafts, confirmed receipts and formal a
   await assert.rejects(f.db.query("DELETE FROM ar_audit_logs WHERE id = ?", [audit.id]), (error) => error.cause?.sqlState === "45000");
   const [[retained]] = await f.db.query("SELECT id, action, detail FROM ar_audit_logs WHERE id = ?", [audit.id]);
   assert.deepEqual(retained, audit);
+});
+
+integrationTest("AR FR-030 saves shipment draft notes only, with version checks, safe audit and replay", async (t) => {
+  const f = await arHttpShipmentFixture(t), notes = "<b>合成備註</b>\n第二行";
+  const draft = f.ok(await f.invoicePost("", { shipmentIds: f.shipmentIds, dueDate: f.day(30) }));
+  const read = async () => f.ok(await f.send(`/api/v1/ar-invoices/${draft.id}`, { token: f.biller.token }));
+  const patch = (fields, token, key) => f.invoicePost(`/${draft.id}/notes`, fields, token, key);
+  const input = { notes, version: draft.version }, eventId = randomUUID();
+  const before = await read();
+  assert.equal((await patch(input, f.viewer.token)).status, 403);
+  for (const invalid of [{ notes: null }, { notes: "文".repeat(2001) }, { notes: "\u0001" }, { invoiceDate: f.today },
+    { dueDate: f.day(31) }, { shipmentIds: f.shipmentIds }, { totalAmount: "1.00" }, { customerId: f.party.id }]) {
+    assert.deepEqual(failure(await patch({ ...input, ...invalid })).slice(0, 2), [400, "AR_INPUT_INVALID"]);
+  }
+  assert.deepEqual(await read(), before);
+  const saved = f.ok(await patch(input, undefined, eventId));
+  assert.deepEqual(f.ok(await patch(input, undefined, eventId)), saved);
+  assert.deepEqual([saved.number, saved.version, saved.status], [null, 2, "DRAFT"]);
+  assert.deepEqual(failure(await patch({ ...input, notes: "Stale" })).slice(0, 2), [409, "VERSION_CONFLICT"]);
+  const updated = await read();
+  assert.deepEqual(updated, { ...before, updatedAt: updated.updatedAt, version: 2, notes });
+  const [audit] = await f.db.query("SELECT detail FROM ar_audit_logs WHERE action = 'invoice.notes_updated' AND target_id = ?", [draft.id]);
+  assert.equal(audit.length, 1);
+  assert.deepEqual(typeof audit[0].detail === "string" ? JSON.parse(audit[0].detail) : audit[0].detail,
+    { version: 2, previousLength: 0, newLength: [...notes].length });
+  f.ok(await patch({ notes: "", version: 2 }));
+  assert.equal((await read()).notes, "");
+  f.ok(await f.invoicePost(`/${draft.id}/confirm`, { version: 3 }));
+  const issued = await read();
+  assert.deepEqual(failure(await patch({ notes, version: issued.version })).slice(0, 2), [409, "AR_STATE_CONFLICT"]);
+  assert.deepEqual(await read(), issued);
 });
 
 integrationTest("AR-b replays shipment draft, receipt confirmation, unapply and void without extra effects", async (t) => {
@@ -449,6 +501,46 @@ integrationTest("AR-c rolls back invoice confirmation and its number when the au
   assert.match(recoveredReceipt.number, /^RCT-\d{4}-000001$/u);
   const detail = await f.read(receipt.id);
   assert.deepEqual([detail.availableAmount, detail.allocations.length], ["1.0000", 0]);
+});
+
+integrationTest("AR SEC-006 and AP SEC-005 reauthenticate every void, including replay, without retaining the password", async (t) => {
+  const f = await fixture(), token = f.biller.token;
+  const id = await f.invoice(await f.customer(), "10.0000");
+  const eventId = randomUUID(), input = { version: 1, reason: REASON, eventId };
+  const send = (route, password) => f.send(`/api/v1/${route}/${id}/void`, { token, body: { ...input, password } });
+  const logs = [];
+  const logging = f.application.services.require("logging");
+  for (const name of ["request", "system"]) {
+    const logger = logging.require(name);
+    const write = logger.write.bind(logger);
+    t.mock.method(logger, "write", entry => { logs.push(JSON.stringify(entry)); return write(entry); });
+  }
+  for (const route of ["ar-invoices", "ar-receipts", "ar-credit-notes", "ar-refunds",
+    "ap-invoices", "ap-payments", "ap-credit-notes", "ap-supplier-refunds"]) {
+    assert.deepEqual(failure(await send(route)).slice(0, 2), [400, "PASSWORD_REQUIRED"]);
+  }
+  const wrong = randomUUID();
+  assert.deepEqual(failure(await send("ar-invoices", wrong)).slice(0, 2), [403, "PASSWORD_INVALID"]);
+  assert.equal((await f.invoiceRow(id)).status, "CONFIRMED");
+  assert.equal(await f.count("ar_operation_requests WHERE event_id = ?", [eventId]), 0);
+  const result = f.ok(await send("ar-invoices", f.password));
+  assert.equal(result.status, "VOID");
+  const changed = randomUUID();
+  await f.db.query("UPDATE users SET password_hash = ? WHERE id = ?", [await hashPassword(changed), f.biller.id]);
+  try {
+    assert.deepEqual(failure(await send("ar-invoices", f.password)).slice(0, 2), [403, "PASSWORD_INVALID"]);
+    assert.deepEqual(f.ok(await send("ar-invoices", changed)), result);
+  } finally {
+    await f.db.query("UPDATE users SET password_hash = ? WHERE id = ?", [await hashPassword(f.password), f.biller.id]);
+  }
+  const [operations] = await f.db.query("SELECT * FROM ar_operation_requests WHERE event_id = ?", [eventId]);
+  const [audit] = await f.db.query("SELECT * FROM ar_audit_logs WHERE target_id = ? AND action = 'invoice.voided'", [id]);
+  assert.equal(operations.length, 1);
+  assert.equal(audit.length, 1);
+  assert.ok(logs.length > 0);
+  for (const secret of [wrong, f.password, changed]) {
+    assert.equal(JSON.stringify({ result, operations, audit, logs }).includes(secret), false);
+  }
 });
 
 integrationTest("AR-d resets invoice, receipt and credit sequences independently at the business-year boundary", async (t) => {

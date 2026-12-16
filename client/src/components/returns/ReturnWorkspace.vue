@@ -93,12 +93,14 @@ async function mutate(action) {
           <q-markup-table flat bordered>
             <thead>
               <tr>
+                <th v-if="!customer" scope="col">退貨行 ID</th>
                 <th scope="col">SKU</th><th scope="col">批號</th><th scope="col">倉／庫位</th>
                 <th scope="col">狀態</th><th scope="col">基本數量</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="line in detail.lines" :key="line.id">
+                <td v-if="!customer">{{ line.id }}</td>
                 <th scope="row">{{ line.skuCode }}</th><td>{{ line.lotNumber || "—" }}</td>
                 <td>{{ line.warehouseCode }}／{{ line.binCode }}</td><td>{{ stock[line.stockStatus] }}</td>
                 <td class="text-right">{{ line.baseQuantity }}</td>

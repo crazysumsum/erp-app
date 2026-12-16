@@ -230,6 +230,34 @@ async function assertShipmentReturnLockOrder(t, first) {
   t.diagnostic(`§7 L95 ${first} locked first: ${shipment.status}, one ${movement.entry_kind}, quantity +${movement.quantity}, cost +${movement.value_delta_hkd} HKD`);
 }
 
+integrationTest("customer return drafts keep the shipment snapshot after the customer is renamed and suspended", async t => {
+  const { f, api, post, issue } = await returnPostingFixture(t);
+  const { customer_id, customer_code_snapshot, customer_name_snapshot } = f.shipment;
+  const newName = "Renamed synthetic customer";
+  assert.notEqual(customer_name_snapshot, newName);
+  const [updated] = await f.db.execute(
+    "UPDATE customers SET legal_name = ?, legal_name_key = ?, status = 'suspended', version = version + 1 WHERE id = ? AND status = 'active'",
+    [newName, newName.toLowerCase(), customer_id]);
+  assert.equal(updated.affectedRows, 1);
+
+  const created = await post("/api/v1/customer-returns", {
+    eventId: randomUUID(), sourceId: f.shipmentId, returnDate: "2026-11-25", reason: "Synthetic historical return",
+    lines: [{ sourceDetailId: String(issue.id), baseQuantity: "1", binId: String(issue.bin_id) }]
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.data.status, "DRAFT");
+  const returnId = created.body.data.id;
+  const [[saved]] = await f.db.query(
+    "SELECT customer_id, customer_code_snapshot, customer_name_snapshot FROM customer_returns WHERE id = ?", [returnId]);
+  assert.deepEqual(saved, { customer_id, customer_code_snapshot, customer_name_snapshot });
+
+  const detail = await api("GET", `/api/v1/customer-returns/${returnId}`);
+  assert.equal(detail.status, 200, JSON.stringify(detail.body));
+  assert.equal(detail.body.data.shipmentId, f.shipmentId);
+  assert.equal(detail.body.data.partyCode, customer_code_snapshot);
+  assert.equal(detail.body.data.partyName, customer_name_snapshot);
+});
+
 integrationTest("customer returns link every movement before posting and roll back a failed batch", async t => {
   const { f, api, post, issue, otherBin } = await returnPostingFixture(t, await shippedReturnLot(t));
   const customerDocuments = async () => (await f.db.query(`SELECT

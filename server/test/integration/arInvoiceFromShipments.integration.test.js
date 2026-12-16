@@ -81,7 +81,7 @@ nativeTest("分兩次出貨的訂單行：金額按出貨次序由剩餘池計�
   const detail = await a.inquiry.getInvoice({ claims: a.claims, id: alone.id });
   assert.deepEqual([detail.customerId, detail.currencyDecimalPlaces, detail.invoiceDate, detail.dueDate, detail.dueDateOverridden, detail.paymentTermCode, detail.notes],
     [f.s.customerId, 2, TODAY, "2023-12-14", false, "", "第一張"]);
-  assert.deepEqual([detail.totalAmount, detail.allocatedAmount, detail.outstandingAmount, detail.allowedActions], ["0.0400", "0.0000", "0.0400", ["confirm", "cancel"]]);
+  assert.deepEqual([detail.totalAmount, detail.allocatedAmount, detail.outstandingAmount, detail.allowedActions], ["0.0400", "0.0000", "0.0400", ["confirm", "cancel", "editNotes"]]);
   assert.equal(detail.lines.length, 1);
   const [line] = detail.lines;
   assert.deepEqual([line.lineNo, line.shipmentId, line.salesOrderId, line.salesOrderLineId, line.quantity, line.unitPrice, line.lineAmount, line.salesUomCode, line.toBaseFactor],

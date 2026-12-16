@@ -1,3 +1,4 @@
+import { financialVoidAuth, prepareFinancialVoid } from "../_financialVoid.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { ApWriteHandler } from "../accounts-payable/_apWriteHandler.js";
 import {
@@ -8,7 +9,7 @@ import {
 const BASE = "/api/v1/ap-payments";
 const read = (path, description, query, response, params = EMPTY) => ({ method: "GET", path: `${BASE}${path}`, description, authorizationPolicies: [AP_VIEW_POLICY],
   requestSchema: { params, query, body: EMPTY }, responseSchema: { 200: response } });
-// 命令一律 jwt／ap.payment.mgmt；狀態、版本及金額由 service 在交易內驗。
+// 作廢另驗密碼；命令一律要求 ap.payment.mgmt；狀態、版本及金額由 service 在交易內驗。
 const command = (path, description, response = PAYMENT_COMMAND_RESPONSE, params = ID_PARAMS) => ({ method: "POST", path: `${BASE}${path}`, description,
   authorizationPolicies: [AP_PAYMENT_POLICY], idempotency: { enabled: true }, requestSchema: { params, query: EMPTY, body: {} }, responseSchema: { 200: response } });
 
@@ -57,7 +58,8 @@ export class CancelApPaymentHandler extends PaymentHandler {
 export class VoidApPaymentHandler extends PaymentHandler {
   static rejectedAction = "payment.voided";
   static handlerName = "voidApPayment";
-  static api = command("/:id/void", "Void a Confirmed AP payment that has no active allocation");
+  static api = { ...command("/:id/void", "Void a Confirmed AP payment that has no active allocation"), ...financialVoidAuth };
+  prepareIdempotency = prepareFinancialVoid;
   async execute(req) { return this.response(await this.payments.void(this.target(req))); }
 }
 

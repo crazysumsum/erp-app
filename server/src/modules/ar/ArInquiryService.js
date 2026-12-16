@@ -12,11 +12,12 @@ const BUCKET_SQL = ["d <= 0", "d BETWEEN 1 AND 30", "d BETWEEN 31 AND 60", "d BE
 
 const INVOICE = `id, invoice_number, opening_reference, status, version, customer_id, customer_code_snapshot, customer_name_snapshot, currency_code, currency_decimal_places,
   ${date("invoice_date")}, ${date("due_date")}, total_amount, allocated_amount, outstanding_amount, created_at, updated_at,
+  (status = 'DRAFT' AND opening_reference IS NULL AND EXISTS (SELECT 1 FROM ar_invoice_lines l WHERE l.invoice_id = ar_invoices.id)) AS can_edit_notes,
   EXISTS (SELECT 1 FROM ar_credit_notes n WHERE n.invoice_id = ar_invoices.id AND n.status = 'CONFIRMED') AS has_confirmed_credit`;
 
 function invoiceActions(row, permissions) {
   if (!permissions.includes("ar.invoice.mgmt")) return [];
-  if (row.status === "DRAFT") return ["confirm", "cancel"];
+  if (row.status === "DRAFT") return Number(row.can_edit_notes) ? ["confirm", "cancel", "editNotes"] : ["confirm", "cancel"];
   return row.status === "CONFIRMED" && storedUnits(row.allocated_amount) === 0n && !Number(row.has_confirmed_credit) ? ["void"] : [];
 }
 

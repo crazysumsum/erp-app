@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "decision": "GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 62f97d82.",
+  "purpose": "Check CSV trace propagation and queue observations using synthetic identifiers, counters and small native records. Reject missing or ambiguous attribution. Keep audit-14 classified and excluded from functional execution.",
+  "data": "Synthetic fixtures in the pinned files. Check CSV trace propagation and queue observations using synthetic identifiers, counters and small native records. Reject missing or ambiguous attribution. Keep audit-14 classified and excluded from functional execution.",
+  "concurrency": "Existing workers and serial execution within each server shard.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "docs/sales_order_management/implementation/csv_import_trace.md",
+      "mode": "100644",
+      "blob": "91882a1a2e6b4751f92367d6d1c4a50bc32ad251",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "docs/sales_order_management/implementation/nfr011_import_metrics.md",
+      "mode": "100644",
+      "blob": "290a88685a2c6d3e251838505d466eec9e283587",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/sales/SalesIntakeService.js",
+      "mode": "100644",
+      "blob": "db73141e7479f83aeed77938cebbcd81d15b20ac",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/sales/SalesOrderService.js",
+      "mode": "100644",
+      "blob": "cbca4fcf580055bf7f75c0eecd8a904a197d6058",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/sales/salesImportMetrics.js",
+      "mode": "100644",
+      "blob": "d0ffe66ea03841945d4465590919465e712b4f66",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/test/sales/phase3/salesImportMetrics.test.js",
+      "mode": "100644",
+      "blob": "009205c8eda1d3d640d0d1bb6db6ae631451ded6",
+      "kind": "functional",
+      "cases": [
+        "Sales import queue samples at most once per minute and alerts only past ten minutes",
+        "Sales import standard batch deadline also covers finalization with no queued orders",
+        "Sales import observation failure is safe, throttled and distinct from an empty queue",
+        "Sales import precheck and retry metrics expose only totals and exclude first attempts",
+        "Sales import completion checks the standard deadline even between samples using counters alone",
+        "Sales import native queue counts only pending CSV sources from confirmation time"
+      ]
+    }
+  ]
+}

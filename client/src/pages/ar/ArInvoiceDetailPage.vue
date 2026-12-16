@@ -2,6 +2,7 @@
 export const page = { name: "ar-invoice-detail", path: "/ar/invoices/:id", title: "發票詳情", requires: { permissions: ["ar.view"] } };
 </script>
 <script setup>
+import { promptVoidPassword } from "@/components/financialVoid.js";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import appConfig from "@config/app.js";
@@ -19,6 +20,7 @@ import shipment from "@/services/shipment.js";
 const route = useRoute(), session = useSessionStore();
 const command = useCommandEvent();
 const invoice = ref(null), loading = ref(false), error = ref("");
+const draftNotes = ref(null);
 const shipmentNumbers = ref(new Map());
 const invoiceId = computed(() => String(route.params.id));
 const canViewShipments = computed(() => session.permissions.includes("fulfillment.view"));
@@ -38,6 +40,7 @@ async function load({ keep = false } = {}) {
   controller = new AbortController();
   const { signal } = controller, id = invoiceId.value;
   error.value = "";
+  draftNotes.value = null;
   if (!keep) { invoice.value = null; shipmentNumbers.value = new Map(); loading.value = true; }
   // route param 會 decode：唔係正整數就唔砌入 API path。
   if (!/^[1-9]\d*$/u.test(id)) { error.value = "找不到這張發票。"; loading.value = false; return; }
@@ -101,6 +104,7 @@ const creditColumns = [
 ];
 
 const ACTIONS = Object.freeze({
+  editNotes: { label: "編輯備註", send: ar.updateInvoiceNotes, done: () => "已儲存草稿備註。" },
   confirm: { label: "確認發票", send: ar.confirmInvoice, done: (r) => `已確認，發票編號 ${r.number}。` },
   cancel: { label: "取消草稿", send: ar.cancelInvoice, done: () => "草稿已取消，出貨已釋放。" },
   void: { label: "作廢發票", send: ar.voidInvoice, done: (r, opening) => opening ? `${r.number} 已作廢，可用同一舊號重新登記。` : `${r.number} 已作廢，出貨已釋放。` }
@@ -112,13 +116,15 @@ const busy = computed(() => Object.keys(ACTIONS).some((action) => command.isBusy
 
 async function run(action, payload) {
   const gen = generation, id = invoiceId.value, key = commandKey(action);
+  const password = action === "void" ? await promptVoidPassword(ACTIONS.void.label) : undefined;
+  if (password === null || gen !== generation) return;
   try {
-    const result = await command.run(payload, (body) => ACTIONS[action].send(id, body), key, { action });
+    const result = await command.run(payload, (body) => ACTIONS[action].send(id, password ? { ...body, password } : body), key, { action });
     if (gen !== generation) return;
     notifySuccess(ACTIONS[action].done(result, Boolean(invoice.value?.openingReference)));
     await load({ keep: true });
   } catch (failure) {
-    if (gen !== generation || command.isUncertain(key)) return;
+    if (gen !== generation || (command.isUncertain(key) && failure.code !== "PASSWORD_INVALID")) return;
     notifyError(failure.message || "操作失敗");
     if (RELOAD.includes(failure.code)) await load({ keep: true });
   }
@@ -126,6 +132,10 @@ async function run(action, payload) {
 // 未確定：用原 record 重送（同一 eventId），payload 會被忽略。
 const retry = (action) => run(action, {});
 async function ask(action) {
+  if (action === "editNotes") {
+    draftNotes.value = invoice.value.notes;
+    return;
+  }
   const { version, number, lines } = invoice.value, gen = generation, label = number || "這張草稿";
   if (action === "void") {
     const effect = invoice.value.openingReference ? "可用同一舊發票號碼重新登記。" : "出貨會釋放，可重新開票。";
@@ -144,7 +154,7 @@ async function ask(action) {
 
 <template>
   <div>
-    <PageHeader :title="invoice?.number || '發票詳情'" :subtitle="invoice?.openingReference ? '期初發票，沒有明細' : '發票金額以伺服器計算為準；草稿不可修改，填錯請取消後重開。'" />
+    <PageHeader :title="invoice?.number || '發票詳情'" :subtitle="invoice?.openingReference ? '期初發票，沒有明細' : '發票金額以伺服器計算為準；草稿只可修改備註，其他資料有誤請取消後重開。'" />
     <div class="q-px-md q-pb-md">
       <q-banner v-for="action in uncertain" :key="action" role="status" class="bg-warning text-dark q-mb-md" data-testid="ar-invoice-uncertain">
         {{ ACTIONS[action].label }}的結果尚未確認；請重試同一操作以確認結果，不會重複執行。
@@ -157,7 +167,7 @@ async function ask(action) {
           <q-badge :color="statusColors[invoice.status]" :label="invoiceStatusLabels[invoice.status]" />
           <span>版本 {{ invoice.version }}</span>
           <q-btn v-for="action in actions.filter((name) => ACTIONS[name])" :key="action" :label="ACTIONS[action].label" :color="action === 'confirm' ? 'primary' : undefined"
-            :loading="command.isBusy(commandKey(action))" :disable="busy || uncertain.length > 0" @click="ask(action)" />
+            :loading="command.isBusy(commandKey(action))" :disable="draftNotes !== null || busy || uncertain.length > 0" @click="ask(action)" />
           <q-btn v-if="canCreateCredit" flat label="開立貸項單" :to="{ name: 'ar-credit-note-draft', query: { invoiceId } }" />
           <q-btn v-if="issuedShipmentInvoice && invoice.hasBillingAddressSnapshot" flat label="列印預覽" :to="`/ar/invoices/${invoice.id}/print`" />
           <q-btn flat label="返回發票列表" to="/ar/invoices" />
@@ -169,8 +179,16 @@ async function ask(action) {
             <dl class="row q-col-gutter-md q-my-none break-word">
               <div v-if="invoice.openingReference" class="col-12 col-md-6"><dt class="text-caption text-grey-7">舊發票號碼</dt><dd class="q-ml-none" style="white-space: break-spaces">{{ invoice.openingReference }}</dd></div>
               <div v-for="[label, value] in overview" :key="label" class="col-12 col-md-6"><dt class="text-caption text-grey-7">{{ label }}</dt><dd class="q-ml-none">{{ value }}</dd></div>
-              <div class="col-12"><dt class="text-caption text-grey-7">備註</dt><dd class="q-ml-none pre-line">{{ invoice.notes || "—" }}</dd></div>
+              <div v-if="draftNotes === null" class="col-12"><dt class="text-caption text-grey-7">備註</dt><dd class="q-ml-none pre-line">{{ invoice.notes || "—" }}</dd></div>
             </dl>
+            <form v-if="draftNotes !== null && actions.includes('editNotes')" class="q-mt-md"
+              @submit.prevent="run('editNotes', { version: invoice.version, notes: draftNotes })">
+              <q-input v-model="draftNotes" type="textarea" label="草稿備註" outlined autofocus
+                :disable="busy || uncertain.length > 0" :error="[...draftNotes].length > 2000" error-message="備註最多 2000 字" />
+              <q-btn type="submit" color="primary" label="儲存備註"
+                :disable="busy || uncertain.length > 0 || draftNotes === invoice.notes || [...draftNotes].length > 2000" />
+              <q-btn flat label="取消編輯" :disable="busy || uncertain.length > 0" @click="draftNotes = null" />
+            </form>
           </q-card-section>
         </q-card>
         <h2 v-if="!invoice.openingReference" class="text-h6 q-ma-none q-mb-md">明細</h2>

@@ -1,3 +1,4 @@
+import { financialVoidAuth, prepareFinancialVoid } from "../_financialVoid.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import {
   AR_INVOICE_POLICY, AR_VIEW_POLICY, EMPTY, ID_PARAMS, INVOICE_COMMAND_RESPONSE, INVOICE_DETAIL_RESPONSE, INVOICE_LIST_QUERY, INVOICE_LIST_RESPONSE,
@@ -5,7 +6,7 @@ import {
 } from "../ar/arSchemas.js";
 
 const BASE = "/api/v1/ar-invoices";
-// 命令一律 jwt／ar.invoice.mgmt；出貨狀態、防重開票、版本及金額由 service 在交易內驗。
+// 作廢另驗密碼；命令一律要求 ar.invoice.mgmt；出貨狀態、防重開票、版本及金額由 service 在交易內驗。
 const command = (path, description, params = ID_PARAMS) => ({ method: "POST", path: `${BASE}${path}`, description, authorizationPolicies: [AR_INVOICE_POLICY],
   idempotency: { enabled: true }, requestSchema: { params, query: EMPTY, body: {} }, responseSchema: { 200: INVOICE_COMMAND_RESPONSE } });
 
@@ -37,6 +38,12 @@ export class CreateArInvoiceHandler extends InvoiceHandler {
   async execute(req) { return this.response(await this.invoices.create(arCommand(req))); }
 }
 
+export class UpdateArInvoiceNotesHandler extends InvoiceHandler {
+  static handlerName = "updateArInvoiceNotes";
+  static api = command("/:id/notes", "Edit only the notes of a shipment invoice draft");
+  async execute(req) { return this.response(await this.invoices.updateNotes(this.target(req))); }
+}
+
 export class ConfirmArInvoiceHandler extends InvoiceHandler {
   static handlerName = "confirmArInvoice";
   static api = command("/:id/confirm", "Confirm a Draft AR invoice and assign its number");
@@ -51,6 +58,7 @@ export class CancelArInvoiceHandler extends InvoiceHandler {
 
 export class VoidArInvoiceHandler extends InvoiceHandler {
   static handlerName = "voidArInvoice";
-  static api = command("/:id/void", "Void a Confirmed AR invoice that has no active allocation and release its shipments");
+  static api = { ...command("/:id/void", "Void a Confirmed AR invoice that has no active allocation and release its shipments"), ...financialVoidAuth };
+  prepareIdempotency = prepareFinancialVoid;
   async execute(req) { return this.response(await this.invoices.void(this.target(req))); }
 }

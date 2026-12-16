@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "decision": "GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 244bf9ca, 30b1a4bf.",
+  "purpose": "Two client cases distinguish supplier return line identifiers from customer details. One draft snapshot check preserves the shipment name after rename. Extend the existing supplier browser journey.",
+  "data": "Synthetic fixtures in the pinned files. Two client cases distinguish supplier return line identifiers from customer details. One draft snapshot check preserves the shipment name after rename. Extend the existing supplier browser journey.",
+  "concurrency": "Existing workers and serial execution within each server shard.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/returns/ReturnWorkspace.vue",
+      "mode": "100644",
+      "blob": "27c08801b3cc2edeb64fd6b32a918a807f0b4fbe",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/test/components/returns/ReturnWorkspace.test.js",
+      "mode": "100644",
+      "blob": "dc16f4f281bfc7693b982bf86659ab364a79638b",
+      "kind": "functional",
+      "cases": [
+        "shows the actual supplier return line ID beside each SKU on a cancelled return",
+        "keeps supplier return line IDs out of customer return details"
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 export const page = { name: "ap-payment-detail", path: "/ap/payments/:id", title: "付款詳情", requires: { permissions: ["ap.view"] } };
 </script>
 <script setup>
+import { promptVoidPassword } from "@/components/financialVoid.js";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import appConfig from "@config/app.js";
@@ -165,14 +166,16 @@ function failureText(failure, payload) {
 }
 async function run(action, payload, meta = {}) {
   const gen = generation, id = paymentId.value, key = commandKey(action, meta.allocationId);
+  const password = action === "void" ? await promptVoidPassword(ACTIONS.void.label) : undefined;
+  if (password === null || gen !== generation) return;
   try {
-    const result = await command.run(payload, (body) => ACTIONS[action].send(id, body, meta), key, { action, ...meta });
+    const result = await command.run(payload, (body) => ACTIONS[action].send(id, password ? { ...body, password } : body, meta), key, { action, ...meta });
     if (gen !== generation) return;
     notifySuccess(ACTIONS[action].done(result));
     if (action === "allocate") selected.clear();
     await load({ keep: true });
   } catch (failure) {
-    if (gen !== generation || command.isUncertain(key)) return;
+    if (gen !== generation || (command.isUncertain(key) && failure.code !== "PASSWORD_INVALID")) return;
     notifyError(failureText(failure, payload));
     if (RELOAD.includes(failure.code)) await load({ keep: true });
   }

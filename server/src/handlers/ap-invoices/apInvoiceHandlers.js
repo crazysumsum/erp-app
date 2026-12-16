@@ -1,3 +1,4 @@
+import { financialVoidAuth, prepareFinancialVoid } from "../_financialVoid.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { ApWriteHandler } from "../accounts-payable/_apWriteHandler.js";
 import {
@@ -67,6 +68,7 @@ export class CancelApInvoiceHandler extends InvoiceHandler {
 export class VoidApInvoiceHandler extends InvoiceHandler {
   static rejectedAction = "invoice.voided";
   static handlerName = "voidApInvoice";
-  static api = command("/:id/void", "Void an AP invoice without active allocations");
+  static api = { ...command("/:id/void", "Void an AP invoice without active allocations"), ...financialVoidAuth };
+  prepareIdempotency = prepareFinancialVoid;
   async execute(req) { return this.response(await this.invoices.void(this.target(req))); }
 }
