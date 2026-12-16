@@ -47,6 +47,7 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
   // Intercept only the report SELECT and its audit INSERT on this private app. All commits and readbacks use MySQL.
   async function request(t, path, { deny = false, tooLarge = false, failInsert = false, loseAck = false } = {}) {
     const events = [];
+    let actorChecks = 0;
     const run = db.withTransaction.bind(db);
     t.mock.method(db, "withTransaction", async (work, options) => {
       let reportRead = false, audit = false;
@@ -54,6 +55,7 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
         const query = tx.query.bind(tx), execute = tx.execute.bind(tx);
         tx.query = async (sql, ...args) => {
           const rows = await query(sql, ...args);
+          if (sql.includes("SELECT username FROM users WHERE id = ? AND status = 'active'")) actorChecks++;
           if (/FROM inventory_(stock_balances b|movements m)\b/.test(sql)) {
             reportRead = true;
             if (tooLarge) throw inventoryError("INVENTORY_REPORT_TOO_LARGE");
@@ -105,7 +107,7 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
       assert.equal(response.headers.has("content-disposition"), false);
       assert.match(response.headers.get("content-type"), /application\/json/);
     }
-    return { response, body, rows, events };
+    return { response, body, rows, events, actorChecks };
   }
 
   for (const report of ["stocks", "movements"]) {
@@ -136,6 +138,17 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
     assert.deepEqual(events, ["headers"]);
     assert.deepEqual(rows, []);
   });
+
+  for (const path of ["stocks?expiryFrom=2026-02-30", "movements?postedFrom=2&postedTo=1"]) {
+    test(path + " rejects invalid input after authorization without an export audit", async t => {
+      const { response, body, rows, events, actorChecks } = await request(t, path);
+      assert.equal(actorChecks, 1);
+      assert.equal(response.status, 400);
+      assert.equal(JSON.parse(body).error.code, "INVENTORY_INPUT_INVALID");
+      assert.deepEqual(rows.map(row => row.reason_category), []);
+      assert.deepEqual(events, ["headers"]);
+    });
+  }
 
   test("audit FK failure returns 503 and no file", async t => {
     const { response, rows, body, events } = await request(t, "movements", { failInsert: true });

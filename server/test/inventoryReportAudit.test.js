@@ -28,8 +28,8 @@ function setup(Handler = ExportInventoryStocksHandler) {
   const req = { requestId: "request-id", ip: "127.0.0.1", input: { query: {} },
     auth: { claims: { sub: "41", roles: ["viewer"], permissions: ["inventory.view"] } } };
   const source = { async rows() { return []; } };
-  handler.inventory.readStockReport = handler.inventory.readMovementReport = async (query, { authorize }) => {
-    await authorize(tx);
+  handler.inventory.readStockReport = handler.inventory.readMovementReport = async (query, { authorize, onValidated }) => {
+    onValidated(await authorize(tx));
     const rows = await source.rows();
     await authorize(tx);
     events.push("released");

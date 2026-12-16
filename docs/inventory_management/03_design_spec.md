@@ -1254,7 +1254,7 @@ Precheck只寫job／row validation資料，不寫Lot、Balance、Movement或Audi
 
 成功名稱依各表 CHECK 約束。`reason_text` 留空字串，`after_summary` 為 NULL。`before_summary` 在此事件只描述匯出條件及結果，使用報表專用白名單，保存 `resultCode`、`rowCount`、各篩選項是否啟用的布林值，以及異動的 `postedFromMs`、`postedToMs`（epoch 毫秒，未指定為 null）。不保存其他篩選原值、檔案內容或憑證。其他稽核摘要的白名單不變。
 
-`SUCCEEDED` 不代表用戶已收到檔案。成功稽核無法確認提交時，記錄含 request ID 的安全錯誤，回 503 `SERVICE_UNAVAILABLE` 且不交檔。提交回執遺失時資料庫可能已有成功列，不另補寫矛盾的失敗列。已授權操作的失敗稽核若因資料庫或請求中斷無法寫入，記錄安全錯誤並保留原始失敗。權限拒絕不另寫報表匯出事件。
+`SUCCEEDED` 不代表用戶已收到檔案。成功稽核無法確認提交時，記錄含 request ID 的安全錯誤，回 503 `SERVICE_UNAVAILABLE` 且不交檔。提交回執遺失時資料庫可能已有成功列，不另補寫矛盾的失敗列。已授權操作的失敗稽核若因資料庫或請求中斷無法寫入，記錄安全錯誤並保留原始失敗。權限拒絕不另寫報表匯出事件。通過授權且完成所有篩選驗證後才開始記錄匯出。無效日期、起訖顛倒等輸入錯誤保留原 400 回應，不寫匯出稽核，也不歸入 QUERY_FAILED。
 
 ### 5.10 穩定公開錯誤碼
 

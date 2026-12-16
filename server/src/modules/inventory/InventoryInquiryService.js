@@ -735,19 +735,19 @@ export class InventoryInquiryService {
   }
 
   readStockReport(input, options) {
-    return this.#readReport((tx) => this.#readStocks(tx, input, true), options);
+    return this.#readReport((tx, report) => this.#readStocks(tx, input, report), options);
   }
 
   readMovementReport(input, options) {
-    return this.#readReport((tx) => this.#readMovements(tx, input, true), options);
+    return this.#readReport((tx, report) => this.#readMovements(tx, input, report), options);
   }
 
-  async #readReport(read, { authorize, signal }) {
+  async #readReport(read, { authorize, signal, onValidated }) {
     signal?.throwIfAborted();
     return this.database.withTransaction(async (tx) => {
-      await authorize(tx);
+      const actor = await authorize(tx);
       signal?.throwIfAborted();
-      const rows = await read(tx);
+      const rows = await read(tx, { validated: () => onValidated?.(actor) });
       signal?.throwIfAborted();
       await authorize(tx);
       signal?.throwIfAborted();
@@ -755,11 +755,12 @@ export class InventoryInquiryService {
     }, { isolationLevel: "READ COMMITTED", signal });
   }
 
-  async #readStocks(connection, input, report = false) {
+  async #readStocks(connection, input, report) {
     const currentDate = this.time.fileDate();
     const { page, pageSize, sortColumn, direction, offset } = pageInput(input, STOCK_SORTS, "skuCode");
     const { filters, params, search } = stockFilters(input, currentDate);
     const clause = whereClause(filters);
+    report?.validated();
     const [[count]] = report ? [[null]] : await connection.query(`SELECT COUNT(*) AS total${STOCK_FROM}${clause}`, params);
     const rank = search ? `, CASE WHEN s.sku_code = ? OR EXISTS (
       SELECT 1 FROM item_sku_barcodes barcode
@@ -971,7 +972,7 @@ export class InventoryInquiryService {
     return this.#readMovements(this.database, input);
   }
 
-  async #readMovements(connection, input, report = false) {
+  async #readMovements(connection, input, report) {
     const page = positiveId(input.page ?? 1, "page");
     const pageSize = positiveId(input.pageSize ?? 20, "pageSize");
     if (pageSize > 100 || page - 1 > Math.floor(Number.MAX_SAFE_INTEGER / pageSize)) invalid("page");
@@ -1009,6 +1010,7 @@ export class InventoryInquiryService {
     const clause = whereClause(filters);
     const from = ` FROM inventory_movements m JOIN inventory_operation_requests o ON o.id = m.operation_request_id`;
     const countFrom = sourceFilter ? from : " FROM inventory_movements m";
+    report?.validated();
     const [[count]] = report ? [[null]] : await connection.query(`SELECT COUNT(*) AS total${countFrom}${clause}`, params);
     const [rows] = await connection.query(
       `${MOVEMENT_SELECT}${clause} ORDER BY m.posted_at DESC, m.id DESC LIMIT ? OFFSET ?`,

@@ -69,7 +69,7 @@ class AuditedReportHandler extends InventoryReportHandler {
     const query = req.input.query;
     const { signal, authorize } = this.options(req);
     let actor;
-    const options = { signal, authorize: async tx => { actor = await authorize(tx); } };
+    const options = { signal, authorize, onValidated: verified => { actor = verified; } };
     const record = async (resultCode, rowCount) => {
       try {
         await this.audit.recordReportExport({
