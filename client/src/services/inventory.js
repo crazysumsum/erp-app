@@ -116,6 +116,7 @@ export default {
   listMovements(options) { return list("/api/v1/inventory/movements", options); },
   listValuation(options) { return stocktakeList("/api/v1/inventory/valuation", options); },
   exportValuation(options) { return report("/api/v1/inventory/valuation/export", options); },
+  exportExpiry(options) { return report("/api/v1/inventory/exports/expiry", options); },
   exportStocks(options) { return report("/api/v1/inventory/reports/stocks", options); },
   exportMovements(options) { return report("/api/v1/inventory/reports/movements", options); },
   getMovement(id, { signal } = {}) { return httpClient.get(`/api/v1/inventory/movements/${id}`, { signal }); },

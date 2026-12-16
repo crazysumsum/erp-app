@@ -1235,13 +1235,34 @@ Precheck只寫job／row validation資料，不寫Lot、Balance、Movement或Audi
 
 | Path | Permission | 內容 |
 | --- | --- | --- |
-| `GET /api/v1/inventory/exports/stocks` | `inventory.view` | 與Stock畫面相同filters及數量語意。 |
-| `GET /api/v1/inventory/exports/movements` | `inventory.view` | 與Movement畫面相同filters。 |
+| `GET /api/v1/inventory/reports/stocks` | `inventory.view` | 與Stock畫面相同filters及數量語意。 |
+| `GET /api/v1/inventory/reports/movements` | `inventory.view` | 與Movement畫面相同filters。 |
 | `GET /api/v1/inventory/exports/expiry` | `inventory.view` | Expired／withinDays結果。 |
 | `GET /api/v1/inventory/exports/reservations` | `inventory.view` | Active／uncovered及來源最小資訊。 |
 | `GET /api/v1/inventory/exports/transfers` | `inventory.view` | In Transit及收發對賬。 |
 
-匯出以keyset pagination分批讀取並stream response，不把全部2M Movement載入記憶體。單次最大row數及執行時間由config限制；截斷時response header及最後summary row明確指出，不靜默少資料。每次匯出寫`inventory.export` Audit，保存filter hash及row count，不保存整份檔案。
+其餘兩項預留及調撥匯出的設計如下。匯出以keyset pagination分批讀取並stream response，不把全部2M Movement載入記憶體。單次最大row數及執行時間由config限制；截斷時response header及最後summary row明確指出，不靜默少資料。每次匯出寫`inventory.export` Audit，保存filter hash及row count，不保存整份檔案。
+
+#### 5.9.1 結存及異動報表稽核（SEC-012，上線後候選）
+
+僅適用於上述兩個 `/reports/` CSV。保留 `inventory.view`、查詢前後的授權檢查與原有拒絕紀錄。一次最多 5,000 筆明細，超限回 422 `INVENTORY_REPORT_TOO_LARGE`，不截斷。估值及盤點匯出不在本次範圍。
+
+讀取交易結束、完整 CSV 生成後，另用短交易寫入既有 `inventory_audit_logs`（0057）。確認提交後才交出 HTTP 標頭及內容。記錄時間、已驗證的操作者 ID 及帳號、request ID、correlation ID 和 IP。`action=inventory.export`、`target_type=REPORT_EXPORT`、`target_id=NULL`，結存及異動的 `target_label` 分別為 `INVENTORY_STOCKS_CSV`、`INVENTORY_MOVEMENTS_CSV`。
+
+| 事件 | Inventory outcome | Sales 對應 outcome | resultCode 及 reason_category | rowCount |
+| --- | --- | --- | --- | --- |
+| 已生成，決定交付 | SUCCEEDED | SUCCESS | EXPORT | 明細筆數，不含標題 |
+| 超限、查詢或產生 CSV 失敗 | FAILED | FAILED | REPORT_TOO_LARGE、QUERY_FAILED 或 RENDER_FAILED | null |
+
+成功名稱依各表 CHECK 約束。`reason_text` 留空字串，`after_summary` 為 NULL。`before_summary` 在此事件只描述匯出條件及結果，使用報表專用白名單，保存 `resultCode`、`rowCount`、各篩選項是否啟用的布林值，以及異動的 `postedFromMs`、`postedToMs`（epoch 毫秒，未指定為 null）。不保存其他篩選原值、檔案內容或憑證。其他稽核摘要的白名單不變。
+
+`SUCCEEDED` 不代表用戶已收到檔案。成功稽核無法確認提交時，記錄含 request ID 的安全錯誤，回 503 `SERVICE_UNAVAILABLE` 且不交檔。提交回執遺失時資料庫可能已有成功列，不另補寫矛盾的失敗列。稽核交易使用獨立 signal，沿用原 DB 借連線、交易及查詢期限，避免用戶端斷線或請求逾時中止稽核。成功路徑只有 DATABASE_TRANSACTION_INDETERMINATE 記 inventory.report.audit_commit_indeterminate，其他寫入錯誤記 inventory.report.audit_failed。失敗稽核無法寫入時記 inventory.report.failure_audit_unavailable 並保留原始失敗。權限拒絕不另寫報表匯出事件。通過授權且完成所有篩選驗證後才開始記錄匯出。無效日期、起訖顛倒等輸入錯誤保留原 400 回應，不寫匯出稽核，也不歸入 QUERY_FAILED。
+
+#### 5.9.2 已過期及近效期 CSV（上線後候選，依賴 SEC-012）
+
+`GET /api/v1/inventory/exports/expiry` 沿用 `/expiry` 的篩選和排序，不接受分頁參數。依應用程式的當地日期判斷。預設 EXPIRED 只包含今天之前到期的批次，WITHIN_DAYS 包含今天至指定天數的末日（預設 30，0 只含今天），兩者均排除無效期批次。日期範圍、SKU、批號、倉庫與庫存狀態條件取交集。每個批次一列，依指定次序及批次 ID 排序。數量只彙總符合條件的結存。
+
+`inventory-expiry.csv` 僅含 skuCode、lotNumber、expiryDate、baseUomCode、totalOnHand、availableOnHand、quarantined、damaged。數量以基本單位表示，無成本或金額。文字欄沿用公式防護。空結果保留標題。沿用 §5.9.1 的 5,000 筆上限、雙次驗權、失敗分類及獨立稽核交易，`target_label=INVENTORY_EXPIRY_CSV`。摘要僅含篩選啟用旗標、明細筆數與結果碼，不含原始條件。
 
 ### 5.10 穩定公開錯誤碼
 

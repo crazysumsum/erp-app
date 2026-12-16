@@ -16,6 +16,7 @@ import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import inventoryService from "@/services/inventory.js";
+import InventoryReportDownload from "@/components/inventory/InventoryReportDownload.vue";
 import InventoryReferenceFilter from "@/components/inventory/InventoryReferenceFilter.vue";
 import { can } from "@/framework/authorization/can.js";
 import { useSessionStore } from "@/stores/session.js";
@@ -32,6 +33,8 @@ const oneOf = (value, values, fallback) => values.includes(value) ? value : fall
 const skuId = ref(text(initial.skuId));
 const warehouseId = ref(text(initial.warehouseId));
 const lot = ref(text(initial.lot));
+const lotDraft = ref(lot.value);
+const expiryReport = ref(null);
 const status = ref(oneOf(initial.status, ["AVAILABLE", "QUARANTINED", "DAMAGED"], null));
 const expiryState = ref(oneOf(initial.expiryState, ["UNEXPIRED", "EXPIRED", "WITHIN_DAYS"], "ALL"));
 const expiryFrom = ref(text(initial.expiryFrom));
@@ -79,12 +82,24 @@ function syncUrl() {
     descending: String(currentRequest.value.descending)
   } });
 }
-function fetchLots(request) {
+const canExport = computed(() => {
+  if (!expiryReport.value || !can(session, page.requires) || lotDraft.value !== lot.value) return false;
+  if ((skuId.value && !positive(skuId.value)) || (warehouseId.value && !positive(warehouseId.value))) return false;
+  return expiryState.value === "EXPIRED" || (expiryState.value === "WITHIN_DAYS" &&
+    /^[0-9]+$/u.test(withinDays.value) && Number(withinDays.value) <= 36500);
+});
+
+async function fetchLots(request) {
   controller?.abort();
   controller = new AbortController();
   currentRequest.value = { page: request.page, sortBy: request.sortBy, descending: request.descending };
   syncUrl();
-  return inventoryService.listLots({ ...request, ...filters(), signal: controller.signal });
+  expiryReport.value = null;
+  const { signal } = controller;
+  const query = { ...filters(), sortBy: request.sortBy, descending: request.descending };
+  const result = await inventoryService.listLots({ ...request, ...query, signal });
+  if (!signal.aborted) expiryReport.value = query;
+  return result;
 }
 function expiryPresentation(row) {
   if (!row.expiryDate) return { icon: "remove_circle_outline", text: "無效期", color: "grey-7" };
@@ -107,7 +122,8 @@ onUnmounted(() => controller?.abort());
       <InventoryReferenceFilter v-if="canSearchSkus" v-model="skuId" class="col-6 col-sm-4 col-md-3" kind="sku" label="SKU" />
       <q-input v-else v-model="skuId" class="col-6 col-sm-3 col-md-2" dense outlined inputmode="numeric" label="SKU ID" />
       <InventoryReferenceFilter v-model="warehouseId" class="col-6 col-sm-4 col-md-3" kind="warehouse" label="倉庫" />
-      <q-input class="col-12 col-sm-6 col-md-2" v-model="lot" dense outlined debounce="300" label="批號" />
+      <q-input class="col-12 col-sm-6 col-md-2" v-model="lot" dense outlined debounce="300" label="批號"
+        @input.capture="lotDraft = $event.target.value" />
       <q-select class="col-12 col-sm-6 col-md-2" v-model="status" dense outlined emit-value map-options :options="statusOptions" label="庫存狀態" />
       <q-select class="col-12 col-sm-6 col-md-2" v-model="expiryState" dense outlined emit-value map-options :options="expiryOptions" label="效期" />
       <q-input v-if="expiryState === 'WITHIN_DAYS'" class="col-12 col-sm-6 col-md-2" v-model="withinDays" dense outlined inputmode="numeric" label="到期日數" />
@@ -115,7 +131,11 @@ onUnmounted(() => controller?.abort());
       <q-input class="col-6 col-sm-3 col-md-2" v-model="expiryTo" dense outlined type="date" label="效期到" />
     </div>
     <section class="q-px-md q-pb-md" aria-labelledby="lots-heading">
-      <h2 id="lots-heading" class="text-h6 q-mt-none">批號清單</h2>
+      <div class="row items-center justify-between q-mb-md">
+        <h2 id="lots-heading" class="text-h6 q-ma-none">批號清單</h2>
+        <InventoryReportDownload v-if="canExport" :key="session.user.id" label="匯出效期 CSV"
+          filename="inventory-expiry.csv" :load="signal => inventoryService.exportExpiry({ ...expiryReport, signal })" />
+      </div>
       <DataTable ref="table" :fetch="fetchLots" :columns="columns" :initial-pagination="initialPagination" row-key="lotId">
         <template #body-cell-skuName="{ value }"><EllipsisCell :text="value" max-width="220px" /></template>
         <template #body-cell-lot="{ value }"><EllipsisCell :text="value" max-width="180px" /></template>
