@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { RequestValidator } from "../src/framework/validation/requestValidator.js";
+import { SKU_UPDATE_REQUEST_SCHEMA } from "../src/handlers/skus/skuSchemas.js";
 import {
   assertSkuActivatable,
   decimalStringPattern,
@@ -221,4 +223,25 @@ test("同一次提交入面唔可以有重複嘅條碼", () => {
 
 test("冇條碼嘅 SKU 都可以啟用", () => {
   assert.doesNotThrow(() => assertSkuActivatable(validStandardSku({ barcodes: [] })));
+});
+
+test("FR-029 SKU 更新保留兩個最低期限的 null、缺欄及 0，拒絕負數、空字串及保存期限 null", () => {
+  const validate = new RequestValidator().compile({ body: SKU_UPDATE_REQUEST_SCHEMA }, "updateSku");
+  function parse(fields) {
+    const req = { body: { skuName: "樣本", version: 1, trackingPolicy: "batch_expiry", shelfLifeDays: 365, ...fields } };
+    validate(req);
+    return req.input.body;
+  }
+
+  for (const key of ["minReceiptLifeDays", "minSaleLifeDays"]) {
+    assert.equal(Object.hasOwn(parse({}), key), false);
+    for (const value of [null, 0, 30]) assert.equal(parse({ [key]: value })[key], value);
+    assert.equal(parse({ [key]: "30" })[key], 30);
+    for (const [value, keyword] of [["", "type"], [-1, "minimum"]]) {
+      assert.throws(() => parse({ [key]: value }), error =>
+        error.code === "REQUEST_VALIDATION_FAILED" && error.details.some(issue => issue.path === `/${key}` && issue.keyword === keyword),
+      `${key} must reject ${JSON.stringify(value)}`);
+    }
+  }
+  assert.throws(() => parse({ shelfLifeDays: null }), { code: "REQUEST_VALIDATION_FAILED" });
 });
