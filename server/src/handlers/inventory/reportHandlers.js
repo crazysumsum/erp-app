@@ -1,10 +1,13 @@
 import { stringify } from "csv-stringify/sync";
+import { ApplicationError } from "../../framework/errors/ApplicationError.js";
+import { reportInternalFailure } from "../../framework/diagnostics/reportInternalFailure.js";
+import { InventoryAuditService } from "../../modules/inventory/InventoryAuditService.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { assertActorFresh } from "../../modules/authorization/directoryLookups.js";
 import { InventoryInquiryService } from "../../modules/inventory/InventoryInquiryService.js";
 import { readInventoryValuation } from "../../modules/inventory/inventoryValuation.js";
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
-import { EMPTY, MOVEMENT_LIST_QUERY, STOCK_LIST_QUERY, VIEW_POLICY } from "./inventorySchemas.js";
+import { EMPTY, EXPIRY_LIST_QUERY, MOVEMENT_LIST_QUERY, STOCK_LIST_QUERY, VIEW_POLICY } from "./inventorySchemas.js";
 
 function reportApi(path, description, schema, authorizationPolicies = VIEW_POLICY) {
   const { page: _page, pageSize: _pageSize, ...properties } = schema.properties;
@@ -19,6 +22,9 @@ function reportApi(path, description, schema, authorizationPolicies = VIEW_POLIC
 const STOCK_COLUMNS = [
   "warehouseCode", "binCode", "skuCode", "skuName", "lotNumber", "expiryDate", "stockStatus",
   "baseUomCode", "onHand", "allocated", "bucketFree"
+];
+const EXPIRY_COLUMNS = [
+  "skuCode", "lotNumber", "expiryDate", "baseUomCode", "totalOnHand", "availableOnHand", "quarantined", "damaged"
 ];
 const MOVEMENT_COLUMNS = [
   "movementId", "postedAtUtc", "movementType", "locationKind", "warehouseCode", "binCode",
@@ -43,6 +49,7 @@ class InventoryReportHandler extends BaseRequestHandler {
       authorize: async (tx) => {
         const actor = await assertActorFresh(tx, { actorId: Number(sub), claimedRoles: roles, claimedPermissions: permissions });
         if (!actor.username || !requiredPermissions.every(permission => actor.permissions.includes(permission))) throw inventoryError("PERMISSION_STALE");
+        return actor;
       }
     };
   }
@@ -55,12 +62,68 @@ class InventoryReportHandler extends BaseRequestHandler {
   }
 }
 
-export class ExportInventoryStocksHandler extends InventoryReportHandler {
+class AuditedReportHandler extends InventoryReportHandler {
+  constructor(services) {
+    super(services);
+    this.audit = new InventoryAuditService({ database: this.mysqlDatabase, logger: this.logger, time: this.time });
+  }
+
+  async execute(req) {
+    const query = req.input.query;
+    const { signal, authorize } = this.options(req);
+    let actor;
+    const options = { signal, authorize, onValidated: verified => { actor = verified; } };
+    const record = async (resultCode, rowCount) => {
+      try {
+        await this.audit.recordReportExport({
+          actor, report: this.constructor.reportCode, query, rowCount, resultCode,
+          requestId: req.requestId, correlationId: req.correlationId ?? req.requestId,
+          ip: req.ip || req.socket?.remoteAddress || ""
+        });
+      } catch (error) {
+        const event = resultCode !== "EXPORT" ? "inventory.report.failure_audit_unavailable" :
+          error?.code === "DATABASE_TRANSACTION_INDETERMINATE" ? "inventory.report.audit_commit_indeterminate" : "inventory.report.audit_failed";
+        const context = { requestId: req.requestId, report: this.constructor.reportCode, resultCode };
+        try {
+          await this.logger.error(event, "Inventory report audit could not be confirmed", context);
+        } catch (error) {
+          reportInternalFailure(event, error, context);
+        }
+        if (resultCode === "EXPORT") throw new ApplicationError("Inventory report audit unavailable", {
+          code: "INVENTORY_REPORT_AUDIT_UNAVAILABLE", statusCode: 503, publicCode: "SERVICE_UNAVAILABLE", publicMessage: "Service unavailable"
+        });
+      }
+    };
+
+    let rows;
+    try {
+      rows = await this.read(query, options);
+    } catch (error) {
+      if (actor && error.code !== "PERMISSION_STALE") {
+        await record(error.code === "INVENTORY_REPORT_TOO_LARGE" ? "REPORT_TOO_LARGE" : "QUERY_FAILED", null);
+      }
+      throw error;
+    }
+    let file;
+    try {
+      file = this.render(rows);
+    } catch (error) {
+      await record("RENDER_FAILED", null);
+      throw error;
+    }
+    await record("EXPORT", rows.length);
+    return file;
+  }
+}
+
+export class ExportInventoryStocksHandler extends AuditedReportHandler {
+  static reportCode = "INVENTORY_STOCKS_CSV";
   static handlerName = "exportInventoryStocks";
   static api = reportApi("/api/v1/inventory/reports/stocks", "匯出已篩選的庫存結存數量。", STOCK_LIST_QUERY);
 
-  async execute(req) {
-    const rows = await this.inventory.readStockReport(req.input.query, this.options(req));
+  read(query, options) { return this.inventory.readStockReport(query, options); }
+
+  render(rows) {
     return this.report(rows.map(row => [
       row.warehouse.code, row.bin.code, row.sku.code, row.sku.name, row.lot?.number, row.lot?.expiryDate,
       row.stockStatus, row.baseUom.uomCode, row.onHand, row.allocated, row.bucketFree
@@ -68,18 +131,35 @@ export class ExportInventoryStocksHandler extends InventoryReportHandler {
   }
 }
 
-export class ExportInventoryMovementsHandler extends InventoryReportHandler {
+export class ExportInventoryMovementsHandler extends AuditedReportHandler {
+  static reportCode = "INVENTORY_MOVEMENTS_CSV";
   static handlerName = "exportInventoryMovements";
   static api = reportApi("/api/v1/inventory/reports/movements", "匯出已篩選的庫存異動明細。", MOVEMENT_LIST_QUERY);
 
-  async execute(req) {
-    const rows = await this.inventory.readMovementReport(req.input.query, this.options(req));
+  read(query, options) { return this.inventory.readMovementReport(query, options); }
+
+  render(rows) {
     return this.report(rows.map(row => [
       row.movementId, new Date(row.postedAt).toISOString(), row.movementType, row.locationKind,
       row.warehouse.code, row.bin?.code, row.sku.code, row.sku.name, row.lot?.number, row.lot?.expiryDate,
       row.stockStatus, row.direction, row.quantity, row.balanceBefore, row.balanceAfter, row.source.module,
       row.source.documentType, row.source.documentId, row.source.lineId
     ]), MOVEMENT_COLUMNS, "inventory-movements.csv");
+  }
+}
+
+export class ExportInventoryExpiryHandler extends AuditedReportHandler {
+  static reportCode = "INVENTORY_EXPIRY_CSV";
+  static handlerName = "exportInventoryExpiry";
+  static api = reportApi("/api/v1/inventory/exports/expiry", "匯出已過期或指定日數內到期的批次及數量。", EXPIRY_LIST_QUERY);
+
+  read(query, options) { return this.inventory.readExpiryReport(query, options); }
+
+  render(rows) {
+    return this.report(rows.map(row => [
+      row.sku.code, row.lotNumber, row.expiryDate, row.baseUom.uomCode,
+      row.totalOnHand, row.availableOnHand, row.quarantined, row.damaged
+    ]), EXPIRY_COLUMNS, "inventory-expiry.csv", 4);
   }
 }
 

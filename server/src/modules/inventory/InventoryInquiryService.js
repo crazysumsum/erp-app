@@ -735,19 +735,19 @@ export class InventoryInquiryService {
   }
 
   readStockReport(input, options) {
-    return this.#readReport((tx) => this.#readStocks(tx, input, true), options);
+    return this.#readReport((tx, report) => this.#readStocks(tx, input, report), options);
   }
 
   readMovementReport(input, options) {
-    return this.#readReport((tx) => this.#readMovements(tx, input, true), options);
+    return this.#readReport((tx, report) => this.#readMovements(tx, input, report), options);
   }
 
-  async #readReport(read, { authorize, signal }) {
+  async #readReport(read, { authorize, signal, onValidated }) {
     signal?.throwIfAborted();
     return this.database.withTransaction(async (tx) => {
-      await authorize(tx);
+      const actor = await authorize(tx);
       signal?.throwIfAborted();
-      const rows = await read(tx);
+      const rows = await read(tx, { validated: () => onValidated?.(actor) });
       signal?.throwIfAborted();
       await authorize(tx);
       signal?.throwIfAborted();
@@ -755,11 +755,12 @@ export class InventoryInquiryService {
     }, { isolationLevel: "READ COMMITTED", signal });
   }
 
-  async #readStocks(connection, input, report = false) {
+  async #readStocks(connection, input, report) {
     const currentDate = this.time.fileDate();
     const { page, pageSize, sortColumn, direction, offset } = pageInput(input, STOCK_SORTS, "skuCode");
     const { filters, params, search } = stockFilters(input, currentDate);
     const clause = whereClause(filters);
+    report?.validated();
     const [[count]] = report ? [[null]] : await connection.query(`SELECT COUNT(*) AS total${STOCK_FROM}${clause}`, params);
     const rank = search ? `, CASE WHEN s.sku_code = ? OR EXISTS (
       SELECT 1 FROM item_sku_barcodes barcode
@@ -892,7 +893,15 @@ export class InventoryInquiryService {
     });
   }
 
-  async listLots(input = {}) {
+  listLots(input = {}) {
+    return this.#readLots(this.database, input);
+  }
+
+  readExpiryReport(input, options) {
+    return this.#readReport((tx, report) => this.#readLots(tx, input, report), options);
+  }
+
+  async #readLots(connection, input, report) {
     const currentDate = this.time.fileDate();
     const { page, pageSize, sortColumn, direction, offset } = pageInput(input, LOT_SORTS, "lot");
     const filters = [];
@@ -910,7 +919,8 @@ export class InventoryInquiryService {
     if (expiryFrom && expiryTo && expiryFrom > expiryTo) invalid("expiryFrom");
     if (expiryFrom) { filters.push("l.expiry_date >= ?"); params.push(expiryFrom); }
     if (expiryTo) { filters.push("l.expiry_date <= ?"); params.push(expiryTo); }
-    const expiryState = input.expiryState ?? "ALL";
+    const expiryState = input.expiryState ?? (report ? "EXPIRED" : "ALL");
+    if (report && expiryState !== "EXPIRED" && expiryState !== "WITHIN_DAYS") invalid("expiryState");
     if (!EXPIRY_STATES.has(expiryState)) invalid("expiryState");
     const withinDays = nonNegativeInteger(input.withinDays, "withinDays", 30);
     if (withinDays > 36_500) invalid("withinDays");
@@ -926,8 +936,9 @@ export class InventoryInquiryService {
       JOIN item_uoms u ON u.id = su.uom_id
       LEFT JOIN inventory_stock_balances b ON b.lot_id = l.id AND b.sku_id = l.sku_id`;
     const clause = whereClause(filters);
-    const [[count]] = await this.database.query(`SELECT COUNT(DISTINCT l.id) AS total${from}${clause}`, params);
-    const [rows] = await this.database.query(
+    report?.validated();
+    const [[count]] = report ? [[null]] : await connection.query(`SELECT COUNT(DISTINCT l.id) AS total${from}${clause}`, params);
+    const [rows] = await connection.query(
       `SELECT l.id, l.sku_id, s.sku_code, s.sku_name, l.lot_number,
               DATE_FORMAT(l.expiry_date, '%Y-%m-%d') AS expiry_date,
               DATE_FORMAT(l.manufacture_date, '%Y-%m-%d') AS manufacture_date,
@@ -941,26 +952,25 @@ export class InventoryInquiryService {
         GROUP BY l.id, l.sku_id, s.sku_code, s.sku_name, l.lot_number, l.normalized_lot_number,
                  l.expiry_date, l.manufacture_date, l.first_receipt_date, su.uom_id, u.code
         ORDER BY ${sortColumn} ${direction}, l.id ${direction} LIMIT ? OFFSET ?`,
-      [...params, pageSize, offset]
+      [...params, ...(report ? [REPORT_ROW_LIMIT + 1, 0] : [pageSize, offset])]
     );
-    return {
-      items: rows.map((row) => ({
-        lotId: positiveId(row.id, "lotId"),
-        sku: { skuId: positiveId(row.sku_id, "skuId"), code: row.sku_code, name: row.sku_name },
-        lotNumber: row.lot_number,
-        expiryDate: row.expiry_date ?? null,
-        manufactureDate: row.manufacture_date ?? null,
-        firstReceiptDate: row.first_receipt_date,
-        isExpired: row.expiry_date === null ? false : isInventoryLotExpired(row.expiry_date, currentDate),
-        remainingLifeDays: row.expiry_date === null ? null : inventoryRemainingLifeDays(row.expiry_date, currentDate),
-        totalOnHand: nonNegativeInteger(row.total_on_hand, "totalOnHand"),
-        availableOnHand: nonNegativeInteger(row.available_on_hand, "availableOnHand"),
-        quarantined: nonNegativeInteger(row.quarantined_quantity, "quarantined"),
-        damaged: nonNegativeInteger(row.damaged_quantity, "damaged"),
-        baseUom: { uomId: positiveId(row.base_uom_id, "baseUomId"), uomCode: row.base_uom_code }
-      })),
-      total: Number(count.total), page, pageSize
-    };
+    if (report && rows.length > REPORT_ROW_LIMIT) throw inventoryError("INVENTORY_REPORT_TOO_LARGE");
+    const items = rows.map((row) => ({
+      lotId: positiveId(row.id, "lotId"),
+      sku: { skuId: positiveId(row.sku_id, "skuId"), code: row.sku_code, name: row.sku_name },
+      lotNumber: row.lot_number,
+      expiryDate: row.expiry_date ?? null,
+      manufactureDate: row.manufacture_date ?? null,
+      firstReceiptDate: row.first_receipt_date,
+      isExpired: row.expiry_date === null ? false : isInventoryLotExpired(row.expiry_date, currentDate),
+      remainingLifeDays: row.expiry_date === null ? null : inventoryRemainingLifeDays(row.expiry_date, currentDate),
+      totalOnHand: nonNegativeInteger(row.total_on_hand, "totalOnHand"),
+      availableOnHand: nonNegativeInteger(row.available_on_hand, "availableOnHand"),
+      quarantined: nonNegativeInteger(row.quarantined_quantity, "quarantined"),
+      damaged: nonNegativeInteger(row.damaged_quantity, "damaged"),
+      baseUom: { uomId: positiveId(row.base_uom_id, "baseUomId"), uomCode: row.base_uom_code }
+    }));
+    return report ? items : { items, total: Number(count.total), page, pageSize };
   }
 
   listExpiry(input = {}) {
@@ -971,7 +981,7 @@ export class InventoryInquiryService {
     return this.#readMovements(this.database, input);
   }
 
-  async #readMovements(connection, input, report = false) {
+  async #readMovements(connection, input, report) {
     const page = positiveId(input.page ?? 1, "page");
     const pageSize = positiveId(input.pageSize ?? 20, "pageSize");
     if (pageSize > 100 || page - 1 > Math.floor(Number.MAX_SAFE_INTEGER / pageSize)) invalid("page");
@@ -1009,6 +1019,7 @@ export class InventoryInquiryService {
     const clause = whereClause(filters);
     const from = ` FROM inventory_movements m JOIN inventory_operation_requests o ON o.id = m.operation_request_id`;
     const countFrom = sourceFilter ? from : " FROM inventory_movements m";
+    report?.validated();
     const [[count]] = report ? [[null]] : await connection.query(`SELECT COUNT(*) AS total${countFrom}${clause}`, params);
     const [rows] = await connection.query(
       `${MOVEMENT_SELECT}${clause} ORDER BY m.posted_at DESC, m.id DESC LIMIT ? OFFSET ?`,
