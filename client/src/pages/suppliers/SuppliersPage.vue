@@ -13,6 +13,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
+import { dayEndMs, dayStartMs } from "@/framework/time/businessDay.js";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import SupplierStatusActions from "@/components/suppliers/SupplierStatusActions.vue";
@@ -103,9 +104,6 @@ function dateQuery(value) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : "";
 }
 
-function dayStart(value) { return value ? new Date(`${value}T00:00:00+08:00`).getTime() : undefined; }
-function dayEnd(value) { return value ? new Date(`${value}T23:59:59.999+08:00`).getTime() : undefined; }
-
 function rangeError(prefix) {
   const from = filters[`${prefix}From`];
   const to = filters[`${prefix}To`];
@@ -121,10 +119,10 @@ function filterParams() {
     missingAddress: filters.missingAddress,
     missingBank: filters.missingBank,
     includeArchived: filters.includeArchived,
-    createdFrom: dayStart(filters.createdFrom),
-    createdTo: dayEnd(filters.createdTo),
-    updatedFrom: dayStart(filters.updatedFrom),
-    updatedTo: dayEnd(filters.updatedTo)
+    createdFrom: dayStartMs(filters.createdFrom),
+    createdTo: dayEndMs(filters.createdTo),
+    updatedFrom: dayStartMs(filters.updatedFrom),
+    updatedTo: dayEndMs(filters.updatedTo)
   };
 }
 

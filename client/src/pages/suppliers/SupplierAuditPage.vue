@@ -12,6 +12,7 @@ export const page = {
 import { computed, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import PageHeader from "@/framework/layout/PageHeader.vue";
+import { dayEndMs, dayStartMs } from "@/framework/time/businessDay.js";
 import SupplierAuditTimeline, { SUPPLIER_AUDIT_ACTIONS, SUPPLIER_AUDIT_TARGET_TYPES } from "@/components/suppliers/SupplierAuditTimeline.vue";
 import appConfig from "@config/app.js";
 
@@ -48,12 +49,10 @@ const rowsPerPage = positive(query.pageSize, appConfig.defaultPageSize);
 const pagination = ref({ page: positive(query.page, 1), rowsPerPage: pageSizes.includes(rowsPerPage) ? rowsPerPage : appConfig.defaultPageSize,
   rowsNumber: 0, sortBy: null, descending: false });
 
-const dayStart = (value) => (value ? new Date(`${value}T00:00:00+08:00`).getTime() : undefined);
-const dayEnd = (value) => (value ? new Date(`${value}T23:59:59.999+08:00`).getTime() : undefined);
 const rangeError = computed(() => (form.from && form.to && form.from > form.to ? "結束日期不可早於開始日期" : ""));
 const datesReady = computed(() => (!form.from || validDate(form.from)) && (!form.to || validDate(form.to)));
 
-const current = () => ({ from: dayStart(form.from), to: dayEnd(form.to), actor: form.actor?.trim() ?? "", target: form.target?.trim() ?? "",
+const current = () => ({ from: dayStartMs(form.from), to: dayEndMs(form.to), actor: form.actor?.trim() ?? "", target: form.target?.trim() ?? "",
   action: form.action, targetType: form.targetType });
 const applied = ref(current());
 const tableKey = ref(0);
