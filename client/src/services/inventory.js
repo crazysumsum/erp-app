@@ -48,6 +48,9 @@ export default {
     body.set("file", new File([file], file.name, { type: "text/csv" }));
     return httpClient.post("/api/v1/inventory/opening/upload", { body, signal });
   },
+  listOpeningJobs({ page, rowsPerPage, signal } = {}) {
+    return list("/api/v1/inventory/opening/jobs", { page, rowsPerPage, signal });
+  },
   getOpening(id, { signal } = {}) { return httpClient.get(`/api/v1/inventory/opening/jobs/${id}`, { signal }); },
   getOpeningControl({ signal } = {}) { return httpClient.get("/api/v1/inventory/opening/control", { signal }); },
   async confirmOpening(id, body, { signal } = {}) {

@@ -45,6 +45,43 @@ const canConfirm = computed(() => active.value && job.value?.status === "READY" 
 const canGoLive = computed(() => active.value && control.value?.status === "PRE_GO_LIVE" &&
   safeId(goLiveVersion.value.trim()) && [...goLiveReason.value.trim()].length >= 5);
 let controller = new AbortController();
+const jobs = shallowRef(null);
+const pageSize = 5;
+const jobTime = new Intl.DateTimeFormat("zh-HK", {
+  timeZone: "Asia/Hong_Kong", dateStyle: "short", timeStyle: "short", hour12: false
+});
+let listController;
+
+function closeJobs() {
+  listController?.abort();
+  jobs.value = null;
+}
+
+async function loadJobs(number = 1) {
+  if (!active.value || busy.value || needsLookup.value) return;
+  listController?.abort();
+  listController = new AbortController();
+  const { signal } = listController;
+  jobs.value = { number, loading: true };
+  try {
+    const { rows, rowsNumber } = await inventory.listOpeningJobs({ page: number, rowsPerPage: pageSize, signal });
+    if (!signal.aborted) jobs.value = { number, rows, totalPages: Math.ceil(rowsNumber / pageSize) };
+  } catch (cause) {
+    if (signal.aborted) return;
+    if (cause?.code === "PERMISSION_STALE") {
+      clearOpening();
+      error.value = "權限已變更，請重新登入後再試。";
+      return;
+    }
+    jobs.value = { number, failed: true };
+  }
+}
+
+function selectJob(id) {
+  if (!active.value || busy.value || needsLookup.value) return;
+  queryId.value = String(id);
+  return lookup();
+}
 
 function safeId(value) {
   return typeof value === "string" && /^[1-9][0-9]{0,15}$/u.test(value) && Number.isSafeInteger(Number(value));
@@ -52,6 +89,7 @@ function safeId(value) {
 
 async function run(work, { uncertain = false, controlOnly = false } = {}) {
   if (!active.value || busy.value) return;
+  closeJobs();
   const current = controller.signal;
   busy.value = true;
   error.value = "";
@@ -69,7 +107,10 @@ async function run(work, { uncertain = false, controlOnly = false } = {}) {
     await router.replace({ query: { id: queryId.value } });
   } catch (cause) {
     if (current.aborted) return;
-    if (controlOnly && uncertain && cause.code === "VERSION_CONFLICT") {
+    if (cause.code === "PERMISSION_STALE" && !uncertain && !needsLookup.value) {
+      clearOpening();
+      error.value = "權限已變更，請重新登入後再試。";
+    } else if (controlOnly && uncertain && cause.code === "VERSION_CONFLICT") {
       control.value = null;
       goLiveVersion.value = "";
       error.value = "期初資料已變更，請重新讀取狀態並重新對帳簽核。";
@@ -81,6 +122,7 @@ async function run(work, { uncertain = false, controlOnly = false } = {}) {
       control.value = null;
       error.value = "期初匯入已關閉。請重新讀取結案狀態。";
     } else if (uncertain && (!cause.status || cause.status >= 500)) {
+      queryId.value = String(job.value.id);
       needsLookup.value = true;
       error.value = "入帳結果未確認。請先按「查詢結果」核對原匯入。";
     } else {
@@ -96,19 +138,22 @@ function readControl() {
 }
 
 function lookup() {
+  if (busy.value || !active.value) return;
   const value = queryId.value.trim();
   if (!safeId(value)) {
     error.value = "請輸入有效的匯入編號。";
     return;
   }
   job.value = null;
+  reason.value = "";
   return run(signal => inventory.getOpening(value, { signal }));
 }
 
 function upload() {
   const file = fileInput.value?.files?.[0];
-  if (!file || busy.value || control.value?.status !== "PRE_GO_LIVE") return;
+  if (!file || busy.value || needsLookup.value || control.value?.status !== "PRE_GO_LIVE") return;
   job.value = null;
+  reason.value = "";
   return run(signal => inventory.uploadOpening(file, { signal }));
 }
 
@@ -133,7 +178,8 @@ async function confirmGoLive(password) {
   await run(signal => inventory.goLive(body, { signal }), { uncertain: true, controlOnly: true });
 }
 
-watch([() => session.user?.id, active], () => {
+function clearOpening() {
+  closeJobs();
   controller.abort();
   controller = new AbortController();
   job.value = null;
@@ -146,14 +192,22 @@ watch([() => session.user?.id, active], () => {
   goLiveReason.value = "";
   closing.value = false;
   needsLookup.value = false;
-  queryId.value = safeId(route.query.id) ? route.query.id : "";
+  queryId.value = "";
   if (fileInput.value) fileInput.value.value = "";
+}
+
+watch([() => session.user?.id, active], () => {
+  clearOpening();
   if (active.value) {
+    queryId.value = safeId(route.query.id) ? route.query.id : "";
     if (queryId.value) lookup();
     else readControl();
   }
 }, { immediate: true, flush: "sync" });
-onUnmounted(() => controller.abort());
+onUnmounted(() => {
+  closeJobs();
+  controller.abort();
+});
 </script>
 
 <template>
@@ -184,9 +238,9 @@ onUnmounted(() => controller.abort());
         </ul>
         <label for="opening-file" class="block">CSV 檔案（必填）</label>
         <input id="opening-file" ref="fileInput" name="file" type="file" accept=".csv,text/csv"
-          required :disabled="busy" aria-describedby="opening-file-help">
+          required :disabled="busy || needsLookup" aria-describedby="opening-file-help">
         <p id="opening-file-help" class="text-caption">UTF-8 CSV，每檔最多 5,000 筆。上傳預檢後須另外確認入帳。</p>
-        <q-btn label="上傳預檢" color="primary" type="submit" :disable="busy" />
+        <q-btn label="上傳預檢" color="primary" type="submit" :disable="busy || needsLookup" />
       </form>
 
       <form v-if="control?.status === 'PRE_GO_LIVE'" method="post" aria-labelledby="opening-go-live"
@@ -204,10 +258,40 @@ onUnmounted(() => controller.abort());
       <form method="get" aria-labelledby="opening-query" class="q-mb-lg" @submit.prevent="lookup">
         <h2 id="opening-query" class="text-subtitle1">查詢已保存結果</h2>
         <label for="opening-job-id" class="block">匯入編號</label>
-        <input id="opening-job-id" v-model="queryId" name="id" type="text" inputmode="numeric"
+        <input id="opening-job-id" v-model="queryId" :readonly="needsLookup" name="id" type="text" inputmode="numeric"
           pattern="[1-9][0-9]{0,15}" required :disabled="busy">
         <q-btn class="q-ml-sm" label="查詢結果" type="submit" outline :disable="busy" />
+        <q-btn flat type="button" color="primary" :disable="busy || needsLookup"
+          :label="jobs ? '收起匯入清單' : '顯示匯入清單'" :aria-expanded="!!jobs"
+          @click="jobs ? closeJobs() : loadJobs()" />
       </form>
+
+      <section v-if="jobs" aria-label="匯入清單" class="q-mb-lg">
+        <p v-if="jobs.loading" role="status">正在讀取匯入清單…</p>
+        <div v-else-if="jobs.failed" role="alert">
+          無法讀取匯入清單。<q-btn flat color="primary" label="重試" @click="loadJobs(jobs.number)" />
+        </div>
+        <p v-else-if="!jobs.rows.length" role="status">尚無匯入紀錄。</p>
+        <template v-else>
+          <ul class="opening-jobs q-pa-none">
+            <li v-for="row in jobs.rows" :key="row.id" class="row items-center q-py-sm">
+              <q-btn flat no-caps color="primary" :label="'#' + row.id" @click="selectJob(row.id)" />
+              <div class="col">
+                <div>{{ row.status === "READY" ? "預檢通過" : labels[row.status] }} · {{ row.readyRows }} 筆正數資料</div>
+                <div class="text-caption">
+                  建立於 {{ jobTime.format(row.createdAt) }}
+                  <span v-if="row.completedAt != null"> · 完成於 {{ jobTime.format(row.completedAt) }}</span>
+                </div>
+              </div>
+            </li>
+          </ul>
+          <div class="row items-center q-gutter-x-sm">
+            <q-btn outline label="上一頁" :disable="jobs.number === 1" @click="loadJobs(jobs.number - 1)" />
+            <span role="status">第 {{ jobs.number }} / {{ jobs.totalPages }} 頁</span>
+            <q-btn outline label="下一頁" :disable="jobs.number >= jobs.totalPages" @click="loadJobs(jobs.number + 1)" />
+          </div>
+        </template>
+      </section>
 
       <section v-if="job" aria-labelledby="opening-result">
         <h2 id="opening-result" class="text-subtitle1">匯入結果</h2>
@@ -251,5 +335,6 @@ onUnmounted(() => controller.abort());
 
 <style scoped>
 .opening-page input { font: inherit; font-size: max(1rem, 1em); min-height: 48px; max-width: 100%; }
+.opening-jobs li { border-bottom: 1px solid var(--q-separator-color, #ddd); }
 .opening-rows { overflow-wrap: anywhere; }
 </style>
