@@ -38,6 +38,18 @@ const route = useRoute();
 const router = useRouter();
 const session = useSessionStore();
 const canManage = computed(() => can(session, { permissions: ["customer.mgmt"] }));
+const canViewBank = computed(() => can(session, { permissions: ["customer.bank.view"] }));
+const missingOptions = [
+  { value: "shippingDefault", label: "預設送貨地址" },
+  { value: "billingDefault", label: "預設帳單地址" },
+  { value: "contactDefault", label: "預設一般聯絡人" },
+  { value: "paymentTerm", label: "付款條件" },
+  { value: "credit", label: "信用政策" },
+  { value: "generalAttachment", label: "一般附件" },
+  { value: "bank", label: "銀行帳戶", restricted: true },
+  { value: "bankProof", label: "銀行證明", restricted: true }
+];
+const visibleMissingOptions = computed(() => missingOptions.filter(option => !option.restricted || canViewBank.value));
 const initialQuery = route.query;
 const searchText = ref(typeof initialQuery.q === "string" ? initialQuery.q : "");
 const statusFilter = ref(typeof initialQuery.status === "string" ? initialQuery.status : null);
@@ -54,6 +66,8 @@ const currentRequest = shallowRef(initialPagination.value);
 const tableKey = ref(0);
 const appliedFilters = ref(normalizeFilters(initialQuery));
 const draftFilters = ref({ ...appliedFilters.value });
+const restrictedMissing = computed(() => !canViewBank.value &&
+  missingOptions.some(option => option.restricted && draftFilters.value.missing?.includes(option.value)));
 const showMore = ref(Object.keys(appliedFilters.value).length > 0);
 const options = ref({ currencies: [], paymentTerms: [], accountManagers: [] });
 const catalogOptions = ref({});
@@ -95,6 +109,9 @@ function normalizeFilters(query) {
     territoryId: referenceId(query.territoryId),
     creditStatus: creditOptions.some(option => option.value === query.creditStatus) ? query.creditStatus : undefined
   };
+  const missing = Array.isArray(query.missing) ? query.missing : [query.missing];
+  const selected = missing.filter(value => missingOptions.some(option => option.value === value));
+  if (selected.length) result.missing = [...new Set(selected)];
   for (const [prefix] of DATE_RANGES) {
     const from = dateQuery(query[`${prefix}From`]);
     const to = dateQuery(query[`${prefix}To`]);
@@ -230,6 +247,9 @@ watch(showMore, (open) => {
             <q-select v-for="[field, , label] in CATALOG_FILTERS" :key="field" v-model="draftFilters[field]"
               class="col-12 col-sm-3" dense outlined emit-value map-options clearable :name="field"
               :label="label" :options="catalogOptions[field] ?? []" option-value="id" option-label="name" :loading="optionsLoading" />
+            <div v-if="restrictedMissing" class="col-12 text-negative" role="alert">沒有使用銀行篩選的權限，請清除進階篩選。</div>
+            <q-select v-else v-model="draftFilters.missing" class="col-12" dense outlined multiple use-chips emit-value map-options clearable
+              label="缺少資料（須同時缺少所選各項）" :options="visibleMissingOptions" />
             <template v-for="[prefix, label] in DATE_RANGES" :key="prefix">
               <q-input v-model="draftFilters[`${prefix}From`]" class="col-12 col-sm-3" type="date" dense outlined stack-label :label="`${label}由`" />
               <q-input v-model="draftFilters[`${prefix}To`]" class="col-12 col-sm-3" type="date" dense outlined stack-label :label="`${label}至`"

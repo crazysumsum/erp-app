@@ -1,3 +1,5 @@
+import { CUSTOMER_MISSING_FILTERS } from "../../modules/customer/customerMissingFilters.js";
+
 export const EMPTY = Object.freeze({ type: "object", properties: {}, additionalProperties: false });
 
 const POSITIVE_SAFE_INTEGER = Object.freeze({ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
@@ -48,6 +50,7 @@ export const CUSTOMER_UPDATE_INPUT = Object.freeze({
   }
 });
 
+const MISSING_FILTER = { type: "string", enum: CUSTOMER_MISSING_FILTERS };
 export const CUSTOMER_LIST_QUERY = Object.freeze({
   type: "object", additionalProperties: false,
   properties: {
@@ -63,7 +66,7 @@ export const CUSTOMER_LIST_QUERY = Object.freeze({
     accountManagerUserId: POSITIVE_SAFE_INTEGER, categoryId: POSITIVE_SAFE_INTEGER,
     industryId: POSITIVE_SAFE_INTEGER, territoryId: POSITIVE_SAFE_INTEGER,
     creditStatus: { type: "string", enum: ["normal", "on_hold"] },
-    missing: { type: "array", uniqueItems: true, items: { type: "string", enum: ["shippingDefault", "billingDefault", "contactDefault", "paymentTerm", "credit"] } },
+    missing: { anyOf: [MISSING_FILTER, { type: "array", uniqueItems: true, items: MISSING_FILTER }] },
     createdFrom: NONNEGATIVE_SAFE_INTEGER, createdTo: NONNEGATIVE_SAFE_INTEGER,
     updatedFrom: NONNEGATIVE_SAFE_INTEGER, updatedTo: NONNEGATIVE_SAFE_INTEGER,
     includeArchived: { type: "boolean", default: false }

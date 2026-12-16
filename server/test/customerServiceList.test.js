@@ -118,15 +118,15 @@ test("TC-012/013 Customer list applies the approved search, filter, missing-data
   assert.match(pageSql, /account_manager_user_id ASC/);
 });
 
-test("TC-013 Customer list rejects Phase 1 filters whose resources are not delivered", async () => {
+test("TC-013 Customer list rejects unknown missing filters before querying customers", async () => {
   const service = new CustomerService({
     database: { async query() { throw new Error("database query must not run"); } },
     time: { nowMs: () => 1 }, actorVerifier: async () => ({ username: "list-test" })
   });
 
   await assert.rejects(
-    () => service.list({ actorId: 1, claimedRoles: [], claimedPermissions: [], missing: ["bank"] }),
-    /missing value is not supported: bank/
+    () => service.list({ actorId: 1, claimedRoles: [], claimedPermissions: [], missing: ["bankUnknown"] }),
+    /missing value is not supported: bankUnknown/
   );
 });
 

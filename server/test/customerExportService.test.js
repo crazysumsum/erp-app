@@ -203,10 +203,36 @@ test("Customer export recovery ignores a stale scan after an idempotent retry re
 test("Customer export detail is owner scoped without revealing another actor's job", async () => {
   const source = job({ status: "completed", result_storage_status: "active", result_sha256: Buffer.alloc(32, 2), expires_at: 1000 });
   const service = new CustomerExportService({
-    database: { async query() { return [[source]]; } }, time: { nowMs: () => 100 }, maxRows: 10, storage: {},
+    database: { async withTransaction(work) { return work(this); }, async query() { return [[source]]; } }, time: { nowMs: () => 100 }, maxRows: 10, storage: {},
     authorize: async () => ({ id: 4, username: "other" })
   });
   await assert.rejects(() => service.get({ actorId: 4, id: 7 }), (error) => error.publicCode === "CUSTOMER_EXPORT_NOT_FOUND" && error.statusCode === 404);
+});
+
+test("Customer filtered export checks bank view on create, replay, detail and both sides of file I/O", async () => {
+  const source = job({ status: "completed", result_storage_status: "active", result_sha256: Buffer.alloc(32, 2),
+    expires_at: 1000, filter_snapshot: { missing: ["credit", "bankProof"] } });
+  const permissions = ["customer.view", "customer.mgmt"];
+  const input = { actorId: 3, id: 7, idempotencyKey: "export-7", filters: source.filter_snapshot };
+  const connection = { async query() { return [[source]]; } };
+  let reads = 0;
+  const service = new CustomerExportService({
+    database: { async withTransaction(work) { return work(connection); } }, time: { nowMs: () => 100 },
+    authorize: async reader => { assert.equal(reader, connection); return { permissions: [...permissions] }; },
+    operations: { async begin() { return { replay: true, operationId: source.operation_id }; } },
+    storage: { async readResult() { reads++; permissions.pop(); return Buffer.from("private"); } }
+  });
+  const denied = error => error.statusCode === 403 && error.publicCode === "BANK_PERMISSION_LOST";
+  await assert.rejects(service.create({ ...input, filters: { missing: "bank" } }), denied);
+  await assert.rejects(service.create(input), denied);
+  await assert.rejects(service.create({ ...input, filters: {} }), denied);
+  await assert.rejects(service.get(input), denied);
+  await assert.rejects(service.download(input), denied);
+  assert.equal(reads, 0);
+  permissions.push("customer.bank.view");
+  assert.equal((await service.create(input)).id, 7);
+  await assert.rejects(service.download(input), denied);
+  assert.equal(reads, 1);
 });
 
 test("Customer export download reads outside transactions, audits, and returns 410 after expiry", async () => {
