@@ -461,8 +461,7 @@ export function createApiDispatcher({
   }
 
   void activeLogger.info("api.registration.completed", "API registration completed", {
-    registeredApiCount: registeredApis.length,
-    registeredApis
+    registeredApiCount: registeredApis.length
   });
 
   // 上傳的記憶體上界是「同時解析數 × 單一請求的位元組上限」，而那兩個數字先前
