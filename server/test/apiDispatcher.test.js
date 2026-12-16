@@ -302,11 +302,15 @@ test("dispatcher invokes a configured public API", async (t) => {
   assert.ok(handlerLogs[1].context.durationMs >= 0);
   assert.equal(handlerLogs[1].context.outcome, "completed");
 
-  const registrationLog = systemLogs.find(
-    (entry) => entry.event === "api.registration.completed"
+  const registrationLogs = systemLogs.filter(
+    ({ event }) => event === "api.registered" || event === "api.registration.completed"
   );
-  assert.equal(registrationLog.context.registeredApiCount, 1);
-  assert.deepEqual(registrationLog.context.registeredApis, [
+  assert.deepEqual(registrationLogs.map(({ event }) => event), [
+    "api.registered",
+    "api.registration.completed"
+  ]);
+  assert.deepEqual(registrationLogs.at(-1).context, { registeredApiCount: 1 });
+  assert.deepEqual(registrationLogs.slice(0, -1).map(({ context }) => context), [
     {
       method: "GET",
       path: "/api/v1/public",
