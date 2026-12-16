@@ -947,3 +947,77 @@ test("更新 SKU：淨係 item.view 冇 item.mgmt：403，PERMISSION_STALE", { s
   assert.equal(staleResult.status, 403, JSON.stringify(staleResult.body));
   assert.equal(staleResult.body.error.code, "PERMISSION_STALE");
 });
+
+test("FR-025 MySQL Item attributes round-trip, reject stale or invalid patches and roll back atomically", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token, actorId, roleName } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSku(db, catalog);
+  const ids = [];
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    for (const id of ids) await db.execute("DELETE FROM item_attribute_definitions WHERE id=?", [id]);
+    await application.shutdown("integration_test_complete");
+  });
+
+  const now = Date.now();
+  const types = ["text", "long_text", "decimal", "boolean", "date", "single_option", "single_option", "text", "text"];
+  for (const [i, type] of types.entries()) {
+    const [definition] = await db.execute(
+      "INSERT INTO item_attribute_definitions (code,name,data_type,is_variant,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+      [`A${randomUUID().slice(0, 12)}`, `欄位${i}`, type, i === 6, i === 7 ? "inactive" : "active", now, now]
+    );
+    ids.push(definition.insertId);
+    if (i !== 8) await db.execute(
+      "INSERT INTO item_category_attributes (category_id,attribute_id,required_for_activation,created_at,updated_at) VALUES (?,?,?,?,?)",
+      [catalog.categoryId, ids[i], i === 0, now, now]
+    );
+  }
+  const [option] = await db.execute(
+    "INSERT INTO item_attribute_options (attribute_id,value,label,created_at,updated_at) VALUES (?,'glass','玻璃',?,?)",
+    [ids[5], now, now]
+  );
+  const { url } = await application.start();
+  const endpoint = `${url}/api/v1/items/${fixture.itemId}/update`;
+  const base = { name: "樣本", version: 1, categoryId: catalog.categoryId, brandId: catalog.brandId };
+  const values = ["水", "甲\n乙", "12345678901234.123456", false, 1700000000000, option.insertId];
+  const attributeChanges = values.map((value, i) => ({ attributeId: ids[i], value }));
+  const readOnly = await tokenIssuer(application)(actorId, { roles: [roleName], permissions: ["item.view"] });
+  assert.equal((await post(endpoint, readOnly, { ...base, attributeChanges })).status, 403);
+  const saved = await post(endpoint, token, { ...base, attributeChanges });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.data.attributeValues.map(row => row.value), [...values.slice(0, 5), "glass"]);
+  assert.equal(saved.body.data.attributeValues[5].option.id, option.insertId);
+  assert.equal(saved.body.data.version, 2);
+
+  await db.execute("UPDATE item_attribute_options SET status='inactive' WHERE id=?", [option.insertId]);
+  const change = { attributeId: ids[0], value: "覆蓋" };
+  const stale = await post(endpoint, token, { ...base, attributeChanges: [change] });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.error.code, "VERSION_CONFLICT");
+  for (const invalid of [
+    [{ attributeId: ids[0], value: null }], // active required field
+    [change, { attributeId: ids[5], value: option.insertId }], // inactive option after a valid first write
+    [change, { attributeId: ids[6], value: option.insertId }], // variant
+    [change, { attributeId: ids[7], value: "文字" }], // inactive definition
+    [change, { attributeId: ids[8], value: "文字" }] // unassigned
+  ]) {
+    const failed = await post(endpoint, token, { ...base, name: "不可儲存", version: 2, attributeChanges: invalid });
+    assert.equal(failed.status, 400, JSON.stringify(failed.body));
+    assert.equal(failed.body.error.code, "ATTRIBUTE_VALUE_INVALID");
+  }
+  const [items] = await db.query("SELECT name, version FROM items WHERE id=?", [fixture.itemId]);
+  assert.deepEqual(items[0], { name: "樣本", version: 2 });
+  const [audit] = await db.query("SELECT detail FROM item_audit_logs WHERE target_type='item' AND target_id=? AND action='item.update'", [fixture.itemId]);
+  assert.equal(audit.length, 1);
+  assert.deepEqual(audit[0].detail[`屬性 #${ids[3]}（欄位3）`], { before: null, after: false });
+  const kept = await post(endpoint, token, { ...base, version: 2 });
+  assert.equal(kept.status, 200);
+  assert.deepEqual(kept.body.data.attributeValues, saved.body.data.attributeValues);
+  const edited = await post(endpoint, token, {
+    ...base, version: 3, attributeChanges: [change, { attributeId: ids[3], value: null }]
+  });
+  assert.equal(edited.status, 200);
+  assert.deepEqual(edited.body.data.attributeValues.map(row => row.value), ["覆蓋", values[1], values[2], values[4], "glass"]);
+});
