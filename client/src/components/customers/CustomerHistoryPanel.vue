@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref } from "vue";
+import { dayEndMs, dayStartMs } from "@/framework/time/businessDay.js";
 import DataTable from "@/framework/ui/DataTable.vue";
 import customerService from "@/services/customer.js";
 
@@ -75,8 +76,8 @@ function applyFilters() {
     actor: draft.actor.trim() || undefined,
     action: draft.action || undefined,
     targetType: draft.targetType || undefined,
-    from: draft.from ? Date.parse(draft.from + "T00:00:00.000+08:00") : undefined,
-    to: draft.to ? Date.parse(draft.to + "T23:59:59.999+08:00") : undefined
+    from: dayStartMs(draft.from),
+    to: dayEndMs(draft.to)
   };
   initialPagination.value = { page: 1, rowsPerPage, rowsNumber: 0, sortBy: null, descending: false };
   tableKey.value += 1;
