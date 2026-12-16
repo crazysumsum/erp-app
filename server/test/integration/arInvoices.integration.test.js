@@ -22,7 +22,7 @@ integrationTest("發票確認取年度流水號；取消只限草稿；作廢須
   const read = async (id, token = f.biller.token) => f.ok(await f.send(`/api/v1/ar-invoices/${id}`, { token }));
   const create = async (id) => f.ok(await f.invoicePost("", { shipmentIds: [id], dueDate: f.day(30) })).id;
   const first = await create(f.shipmentIds[0]), second = await create(f.shipmentIds[1]);
-  assert.deepEqual([(await read(first)).allowedActions, (await read(first)).number], [["confirm", "cancel"], null]);
+  assert.deepEqual([(await read(first)).allowedActions, (await read(first)).number], [["confirm", "cancel", "editNotes"], null]);
 
   const confirmed = f.ok(await f.invoicePost(`/${first}/confirm`, { version: 1 })), next = f.ok(await f.invoicePost(`/${second}/confirm`, { version: 1 }));
   assert.match(confirmed.number, new RegExp(`^INV-${f.today.slice(0, 4)}-\\d{6}$`, "u"));
@@ -284,7 +284,7 @@ integrationTest("AR-a preserves shipment drafts, confirmed receipts and formal a
   const draft = f.ok(await create({}));
   const readInvoice = async () => f.ok(await f.send("/api/v1/ar-invoices/" + draft.id, { token: f.biller.token }));
   const before = await readInvoice();
-  assert.deepEqual(before.allowedActions, ["confirm", "cancel"]);
+  assert.deepEqual(before.allowedActions, ["confirm", "cancel", "editNotes"]);
   assert.equal(before.currencyCode, f.currencyCode);
   assert.notEqual(before.currencyCode, foreign.currencyCode);
   assert.deepEqual(before.lines.map(({ shipmentId, quantity }) => [shipmentId, quantity]), [[first, "3"]]);
@@ -345,6 +345,37 @@ integrationTest("AR-a preserves shipment drafts, confirmed receipts and formal a
   await assert.rejects(f.db.query("DELETE FROM ar_audit_logs WHERE id = ?", [audit.id]), (error) => error.cause?.sqlState === "45000");
   const [[retained]] = await f.db.query("SELECT id, action, detail FROM ar_audit_logs WHERE id = ?", [audit.id]);
   assert.deepEqual(retained, audit);
+});
+
+integrationTest("AR FR-030 saves shipment draft notes only, with version checks, safe audit and replay", async (t) => {
+  const f = await arHttpShipmentFixture(t), notes = "<b>合成備註</b>\n第二行";
+  const draft = f.ok(await f.invoicePost("", { shipmentIds: f.shipmentIds, dueDate: f.day(30) }));
+  const read = async () => f.ok(await f.send(`/api/v1/ar-invoices/${draft.id}`, { token: f.biller.token }));
+  const patch = (fields, token, key) => f.invoicePost(`/${draft.id}/notes`, fields, token, key);
+  const input = { notes, version: draft.version }, eventId = randomUUID();
+  const before = await read();
+  assert.equal((await patch(input, f.viewer.token)).status, 403);
+  for (const invalid of [{ notes: null }, { notes: "文".repeat(2001) }, { notes: "\u0001" }, { invoiceDate: f.today },
+    { dueDate: f.day(31) }, { shipmentIds: f.shipmentIds }, { totalAmount: "1.00" }, { customerId: f.party.id }]) {
+    assert.deepEqual(failure(await patch({ ...input, ...invalid })).slice(0, 2), [400, "AR_INPUT_INVALID"]);
+  }
+  assert.deepEqual(await read(), before);
+  const saved = f.ok(await patch(input, undefined, eventId));
+  assert.deepEqual(f.ok(await patch(input, undefined, eventId)), saved);
+  assert.deepEqual([saved.number, saved.version, saved.status], [null, 2, "DRAFT"]);
+  assert.deepEqual(failure(await patch({ ...input, notes: "Stale" })).slice(0, 2), [409, "VERSION_CONFLICT"]);
+  const updated = await read();
+  assert.deepEqual(updated, { ...before, updatedAt: updated.updatedAt, version: 2, notes });
+  const [audit] = await f.db.query("SELECT detail FROM ar_audit_logs WHERE action = 'invoice.notes_updated' AND target_id = ?", [draft.id]);
+  assert.equal(audit.length, 1);
+  assert.deepEqual(typeof audit[0].detail === "string" ? JSON.parse(audit[0].detail) : audit[0].detail,
+    { version: 2, previousLength: 0, newLength: [...notes].length });
+  f.ok(await patch({ notes: "", version: 2 }));
+  assert.equal((await read()).notes, "");
+  f.ok(await f.invoicePost(`/${draft.id}/confirm`, { version: 3 }));
+  const issued = await read();
+  assert.deepEqual(failure(await patch({ notes, version: issued.version })).slice(0, 2), [409, "AR_STATE_CONFLICT"]);
+  assert.deepEqual(await read(), issued);
 });
 
 integrationTest("AR-b replays shipment draft, receipt confirmation, unapply and void without extra effects", async (t) => {
