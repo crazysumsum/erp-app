@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "decision": "GCP B, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Item FR-025 19af7706 and FR-029 1a03742f.",
+  "purpose": "Validate Item attribute edits and SKU minimum life semantics. Reject invalid or stale edits without losing existing data.",
+  "data": "Five attribute unit cases with six typed values, exact decimals, false, explicit clears and invalid selections. One SKU validation case with missing, null, zero and rejected values.",
+  "concurrency": "Existing serial server workers. Client runs in the existing functional suite.",
+  "repetitions": "Once per existing functional run.",
+  "thresholds": "All assertions and existing global and per-file coverage floors must pass.",
+  "trigger": "Existing queue-head PR and daily main functional runs.",
+  "cost": "Estimated seconds in the existing suite. No new jobs or workers. Hosted impact unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/items/ItemAttributeEditor.vue",
+      "mode": "100644",
+      "blob": "24e5a48bf69a80f44e1ddb116baca438aaaf9eff",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/handlers/items/itemSchemas.js",
+      "mode": "100644",
+      "blob": "3744d8491f9940da8e1ec0fe536cee4c5e01922f",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/handlers/skus/skuSchemas.js",
+      "mode": "100644",
+      "blob": "2a0c3d1b49f467aa05943486334f2c119a7a80ff",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/handlers/skus/updateSkuHandler.js",
+      "mode": "100644",
+      "blob": "5cbcf9b1e923952d4117c3571c5fa3358ec78970",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/item/itemAttributeValues.js",
+      "mode": "100644",
+      "blob": "3068a86d0d5323f00af02c2f339778f2eb16c7a2",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/test/itemAttributeValues.test.js",
+      "mode": "100644",
+      "blob": "0c8e0efbb3db245100a2da7f3f80c3469ae4b0a0",
+      "kind": "functional",
+      "cases": [
+        "FR-025 only update accepts attribute changes and preserves typed values without coercion",
+        "FR-025 six typed writes use one value column each and preserve precise decimals and false in audit",
+        "FR-025 rejects malformed values and options from another attribute",
+        "FR-025 rejects missing category, ineligible, malformed and duplicate IDs",
+        "FR-025 explicit null clears only the selected value and protects active required fields"
+      ]
+    },
+    {
+      "path": "server/test/itemValidation.test.js",
+      "mode": "100644",
+      "blob": "ed75f1b01353fc521452bfb28db6b49c9ea5fe69",
+      "kind": "functional",
+      "cases": [
+        "isDecimalString 只接受整數位不超過上限、小數位剛好指定位數的字串",
+        "decimalStringPattern 產生嘅 regex 正確涵蓋 15 位整數／4 位小數呢個邊界",
+        "isPositiveDecimalString 純睇字串有冇非零數字，唔轉做 number",
+        "isBoundedUomFactor 只接受 1 到 1,000,000 之間嘅整數",
+        "assertSkuActivatable 對一個乾淨嘅 standard SKU 唔會拋錯",
+        "SKU Code／名稱空白：一次過收集埋兩個問題，唔係得一個",
+        "父 Item 冇可用嘅 leaf category",
+        "Standard SKU 唔可以有 variant signature",
+        "Variant Item 嘅 SKU 一定要有 variant signature",
+        "Base UOM：必須恰好一個，factor 必須係 1",
+        "預設採購／銷售單位最多一個",
+        "UOM factor 超出 1–1,000,000 範圍",
+        "batch_expiry 必須有正整數 shelf life，min receipt／sale life 唔可以大過佢",
+        "未知嘅 tracking policy 拒絕",
+        "Sellable SKU 必須有大於零嘅建議售價",
+        "effectiveTo 唔可以早過 effectiveFrom",
+        "同一次提交入面唔可以有重複嘅條碼",
+        "冇條碼嘅 SKU 都可以啟用",
+        "FR-029 SKU 更新保留兩個最低期限的 null、缺欄及 0，拒絕負數、空字串及保存期限 null"
+      ]
+    }
+  ]
+}

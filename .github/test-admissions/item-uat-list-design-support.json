@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "PM c13538f8 and 9c110529 approved the Item scope. PM 95f00eba and CI administrator c961e00c require a separate pin only for an otherwise unowned support input. Independent review and CI administrator registration remain required. GCP A, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Sources 207580d0, 32e5f749, 33de4d60, 67368d09 and 070dd4b4.",
+  "decision": "PM c13538f8 and 9c110529 approved the Item scope. PM 95f00eba and CI administrator c961e00c require a separate pin only for an otherwise unowned support input. Independent review and CI administrator registration remain required. GCP A, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Sources 207580d0, 32e5f749, 33de4d60, 67368d09 and 070dd4b4. GCP B, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Item FR-025 19af7706 and FR-029 1a03742f.",
   "purpose": "Bind the Item design document describing the changed SKU list variant and barcode search behavior.",
-  "data": "One Item design document with exact mode and blob. Functional test inputs remain in their existing receipts. GCP A. FR-042 documents caller transaction, exact byte matching and unit constraints for receipt scans.",
+  "data": "One Item design document with exact mode and blob. Functional test inputs remain in their existing receipts. GCP A. FR-042 documents caller transaction, exact byte matching and unit constraints for receipt scans. GCP B. Describe omitted, null and zero minimum life values while retaining shelf-life validation.",
   "concurrency": "No change.",
   "repetitions": "No change.",
   "thresholds": "The documented read contract is fixed to the reviewed version. Existing cases, assertions and floors apply.",
   "trigger": "Existing functional CI admission. No test, trigger or schedule change.",
-  "cost": "One static support input. No job or workload added. GCP A uses existing jobs and workers. Hosted incremental time is unmeasured.",
+  "cost": "One static support input. No job or workload added. GCP A uses existing jobs and workers. Hosted incremental time is unmeasured. GCP B uses existing jobs and workers. Hosted incremental time is unmeasured.",
   "files": [
     {
       "path": "docs/items_management/03_design_spec.md",
       "mode": "100644",
-      "blob": "44e7bdc7c4105765743522f656d45c9c52c242a3",
+      "blob": "29b08dde58409af3ebf4e91e86e0bcef8b6df655",
       "kind": "support"
     }
   ]
