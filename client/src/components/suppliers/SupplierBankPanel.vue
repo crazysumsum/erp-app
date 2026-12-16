@@ -49,6 +49,7 @@ const canManage = computed(() => can(session, {
   permissions: ["supplier.view", "supplier.bank.view", "supplier.bank.mgmt"]
 }));
 
+const includeInactive = ref(false);
 const rows = ref([]);
 const loading = ref(true);
 const loadError = ref("");
@@ -185,16 +186,20 @@ watch(() => [session.isAuthenticated, canReveal.value, canManage.value],
   });
 
 async function load() {
+  forgetPlaintext();
   loading.value = true;
   loadError.value = "";
   try {
-    rows.value = await supplierBankService.list(props.supplierId);
+    rows.value = includeInactive.value
+      ? await supplierBankService.list(props.supplierId, { includeInactive: true })
+      : await supplierBankService.list(props.supplierId);
   } catch (error) {
     loadError.value = error.message || "載入銀行資料失敗";
   } finally {
     loading.value = false;
   }
 }
+watch(includeInactive, load);
 onMounted(load);
 
 /**
@@ -382,6 +387,7 @@ async function submitConfirm() {
   <section aria-labelledby="supplier-bank-heading">
     <div class="row items-center justify-between q-mb-md">
       <h2 id="supplier-bank-heading" class="text-h6 q-ma-none">銀行資料</h2>
+      <q-checkbox v-model="includeInactive" :disable="loading" label="包括已停用" />
       <q-btn v-if="canManage" color="primary" flat icon="add" label="新增銀行帳戶" @click="openCreate" />
     </div>
 
@@ -391,11 +397,16 @@ async function submitConfirm() {
 
     <q-list v-else bordered separator>
       <q-item v-for="row in rows" :key="row.id">
-        <q-item-section>
+        <q-item-section v-if="row.status !== 'active'">
+          <q-item-label>
+            {{ row.maskedAccountNumber }}
+            <q-badge class="q-ml-sm" color="grey" label="已停用" />
+          </q-item-label>
+        </q-item-section>
+        <q-item-section v-else>
           <q-item-label>
             {{ row.bankName }}
             <q-badge v-if="row.isDefault" class="q-ml-sm" label="預設" />
-            <q-badge v-if="row.status !== 'active'" class="q-ml-sm" color="grey" label="已停用" />
           </q-item-label>
           <q-item-label caption>{{ row.accountHolderName }}</q-item-label>
           <!--
@@ -409,7 +420,7 @@ async function submitConfirm() {
           </q-item-label>
           <q-item-label v-else caption>{{ row.maskedAccountNumber }}</q-item-label>
         </q-item-section>
-        <q-item-section side top class="row items-center">
+        <q-item-section v-if="row.status === 'active'" side top class="row items-center">
           <q-btn
             v-if="canReveal && revealed.id !== row.id" flat dense size="sm" label="查看完整帳號"
             :aria-label="`查看完整帳號 ${row.bankName}`" @click="openReveal(row)"
@@ -417,11 +428,11 @@ async function submitConfirm() {
           <template v-if="canManage">
             <q-btn flat dense icon="edit" :aria-label="`編輯 ${row.bankName}`" @click="openEdit(row)" />
             <q-btn
-              v-if="!row.isDefault && row.status === 'active'" flat dense icon="star"
+              v-if="!row.isDefault" flat dense icon="star"
               :aria-label="`設為預設 ${row.bankName}`" @click="openConfirm('default', row)"
             />
             <q-btn
-              v-if="row.status === 'active'" flat dense color="negative" icon="block"
+              flat dense color="negative" icon="block"
               :aria-label="`停用 ${row.bankName}`" @click="openConfirm('deactivate', row)"
             />
           </template>

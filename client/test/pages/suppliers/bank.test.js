@@ -124,6 +124,28 @@ describe("components/suppliers/SupplierBankPanel.vue", () => {
     expect(body.text()).not.toContain(SECRET);
   });
 
+  it("lets a viewer include inactive accounts, recover from a list error and return to active only", async () => {
+    const { body } = await mountPanel({ permissions: VIEW, rows: [] });
+    const toggle = body.get('[role="checkbox"]');
+    expect(toggle.attributes("aria-checked")).toBe("false");
+    expect(body.text()).toContain("尚未設定銀行資料");
+    supplierBankService.list.mockRejectedValueOnce(new Error("清單讀取失敗"));
+    await toggle.trigger("click");
+    await flushPromises();
+    expect(body.get('[role="alert"]').text()).toContain("清單讀取失敗");
+    await toggle.trigger("click");
+    await flushPromises();
+    expect(supplierBankService.list).toHaveBeenLastCalledWith(7);
+    expect(body.find('[role="alert"]').exists()).toBe(false);
+    supplierBankService.list.mockResolvedValueOnce([{ id: 43, status: "inactive", maskedAccountNumber: "**** 9001" }]);
+    await toggle.trigger("click");
+    await flushPromises();
+    expect(supplierBankService.list).toHaveBeenLastCalledWith(7, { includeInactive: true });
+    expect(body.text()).toContain("已停用");
+    expect(body.text()).toContain("**** 9001");
+    expect(supplierBankService.reveal).not.toHaveBeenCalled();
+  });
+
   it("offers no reveal without bank.view and no write controls without bank.mgmt", async () => {
     let result = await mountPanel({ permissions: VIEW });
     expect(byText(result.body, "查看完整帳號")).toBeUndefined();

@@ -58,7 +58,10 @@ async function installApi(page, { user = BANK_USER } = {}) {
     if (method === "GET" && path === "/api/v1/suppliers") return ok({ items: [SUPPLIER], total: 1 });
     if (method === "GET" && path === "/api/v1/suppliers/7") return ok(SUPPLIER);
     if (method === "GET" && path === "/api/v1/suppliers/7/completeness") return ok({ supplierId: 7, issues: [], warnings: [] });
-    if (method === "GET" && path === "/api/v1/suppliers/7/bank-accounts") return ok({ items: MASKED });
+    if (method === "GET" && path === "/api/v1/suppliers/7/bank-accounts") {
+      const inactive = { id: 42, maskedAccountNumber: "**** 9001", status: "inactive" };
+      return ok({ items: url.searchParams.get("includeInactive") === "true" ? [...MASKED, inactive] : MASKED });
+    }
     if (method === "POST" && path === "/api/v1/suppliers/7/bank-accounts/41/reveal") {
       // 真伺服器就係咁答：framework/http/apiResponse.js 無條件加 no-store，而
       // handler 加 Pragma。喺呢度照抄，令下面個 header 斷言係對住真形狀。
@@ -95,6 +98,30 @@ async function reveal(page) {
   await dialog.getByRole("button", { name: "確認查看" }).click();
   await expect(page.locator('[data-test="bank-plaintext"]')).toHaveText(SECRET);
 }
+
+test("@technical inactive bank accounts stay read-only and switching filters clears plaintext", async ({ page }) => {
+  const problems = collectConsole(page);
+  const state = await installApi(page);
+  await openBankTab(page);
+  const toggle = page.getByRole("checkbox", { name: "包括已停用" });
+  const inactive = page.locator(".q-item").filter({ hasText: "**** 9001" });
+  await expect(toggle).not.toBeChecked();
+  await expect(inactive).toHaveCount(0);
+  await reveal(page);
+  await toggle.click();
+  await expect(inactive).toBeVisible();
+  await expect(inactive).toContainText("已停用");
+  await expect(inactive.getByRole("button")).toHaveCount(0);
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  await expect(page.getByText("**** 1234")).toBeVisible();
+  await toggle.click();
+  await expect(page.getByText("**** 1234")).toBeVisible();
+  await expect(inactive).toHaveCount(0);
+  expect(state.calls.filter((call) => call.path.endsWith("/bank-accounts")).map((call) => call.search))
+    .toEqual(["", "?includeInactive=true", ""]);
+  expect(state.calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  expect(problems).toEqual([]);
+});
 
 test("@technical TC-075 (BANK-014): the masked list never fetches plaintext by itself", async ({ page }) => {
   const problems = collectConsole(page);

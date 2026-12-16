@@ -570,6 +570,16 @@ test("a stale version is a conflict on every write path", async () => {
   }
 });
 
+test("an inactive account is mask-only and cannot be revealed or logged as revealed", async () => {
+  const { service, audited, events } = harness({ row: bankRow({ status: "inactive" }), sealRow: {} });
+  const result = await service.list({ ...actor, supplierId: 7, includeInactive: true });
+  assert.deepEqual(result.items, [{ id: 41, maskedAccountNumber: "**** 9001", status: "inactive" }]);
+  assert.ok(!allSql(events).includes("account_ciphertext"));
+  await assert.rejects(() => service.reveal({ ...actor, supplierId: 7, bankAccountId: 41, reason: "核對停用帳戶" }),
+    (error) => error.statusCode === 409 && error.publicCode === "BANK_ACCOUNT_INACTIVE");
+  assert.equal(audited.length, 0);
+});
+
 test("an inactive account cannot be updated, defaulted or deactivated again", async () => {
   const { service } = harness({ row: bankRow({ status: "inactive" }) });
   for (const call of [
