@@ -127,6 +127,7 @@ const suites = {
     directory: "customer-management", spec: "customer-root.spec.js", report: "customer-browser.xml",
     env: { CUSTOMER_TEST_OWN_SERVER: "1" },
     cases: [
+      "@technical missing filters intersect, survive refresh and clear without exposing bank options",
       "@technical list keeps the query in the URL and opens a customer detail",
       "@technical core customer actions remain reachable at approved viewport widths",
       "@technical a manager creates a Draft through the visible form",
