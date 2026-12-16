@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "decision": "GCP D2, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 3619caad.",
+  "purpose": "Three checks cover the retention deadline, ineligible files and safe metadata for expired exports. No production files or purge.",
+  "data": "Synthetic fixtures in the pinned files. Three checks cover the retention deadline, ineligible files and safe metadata for expired exports. No production files or purge.",
+  "concurrency": "Existing workers and serial execution within each server shard.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "server/scripts/previewCustomerFileRetention.js",
+      "mode": "100644",
+      "blob": "09464dd9984ca7adcef306239b1e929d7976389b",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/services/customerImport/CustomerFileRetention.js",
+      "mode": "100644",
+      "blob": "09f003adbe98caa4d28523839388db569cccfcbe",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/test/customerFileRetention.test.js",
+      "mode": "100644",
+      "blob": "d6d72b03725fa477c1ee4f13d0376a8341cc84f3",
+      "kind": "functional",
+      "cases": [
+        "Customer retention includes active import files at the configured deadline, not a millisecond before",
+        "Customer retention excludes unfinished, leased, purged and unavailable import files",
+        "Customer retention lists expired exports as retained with only job ID, kind and time"
+      ]
+    }
+  ]
+}

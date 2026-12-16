@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "decision": "GCP D2, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 06652156.",
+  "purpose": "Verify that the API registration summary includes a count and omits the full registration list while existing per-route events remain.",
+  "data": "Synthetic fixtures in the pinned files. Verify that the API registration summary includes a count and omits the full registration list while existing per-route events remain.",
+  "concurrency": "Existing workers and serial execution within each server shard.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "server/src/framework/middleware/apiDispatcher.js",
+      "mode": "100644",
+      "blob": "4649cdcd5850e7993ef37ba74b54a895487ebd9d",
+      "kind": "support",
+      "cases": []
+    }
+  ]
+}

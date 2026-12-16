@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "decision": "GCP D2, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 608c2004, 01b1f987, a37eb37b, 556d52d2.",
+  "purpose": "Use Hong Kong dates for supplier and customer history, payment terms and fulfillment queue filters. Exercise boundaries with fixed synthetic dates.",
+  "data": "Synthetic fixtures in the pinned files. Use Hong Kong dates for supplier and customer history, payment terms and fulfillment queue filters. Exercise boundaries with fixed synthetic dates.",
+  "concurrency": "Existing workers and serial execution within each server shard.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/pages/suppliers/SupplierAuditPage.vue",
+      "mode": "100644",
+      "blob": "31655f58cfda9c5d82daff62744a8b37e70a10ea",
+      "kind": "support",
+      "cases": []
+    }
+  ]
+}
