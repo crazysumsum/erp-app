@@ -1,4 +1,5 @@
 import { ApplicationError } from "../../framework/errors/ApplicationError.js";
+import { SalesAuditService } from "./SalesAuditService.js";
 import { requireSalesActor } from "./salesAuthorization.js";
 import { salesError } from "./salesErrors.js";
 import { salesDate } from "./salesValidation.js";
@@ -39,7 +40,10 @@ function reportSelection({ dateFrom, dateTo, customerCode, skuCode }) {
 }
 
 export class SalesReportService {
-  constructor({ database }) {
+  constructor({ database, time, logger }) {
+    this.time = time;
+    this.logger = logger;
+    this.audit = new SalesAuditService();
     this.database = database;
   }
 
@@ -56,20 +60,55 @@ export class SalesReportService {
     }, { signal });
   }
 
-  exportRows({ claims, query, signal }) {
-    return this.database.withTransaction(async tx => {
-      await requireSalesActor(tx, claims, "sales.view");
-      const { from, values } = reportSelection(query);
-      const rows = await this.#rows(tx, from, values, exportLimit + 1, 0);
-      if (rows.length > exportLimit) {
-        throw new ApplicationError("Sales report export limit exceeded", {
-          code: "SALES_REPORT_EXPORT_LIMIT_EXCEEDED",
-          statusCode: 422,
-          publicMessage: "匯出超過 5,000 筆明細，請縮短日期範圍或加上篩選條件。"
+  async exportCsv({ claims, query, signal, trace }, render) {
+    let actor, rows, buffer;
+    try {
+      rows = await this.database.withTransaction(async tx => {
+        const authorized = await requireSalesActor(tx, claims, "sales.view");
+        const { from, values } = reportSelection(query);
+        actor = authorized;
+        const items = await this.#rows(tx, from, values, exportLimit + 1, 0);
+        if (items.length > exportLimit) {
+          throw new ApplicationError("Sales report export limit exceeded", {
+            code: "SALES_REPORT_EXPORT_LIMIT_EXCEEDED",
+            statusCode: 422,
+            publicMessage: "匯出超過 5,000 筆明細，請縮短日期範圍或加上篩選條件。"
+          });
+        }
+        return items;
+      }, { signal });
+      buffer = render(rows);
+    } catch (error) {
+      if (actor) {
+        const resultCode = rows ? "RENDER_FAILED"
+          : error.code === "SALES_REPORT_EXPORT_LIMIT_EXCEEDED" ? "REPORT_TOO_LARGE" : "QUERY_FAILED";
+        await this.#auditExport({ actor, query, trace, resultCode, rowCount: null });
+      }
+      throw error;
+    }
+    // A failed or uncertain audit commit must never trigger a second, contradictory audit.
+    await this.#auditExport({ actor, query, trace, resultCode: "EXPORT", rowCount: rows.length });
+    return buffer;
+  }
+
+  async #auditExport(record) {
+    try {
+      // An omitted signal inherits HTTP cancellation. Let only DB timeouts bound this audit commit.
+      await this.database.withTransaction(tx => this.audit.recordReportExport(tx, {
+        ...record, nowMs: this.time.nowMs()
+      }), { signal: new AbortController().signal });
+    } catch (error) {
+      const event = error.code === "DATABASE_TRANSACTION_INDETERMINATE"
+        ? "sales.report.audit_commit_indeterminate" : "sales.report.audit_failed";
+      try {
+        await this.logger.error(event, "Sales report audit unavailable", { requestId: record.trace.requestId });
+      } catch { /* Logging failure must not replace the report error or release a file. */ }
+      if (record.resultCode === "EXPORT") {
+        throw new ApplicationError("Sales report audit unavailable", {
+          code: "SERVICE_UNAVAILABLE", statusCode: 503, publicMessage: "暫時無法匯出銷售報表。"
         });
       }
-      return rows;
-    }, { signal });
+    }
   }
 
   async #rows(tx, from, values, limit, offset) {
