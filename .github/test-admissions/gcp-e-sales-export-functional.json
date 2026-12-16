@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "decision": "GCP E, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. PM 1bee9f4e records Sam’s decision to withhold downloads if audit persistence fails. Sources 49a8ffab.",
+  "purpose": "Use a small synthetic Sales report to check audit-before-download, rollback, safe failures, disconnect and unknown commit. No capacity execution.",
+  "data": "Synthetic fixtures in the pinned files. Use a small synthetic Sales report to check audit-before-download, rollback, safe failures, disconnect and unknown commit. No capacity execution.",
+  "concurrency": "Existing workers and serial execution within each server shard.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "docs/sales_order_management/implementation/sec012_report_export.md",
+      "mode": "100644",
+      "blob": "7b75896e13324d7357bf024e494197df665d30d3",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/handlers/sales-reports/salesReportHandlers.js",
+      "mode": "100644",
+      "blob": "ac76cd063042016b1422533a50e883e16862998f",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/sales/SalesReportService.js",
+      "mode": "100644",
+      "blob": "2a0a8d908eb623bb2916b871a4a6acc77ade3015",
+      "kind": "support",
+      "cases": []
+    }
+  ]
+}

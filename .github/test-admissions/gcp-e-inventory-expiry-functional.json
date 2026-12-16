@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "decision": "GCP E, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. PM 1bee9f4e records Sam’s decision to withhold downloads if audit persistence fails. Sources 7f371e79.",
+  "purpose": "Inventory export audit, authorization, expiry bounds, safe CSV fields and injected failures. Fourteen unit checks, thirteen private MySQL checks and five client checks. No large export or timing gate.",
+  "data": "Synthetic fixtures in the pinned files. Inventory export audit, authorization, expiry bounds, safe CSV fields and injected failures. Fourteen unit checks, thirteen private MySQL checks and five client checks. No large export or timing gate.",
+  "concurrency": "Existing workers and serial execution within each server shard.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "server/src/modules/inventory/InventoryAuditService.js",
+      "mode": "100644",
+      "blob": "04e879e116410061bfe77f3ba053d0d155507099",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/test/integration/inventoryReportAudit.integration.test.js",
+      "mode": "100644",
+      "blob": "d9b9f5f9ef936a6db100bf7534dd1f9fdda6cedc",
+      "kind": "functional",
+      "cases": [
+        "denied report issues no export audit",
+        "client disconnect after validation persists QUERY_FAILED independently of the aborted request",
+        "audit FK failure returns 503 and no file",
+        "injected row limit preserves 422 and records FAILED without raw filters",
+        "injected lost commit acknowledgement returns 503 without a compensating FAILED",
+        "Expiry CSV defaults to expired lots and sums all matching quantities",
+        "Expiry CSV narrows the date window and warehouse status without disclosing filter values to audit",
+        "Expiry CSV rejects a reversed date range without an export audit",
+        "Expiry CSV denies access without inventory.view and sends no file"
+      ]
+    },
+    {
+      "path": "server/test/inventoryReportAudit.test.js",
+      "mode": "100644",
+      "blob": "0aad28be229cf735fc3e3be2272667229c1355d3",
+      "kind": "functional",
+      "cases": [
+        "SEC-012 stocks projects only safe filters and commits after rendering before returning CSV",
+        "SEC-012 movements preserves exact posted milliseconds and counts detail rows only",
+        "SEC-012 ${code} persists one safe failure and propagates the original error",
+        "SEC-012 failed failure-audit alerts with request ID and cannot mask query error",
+        "SEC-012 ambiguous commit fails closed without a contradictory audit even when logging throws",
+        "SEC-012 invalid report descriptions and generic audit filter keys are rejected before SQL",
+        "Expiry export defaults to expired lots and bounds the single query before CSV",
+        "Expiry export includes today through the final day and preserves status, warehouse, sort and escaping",
+        "Expiry CSV protects text cells and includes only batch identification, expiry and base quantities",
+        "Expiry export rejects invalid dates before reporting a query failure",
+        "Expiry export rejects the overflow sentinel without generating a partial file",
+        "Expiry export rechecks permissions after reading lots and rejects stale access without export audit"
+      ]
+    }
+  ]
+}
