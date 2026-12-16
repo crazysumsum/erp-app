@@ -198,11 +198,33 @@ export const MASKED_BANK_WITH_WARNINGS_SCHEMA = deepFreeze({
   }
 });
 
+export const BANK_LIST_QUERY_SCHEMA = deepFreeze({
+  type: "object",
+  additionalProperties: false,
+  properties: { includeInactive: { type: "boolean", default: false } }
+});
+
+const BANK_LIST_ITEM_SCHEMA = deepFreeze({
+  oneOf: [
+    { ...MASKED_BANK_SCHEMA, properties: { ...MASKED_BANK_SCHEMA.properties, status: { const: "active" } } },
+    {
+      type: "object",
+      required: ["id", "maskedAccountNumber", "status"],
+      additionalProperties: false,
+      properties: {
+        id: MASKED_BANK_SCHEMA.properties.id,
+        maskedAccountNumber: MASKED_BANK_SCHEMA.properties.maskedAccountNumber,
+        status: { const: "inactive" }
+      }
+    }
+  ]
+});
+
 export const BANK_LIST_RESPONSE_SCHEMA = deepFreeze({
   type: "object",
   required: ["items"],
   additionalProperties: false,
-  properties: { items: { type: "array", items: MASKED_BANK_SCHEMA } }
+  properties: { items: { type: "array", items: BANK_LIST_ITEM_SCHEMA } }
 });
 
 /**

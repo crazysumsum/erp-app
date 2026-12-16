@@ -213,6 +213,44 @@ integrationTest("TC-062 (BANK-001): every role that may list Bank rows sees only
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+integrationTest("inactive accounts are opt-in, masked, scoped to one supplier and never revealed", async () => {
+  const supplierId = await seedSupplier();
+  const active = await seedRow(supplierId, SECRET, h.crypto);
+  const inactive = await seedRow(supplierId, SHORT, h.crypto);
+  const otherId = await seedSupplier();
+  const other = await seedRow(otherId, NEXT_SECRET, h.crypto);
+  const service = await serviceWith();
+  for (const row of [inactive, other]) {
+    await service.deactivate({ ...svcActor, supplierId: row.supplierId, bankAccountId: row.id,
+      version: row.version, reason: "停用後查詢" });
+  }
+
+  const route = `/api/v1/suppliers/${supplierId}/bank-accounts`;
+  const viewer = await makeUser("inactive-view", ["supplier.view"]);
+  for (const suffix of ["", "?includeInactive=false"]) {
+    const result = await get(viewer, route + suffix);
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse(result.text).data.items.map((item) => item.id), [active.id]);
+  }
+  const listed = await get(viewer, route + "?includeInactive=true");
+  assert.equal(listed.status, 200);
+  const items = JSON.parse(listed.text).data.items;
+  assert.deepEqual(items.map((item) => item.id), [active.id, inactive.id]);
+  assert.deepEqual(items[1], { id: inactive.id, maskedAccountNumber: "****", status: "inactive" });
+  for (const query of ["includeInactive=yes", "includeInactive=true&reveal=true"]) {
+    assert.equal((await get(viewer, route + "?" + query)).status, 400);
+  }
+  const none = await makeUser("inactive-none", []);
+  assert.equal((await get(none, route + "?includeInactive=true")).status, 403);
+
+  const reader = await makeUser("inactive-read", ["supplier.view", "supplier.bank.view"]);
+  const snapshot = await state(supplierId);
+  const refused = await post(reader, `${route}/${inactive.id}/reveal`, { reason: "核對停用帳戶", password: PASSWORD });
+  assert.equal(refused.status, 409);
+  assert.equal(JSON.parse(refused.text).error.code, "BANK_ACCOUNT_INACTIVE");
+  assert.deepEqual(await state(supplierId), snapshot, "no account change or successful reveal audit");
+});
+
 integrationTest("TC-063 (BANK-002): reveal needs bank.view and the current password, is audited, and is not cacheable", async () => {
   const supplierId = await seedSupplier();
   const row = await seedRow(supplierId, SECRET, h.crypto);

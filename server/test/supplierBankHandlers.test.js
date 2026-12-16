@@ -56,8 +56,9 @@ test("the masked list is the widest route and reveal is a separate POST, not a f
   // AC-023：所有人只由 GET 攞到遮罩清單；bank.view 唔會自動 reveal。如果 reveal 係
   // list 上面一個 query flag，一個「淨係想睇清單」嘅請求就有條路攞到明文。
   assert.deepEqual(permissionsOf(ListSupplierBankAccountsHandler), ["supplier.view"]);
-  assert.deepEqual(ListSupplierBankAccountsHandler.api.requestSchema.query.properties, {},
-    "the list route takes no query at all, so there is no reveal flag to find");
+  const query = ListSupplierBankAccountsHandler.api.requestSchema.query;
+  assert.deepEqual(query.properties, { includeInactive: { type: "boolean", default: false } });
+  assert.equal(query.additionalProperties, false, "the list route must reject any reveal flag");
   assert.notEqual(RevealSupplierBankAccountHandler.api.path, ListSupplierBankAccountsHandler.api.path);
 });
 
