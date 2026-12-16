@@ -1,3 +1,7 @@
+import { USERNAME_SCHEMA } from "../users/userSchemas.js";
+
+export const EXACT_USERNAME_SCHEMA = Object.freeze({ ...USERNAME_SCHEMA, trim: false });
+
 export const EMPTY_OBJECT_SCHEMA = Object.freeze({
   type: "object",
   properties: {},

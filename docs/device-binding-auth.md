@@ -232,6 +232,7 @@ const keyPair = await crypto.subtle.generateKey(
 ### 3.2 審批
 
 - `GET /api/v1/device/bindings/pending` — 審批佇列，需 `device.mgmt`
+- `POST /api/v1/device/bindings/approved` — 需 `device.mgmt`，body 只收完整的 `username`，區分大小寫
 - `POST /api/v1/device/bindings/:id/approve` — 需 `device.mgmt`，`authType: "jwt-password"`
 - `POST /api/v1/device/bindings/:id/reject` — 需 `device.mgmt`，`authType: "jwt-password"`
 - `POST /api/v1/device/bindings/:id/revoke` — 需 `device.mgmt`，`authType: "jwt-password"`
@@ -563,6 +564,10 @@ IndexedDB **不是持久儲存**。使用者清瀏覽器資料、Safari ITP 在 
 - 這會是**最大宗的客服來源**，審批流程必須夠輕（例如主管在系統內兩次點擊就能批），否則會塞住
 
 ### 5.3 撤銷設備
+
+在「設備審批」輸入他人的完整帳號，只會看到已核准的綁定編號、設備編號前綴、名稱、申請和核准時間。查無帳號及沒有已核准設備都回空清單。每次查詢他人設備都在交易內重新驗權，並以 `device.lookup` 記錄操作者、目標帳號和結果筆數。
+
+畫面只能從查詢結果選擇設備，撤銷時帶回 `username`。伺服器鎖定該綁定及帳號後，核對帳號和 `approved` 狀態，不符時回 `409 DEVICE_BINDING_CONFLICT`，不會登出使用者。原有只送 `password` 和可選 `note` 的呼叫方式保留。查詢和撤銷都禁止自審。
 
 撤銷做兩件寫入：`tokenRevocation.revoke(subject, "device_revoked")` 推高版本號，以及把 `status` 改成 `revoked`。
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ApprovedDevicesHandler } from "../src/handlers/device/approvedDevicesHandler.js";
 import { MyDevicesHandler } from "../src/handlers/device/myDevicesHandler.js";
 import { PendingDevicesHandler } from "../src/handlers/device/pendingDevicesHandler.js";
 import {
@@ -403,4 +404,67 @@ test("my devices only ever asks for the caller's own rows", async () => {
   // 從沒用過的設備 lastUsedAt 是 null，不是 0——0 會被畫面顯示成 1970 年。
   assert.equal(response.data.items[0].lastUsedAt, null);
   assert.equal(response.data.items[0].reviewedAt, 1_700_000_100_000);
+});
+
+test("approved lookup returns only review fields and audits the exact account even for zero results", async () => {
+  assert.deepEqual(ApprovedDevicesHandler.api.authorizationPolicies, PendingDevicesHandler.api.authorizationPolicies);
+  const row = { id: "5", device_id_prefix: "0123456789abcdef", label: "Office", requested_at: "123",
+    reviewed_at: null, device_id: "private", public_key: "private", user_id: 7 };
+  const deviceBinding = {
+    async listApprovedByUsername(username, connection) {
+      assert.ok(connection.query);
+      return username === "Alice" ? [row] : [];
+    }
+  };
+  const { handler, audit } = createHandler(ApprovedDevicesHandler, { deviceBinding });
+  for (const username of ["Alice", "alice"]) {
+    const { data } = await handler.execute(reviewerRequest("5", { username }));
+    const items = username === "Alice"
+      ? [{ id: 5, deviceIdPrefix: "0123456789abcdef", label: "Office", requestedAt: 123, reviewedAt: null }] : [];
+    assert.deepEqual(data, { items });
+    assert.deepEqual(audit.at(-1).slice(1, 7), [3, "reviewer", "device.lookup", "user", null, username]);
+    assert.deepEqual(JSON.parse(audit.at(-1)[8]), { count: items.length });
+  }
+  assert.equal(audit.length, 2);
+});
+
+test("approved lookup rejects stale permissions and self before reading bindings", async () => {
+  const stale = createHandler(ApprovedDevicesHandler, { deviceBinding: {}, currentPermissions: [] });
+  await assert.rejects(stale.handler.execute(reviewerRequest("5", { username: "Alice" })), { publicCode: "PERMISSION_STALE" });
+  const { handler } = createHandler(ApprovedDevicesHandler, { deviceBinding: {} });
+  await assert.rejects(handler.execute(reviewerRequest("5", { username: "reviewer" })), {
+    statusCode: 403, publicCode: "DEVICE_SELF_REVIEW_DENIED"
+  });
+});
+
+function namedRevoke() {
+  const deviceBinding = fakeDeviceBinding({ result: { id: 5, status: "revoked" } });
+  const binding = { id: 5, user_id: 7, username: "Alice", status: "approved" };
+  deviceBinding.lockForRevoke = async (id, connection) => {
+    assert.equal(id, binding.id);
+    assert.ok(connection.query);
+    return binding;
+  };
+  const tokenRevocation = fakeTokenRevocation();
+  const { handler, audit } = createHandler(RevokeDeviceHandler, { deviceBinding, tokenRevocation });
+  return { handler, audit, binding, deviceBinding, tokenRevocation };
+}
+
+test("revoke accepts a matching username on the locked approved binding", async () => {
+  const { handler, tokenRevocation, deviceBinding } = namedRevoke();
+  const { data } = await handler.execute(reviewerRequest("5", { username: "Alice" }));
+  assert.deepEqual(data, { id: 5, status: "revoked" });
+  assert.deepEqual(deviceBinding.calls.map(call => call.method), ["revoke"]);
+  assert.deepEqual(tokenRevocation.revoked.map(call => call.subject), ["7"]);
+});
+
+test("a mismatched username leaves the binding and sessions unchanged", async () => {
+  const { handler, audit, binding, deviceBinding, tokenRevocation } = namedRevoke();
+  await assert.rejects(handler.execute(reviewerRequest("5", { username: "alice" })), {
+    statusCode: 409, publicCode: "DEVICE_BINDING_CONFLICT"
+  });
+  assert.equal(binding.status, "approved");
+  assert.deepEqual(deviceBinding.calls, []);
+  assert.deepEqual(tokenRevocation.revoked, []);
+  assert.deepEqual(audit, []);
 });

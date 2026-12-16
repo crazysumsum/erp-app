@@ -33,6 +33,7 @@ export const AUDIT_ACTIONS = Object.freeze([
   "role.update",
   "role.delete",
   "role.permissions",
+  "device.lookup",
   "device.approve",
   "device.reject",
   "device.revoke"

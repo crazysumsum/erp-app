@@ -441,6 +441,32 @@ export class DeviceBindingService extends BaseService {
     }, connection);
   }
 
+  /** 在撤銷及登出之前鎖定綁定和帳號，讓操作者核對過的帳號不能在交易中途改名。 */
+  async lockForRevoke(bindingId, connection) {
+    const [rows] = await connection.query(
+      `SELECT d.id, d.user_id, d.label, d.status, u.username
+       FROM ${DEVICES_TABLE} d
+       JOIN users u ON u.id = d.user_id
+       WHERE d.id = ? FOR UPDATE`,
+      [Number(bindingId)]
+    );
+    return rows[0] ?? null;
+  }
+
+  async listApprovedByUsername(username, connection) {
+    // 使用 binary 比較，避免預設 collation 把大小寫不同的帳號視為相同。
+    const [rows] = await connection.query(
+      `SELECT d.id, d.label, d.requested_at, d.reviewed_at,
+              CASE WHEN CHAR_LENGTH(d.device_id) > 16 THEN LEFT(d.device_id, 16) ELSE '' END AS device_id_prefix
+       FROM ${DEVICES_TABLE} d
+       JOIN users u ON u.id = d.user_id
+       WHERE u.username = CAST(? AS BINARY) AND d.status = ?
+       ORDER BY d.requested_at DESC, d.id DESC`,
+      [username, DEVICE_STATUS.approved]
+    );
+    return rows;
+  }
+
   /** 依 id 取一筆綁定。找不到回傳 null。 */
   async findById(bindingId, connection = this.database) {
     let rows;
