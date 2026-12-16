@@ -53,6 +53,7 @@ export default {
     const params = new URLSearchParams(listParams(query)).toString();
     return httpClient.getBlob("/api/v1/ar-aging/export" + (params ? "?" + params : ""), { signal });
   },
+  updateInvoiceNotes(id, payload) { return write(`/api/v1/ar-invoices/${id}/notes`, payload); },
   confirmInvoice(id, payload) { return write(`/api/v1/ar-invoices/${id}/confirm`, payload); },
   cancelInvoice(id, payload) { return write(`/api/v1/ar-invoices/${id}/cancel`, payload); },
   voidInvoice(id, payload) { return write(`/api/v1/ar-invoices/${id}/void`, payload); }

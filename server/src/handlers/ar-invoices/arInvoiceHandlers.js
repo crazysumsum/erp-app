@@ -37,6 +37,12 @@ export class CreateArInvoiceHandler extends InvoiceHandler {
   async execute(req) { return this.response(await this.invoices.create(arCommand(req))); }
 }
 
+export class UpdateArInvoiceNotesHandler extends InvoiceHandler {
+  static handlerName = "updateArInvoiceNotes";
+  static api = command("/:id/notes", "Edit only the notes of a shipment invoice draft");
+  async execute(req) { return this.response(await this.invoices.updateNotes(this.target(req))); }
+}
+
 export class ConfirmArInvoiceHandler extends InvoiceHandler {
   static handlerName = "confirmArInvoice";
   static api = command("/:id/confirm", "Confirm a Draft AR invoice and assign its number");

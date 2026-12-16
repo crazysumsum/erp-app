@@ -577,6 +577,25 @@ test("AR invoice confirmation recovers its event after a lost reply and preserve
   await expect(page).toHaveURL(new RegExp("/ar/invoices/" + draft.id + "$", "u"));
   const [[{ baseUom }]] = await data.db.execute("SELECT base_uom_code_snapshot AS baseUom FROM shipment_lines WHERE shipment_id = ?", [shipment.id]);
   await expect(page.getByRole("cell", { name: `3 ${baseUom}（單價 10.0000 為每 BOX）`, exact: true })).toBeVisible();
+  const editNotes = page.getByRole("button", { name: "編輯備註", exact: true });
+  const noteField = page.getByLabel("草稿備註", { exact: true });
+  const saveNotes = page.getByRole("button", { name: "儲存備註", exact: true });
+  await editNotes.click();
+  await expect(saveNotes).toBeDisabled();
+  await noteField.fill("Synthetic discarded draft");
+  await expect(page.getByRole("button", { name: "確認發票", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "取消編輯", exact: true }).click();
+  await editNotes.click();
+  await expect(noteField).toHaveValue("");
+  await noteField.fill("文".repeat(2001));
+  await expect(page.getByText("備註最多 2000 字", { exact: true })).toBeVisible();
+  await expect(saveNotes).toBeDisabled();
+  const draftNote = "合成備註 <b>文字</b>\n第二行";
+  await noteField.fill(draftNote);
+  await saveNotes.click();
+  await expect(page.getByText(draftNote, { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(draftNote, { exact: true })).toBeVisible();
   const path = `/api/v1/ar-invoices/${draft.id}/confirm`, endpoint = "**" + path;
   let committed, eventId;
   await page.route(endpoint, async (route) => {
@@ -605,6 +624,8 @@ test("AR invoice confirmation recovers its event after a lost reply and preserve
   await expect(page.getByTestId("ar-invoice-uncertain")).toHaveCount(0);
   await page.reload();
   await expect(heading(page, committed.number)).toBeVisible();
+  await expect(editNotes).toHaveCount(0);
+  await expect(page.getByText(draftNote, { exact: true })).toBeVisible();
   const [[counts]] = await data.db.execute(`SELECT
     (SELECT COUNT(*) FROM ar_operation_requests WHERE event_id = ?) AS requests,
     (SELECT COUNT(*) FROM ar_audit_logs WHERE action = 'invoice.confirmed' AND target_id = ?) AS audits`, [eventId, draft.id]);
