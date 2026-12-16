@@ -2,6 +2,7 @@
 export const page = { name: "ap-invoice-detail", path: "/ap/invoices/:id", title: "應付發票詳情", requires: { permissions: ["ap.view"] } };
 </script>
 <script setup>
+import { promptVoidPassword } from "@/components/financialVoid.js";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -65,15 +66,17 @@ function edit() {
 async function run(action, payload) {
   const oldScope = scope.value;
   const key = oldScope + action;
+  const password = action === "void" ? await promptVoidPassword(actionLabels.void) : undefined;
+  if (password === null || oldScope !== scope.value || controller?.signal.aborted) return;
   error.value = null;
   try {
-    const result = await command.run(payload, (body) => sendAction[action](id.value, body), key, { action });
+    const result = await command.run(payload, (body) => sendAction[action](id.value, password ? { ...body, password } : body), key, { action });
     if (oldScope !== scope.value) return;
     editing.value = false;
     notifySuccess(action === "confirm" ? `已確認應付發票 ${result.number}。` : `${actionLabels[action]}完成。`);
     await load();
   } catch (failure) {
-    if (oldScope !== scope.value || command.isUncertain(key)) return;
+    if (oldScope !== scope.value || (command.isUncertain(key) && failure.code !== "PASSWORD_INVALID")) return;
     error.value = {
       message: failure.message || "應付發票操作失敗。",
       existingInvoice: failure.code === "AP_DUPLICATE_SUPPLIER_INVOICE" ? failure.details?.existingInvoice : undefined

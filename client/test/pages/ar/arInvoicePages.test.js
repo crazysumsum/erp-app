@@ -6,10 +6,10 @@ import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/ar.js", () => ({ default: { listInvoices: vi.fn(), getInvoice: vi.fn(), confirmInvoice: vi.fn(), cancelInvoice: vi.fn(), voidInvoice: vi.fn() } }));
-vi.mock("@/framework/ui/confirm.js", () => ({ confirm: vi.fn(), promptReason: vi.fn() }));
+vi.mock("@/framework/ui/confirm.js", () => ({ confirm: vi.fn(), promptReason: vi.fn(), promptPassword: vi.fn() }));
 vi.mock("@/framework/ui/notify.js", () => ({ notifySuccess: vi.fn(), notifyError: vi.fn(), notifyWarning: vi.fn() }));
 import ar from "@/services/ar.js";
-import { confirm, promptReason } from "@/framework/ui/confirm.js";
+import { confirm, promptReason, promptPassword } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
 import List, { page as listPage } from "@/pages/ar/ArInvoicesPage.vue";
 import Detail, { page as detailPage } from "@/pages/ar/ArInvoiceDetailPage.vue";
@@ -174,6 +174,7 @@ describe("AR 發票詳情", () => {
   });
   it("作廢要原因；取消原因對話框唔發；有原因就送 trim 過嘅原因", async () => {
     await open("/ar/invoices/8", MANAGE);
+    promptPassword.mockResolvedValue("synthetic-password");
     promptReason.mockResolvedValueOnce(null);
     await button("作廢發票").trigger("click");
     await flushPromises();
@@ -182,7 +183,25 @@ describe("AR 發票詳情", () => {
     ar.voidInvoice.mockResolvedValue({ id: 8, number: "INV-2026-000008", status: "VOID", version: 3, replayed: false });
     await button("作廢發票").trigger("click");
     await flushPromises();
-    expect(ar.voidInvoice.mock.calls[0][1]).toMatchObject({ version: 2, reason: "客戶取消訂單" });
+    expect(ar.voidInvoice.mock.calls[0][1]).toMatchObject({ password: "synthetic-password", version: 2, reason: "客戶取消訂單" });
+  });
+  it("作廢重送沿用原事件及原因，每次再驗密碼，取消不送出", async () => {
+    await open("/ar/invoices/8", MANAGE);
+    promptReason.mockResolvedValueOnce("客戶取消訂單");
+    promptPassword.mockResolvedValueOnce("first").mockResolvedValueOnce(null).mockResolvedValueOnce("second");
+    ar.voidInvoice.mockRejectedValueOnce(Object.assign(new Error("逾時"), { code: "TIMEOUT" }))
+      .mockResolvedValueOnce({ id: 8, number: "INV-2026-000008", status: "VOID", version: 3, replayed: true });
+    await button("作廢發票").trigger("click");
+    await flushPromises();
+    await button("重試確認結果").trigger("click");
+    await flushPromises();
+    expect(ar.voidInvoice).toHaveBeenCalledTimes(1);
+    await button("重試確認結果").trigger("click");
+    await flushPromises();
+    const [first, second] = ar.voidInvoice.mock.calls.map(([, body]) => body);
+    expect(first).toMatchObject({ version: 2, reason: "客戶取消訂單", password: "first" });
+    expect(second).toEqual({ ...first, password: "second" });
+    expect(promptPassword).toHaveBeenCalledTimes(3);
   });
   it("結果未確定：顯示 banner，重試用同一個 eventId；期間命令按鈕停用", async () => {
     ar.getInvoice.mockResolvedValue(draft);

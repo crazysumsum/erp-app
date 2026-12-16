@@ -5,6 +5,7 @@
  * Fixture 見 ../ar/arHttpFixture.js；防重開票及金額分攤另見 arInvoiceFromShipments.integration.test.js。
  * 每案 1 次，無並發。沒有容量或效能斷言。
  */
+import { hashPassword } from "../../src/modules/user/passwordHash.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -500,6 +501,46 @@ integrationTest("AR-c rolls back invoice confirmation and its number when the au
   assert.match(recoveredReceipt.number, /^RCT-\d{4}-000001$/u);
   const detail = await f.read(receipt.id);
   assert.deepEqual([detail.availableAmount, detail.allocations.length], ["1.0000", 0]);
+});
+
+integrationTest("AR SEC-006 and AP SEC-005 reauthenticate every void, including replay, without retaining the password", async (t) => {
+  const f = await fixture(), token = f.biller.token;
+  const id = await f.invoice(await f.customer(), "10.0000");
+  const eventId = randomUUID(), input = { version: 1, reason: REASON, eventId };
+  const send = (route, password) => f.send(`/api/v1/${route}/${id}/void`, { token, body: { ...input, password } });
+  const logs = [];
+  const logging = f.application.services.require("logging");
+  for (const name of ["request", "system"]) {
+    const logger = logging.require(name);
+    const write = logger.write.bind(logger);
+    t.mock.method(logger, "write", entry => { logs.push(JSON.stringify(entry)); return write(entry); });
+  }
+  for (const route of ["ar-invoices", "ar-receipts", "ar-credit-notes", "ar-refunds",
+    "ap-invoices", "ap-payments", "ap-credit-notes", "ap-supplier-refunds"]) {
+    assert.deepEqual(failure(await send(route)).slice(0, 2), [400, "PASSWORD_REQUIRED"]);
+  }
+  const wrong = randomUUID();
+  assert.deepEqual(failure(await send("ar-invoices", wrong)).slice(0, 2), [403, "PASSWORD_INVALID"]);
+  assert.equal((await f.invoiceRow(id)).status, "CONFIRMED");
+  assert.equal(await f.count("ar_operation_requests WHERE event_id = ?", [eventId]), 0);
+  const result = f.ok(await send("ar-invoices", f.password));
+  assert.equal(result.status, "VOID");
+  const changed = randomUUID();
+  await f.db.query("UPDATE users SET password_hash = ? WHERE id = ?", [await hashPassword(changed), f.biller.id]);
+  try {
+    assert.deepEqual(failure(await send("ar-invoices", f.password)).slice(0, 2), [403, "PASSWORD_INVALID"]);
+    assert.deepEqual(f.ok(await send("ar-invoices", changed)), result);
+  } finally {
+    await f.db.query("UPDATE users SET password_hash = ? WHERE id = ?", [await hashPassword(f.password), f.biller.id]);
+  }
+  const [operations] = await f.db.query("SELECT * FROM ar_operation_requests WHERE event_id = ?", [eventId]);
+  const [audit] = await f.db.query("SELECT * FROM ar_audit_logs WHERE target_id = ? AND action = 'invoice.voided'", [id]);
+  assert.equal(operations.length, 1);
+  assert.equal(audit.length, 1);
+  assert.ok(logs.length > 0);
+  for (const secret of [wrong, f.password, changed]) {
+    assert.equal(JSON.stringify({ result, operations, audit, logs }).includes(secret), false);
+  }
 });
 
 integrationTest("AR-d resets invoice, receipt and credit sequences independently at the business-year boundary", async (t) => {

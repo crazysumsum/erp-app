@@ -298,6 +298,27 @@ test("AP credit note browser flow applies and reverses invoice credits", async (
   const voidDialog = page.getByRole("dialog", { name: "作廢貸項單" });
   await voidDialog.getByLabel("作廢原因（最少 5 字）").fill("供應商更正貸項原因");
   await voidDialog.getByRole("button", { name: "作廢貸項單" }).click();
+  const password = page.getByLabel("你的密碼");
+  const commitVoid = page.getByRole("button", { name: "確認作廢", exact: true });
+  await expect(commitVoid).toBeDisabled();
+  const voidEndpoint = "**/api/v1/ap-credit-notes/*/void";
+  const loseVoid = loseResponse(200);
+  await page.route(voidEndpoint, loseVoid);
+  await password.fill(actor.password);
+  await commitVoid.click();
+  await expect(retry).toBeVisible();
+  await page.unroute(voidEndpoint, loseVoid);
+  const voidEvent = lostResponseRequest.postDataJSON().eventId;
+  const stored = await page.evaluate(() => JSON.stringify(sessionStorage));
+  expect(stored.includes(voidEvent)).toBe(true);
+  expect(stored.includes("password") || stored.includes(actor.password)).toBe(false);
+  await page.reload();
+  await retry.click();
+  await expect(password).toHaveValue("");
+  await password.fill(actor.password);
+  const replay = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/void"));
+  await commitVoid.click();
+  expect((await replay).postDataJSON().eventId).toBe(voidEvent);
   await expect(page.getByText("供應商更正貸項原因", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "返回貸項列表" }).click();
   const link = page.getByRole("link", { name: /^SCN-\d{4}-\d{6}$/u }).first();
@@ -600,6 +621,20 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await expect(page.getByText(paymentNumber, { exact: true })).toBeVisible();
   await page.goto(`/ap/aging?supplierId=${supplierId}&currencyCode=HKD`);
   await expect(page.getByText("沒有未付的應付發票。", { exact: true })).toBeVisible();
+
+  await page.goto(paymentPath);
+  await page.getByRole("button", { name: `解除 ${confirmedInvoice} 的核銷` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "解除", exact: true }).click();
+  for (const [action, ok] of [["作廢付款", "作廢"], ["作廢發票", "作廢發票"]]) {
+    if (action === "作廢發票") await page.goto(invoicePath);
+    await page.getByRole("button", { name: action, exact: true }).click();
+    const reason = `合成測試更正${action}`;
+    await page.getByLabel("作廢原因（最少 5 字）").fill(reason);
+    await page.getByRole("dialog").getByRole("button", { name: ok, exact: true }).click();
+    await page.getByLabel("你的密碼").fill(actor.password);
+    await page.getByRole("button", { name: "確認作廢", exact: true }).click();
+    await expect(page.getByText(reason, { exact: true })).toBeVisible();
+  }
 
   const viewer = { username: `ap-viewer-${tag}`, password: `Ap-view-${tag}-1!`, name: "AP Invoice Viewer" };
   runServerScript("createUser", [viewer.username, "--name", viewer.name], `${viewer.password}\n`);

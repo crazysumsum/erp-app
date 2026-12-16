@@ -2,6 +2,7 @@
 export const page = { name: "ar-invoice-detail", path: "/ar/invoices/:id", title: "發票詳情", requires: { permissions: ["ar.view"] } };
 </script>
 <script setup>
+import { promptVoidPassword } from "@/components/financialVoid.js";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import appConfig from "@config/app.js";
@@ -115,13 +116,15 @@ const busy = computed(() => Object.keys(ACTIONS).some((action) => command.isBusy
 
 async function run(action, payload) {
   const gen = generation, id = invoiceId.value, key = commandKey(action);
+  const password = action === "void" ? await promptVoidPassword(ACTIONS.void.label) : undefined;
+  if (password === null || gen !== generation) return;
   try {
-    const result = await command.run(payload, (body) => ACTIONS[action].send(id, body), key, { action });
+    const result = await command.run(payload, (body) => ACTIONS[action].send(id, password ? { ...body, password } : body), key, { action });
     if (gen !== generation) return;
     notifySuccess(ACTIONS[action].done(result, Boolean(invoice.value?.openingReference)));
     await load({ keep: true });
   } catch (failure) {
-    if (gen !== generation || command.isUncertain(key)) return;
+    if (gen !== generation || (command.isUncertain(key) && failure.code !== "PASSWORD_INVALID")) return;
     notifyError(failure.message || "操作失敗");
     if (RELOAD.includes(failure.code)) await load({ keep: true });
   }

@@ -1,4 +1,5 @@
 <script setup>
+import { promptVoidPassword } from "@/components/financialVoid.js";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { money, paymentMethodLabels, receiptStatusLabels, timestamp } from "@/components/ar/arPresentation.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
@@ -54,9 +55,12 @@ async function load() {
 }
 
 async function submit(action, payload) {
+  const actor = session.user?.id, id = props.id;
+  const password = action === "void" ? await promptVoidPassword(commandLabels.void) : undefined;
+  if (password === null || controller.signal.aborted || actor !== session.user?.id || id !== props.id) return;
   error.value = "";
   try {
-    await command.run(payload, body => refunds.change(props.area, props.id, action, body), "", { action });
+    await command.run(payload, body => refunds.change(props.area, props.id, action, password ? { ...body, password } : body), "", { action });
     if (!controller.signal.aborted) await load();
   } catch (failure) {
     if (controller.signal.aborted) return;

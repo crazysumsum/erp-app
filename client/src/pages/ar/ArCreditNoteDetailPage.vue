@@ -2,6 +2,7 @@
 export const page = { name: "ar-credit-note-detail", path: "/ar/credit-notes/:id", title: "應收貸項單詳情", requires: { permissions: ["ar.view"] } };
 </script>
 <script setup>
+import { promptVoidPassword } from "@/components/financialVoid.js";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -72,15 +73,17 @@ async function showError(message) {
 
 async function run(action, payload, applicationId = null) {
   const commandKey = key.value, creditId = id.value, operation = COMMANDS[action];
+  const password = action === "void" ? await promptVoidPassword(operation.label) : undefined;
+  if (password === null || !active || commandKey !== key.value) return;
   writeError.value = "";
   try {
-    await command.run(payload, (body) => operation.send(creditId, body, applicationId), commandKey, { action, applicationId });
+    await command.run(payload, (body) => operation.send(creditId, password ? { ...body, password } : body, applicationId), commandKey, { action, applicationId });
     if (!active || commandKey !== key.value) return;
     notifySuccess(operation.success);
     if (action === "apply") { invoice.value = null; amount.value = ""; }
     await load(true);
   } catch (failure) {
-    if (!active || commandKey !== key.value || command.isUncertain(commandKey)) return;
+    if (!active || commandKey !== key.value || (command.isUncertain(commandKey) && failure.code !== "PASSWORD_INVALID")) return;
     if (["VERSION_CONFLICT", "AR_STATE_CONFLICT", "CONCURRENT_OPERATION"].includes(failure.code)) await load(true);
     await showError(failure.message || "貸項操作失敗");
   }
