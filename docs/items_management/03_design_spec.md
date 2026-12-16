@@ -1059,7 +1059,7 @@ Category 另有：
 - `assertUsable(skuId, { purpose, atMs })`
 - `findReceiptUomByBarcode(tx, barcode)`（FR-042／採購 FR-065，唯讀收貨定位）
 
-收貨掃碼只用傳入的交易連線查詢，不鎖行。條碼必須是非空字串，最長 190 字元。經 `normalizeBarcodeForLookup` 正規化後精確比對，保留前導零。GTIN-12／13／14 不作等價轉換，因為不同寫法可分別登記，轉換後可能對應多筆。收貨畫面須提示掃描器輸出要與登記格式一致，找不到時改用手動核對。
+收貨掃碼只用傳入的交易連線查詢，不鎖行。條碼必須是非空字串，最長 190 字元。經 `normalizeBarcodeForLookup` 正規化後精確比對，保留前導零。英文字母區分大小寫，例如已登記 `Box-01`，掃描 `box-01` 會回未命中。GTIN-12／13／14 不作等價轉換，因為不同寫法可分別登記，轉換後可能對應多筆。收貨畫面須提示掃描器輸出要與登記格式一致，找不到時改用手動核對。
 
 未命中回 `null`。命中回 `{skuId, skuUomId, uomId, uomCode, baseUomId, toBaseFactor, status, isBase}`。ID 為正安全整數，`skuUomId` 代表 SKU 單位映射，`uomId` 與 `baseUomId` 代表單位主檔，`status` 是命中單位的現況。重碼記錯誤日誌並拋 `BARCODE_LOOKUP_INCONSISTENT`，缺映射、基本單位不唯一或係數不合法拋 `UOM_CONVERSION_INVALID`。商品或 SKU 停用仍可定位，既有收貨例外規則不變。
 
