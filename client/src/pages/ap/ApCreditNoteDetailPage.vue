@@ -2,6 +2,7 @@
 export const page = { name: "ap-credit-note-detail", path: "/ap/credit-notes/:id", title: "應付貸項單詳情", requires: { permissions: ["ap.view"] } };
 </script>
 <script setup>
+import { promptVoidPassword } from "@/components/financialVoid.js";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import PageHeader from "@/framework/layout/PageHeader.vue";
@@ -99,6 +100,8 @@ async function run(action, payload, allocationId) {
   const key = owner.value, creditId = id.value, previous = pending.value;
   const record = previous ?? { action, body: { ...payload, eventId: crypto.randomUUID() }, allocationId };
   const stillHere = () => active && key === owner.value;
+  const password = record.action === "void" ? await promptVoidPassword(actionLabels.void) : undefined;
+  if (password === null || !stillHere()) return;
   const settle = () => {
     const stored = JSON.parse(sessionStorage.getItem(key));
     if (stored?.body?.eventId === record.body.eventId) sessionStorage.removeItem(key);
@@ -113,7 +116,7 @@ async function run(action, payload, allocationId) {
   busy.value = true;
   error.value = "";
   try {
-    const result = await send[record.action](creditId, record.body, record.allocationId);
+    const result = await send[record.action](creditId, password ? { ...record.body, password } : record.body, record.allocationId);
     settle();
     if (!stillHere()) return;
     editing.value = false;

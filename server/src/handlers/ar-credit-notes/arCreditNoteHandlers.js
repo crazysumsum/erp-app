@@ -1,3 +1,4 @@
+import { financialVoidAuth, prepareFinancialVoid } from "../_financialVoid.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { ArCreditNoteService } from "../../modules/ar/ArCreditNoteService.js";
 import { ArCreditNoteInquiryService } from "../../modules/ar/ArCreditNoteInquiryService.js";
@@ -102,7 +103,8 @@ export class CancelArCreditNoteHandler extends CreditCommandHandler {
 
 export class VoidArCreditNoteHandler extends CreditCommandHandler {
   static handlerName = "voidArCreditNote";
-  static api = command("/:id/void", "Void a confirmed credit note and undo its application to the original invoice");
+  static api = { ...command("/:id/void", "Void a confirmed credit note and undo its application to the original invoice"), ...financialVoidAuth };
+  prepareIdempotency = prepareFinancialVoid;
   async execute(req) { return this.response(await this.credits.void(this.target(req))); }
 }
 

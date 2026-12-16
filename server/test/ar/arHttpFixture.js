@@ -4,6 +4,7 @@
  * 1 個測試幣別（另用已有的 HKD）；客戶及發票由各案按需以 SQL 建立。完結時刪走用戶及角色、關 application；
  * 客戶、幣別及 AR 單據留在私人 DB（Audit 不可刪）。
  */
+import { hashPassword } from "../../src/modules/user/passwordHash.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { applyLegacyFulfillmentMigrations } from "../fulfillment/applyLegacyFulfillmentMigrations.js";
@@ -38,11 +39,12 @@ async function setup(database = {}, company) {
     const db = application.services.require("mysqldatabase"), jwt = application.services.require("jwt"), time = application.services.require("time");
     const tag = randomUUID().replaceAll("-", "").slice(0, 12), now = Date.now();
     const insert = async (table, row) => Number((await db.query(`INSERT INTO ${table} SET ?`, [row]))[0].insertId);
+    const password = randomUUID(), passwordHash = await hashPassword(password);
     const person = async (suffix, permissions) => {
       const name = `ar_${suffix}_${tag}`, role = await insert("roles", { name, created_at: now });
       cleanups.push(() => db.query("DELETE FROM roles WHERE id = ?", [role]), () => db.query("DELETE FROM role_permissions WHERE role_id = ?", [role]));
       for (const permission of permissions) await db.query("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?", [role, permission]);
-      const id = await insert("users", { username: name, password_hash: "synthetic", display_name: `User ${suffix}`, created_at: now, updated_at: now });
+      const id = await insert("users", { username: name, password_hash: passwordHash, display_name: `User ${suffix}`, created_at: now, updated_at: now });
       cleanups.push(() => db.query("DELETE FROM users WHERE id = ?", [id]), () => db.query("DELETE FROM fr_token_versions WHERE subject = ?", [String(id)]),
         () => db.query("DELETE FROM user_roles WHERE user_id = ?", [id]));
       await db.query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [id, role]);
@@ -80,6 +82,7 @@ async function setup(database = {}, company) {
 
     const { url } = await application.start();
     const send = async (path, { token, body, method = body ? "POST" : "GET", key = body?.eventId } = {}) => {
+      if (body && path.endsWith("/void")) body = { password, ...body };
       const response = await fetch(`${url}${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(key ? { "Idempotency-Key": key } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
       return { status: response.status, body: await response.json() };
@@ -96,7 +99,7 @@ async function setup(database = {}, company) {
     const read = async (id, token = clerk.token) => ok(await send(`/api/v1/ar-receipts/${id}`, { token }));
     const invoiceRow = async (id) => (await db.query("SELECT status, total_amount, allocated_amount, outstanding_amount, version FROM ar_invoices WHERE id = ?", [id]))[0][0];
     const count = async (sql, values) => Number((await db.query(`SELECT COUNT(*) AS total FROM ${sql}`, values))[0][0].total);
-    return { application, db, cleanups, url, send, post, invoicePost, ok, draft, receipt, read, invoice, invoiceRow, customer, count, clerk, biller, viewer, outsider, other, today, day };
+    return { application, db, password, cleanups, url, send, post, invoicePost, ok, draft, receipt, read, invoice, invoiceRow, customer, count, clerk, biller, viewer, outsider, other, today, day };
   } catch (error) {
     const cleanupErrors = await runCleanups(cleanups);
     throw cleanupErrors.length ? new AggregateError([error, ...cleanupErrors], "AR fixture setup failed and its cleanup also failed") : error;

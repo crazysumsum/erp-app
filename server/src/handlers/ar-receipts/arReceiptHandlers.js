@@ -1,3 +1,4 @@
+import { financialVoidAuth, prepareFinancialVoid } from "../_financialVoid.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import {
   ALLOCATION_COMMAND_RESPONSE, ALLOCATION_PARAMS, AR_RECEIPT_POLICY, AR_VIEW_POLICY, EMPTY, ID_PARAMS, RECEIPT_COMMAND_RESPONSE, RECEIPT_DETAIL_RESPONSE,
@@ -7,7 +8,7 @@ import {
 const BASE = "/api/v1/ar-receipts";
 const read = (path, description, query, response, params = EMPTY) => ({ method: "GET", path: `${BASE}${path}`, description, authorizationPolicies: [AR_VIEW_POLICY],
   requestSchema: { params, query, body: EMPTY }, responseSchema: { 200: response } });
-// 命令一律 jwt／ar.receipt.mgmt；狀態、版本及金額由 service 在交易內驗。
+// 作廢另驗密碼；命令一律要求 ar.receipt.mgmt；狀態、版本及金額由 service 在交易內驗。
 const command = (path, description, response = RECEIPT_COMMAND_RESPONSE, params = ID_PARAMS) => ({ method: "POST", path: `${BASE}${path}`, description,
   authorizationPolicies: [AR_RECEIPT_POLICY], idempotency: { enabled: true }, requestSchema: { params, query: EMPTY, body: {} }, responseSchema: { 200: response } });
 
@@ -51,7 +52,8 @@ export class CancelArReceiptHandler extends ReceiptHandler {
 
 export class VoidArReceiptHandler extends ReceiptHandler {
   static handlerName = "voidArReceipt";
-  static api = command("/:id/void", "Void a Confirmed AR receipt that has no active allocation");
+  static api = { ...command("/:id/void", "Void a Confirmed AR receipt that has no active allocation"), ...financialVoidAuth };
+  prepareIdempotency = prepareFinancialVoid;
   async execute(req) { return this.response(await this.receipts.void(this.target(req))); }
 }
 

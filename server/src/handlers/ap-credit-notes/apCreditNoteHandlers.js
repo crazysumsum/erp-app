@@ -1,3 +1,4 @@
+import { financialVoidAuth, prepareFinancialVoid } from "../_financialVoid.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { ApWriteHandler } from "../accounts-payable/_apWriteHandler.js";
 import {
@@ -68,7 +69,8 @@ export class CancelApCreditNoteHandler extends CreditCommandHandler {
 export class VoidApCreditNoteHandler extends CreditCommandHandler {
   static rejectedAction = "creditNote.voided";
   static handlerName = "voidApCreditNote";
-  static api = command("/:id/void", "Void a confirmed AP credit note");
+  static api = { ...command("/:id/void", "Void a confirmed AP credit note"), ...financialVoidAuth };
+  prepareIdempotency = prepareFinancialVoid;
   async execute(req) { return this.response(await this.credits.void(this.target(req))); }
 }
 

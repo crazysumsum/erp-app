@@ -1,3 +1,4 @@
+import { hashPassword } from "../../src/modules/user/passwordHash.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { after } from "node:test";
@@ -6,6 +7,7 @@ import { defaultConfigurationSource } from "../../src/framework/configuration/ap
 import { RoleAdminService } from "../../src/modules/role/RoleAdminService.js";
 import { ADMIN, runRunner, scratchDatabase } from "./supplierScratchDatabase.js";
 
+const password = randomUUID();
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 const base = "/api/v1/ap-invoices";
 const invoiceDate = "2026-11-24";
@@ -43,7 +45,7 @@ async function setup() {
     for (const permission of permissions) {
       await db.query("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?", [roleId, permission]);
     }
-    const userId = await insert("users", { username: name, password_hash: "synthetic", display_name: name, ...timestamps });
+    const userId = await insert("users", { username: name, password_hash: await hashPassword(password), display_name: name, ...timestamps });
     await db.query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [userId, roleId]);
     const version = await application.services.require("tokenRevocation").currentVersion(String(userId));
     const token = await application.services.require("jwt").issue({ roles: [name], permissions }, {
@@ -106,6 +108,7 @@ async function setup() {
 
   const { url } = await application.start();
   async function request(path, input, token = normal.token, method = input ? "POST" : "GET") {
+    if (input && path.endsWith("/void")) input = { password, ...input };
     const response = await fetch(url + path, { method,
       headers: { Authorization: `Bearer ${token}`, ...(input ? { "Content-Type": "application/json", "Idempotency-Key": input.eventId } : {}) },
       body: input ? JSON.stringify(input) : undefined });

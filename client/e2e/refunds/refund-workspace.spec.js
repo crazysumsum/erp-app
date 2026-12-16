@@ -7,10 +7,12 @@ import { promisify } from "node:util";
 import { test, expect } from "@playwright/test";
 import mysql from "mysql2/promise";
 import "../../../server/test-support/testEnv.js";
+import { hashPassword } from "../../../server/src/modules/user/passwordHash.js";
 import { createApplication } from "../../../server/src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../../server/src/framework/configuration/applicationConfiguration.js";
 import { customerCredit, supplierCredit } from "../../../server/test/refunds/refundCreditFixture.js";
 
+const password = randomUUID();
 const run = promisify(execFile);
 const migrate = fileURLToPath(new URL("../../../server/scripts/migrate.js", import.meta.url));
 let app, admin, ownedSchema, token, viewerToken, customer, supplier, newSupplierCredit, post, today;
@@ -19,7 +21,7 @@ const permissions = ["ar.view", "ap.view", "ar.credit.mgmt", "ap.credit.mgmt", "
 async function issueUser(db, granted) {
   const now = Date.now(), name = `refund-ui-${randomUUID().slice(0, 12)}`;
   const [{ insertId: user }] = await db.query("INSERT INTO users SET ?", [{
-    username: name, display_name: "Refund browser test", password_hash: "synthetic", created_at: now, updated_at: now
+    username: name, display_name: "Refund browser test", password_hash: await hashPassword(password), created_at: now, updated_at: now
   }]);
   const [{ insertId: role }] = await db.query("INSERT INTO roles (name, created_at) VALUES (?, ?)", [name, now]);
   await db.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [user, role]);
@@ -125,6 +127,17 @@ async function confirmDraft(page, label) {
   await page.getByRole("dialog").getByRole("button", { name: label, exact: true }).click();
 }
 
+async function voidRefund(page) {
+  await page.getByRole("button", { name: "作廢退款記錄", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("Synthetic void reason");
+  await dialog.getByRole("button", { name: "作廢退款記錄", exact: true }).click();
+  await page.getByLabel("你的密碼").fill(password);
+  await page.getByRole("button", { name: "確認作廢", exact: true }).click();
+  await expect(page.getByText("已作廢", { exact: true })).toBeVisible();
+  await expect(page.getByText("Synthetic void reason", { exact: true })).toBeVisible();
+}
+
 test("customer can create, confirm, refresh, and void a refund", async ({ page, browser }) => {
   const failures = observe(page);
   await signIn(page, token);
@@ -151,12 +164,7 @@ test("customer can create, confirm, refresh, and void a refund", async ({ page, 
     await viewer.close();
   }
 
-  await page.getByRole("button", { name: "作廢退款記錄", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("textbox").fill("Synthetic void reason");
-  await dialog.getByRole("button", { name: "作廢退款記錄", exact: true }).click();
-  await expect(page.getByText("已作廢", { exact: true })).toBeVisible();
-  await expect(page.getByText("Synthetic void reason", { exact: true })).toBeVisible();
+  await voidRefund(page);
   expect((await customer.credit()).body.data.availableAmount).toBe("10.0000");
   await page.getByRole("link", { name: customer.number, exact: true }).click();
   await expect(page).toHaveURL(/\/ar\/credit-notes\/\d+$/u);
@@ -181,6 +189,8 @@ test("supplier can cancel a draft and confirm another refund", async ({ page }) 
   await page.reload();
   await expect(page.getByText("已確認", { exact: true })).toBeVisible();
   expect((await supplier.credit()).body.data.availableAmount).toBe("2.5000");
+  await voidRefund(page);
+  expect((await supplier.credit()).body.data.availableAmount).toBe("10.0000");
   await page.getByRole("link", { name: supplier.number, exact: true }).click();
   await expect(page).toHaveURL(/\/ap\/credit-notes\/\d+$/u);
   await expect(page.getByRole("heading", { name: supplier.number, exact: true })).toBeVisible();
