@@ -870,13 +870,12 @@ HKD／`tax_not_applicable` 是已確認的全公司固定口徑，不由 SKU req
   "skuName": "橙味 60粒（新包裝）",
   "trackingPolicy": "batch_expiry",
   "shelfLifeDays": 540,
-  "minimumReceiptLifeDays": 180,
-  "minimumSaleLifeDays": 30,
+  "minReceiptLifeDays": 180,
+  "minSaleLifeDays": 30,
   "purchasable": true,
   "sellable": true,
   "inventoryTracked": true,
   "suggestedPriceAmount": "138.0000",
-  "variantValues": [{ "attributeId": 4, "optionId": 17 }],
   "uoms": [
     { "id": 201, "uomId": 1, "toBaseFactor": 1, "isBase": true, "isDefaultSale": true },
     { "id": 202, "uomId": 5, "toBaseFactor": 12, "isDefaultPurchase": true }
@@ -886,6 +885,12 @@ HKD／`tax_not_applicable` 是已確認的全公司固定口徑，不由 SKU req
   ]
 }
 ```
+
+**FR-029 效期欄位**　`POST /api/v1/skus/:id/update` 整組更新 SKU。`minReceiptLifeDays`（最短到貨天數）和 `minSaleLifeDays`（最短銷售天數）各自接受非負整數或 `null`。省略或傳 `null` 都會清除該欄，寫入 SQL NULL，表示不設最低期限。明確傳 `0` 則保存零天。空字串仍會被拒絕。要保留原值，必須送回原數字。回讀與稽核依儲存結果區分空值和零天。`shelfLifeDays` 傳 `null` 仍回 400 `REQUEST_VALIDATION_FAILED`，非草稿效期 SKU 仍須有正整數保存期限。
+
+SKU 編輯頁清空已有的最低期限時，舊版會送出空字串而收到 400。現在畫面會省略清空的欄位，明確輸入的 `0` 仍會送出，API 仍拒絕直接傳入的空字串。
+
+此規則只適用於更新。新增 SKU 的兩個最低期限欄仍採整數驗證，JSON `null` 可能被轉成 `0`。CSV v1 匯入沒有這三個期限欄位，更新時沿用既有期限。新增與匯入的差異留待上線後評估。
 
 既有 child ID 必須屬該 SKU；傳入別的 SKU 的 ID 回 400 `SKU_CHILD_MISMATCH`，不把它解讀成新增。
 

@@ -368,6 +368,11 @@ export const SKU_CREATE_REQUEST_SCHEMA = Object.freeze({
   }
 });
 
+// Match explicit null before integer coercion. A nullable type would also turn "" into null.
+const MIN_LIFE_DAYS_UPDATE_SCHEMA = Object.freeze({
+  anyOf: [{ const: null }, { type: "integer", minimum: 0 }]
+});
+
 export const SKU_UPDATE_REQUEST_SCHEMA = Object.freeze({
   type: "object",
   required: ["skuName", "version"],
@@ -376,8 +381,8 @@ export const SKU_UPDATE_REQUEST_SCHEMA = Object.freeze({
     skuName: { type: "string", minLength: 1, maxLength: 190 },
     trackingPolicy: { type: "string", enum: [...TRACKING_POLICIES], default: "none" },
     shelfLifeDays: { type: "integer", minimum: 1 },
-    minReceiptLifeDays: { type: "integer", minimum: 0 },
-    minSaleLifeDays: { type: "integer", minimum: 0 },
+    minReceiptLifeDays: MIN_LIFE_DAYS_UPDATE_SCHEMA,
+    minSaleLifeDays: MIN_LIFE_DAYS_UPDATE_SCHEMA,
     purchasable: { type: "boolean", default: true },
     sellable: { type: "boolean", default: true },
     inventoryTracked: { type: "boolean", default: true },

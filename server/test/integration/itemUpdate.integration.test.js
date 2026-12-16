@@ -357,6 +357,76 @@ test("FR-040／030 無效包裝換算或缺操作原因不得改商品、SKU、�
   }
 });
 
+test("FR-029 更新 SKU 最低期限：null 與省略清除、0 保留，回讀與稽核一致，保存期限 null 拒絕", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixtures = [];
+  t.after(async () => {
+    for (const fixture of fixtures) await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+  const { url } = await application.start();
+
+  for (const [fields, expected] of [
+    [{ minReceiptLifeDays: null, minSaleLifeDays: null }, null],
+    [{}, null],
+    [{ minReceiptLifeDays: 0, minSaleLifeDays: 0 }, 0],
+    [{ minReceiptLifeDays: 30, minSaleLifeDays: 30 }, 30],
+    [{ minReceiptLifeDays: "30", minSaleLifeDays: "30" }, 30]
+  ]) {
+    const fixture = await seedItemWithSku(db, catalog);
+    fixtures.push(fixture);
+    await db.execute(
+      "UPDATE item_skus SET tracking_policy='batch_expiry', shelf_life_days=365, min_receipt_life_days=45, min_sale_life_days=10 WHERE id=?",
+      [fixture.skuId]
+    );
+    const skuUrl = `${url}/api/v1/skus/${fixture.skuId}`;
+    const payload = baseSkuPayload(fixture, catalog, { trackingPolicy: "batch_expiry", shelfLifeDays: 365, ...fields });
+    const state = async () => {
+      const [[row]] = await db.query(
+        "SELECT version, shelf_life_days, min_receipt_life_days, min_sale_life_days FROM item_skus WHERE id=?", [fixture.skuId]
+      );
+      const [audit] = await db.query(
+        "SELECT detail FROM item_audit_logs WHERE target_type='sku' AND target_id=? AND action='sku.update'", [fixture.skuId]
+      );
+      return { row, audit };
+    };
+
+    if (fixtures.length === 1) {
+      const before = await state();
+      for (const [field, value, keyword] of [
+        ["shelfLifeDays", null, "minimum"], ["minReceiptLifeDays", "", "type"], ["minSaleLifeDays", "", "type"],
+        ["minReceiptLifeDays", -1, "minimum"], ["minSaleLifeDays", -1, "minimum"]
+      ]) {
+        const rejected = await post(`${skuUrl}/update`, token, { ...payload, [field]: value });
+        assert.equal(rejected.status, 400);
+        assert.equal(rejected.body.error.code, "REQUEST_VALIDATION_FAILED");
+        assert.ok(rejected.body.error.details.some(issue => issue.path === `/${field}` && issue.keyword === keyword));
+        assert.deepEqual(await state(), before);
+      }
+    }
+
+    const updated = await post(`${skuUrl}/update`, token, payload);
+    assert.equal(updated.status, 200, JSON.stringify(updated.body));
+    const response = await fetch(skuUrl, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    const { row, audit } = await state();
+    assert.equal(row.version, 2);
+    assert.equal(row.shelf_life_days, 365);
+    assert.equal(row.min_receipt_life_days, expected);
+    assert.equal(row.min_sale_life_days, expected);
+    assert.equal(audit.length, 1);
+    for (const [field, before] of [["minReceiptLifeDays", 45], ["minSaleLifeDays", 10]]) {
+      assert.equal(updated.body.data[field], expected);
+      assert.equal(data[field], expected);
+      assert.deepEqual(audit[0].detail[field], { before, after: expected });
+    }
+  }
+});
+
 test("FR-029 非草稿 SKU 更新效期須重驗期限且拒絕時不改資料，草稿可待補", { skip }, async (t) => {
   const application = await startApplication();
   const { db, token } = await withManager(t, application);
