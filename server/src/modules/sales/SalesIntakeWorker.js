@@ -1,3 +1,4 @@
+import { reportCompletion, reportRetries } from "./salesImportMetrics.js";
 import {randomUUID} from "node:crypto";
 import path from "node:path";
 import {constants} from "node:fs";
@@ -66,11 +67,13 @@ export class SalesIntakeWorker {
  }
  async #finish(claim,signal){
   const {job,counts}=await this.#counts(claim,signal);let resultFile="";if(!counts.pending)resultFile=await this.#publish(claim,job,signal);
-  await this.#transaction(claim,signal,async(tx,current,actor,nowMs)=>{
+  const durationMs=await this.#transaction(claim,signal,async(tx,current,actor,nowMs)=>{
    const status=counts.pending?"PROCESSING":counts.failed_count+counts.invalid_count>0?(counts.success_count+counts.duplicate_count>0?"PARTIAL_SUCCESS":"FAILED"):"COMPLETED";
    const [written]=await tx.execute("UPDATE sales_import_jobs SET valid_count=?,success_count=?,failed_count=?,invalid_count=?,duplicate_count=?,warning_count=?,status=?,result_file_path=?,completed_at=?,lease_owner=IF(?=0,NULL,lease_owner),lease_until=IF(?=0,NULL,lease_until),version=version+1,updated_at=? WHERE id=? AND status='PROCESSING' AND lease_owner=?",[counts.source_count-counts.invalid_count-counts.duplicate_count,counts.success_count,counts.failed_count,counts.invalid_count,counts.duplicate_count,counts.warning_count,status,resultFile,counts.pending?null:nowMs,counts.pending,counts.pending,nowMs,claim.id,claim.token]);if(written.affectedRows!==1)throw salesError("CONCURRENT_OPERATION");
    if(!counts.pending)await this.audit.record(tx,{actor,action:"sales_import.completed",targetId:claim.id,targetNumber:current.batch_number,eventId:randomUUID(),nowMs,details:{systemActor:SALES_IMPORT_SYSTEM_ACTOR,version:Number(current.version)+1,sourceOrderCount:counts.source_count,successCount:counts.success_count,failedCount:counts.failed_count,invalidCount:counts.invalid_count,duplicateCount:counts.duplicate_count}});
+   return Math.max(0,nowMs-Number(current.confirmed_at));
   });
+  if(!counts.pending)await reportCompletion(this.logger,counts,durationMs);
  }
  async runBatch({signal}={}){
   const principal=await this.authorize?.();if(!principal||principal.signal!==signal||signal?.aborted!==false)throw salesError("SALES_DEPENDENCY_UNAVAILABLE");
@@ -78,6 +81,7 @@ export class SalesIntakeWorker {
   const claim=await this.#claimJob(signal),result={processed:0,succeeded:0,failed:0,duplicate:0,deferred:0};
   try{
    const csv=claim?await this.#children(claim,signal,this.config.importWorkerBatchSize):[],channel=await this.#children(null,signal,this.config.importWorkerBatchSize-csv.length);
+   await reportRetries(this.logger,csv);
    for(const [row,owner] of [...csv.map(row=>[row,claim]),...channel.map(row=>[row,null])]){
     signal.throwIfAborted();result.processed++;let status;
     try{status=(await this.intake.process({intakeOrderId:Number(row.id),...(owner?{jobClaimToken:owner.token}:{}),signal})).status;}
