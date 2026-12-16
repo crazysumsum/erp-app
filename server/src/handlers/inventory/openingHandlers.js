@@ -103,6 +103,36 @@ export class UploadInventoryOpeningHandler extends OpeningHandler {
   }
 }
 
+const summaryFields = {
+  id: integer, status: jobSchema.properties.status, createdAt: { type: "integer", minimum: 0 },
+  completedAt: jobSchema.properties.completedAt, readyRows: jobSchema.properties.readyRows
+};
+const pageSize = { type: "integer", minimum: 1, maximum: 100 };
+
+export class ListInventoryOpeningJobsHandler extends OpeningHandler {
+  static handlerName = "listInventoryOpeningJobs";
+  static api = {
+    method: "GET", path: ROOT + "/jobs", authType: "jwt", authorizationPolicies: MGMT_POLICY,
+    description: "按工作編號倒序分頁查詢期初庫存工作摘要。",
+    requestSchema: { params: EMPTY, body: EMPTY, query: {
+      type: "object", additionalProperties: false,
+      properties: { page: { ...integer, default: 1 }, pageSize: { ...pageSize, default: 20 } }
+    } },
+    responseSchema: { 200: {
+      type: "object", additionalProperties: false, required: ["items", "total", "page", "pageSize"],
+      properties: {
+        items: { type: "array", items: { type: "object", additionalProperties: false,
+          required: Object.keys(summaryFields), properties: summaryFields } },
+        total: { type: "integer", minimum: 0 }, page: integer, pageSize
+      }
+    } }
+  };
+
+  async execute(req) {
+    return this.response(await this.opening.list(req.input.query, this.requestOptions(req)));
+  }
+}
+
 export class GetInventoryOpeningHandler extends OpeningHandler {
   static handlerName = "getInventoryOpening";
   static api = {
