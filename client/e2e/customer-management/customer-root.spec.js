@@ -173,6 +173,29 @@ function collectConsole(page, { ignore = [] } = {}) {
   return problems;
 }
 
+test("@technical missing filters intersect, survive refresh and clear without exposing bank options", async ({ page }) => {
+  const problems = collectConsole(page);
+  await installApi(page);
+  const listRequest = () => page.waitForRequest(r => new URL(r.url()).pathname === "/api/v1/customers");
+  await page.goto("/customers?page=2&missing=paymentTerm");
+  const filter = page.getByRole("combobox", { name: /缺少資料/ });
+  await filter.click();
+  await expect(page.getByRole("option", { name: /銀行/ })).toHaveCount(0);
+  await page.getByRole("option", { name: "一般附件", exact: true }).click();
+  await page.keyboard.press("Escape");
+  const [request] = await Promise.all([listRequest(), page.getByRole("button", { name: "套用篩選" }).click()]);
+  const expected = ["paymentTerm", "generalAttachment"];
+  expect(new URL(request.url()).searchParams.getAll("missing")).toEqual(expected);
+  expect(new URL(request.url()).searchParams.get("page")).toBe("1");
+  await expect.poll(() => new URL(page.url()).searchParams.getAll("missing")).toEqual(expected);
+  const [refreshed] = await Promise.all([listRequest(), page.reload()]);
+  expect(new URL(refreshed.url()).searchParams.getAll("missing")).toEqual(expected);
+  const [cleared] = await Promise.all([listRequest(), page.getByRole("button", { name: "清除進階篩選" }).click()]);
+  expect(new URL(cleared.url()).searchParams.has("missing")).toBe(false);
+  await expect.poll(() => new URL(page.url()).searchParams.has("missing")).toBe(false);
+  expect(problems).toEqual([]);
+});
+
 test("@technical list keeps the query in the URL and opens a customer detail", async ({ page }) => {
   const filterCatalogs = {
     categories: [{ id: 13, name: "企業客戶", status: "active" }],
