@@ -15,7 +15,8 @@ export class UpdateSkuHandler extends BaseRequestHandler {
     method: "POST",
     path: "/api/v1/skus/:id/update",
     description:
-      "整組覆蓋 SKU（除 skuCode／variantValues）連同 UOM／Barcode 完整集合；帶 version 做 compare-and-set；Base UOM／換算係數／追蹤政策變更必須帶 reason。",
+      "整組覆蓋 SKU（除 skuCode／variantValues）連同 UOM／Barcode 完整集合；帶 version 做 compare-and-set；Base UOM／換算係數／追蹤政策變更必須帶 reason。" +
+      "minReceiptLifeDays、minSaleLifeDays 省略或傳 null 會清除最低期限，0 表示零天。要保留原值，必須送回原數字。shelfLifeDays 不接受 null。",
     authorizationPolicies: ITEM_MGMT_POLICY,
     requestSchema: {
       params: SKU_ID_PARAMS_SCHEMA,

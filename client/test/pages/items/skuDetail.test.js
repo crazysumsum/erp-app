@@ -175,6 +175,61 @@ describe("pages/items/SkuDetailPage.vue", () => {
     expect(body.text()).toContain("版本 2");
   });
 
+  it("FR-029 anyOf 的多條錯誤只標示對應的最低期限欄位", async () => {
+    const { body } = await mountPage({ sku: {
+      ...SKU, trackingPolicy: "batch_expiry", shelfLifeDays: 365, minReceiptLifeDays: 30, minSaleLifeDays: 10
+    } });
+    await body.findAll(".q-btn").find(btn => btn.text() === "編輯").trigger("click");
+    await flushPromises();
+
+    for (const [key, label] of [["minReceiptLifeDays", "最短到貨可用天數"], ["minSaleLifeDays", "最短銷售可用天數"]]) {
+      const details = [
+        ["const", "must be equal to constant"], ["minimum", "must be >= 0"], ["anyOf", "must match a schema in anyOf"]
+      ].map(([keyword, message]) => ({ location: "body", path: `/${key}`, keyword, message }));
+      itemService.updateSku.mockRejectedValueOnce(Object.assign(new Error("驗證失敗"), { code: "REQUEST_VALIDATION_FAILED", details }));
+      await body.findAll(".q-btn").find(btn => btn.text() === "儲存").trigger("click");
+      await flushPromises();
+      const fields = body.findAll(".q-field--error");
+      expect(fields).toHaveLength(1);
+      expect(fields[0].text()).toContain(label);
+      expect(fields[0].text()).toContain("請輸入 0 或以上的整數，或留空");
+      expect(body.text()).not.toContain("must be equal to constant");
+    }
+  });
+
+  it("FR-029 清空已填的最低期限時省略兩欄", async () => {
+    const sku = { ...SKU, trackingPolicy: "batch_expiry", shelfLifeDays: 365, minReceiptLifeDays: 30, minSaleLifeDays: 10 };
+    itemService.updateSku.mockResolvedValueOnce({ ...sku, minReceiptLifeDays: null, minSaleLifeDays: null, version: 2 });
+    const { body } = await mountPage({ sku });
+    await body.findAll(".q-btn").find(btn => btn.text() === "編輯").trigger("click");
+    await flushPromises();
+    for (const label of ["最短到貨可用天數", "最短銷售可用天數"]) {
+      await body.get(`input[aria-label="${label}"]`).setValue("");
+    }
+    await body.findAll(".q-btn").find(btn => btn.text() === "儲存").trigger("click");
+    await flushPromises();
+    const payload = itemService.updateSku.mock.calls[0][1];
+    expect(payload).not.toHaveProperty("minReceiptLifeDays");
+    expect(payload).not.toHaveProperty("minSaleLifeDays");
+    expect(payload.shelfLifeDays).toBe(365);
+  });
+
+  it("FR-029 最低期限明確填 0 時提交數字 0", async () => {
+    const sku = { ...SKU, trackingPolicy: "batch_expiry", shelfLifeDays: 365, minReceiptLifeDays: 30, minSaleLifeDays: 10 };
+    itemService.updateSku.mockResolvedValueOnce({ ...sku, minReceiptLifeDays: 0, minSaleLifeDays: 0, version: 2 });
+    const { body } = await mountPage({ sku });
+    await body.findAll(".q-btn").find(btn => btn.text() === "編輯").trigger("click");
+    await flushPromises();
+    for (const label of ["最短到貨可用天數", "最短銷售可用天數"]) {
+      await body.get(`input[aria-label="${label}"]`).setValue("0");
+    }
+    await body.findAll(".q-btn").find(btn => btn.text() === "儲存").trigger("click");
+    await flushPromises();
+    expect(itemService.updateSku).toHaveBeenCalledWith(10, expect.objectContaining({
+      minReceiptLifeDays: 0, minSaleLifeDays: 0, shelfLifeDays: 365
+    }));
+  });
+
   it("關鍵變更冇填原因：後端 CRITICAL_CHANGE_REASON_REQUIRED 原樣顯示", async () => {
     const error = Object.assign(new Error("修改 Base 單位、單位換算係數或追蹤政策時必須填寫原因"), {
       code: "CRITICAL_CHANGE_REASON_REQUIRED"
