@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM 10b2d4e1, c282f10b, 3c9c0ca5, f7104345, caffe546 and e56aa0e9 under Sam’s functional CI delegation. PM be976977 assigns CI receipt binding for source 691237e2. TL 2a2935a6 passed the reviewed product and functional source. PM 9b3d1225 and TL dfee8b2c approve the existing dispatcher 403 and 401 assertions for authenticated actor IDs. Source 436e83c2. PM 194fb553 and fb549c40 approved updating existing startup-diagnostic assertions after #510. TL ee2c0500 passed e7277e0e. Startup diagnostics retain the reason and setting position without echoing raw values; request and fatal-process logging protections remain. No routine test registration, worker or trigger is added by this fix.",
+  "decision": "PM 10b2d4e1, c282f10b, 3c9c0ca5, f7104345, caffe546 and e56aa0e9 under Sam’s functional CI delegation. PM be976977 assigns CI receipt binding for source 691237e2. TL 2a2935a6 passed the reviewed product and functional source. PM 9b3d1225 and TL dfee8b2c approve the existing dispatcher 403 and 401 assertions for authenticated actor IDs. Source 436e83c2. PM 194fb553 and fb549c40 approved updating existing startup-diagnostic assertions after #510. TL ee2c0500 passed e7277e0e. Startup diagnostics retain the reason and setting position without echoing raw values; request and fatal-process logging protections remain. No routine test registration, worker or trigger is added by this fix. GCP D2, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation.",
   "purpose": "Verify stable diagnostic fields, controlled application error messages, and environment-sensitive stack output across server handlers and startup reporting. Verify that a request failure records the authenticated numeric actor where available.",
-  "data": "New checks use synthetic in-memory errors, diagnostic strings, and fake callbacks or loggers. Existing startup and stderr fixtures are reused. Reuse the existing authenticated subject 42 and unauthenticated request fixtures.",
+  "data": "New checks use synthetic in-memory errors, diagnostic strings, and fake callbacks or loggers. Existing startup and stderr fixtures are reused. Reuse the existing authenticated subject 42 and unauthenticated request fixtures. GCP D2. 06652156. Verify that the API registration summary includes a count and omits the full registration list while existing per-route events remain.",
   "concurrency": "Existing server test workers and sequential fixture assertions.",
   "repetitions": "Five new functional unit cases run once per existing server invocation. Existing failure-visibility, process-lifecycle, and failure reporter cases retain their registrations. The existing dispatcher cases gain log assertions and keep their registrations and triggers. The two existing configuration normalization cases keep their previous registrations.",
   "thresholds": "Keep diagnostic codes and contextual ID fields. Unexpected raw exception text is absent and production stacks are absent. Development and test can retain safe frames. Existing thresholds and all approval gates still apply. The existing 403 preserves the authenticated actor ID and the 401 has a null actor ID. Startup failures retain safe diagnostic reasons. CORS and trustProxy configuration regressions require input positions without the original invalid setting.",
   "trigger": "Existing functional server CI discovery.",
-  "cost": "Five small in-process cases with no new service or setup. Incremental hosted time unmeasured.",
+  "cost": "Five small in-process cases with no new service or setup. Incremental hosted time unmeasured. Existing workers. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "server/src/framework/services/ServiceContainer.js",
@@ -65,7 +65,7 @@
     {
       "path": "server/test/apiDispatcher.test.js",
       "mode": "100644",
-      "blob": "733cd9d0a29123907df3f90e2e0a5812eae5081d",
+      "blob": "dc6632c365a8b11c7c878cb24593cb6660466728",
       "kind": "functional",
       "cases": [
         "ADJ031-HTTP-BOUNDARY preparation requires enabled idempotency and a handler hook",

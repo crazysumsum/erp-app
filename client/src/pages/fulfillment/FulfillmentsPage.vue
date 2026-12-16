@@ -3,6 +3,7 @@ export const page={name:"fulfillments",path:"/fulfillments",title:"履約工作�
 </script>
 <script setup>
 import {reactive,watch} from "vue";
+import {businessDate,dayEndMs,dayStartMs} from "@/framework/time/businessDay.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import FulfillmentPagination from "@/components/fulfillment/FulfillmentPagination.vue";
@@ -13,8 +14,11 @@ import {statusLabels,statusColors,timestamp} from "@/components/fulfillment/fulf
 const {route,data,loading,error,load,apply,changePageSize,next,first}=useFulfillmentPage("list"),filters=reactive({view:"active",q:"",salesOrderId:"",customerId:"",warehouseId:"",status:null,hasShortPick:null,sortBy:"lastBusinessUpdatedAt",descending:true,pageSize:20,createdFrom:null,createdTo:null,pickedFrom:null,pickedTo:null});
 watch(()=>route.fullPath,()=>{for(const key of Object.keys(filters))filters[key]=route.query[key]??({view:"active",sortBy:"lastBusinessUpdatedAt",descending:true,pageSize:20}[key]??null);if(["true","false"].includes(filters.descending))filters.descending=filters.descending==="true";filters.pageSize=Number(filters.pageSize);},{immediate:true});
 const views=[{value:"myRecent",label:"我最近的工作"},{value:"active",label:"進行中"},{value:"exceptions",label:"例外"},{value:"finalized",label:"已完成／結束"}],columns=[{name:"number",label:"履約單",field:"number",align:"left"},{name:"sales",label:"SO",field:"salesOrderNumber",align:"left"},{name:"customer",label:"客戶",field:row=>`${row.customer.code} — ${row.customer.name}`,align:"left"},{name:"warehouse",label:"倉庫",field:row=>`${row.warehouse.code} — ${row.warehouse.name}`,align:"left"},{name:"status",label:"狀態",field:"status"},{name:"lines",label:"行數",field:"lineCount"},{name:"short",label:"短揀",field:row=>row.hasShortPick?'有短揀':'沒有短揀'},{name:"updated",label:"更新時間",field:row=>timestamp(row.updatedAt)},{name:"actions",label:"操作",field:"id",align:"right"}];
-function dateValue(value){if(value===null||value===undefined)return "";const date=new Date(Number(value));return Number.isFinite(date.getTime())?new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Hong_Kong",year:"numeric",month:"2-digit",day:"2-digit"}).format(date):"";}
-function setDate(key,value){filters[key]=value?Date.parse(`${value}T${key.endsWith('To')?'23:59:59.999':'00:00:00.000'}+08:00`):null;}
+function dateValue(value){return value==null||value===""?"":businessDate(Number(value))??"";}
+function setDate(key,value){
+ const boundary=key.endsWith("To")?dayEndMs:dayStartMs;
+ filters[key]=value?boundary(value)??NaN:null;
+}
 </script>
 <template><div><PageHeader subtitle="所有狀態及可用操作以目前後端資料為準。"><template #actions><q-btn flat label="履約工作佇列" to="/fulfillment/queue" /></template></PageHeader>
  <section aria-label="履約工作內容" class="q-px-md q-pb-md" :aria-busy="loading"><q-tabs :model-value="filters.view" @update:model-value="value=>apply({...filters,view:value})"><q-tab v-for="view in views" :key="view.value" :name="view.value" :label="view.label" /></q-tabs>

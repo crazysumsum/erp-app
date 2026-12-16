@@ -13,6 +13,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import appConfig from "@config/app.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
+import { dayEndMs, dayStartMs } from "@/framework/time/businessDay.js";
 import { CREDIT_LABEL } from "@/components/customers/customerPresentation.js";
 import DataTable from "@/framework/ui/DataTable.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
@@ -127,8 +128,8 @@ function listFilters() {
   for (const [prefix] of DATE_RANGES) {
     const from = `${prefix}From`;
     const to = `${prefix}To`;
-    if (filters[from]) filters[from] = Date.parse(`${filters[from]}T00:00:00.000+08:00`);
-    if (filters[to]) filters[to] = Date.parse(`${filters[to]}T23:59:59.999+08:00`);
+    if (filters[from]) filters[from] = dayStartMs(filters[from]);
+    if (filters[to]) filters[to] = dayEndMs(filters[to]);
   }
   return filters;
 }

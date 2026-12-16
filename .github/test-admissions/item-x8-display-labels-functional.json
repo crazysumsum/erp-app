@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam approved UI/UX plan B on 2026-11-27 and the 2026-11-24 functional testing policy through go-live (PR #395). PM e336ea11 assigned Item X-8 alignment to f70077ac. This proposal is subject to independent review and CI administrator registration. PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "decision": "Sam approved UI/UX plan B on 2026-11-27 and the 2026-11-24 functional testing policy through go-live (PR #395). PM e336ea11 assigned Item X-8 alignment to f70077ac. This proposal is subject to independent review and CI administrator registration. PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP D2, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation.",
   "purpose": "Verify the Traditional Chinese SKU labels and import operation values on Item screens while preserving create, validation and import behavior.",
-  "data": "Existing in-memory client fixtures. Existing Item form inputs and one existing import result row. No new test registration, fixture, database, or test data volume. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records.",
+  "data": "Existing in-memory client fixtures. Existing Item form inputs and one existing import result row. No new test registration, fixture, database, or test data volume. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. GCP D2. eaf5ecdc. Check the displayed CSV update mode in one synthetic import form.",
   "concurrency": "Existing Vitest worker settings and unchanged request concurrency.",
   "repetitions": "Existing client functional discovery once per invocation. The private browser checks are outside CI.",
   "thresholds": "Keep existing payload, validation, and navigation assertions. Verify the import row shows the localized operation together with its independent validation status. Existing coverage floors are preserved.",
   "trigger": "Existing functional client discovery. No workflow, trigger, or capacity catalog changes.",
-  "cost": "One additional synchronous DOM assertion inside an existing case. No new job, setup, or request. Incremental CI duration unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
+  "cost": "One additional synchronous DOM assertion inside an existing case. No new job, setup, or request. Incremental CI duration unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured. Existing workers. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "client/test/pages/items/itemCreate.test.js",
@@ -34,11 +34,26 @@
     {
       "path": "client/test/pages/items/itemImports.test.js",
       "mode": "100644",
-      "blob": "2f521567dea4d36b674492b07cdcb49b4534efb9",
+      "blob": "8490466557b4f589411fc681337d211b860b273b",
       "kind": "functional",
       "cases": [
         "匯出：打 exportSkus() 帶目前嘅 q／status，觸發 blob 下載",
-        "詳情：打 getJob()，顯示 job 摘要同逐列錯誤／警告"
+        "詳情：打 getJob()，顯示 job 摘要同逐列錯誤／警告",
+        "開機以分頁 fetch 載入匯入工作，顯示喺表入面",
+        "冇 item.mgmt：睇唔到「上傳 CSV」按鈕",
+        "下載範本：打 downloadTemplate() 並觸發 blob 下載",
+        "匯出失敗顯示後端訊息",
+        "冇 item.mgmt：睇唔到「匯出商品 SKU」區塊",
+        "CSV 範本的更新說明與上傳時的匯入模式名稱一致",
+        "上傳：未揀檔案就提交唔會打 API，會顯示錯誤",
+        "上傳：揀咗檔案就打 uploadJob()，成功後重新整理表格並關閉 dialog",
+        "TC-011 上傳失敗顯示後端訊息，唔會靜靜哋失敗",
+        "詳情：開完一個 job 嘅詳情、閂咗，再開第二個唔同嘅 job，要重新 fetch 返新嗰個嘅資料，唔會停喺舊資料或者 loading 狀態",
+        "確認：ready 狀態先顯示確認按鈕，promptPassword 帶 reason／password，打 confirmJob() 連埋目前 version",
+        "取消：唔使密碼，confirm() 話 true 先打 cancelJob()",
+        "結果已過期（filesPurgedAt 有值）：顯示唔可以下載嘅徽章，冇下載按鈕",
+        "下載結果：resultStoredName 有值且未過期，打 downloadResult()",
+        "Poll：狀態係 validating 期間會定期重新打 getJob()，轉做 ready 之後停止"
       ]
     },
     {
@@ -50,7 +65,7 @@
     {
       "path": "client/src/pages/items/ItemImportsPage.vue",
       "mode": "100644",
-      "blob": "e6caf236b4ae4279c838e0f243cb1fb08f7404ea",
+      "blob": "9cc059dd2a13606b972c6742f54702be30d5e724",
       "kind": "support"
     }
   ]

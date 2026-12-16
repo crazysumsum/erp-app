@@ -169,6 +169,18 @@ describe("pages/items/ItemImportsPage.vue", () => {
     expect(wrapper.text()).not.toContain("匯出商品 SKU");
   });
 
+  it("CSV 範本的更新說明與上傳時的匯入模式名稱一致", async () => {
+    const { wrapper } = await mountImportsPage();
+
+    await wrapper.findAll(".q-btn").find((btn) => btn.text().includes("上傳 CSV")).trigger("click");
+    await flushPromises();
+
+    const mode = wrapper.findAllComponents({ name: "QSelect" }).find((field) => field.props("label") === "匯入模式");
+    const upsert = mode.props("options").find((option) => option.value === "upsert");
+    expect(upsert.label).toBe("新增與更新並存");
+    expect(wrapper.get("details").text()).toContain(`更新限「${upsert.label}」模式`);
+  });
+
   it("上傳：未揀檔案就提交唔會打 API，會顯示錯誤", async () => {
     const { wrapper, body } = await mountImportsPage();
 

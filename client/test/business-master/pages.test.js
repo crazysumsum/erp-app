@@ -103,6 +103,43 @@ describe("TC-016 Business Master pages", () => {
     expect(previewDueDate("2025-02-10", "MANUAL", null)).toEqual({ dueDate: null, requiresManualDueDate: true });
   });
 
+  it("新增付款條款在香港午夜前後重新開啟時更新基準日期", async ({ onTestFinished }) => {
+    vi.setSystemTime(new Date("2026-12-31T15:59:59.999Z"));
+    onTestFinished(() => vi.useRealTimers());
+    const { wrapper, body } = await mountPage(PaymentTermsPage, paymentTermsPage.path);
+    onTestFinished(() => wrapper.unmount());
+    const create = wrapper.findAll("button").find(button => button.text().includes("新增付款條款"));
+    await create.trigger("click");
+    await flushPromises();
+    expect(body.get('input[type="date"]').element.value).toBe("2026-12-31");
+
+    await body.findAll("button").find(button => button.text() === "取消").trigger("click");
+    await flushPromises();
+    vi.setSystemTime(new Date("2026-12-31T16:00:00.000Z"));
+    await create.trigger("click");
+    await flushPromises();
+    expect(body.get('input[type="date"]').element.value).toBe("2027-01-01");
+    expect(body.text()).toContain("到期日：2027-01-01");
+  });
+
+  it("跨日開啟變更到期規則時預設香港當日並按手選日期預覽", async ({ onTestFinished }) => {
+    vi.setSystemTime(new Date("2026-12-31T15:59:59.999Z"));
+    onTestFinished(() => vi.useRealTimers());
+    const { wrapper, body } = await mountPage(PaymentTermsPage, paymentTermsPage.path);
+    onTestFinished(() => wrapper.unmount());
+    vi.setSystemTime(new Date("2026-12-31T16:00:00.000Z"));
+    await wrapper.get('button[aria-label="「NET30」的操作"]').trigger("click");
+    await flushPromises();
+    await body.findAll(".q-item").find(item => item.text() === "變更到期規則").trigger("click");
+    await flushPromises();
+
+    const date = body.get('input[type="date"]');
+    expect(date.element.value).toBe("2027-01-01");
+    expect(body.text()).toContain("到期日：2027-01-31");
+    await date.setValue("2027-01-02");
+    expect(body.text()).toContain("到期日：2027-02-01");
+  });
+
   it("高影響對話框顯示每個 consumer 計數，unknown 時禁止確認", async () => {
     const wrapper = mount(ImpactConfirmationDialog, {
       global: { plugins: [Quasar] },

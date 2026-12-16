@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM dd35ca6c assigned NFR-014 under the pre-launch functional delegation. TL contract a3e936ef. Source 704963a7759bac7c32e81caf5117316b90a2dcbe. Independent review and CI administrator registration are separate.",
+  "decision": "PM dd35ca6c assigned NFR-014 under the pre-launch functional delegation. TL contract a3e936ef. Source 704963a7759bac7c32e81caf5117316b90a2dcbe. Independent review and CI administrator registration are separate. GCP D2, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation.",
   "purpose": "Prevent local browser time from shifting Hong Kong dates and audit URL filters.",
-  "data": "Fixed timestamps and invalid inputs. Two Vue mounts with empty mock pages. No database.",
+  "data": "Fixed timestamps and invalid inputs. Two Vue mounts with empty mock pages. No database. GCP D2. 608c2004, 01b1f987, a37eb37b, 556d52d2. Use Hong Kong dates for supplier and customer history, payment terms and fulfillment queue filters. Exercise boundaries with fixed synthetic dates.",
   "concurrency": "Existing client workers only.",
   "repetitions": "Each of four new cases once. The system audit case is in user-management-audit-action-filters.",
   "thresholds": "Exact inclusive bounds 1797177600000 and 1797263999999, Hong Kong midnight transition, invalid inputs ignored, URL restored as 2026-12-14. Keep all coverage floors.",
   "trigger": "Existing functional client suite only. No additional job or capacity run.",
-  "cost": "Estimated under one second incremental suite time. Hosted cost unmeasured.",
+  "cost": "Estimated under one second incremental suite time. Hosted cost unmeasured. Existing workers. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "client/src/framework/time/businessDay.js",
@@ -28,11 +28,20 @@
     {
       "path": "client/test/business-master/pages.test.js",
       "mode": "100644",
-      "blob": "38e41efa34ffa5edc17fe3a8751f06a2dfba2267",
+      "blob": "94bf02de2ef7fed8c19b0c00982634f11cc4d1ab",
       "kind": "functional",
       "cases": [
         "稽核頁以香港日界查詢單日記錄",
-        "稽核頁以香港日期還原 URL 的起始時間"
+        "稽核頁以香港日期還原 URL 的起始時間",
+        "兩頁掛在 system menu，查閱與管理權限分離",
+        "Currency server table 顯示 code、精度及文字狀態，view-only 不顯示管理動作",
+        "Payment Term 顯示規則；due date preview 不受本機時區影響",
+        "新增付款條款在香港午夜前後重新開啟時更新基準日期",
+        "跨日開啟變更到期規則時預設香港當日並按手選日期預覽",
+        "高影響對話框顯示每個 consumer 計數，unknown 時禁止確認",
+        "高影響摘要缺少 required consumer 時 fail closed",
+        "模組稽核頁不出現在 menu，並沿用 URL entity filter",
+        "稽核頁忽略無效日期 query，不因 URL 被竄改而崩潰"
       ]
     }
   ]

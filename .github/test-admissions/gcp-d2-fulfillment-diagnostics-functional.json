@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "decision": "GCP D2, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 001f7a19, 2983d9fe, af940e25, d4ebc29b.",
+  "purpose": "Verify backlog, reconciliation, recovery and daily shipment counts with synthetic states, reversals and read failure controls. No load generation or elapsed-time threshold.",
+  "data": "Synthetic fixtures in the pinned files. Verify backlog, reconciliation, recovery and daily shipment counts with synthetic states, reversals and read failure controls. No load generation or elapsed-time threshold.",
+  "concurrency": "Existing workers and serial execution within each server shard.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "docs/fulfillment_shipping_management/fulfillment-backlog.md",
+      "mode": "100644",
+      "blob": "33c66dd96125b39135d0a71b630c4764611a56d4",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "docs/fulfillment_shipping_management/fulfillment-reconciliation.md",
+      "mode": "100644",
+      "blob": "0b19b92058ee3237b7233f4bc1b181de029720c4",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "docs/fulfillment_shipping_management/fulfillment-recovery-alerts.md",
+      "mode": "100644",
+      "blob": "26ad1212cd96d3fdc86fe0a7be80ff1d3b9e54d2",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "docs/fulfillment_shipping_management/fulfillment-shipment-day-counts.md",
+      "mode": "100644",
+      "blob": "5006ee66404b4676bfd87749d344e5d0deb54d9c",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/scripts/fulfillmentBacklog.js",
+      "mode": "100644",
+      "blob": "546e110af531897ef5c4612263783838a14be38b",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/scripts/fulfillmentReconciliationSql.js",
+      "mode": "100644",
+      "blob": "23dd13dda0adc1ded0882d5fc55c843b65ab8472",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/scripts/fulfillmentRecoveryAlerts.js",
+      "mode": "100644",
+      "blob": "9d63d41a8993412f9acaaa7eaf95bc55e967b4f7",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/scripts/fulfillmentShipmentDayCounts.js",
+      "mode": "100644",
+      "blob": "4492acaf439917c14a2e8f56b8b8afa1723f4e02",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/scripts/reconcileFulfillment.js",
+      "mode": "100644",
+      "blob": "136fd6d97150aff91e7f8ae74c8eb2e8bc750bcf",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/fulfillment/fulfillmentBacklog.js",
+      "mode": "100644",
+      "blob": "204c967e9bad3be93bc56e0a7f006c6a370e3814",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/test/fulfillment/fulfillmentBacklog.test.js",
+      "mode": "100644",
+      "blob": "18f1e7453efda3dbf0c4318efd7f0d1b200fc3bc",
+      "kind": "functional",
+      "cases": [
+        "Fulfillment backlog reports empty states without inventing a wait",
+        "Fulfillment backlog separates active states and measures the oldest wait at DB time",
+        "Fulfillment backlog CLI redacts a read failure and never reports false zeroes"
+      ]
+    },
+    {
+      "path": "server/test/fulfillment/fulfillmentReconciliation.test.js",
+      "mode": "100644",
+      "blob": "90577a1d0905cae0938589717d5047cce3455c4c",
+      "kind": "functional",
+      "cases": [
+        "Fulfillment reconciliation uses Hong Kong midnight and rejects an invalid day or zone",
+        "Fulfillment reconciliation checks all approved Inventory columns on migrated MySQL",
+        "Fulfillment reconciliation matches a posted shipment and its reversal across ID batches",
+        "Fulfillment reconciliation CLI refuses the application account and reports incomplete coverage",
+        "Fulfillment reconciliation detects missing issue quantities and the unlinked movement",
+        "Fulfillment reconciliation discards a failed read-only snapshot without publishing partial results"
+      ]
+    },
+    {
+      "path": "server/test/fulfillment/fulfillmentRecoveryAlerts.test.js",
+      "mode": "100644",
+      "blob": "41510cdc42c444d6276177c580bc958aab102f35",
+      "kind": "functional",
+      "cases": [
+        "Recovery check leaves a valid shipping lease and a backing-off reversal alone",
+        "Recovery check counts missing events, wrong targets and contradictory states without identifiers",
+        "Recovery check CLI redacts connection errors and reports incomplete manual coverage"
+      ]
+    },
+    {
+      "path": "server/test/fulfillment/fulfillmentShipmentDayCounts.test.js",
+      "mode": "100644",
+      "blob": "d1120f909359b282db1ac2e492a548d53eb72bfa",
+      "kind": "functional",
+      "cases": [
+        "Shipment day counts require a valid Hong Kong calendar day",
+        "Shipment day counts group later reversals by original shipment date and exclude nonfinal work",
+        "Shipment day counts distinguish an empty day from a redacted CLI read failure"
+      ]
+    }
+  ]
+}

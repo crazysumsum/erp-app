@@ -378,7 +378,7 @@ onUnmounted(stopPolling);
     <details v-if="canManage" class="q-mx-md q-mb-md">
       <summary class="cursor-pointer q-py-sm">CSV 範本 v1 欄位說明與範例</summary>
       <ul class="q-pl-lg">
-        <li><code>skuId</code>、<code>expectedSkuVersion</code>：新增時留空；更新限「新增或更新」模式，填現有 SKU 的 ID 及版本。</li>
+        <li><code>skuId</code>、<code>expectedSkuVersion</code>：新增時留空；更新限「{{ MODE_LABEL.upsert }}」模式，填現有 SKU 的 ID 及版本。</li>
         <li><code>skuCode</code>、<code>skuName</code>：必填。更新以 ID 配對，這裡的代碼不會變更既有 SKU Code。</li>
         <li><code>itemName</code>、<code>categoryName</code>、<code>brandName</code>、<code>baseUomCode</code>：新增時必填。分類及品牌填既有名稱，基本單位填既有代碼。</li>
         <li><code>defaultTrackingPolicy</code>：填 <code>none</code>、<code>batch</code>、<code>batch_expiry</code> 或 <code>serial</code>，留空預設 <code>none</code>。</li>
