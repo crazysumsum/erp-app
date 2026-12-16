@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "decision": "PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. PM e142e199 retains the fourth-PR scope. After TL 43da69b8 required a naming correction, AP/AR replacement 2dc746caa4ab2775d52407118345d05899f61641 renames only the five rejection-audit handler properties to rejectedAction. Preserve the AP audit actions, test registrations, filters, fixtures and thresholds. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "decision": "PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. PM e142e199 retains the fourth-PR scope. After TL 43da69b8 required a naming correction, AP/AR replacement 2dc746caa4ab2775d52407118345d05899f61641 renames only the five rejection-audit handler properties to rejectedAction. Preserve the AP audit actions, test registrations, filters, fixtures and thresholds. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation.",
   "purpose": "Retain the approved functional regression and its exact support inputs.",
-  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. Fifth batch delta: AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. Fifth batch delta: AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases. GCP D1. 8919d2f2, 0a11ad81, cc5ae305. Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration.",
   "concurrency": "Keep existing functional workers and local browser configuration.",
   "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
   "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
   "trigger": "Use the current admitted functional CI or the existing standalone browser entry point, as identified by the approved source. Existing capacity selection remains separate.",
-  "cost": "Additional hosted runner and critical-path time are unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
+  "cost": "Additional hosted runner and critical-path time are unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured. Existing workers. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "client/src/pages/ap/ApInvoiceDetailPage.vue",
       "mode": "100644",
-      "blob": "e552f94f1b1f958e63d464604e200542f374426a",
+      "blob": "c52d728d097e6a634ab17a90323f4c3f2e297960",
       "kind": "support"
     },
     {
@@ -24,19 +24,19 @@
     {
       "path": "server/src/handlers/ap-credit-notes/apCreditNoteHandlers.js",
       "mode": "100644",
-      "blob": "27ec15fec804ef31c423d251d472ba874785738c",
+      "blob": "1a2c8eba7ac1e3eb144c0015233c3e6460f2dd53",
       "kind": "support"
     },
     {
       "path": "server/src/handlers/ap-invoices/apInvoiceHandlers.js",
       "mode": "100644",
-      "blob": "9263de2395dffde6caed457a3d48944d9495dbac",
+      "blob": "dd72fb4c02b05b01c878942a4d09152a2d4c392b",
       "kind": "support"
     },
     {
       "path": "server/src/handlers/ap-payments/apPaymentHandlers.js",
       "mode": "100644",
-      "blob": "74c33d06798d6f00a97f8b4e729175d2952e0d8a",
+      "blob": "65e5ef16027a7e114fcc94a97a7b3d0a8b7e01c8",
       "kind": "support"
     },
     {
@@ -54,7 +54,7 @@
     {
       "path": "server/src/handlers/refunds/_refundHandlerSupport.js",
       "mode": "100644",
-      "blob": "b6c251d591873d880fc98460423e38cdd0918ae8",
+      "blob": "cf43e1862b8a4c5da1d55f3138c9bf8f7f69a13a",
       "kind": "support"
     },
     {

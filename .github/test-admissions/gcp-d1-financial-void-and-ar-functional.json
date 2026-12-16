@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "decision": "GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 8919d2f2, 0a11ad81, cc5ae305.",
+  "purpose": "Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration.",
+  "data": "Synthetic fixtures in the pinned files. Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration.",
+  "concurrency": "Existing workers and serial execution within each server shard.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/financialVoid.js",
+      "mode": "100644",
+      "blob": "eafb226c6482c69c3d1dfae3dc1a0566b34bb1a4",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/components/refunds/RefundWorkspace.vue",
+      "mode": "100644",
+      "blob": "d4993d4d369008a57e47e2169f2c89f15ff848b9",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/pages/ap/ApCreditNoteDetailPage.vue",
+      "mode": "100644",
+      "blob": "3f6d342278f232525205611d2f0bac122f2f2d34",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/pages/ap/ApPaymentDetailPage.vue",
+      "mode": "100644",
+      "blob": "b015a011a5e0d62419ecf31bb108df92350e3d0f",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/pages/ar/ArCreditNoteDetailPage.vue",
+      "mode": "100644",
+      "blob": "c8b43135d9316f742f63e914cf2ab9e85a5fe3c7",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "client/src/services/ar.js",
+      "mode": "100644",
+      "blob": "79d36aec28bf37b3b3de412b5b8dc3b583de304c",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/handlers/_financialVoid.js",
+      "mode": "100644",
+      "blob": "06431524ca2b6a44473ce57be7e8e177b74e74ba",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/handlers/ar-credit-notes/arCreditNoteHandlers.js",
+      "mode": "100644",
+      "blob": "9259e0c619eea8781fe9d5d2f71764a3ad9ed47a",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/handlers/ar-invoices/arInvoiceHandlers.js",
+      "mode": "100644",
+      "blob": "aa78b7181716685035f374d999ccec4ae00821e3",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/handlers/ar-receipts/arReceiptHandlers.js",
+      "mode": "100644",
+      "blob": "feac61f3fa2fbd10e1cb31be02c44a04006bc122",
+      "kind": "support",
+      "cases": []
+    },
+    {
+      "path": "server/src/modules/ar/ArInvoiceService.js",
+      "mode": "100644",
+      "blob": "43385ddc713ba10c279f70503607266d5cdd7516",
+      "kind": "support",
+      "cases": []
+    }
+  ]
+}

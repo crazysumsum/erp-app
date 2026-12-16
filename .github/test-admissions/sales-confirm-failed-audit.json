@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM agentmsg a6519964, b1658fb6 and 3c85dba4, under Sam's 2026-12-07 delegation for routine functional CI. Approves the existing TC-021 outcome assertions and four existing integration assertions for recovered audit behavior. TL F-1 preserves the legacy parameter positions. PM eeace78c assigns the existing salesConfirmation integration pin and TC-021 assertion to its current D-01 receipt. These other four pins retain their previously reviewed classifications and case lists. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped.",
+  "decision": "PM agentmsg a6519964, b1658fb6 and 3c85dba4, under Sam's 2026-12-07 delegation for routine functional CI. Approves the existing TC-021 outcome assertions and four existing integration assertions for recovered audit behavior. TL F-1 preserves the legacy parameter positions. PM eeace78c assigns the existing salesConfirmation integration pin and TC-021 assertion to its current D-01 receipt. These other four pins retain their previously reviewed classifications and case lists. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation.",
   "purpose": "Check correct terminal audit outcomes and durable audit for leased Sales confirmation recovery.",
-  "data": "Same two in-memory INSERT calls and existing Sales confirmation and recovery integration fixtures. No new cases, fixture rows or seed workloads.",
+  "data": "Same two in-memory INSERT calls and existing Sales confirmation and recovery integration fixtures. No new cases, fixture rows or seed workloads. GCP D1. 62f97d82. Check CSV trace propagation and queue observations using synthetic identifiers, counters and small native records. Reject missing or ambiguous attribution. Keep audit-14 classified and excluded from functional execution.",
   "concurrency": "Existing workers, shards and concurrency remain.",
   "repetitions": "One normal functional CI; no added job, retry or trigger.",
   "thresholds": "Preserve existing assertions. Confirmed is SUCCESS and confirm_failed is FAILED. Actual settled recovery records one recovered SUCCESS under the original event before the terminal audit; deferred and ordinary confirmation emit none. Existing coverage floors remain.",
   "trigger": "Existing routine functional PR CI after non-author review and trusted registration.",
-  "cost": "Estimated under one second of incremental read assertions with no additional runner or job.",
+  "cost": "Estimated under one second of incremental read assertions with no additional runner or job. Existing workers. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "server/test/sales/phase2/salesConfirmationPrimitives.test.js",
@@ -32,13 +32,13 @@
     {
       "path": "server/src/modules/sales/SalesAuditService.js",
       "mode": "100644",
-      "blob": "6df035d465c941a9502a5713005fe1ffcc476043",
+      "blob": "8c84398e6300791be9ae0c4e9042723ba4241877",
       "kind": "support"
     },
     {
       "path": "server/src/modules/sales/SalesOrderConfirmationService.js",
       "mode": "100644",
-      "blob": "c48be1d14d3eee93b833ebc565189eed2c3a5a15",
+      "blob": "c35b7772978941c7bfb7c19370bc5b0b25d3f5f5",
       "kind": "support"
     }
   ]
