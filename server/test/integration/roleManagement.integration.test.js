@@ -48,10 +48,6 @@ async function seedUser(db, { username, password, roleId }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM user_audit_logs WHERE actor_user_id = ? OR target_id = ?", [
-    userId,
-    userId
-  ]);
   await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
   await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
@@ -79,9 +75,6 @@ async function seedRole(db, { permissionNames = [] } = {}) {
     roleId,
     roleName,
     async cleanup() {
-      await db.execute("DELETE FROM user_audit_logs WHERE target_id = ? AND target_type = 'role'", [
-        roleId
-      ]);
       await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [roleId]);
       await db.execute("DELETE FROM user_roles WHERE role_id = ?", [roleId]);
       await db.execute("DELETE FROM roles WHERE id = ?", [roleId]);
@@ -528,9 +521,6 @@ test("create, list, assign permissions and update a role, with one audit row eac
 
   t.after(async () => {
     if (createdRoleId !== null) {
-      await db.execute("DELETE FROM user_audit_logs WHERE target_id = ? AND target_type = 'role'", [
-        createdRoleId
-      ]);
       await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [createdRoleId]);
       await db.execute("DELETE FROM roles WHERE id = ?", [createdRoleId]);
     }
@@ -593,7 +583,6 @@ test("create, list, assign permissions and update a role, with one audit row eac
   const invalidCreateBody = await invalidCreate.json();
   if (invalidCreate.status === 201) {
     const invalidRoleId = invalidCreateBody.data.id;
-    await db.execute("DELETE FROM user_audit_logs WHERE target_id = ? AND target_type = 'role'", [invalidRoleId]);
     await db.execute("DELETE FROM roles WHERE id = ?", [invalidRoleId]);
   }
   const invalidRename = await fetch(

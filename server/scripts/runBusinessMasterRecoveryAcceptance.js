@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import mysql from "mysql2/promise";
+import { runRunner, scratchDatabase } from "../test/integration/supplierScratchDatabase.js";
 
 import { up as migrateBusinessMaster } from "../database/migrations/0027_create_business_master.js";
 import { BusinessMasterProvider } from "../src/modules/businessMaster/BusinessMasterProvider.js";
@@ -13,25 +13,15 @@ function outputPath() {
 }
 
 const reportPath = outputPath();
-const connectionOptions = {
-  host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT),
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD
-};
-
-let connection;
-let recovered;
+const cleanups = [];
+const scratch = { after: callback => cleanups.push(callback) };
 let report;
 const startedAt = Date.now();
-const recoverySchema = `bm_recovery_${process.pid}`;
 const fixtureCurrency = "CAD";
 const fixtureTermCode = "RECOVERY-BM";
 try {
-  connection = await mysql.createConnection({ ...connectionOptions, database: process.env.DB_NAME });
-  await connection.query("DELETE FROM business_master_audit_logs WHERE correlation_id = 'recovery-rehearsal'");
-  await connection.query("DELETE FROM payment_terms WHERE code_key = ?", [fixtureTermCode]);
-  await connection.query("DELETE FROM currencies WHERE code = ?", [fixtureCurrency]);
+  const { name: sourceSchema, connection } = await scratchDatabase(scratch);
+  await runRunner(sourceSchema);
   const nowMs = Date.now();
   await connection.execute(
     `INSERT INTO currencies
@@ -54,21 +44,20 @@ try {
   );
 
   const tables = ["roles", "permissions", "role_permissions", "currencies", "payment_terms", "business_master_audit_logs"];
-  await connection.query(`CREATE DATABASE \`${recoverySchema}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`);
-  for (const table of tables) await connection.query(`CREATE TABLE \`${recoverySchema}\`.\`${table}\` LIKE \`${process.env.DB_NAME}\`.\`${table}\``);
+  const { name: recoverySchema, connection: recovered } = await scratchDatabase(scratch);
+  for (const table of tables) await connection.query(`CREATE TABLE \`${recoverySchema}\`.\`${table}\` LIKE \`${sourceSchema}\`.\`${table}\``);
   await connection.beginTransaction();
   try {
-    for (const table of tables) await connection.query(`INSERT INTO \`${recoverySchema}\`.\`${table}\` SELECT * FROM \`${process.env.DB_NAME}\`.\`${table}\``);
+    for (const table of tables) await connection.query(`INSERT INTO \`${recoverySchema}\`.\`${table}\` SELECT * FROM \`${sourceSchema}\`.\`${table}\``);
     await connection.commit();
   } catch (error) {
     await connection.rollback();
     throw error;
   }
 
-  recovered = await mysql.createConnection({ ...connectionOptions, database: recoverySchema });
   const before = {};
   for (const table of ["currencies", "payment_terms", "business_master_audit_logs"]) {
-    const [[sourceCount]] = await connection.query(`SELECT COUNT(*) AS total FROM \`${process.env.DB_NAME}\`.\`${table}\``);
+    const [[sourceCount]] = await connection.query(`SELECT COUNT(*) AS total FROM \`${sourceSchema}\`.\`${table}\``);
     const [[restoredCount]] = await recovered.query(`SELECT COUNT(*) AS total FROM \`${table}\``);
     before[table] = Number(sourceCount.total) === Number(restoredCount.total);
   }
@@ -103,11 +92,6 @@ try {
   report = { tests: [{ name: "Business Master logical restore, migration rerun and provider restart rehearsal", id: "TC-019", status: "FAIL" }] };
   process.exitCode = 1;
 } finally {
-  await recovered?.end().catch(() => {});
-  await connection?.query(`DROP DATABASE IF EXISTS \`${recoverySchema}\``).catch(() => {});
-  await connection?.query("DELETE FROM business_master_audit_logs WHERE correlation_id = 'recovery-rehearsal'").catch(() => {});
-  await connection?.query("DELETE FROM payment_terms WHERE code_key = ?", [fixtureTermCode]).catch(() => {});
-  await connection?.query("DELETE FROM currencies WHERE code = ?", [fixtureCurrency]).catch(() => {});
-  await connection?.end().catch(() => {});
+  await Promise.all(cleanups.map(cleanup => cleanup()));
   await writeFile(reportPath, JSON.stringify(report, null, 2));
 }

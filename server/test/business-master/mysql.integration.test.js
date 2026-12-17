@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ADMIN_CONFIG, runRunner, scratchDatabase } from "../integration/supplierScratchDatabase.js";
 import mysql from "mysql2/promise";
 
 import { BusinessMasterAdminService } from "../../src/modules/businessMaster/BusinessMasterAdminService.js";
@@ -52,29 +53,29 @@ function serviceFor(pool, overrides = {}) {
   });
 }
 
-function poolConfig() {
-  return {
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    connectionLimit: 5
-  };
-}
+let pool, cleanupScratch;
+test.before(async () => {
+  if (!enabled) return;
+  const { name } = await scratchDatabase({ after: callback => { cleanupScratch = callback; } });
+  await runRunner(name);
+  pool = mysql.createPool({ ...ADMIN_CONFIG(), database: name, connectionLimit: 5 });
+});
+test.after(async () => {
+  try {
+    await pool?.end();
+  } finally {
+    await cleanupScratch?.();
+  }
+});
 
-integrationTest("TC-001 real MySQL migration has exact HKD and no Payment Term seed", async (t) => {
-  const pool = mysql.createPool(poolConfig());
-  t.after(() => pool.end());
+integrationTest("TC-001 real MySQL migration has exact HKD and no Payment Term seed", async () => {
   const [currencies] = await pool.query("SELECT code, decimal_places, status FROM currencies WHERE code = 'HKD'");
   const [termCount] = await pool.query("SELECT COUNT(*) AS total FROM payment_terms");
   assert.deepEqual(currencies.map((row) => ({ code: row.code, decimalPlaces: Number(row.decimal_places), status: row.status })), [{ code: "HKD", decimalPlaces: 2, status: "ACTIVE" }]);
   assert.equal(Number(termCount[0].total), 0);
 });
 
-integrationTest("TC-015 real MySQL readiness recognizes information_schema aliases", async (t) => {
-  const pool = mysql.createPool(poolConfig());
-  t.after(() => pool.end());
+integrationTest("TC-015 real MySQL readiness recognizes information_schema aliases", async () => {
   const readiness = new BusinessMasterReadinessService({ database: pool, checkerIds: ["customer", "supplier", "sales", "purchasing", "ar", "ap"] });
   const result = await readiness.inspect();
   assert.equal(result.status, "READY");
@@ -104,22 +105,14 @@ integrationTest("TC-015 real MySQL readiness recognizes information_schema alias
   }
 });
 
-integrationTest("TC-003 real MySQL prefix search treats wildcard characters literally", async (t) => {
-  const pool = mysql.createPool(poolConfig());
-  t.after(() => pool.end());
+integrationTest("TC-003 real MySQL prefix search treats wildcard characters literally", async () => {
   const repository = new BusinessMasterRepository();
   const result = await repository.listCurrencies(pool, { q: "%_", page: 1, pageSize: 10 });
   assert.equal(result.total, 0);
 });
 
-integrationTest("TC-004 real MySQL concurrent CAS has one winner and one atomic audit", async (t) => {
-  const pool = mysql.createPool(poolConfig());
+integrationTest("TC-004 real MySQL concurrent CAS has one winner and one atomic audit", async () => {
   const code = "USD";
-  t.after(async () => {
-    await pool.query("DELETE FROM business_master_audit_logs WHERE entity_type = 'CURRENCY' AND entity_key = ?", [code]);
-    await pool.query("DELETE FROM currencies WHERE code = ?", [code]);
-    await pool.end();
-  });
   const service = serviceFor(pool);
   const actor = { actorId: 0, claimedRoles: [], claimedPermissions: [] };
   await service.createCurrency({ ...actor, code, name: "US Dollar", decimalPlaces: 2 });
@@ -135,24 +128,11 @@ integrationTest("TC-004 real MySQL concurrent CAS has one winner and one atomic 
   assert.deepEqual(audits.map((row) => row.action), ["CREATE", "UPDATE"]);
 });
 
-integrationTest("TC-014 unique conflict and audit failure leave no partial Payment Term", async (t) => {
-  const pool = mysql.createPool(poolConfig());
+integrationTest("TC-014 unique conflict and audit failure leave no partial Payment Term", async () => {
   const code = `NET${String(Date.now()).slice(-8)}`;
-  let createdId = null;
-  t.after(async () => {
-    try {
-      if (createdId !== null) {
-        await pool.query("DELETE FROM business_master_audit_logs WHERE entity_type = 'PAYMENT_TERM' AND entity_key = ?", [String(createdId)]);
-      }
-      await pool.query("DELETE FROM payment_terms WHERE code_key IN (?, ?)", [code, `${code}X`]);
-    } finally {
-      await pool.end();
-    }
-  });
   const service = serviceFor(pool);
   const actor = { actorId: 0, claimedRoles: [], claimedPermissions: [] };
-  const created = await service.createPaymentTerm({ ...actor, code, name: "Net", description: "", calculationType: "NET_DAYS", dueDays: 1 });
-  createdId = created.id;
+  await service.createPaymentTerm({ ...actor, code, name: "Net", description: "", calculationType: "NET_DAYS", dueDays: 1 });
   await assert.rejects(
     () => service.createPaymentTerm({ ...actor, code: ` ${code.toLowerCase()} `, name: "Duplicate", description: "", calculationType: "NET_DAYS", dueDays: 1 }),
     (error) => error.publicCode === "PAYMENT_TERM_CODE_TAKEN"
@@ -163,14 +143,8 @@ integrationTest("TC-014 unique conflict and audit failure leave no partial Payme
   assert.deepEqual(rows.map((row) => row.code_key), [code]);
 });
 
-integrationTest("TC-011 provider locks and revalidates current Active state", async (t) => {
-  const pool = mysql.createPool(poolConfig());
+integrationTest("TC-011 provider locks and revalidates current Active state", async () => {
   const code = "AUD";
-  t.after(async () => {
-    await pool.query("DELETE FROM business_master_audit_logs WHERE entity_type = 'CURRENCY' AND entity_key = ?", [code]);
-    await pool.query("DELETE FROM currencies WHERE code = ?", [code]);
-    await pool.end();
-  });
   const service = serviceFor(pool);
   const actor = { actorId: 0, claimedRoles: [], claimedPermissions: [] };
   await service.createCurrency({ ...actor, code, name: "Australian Dollar", decimalPlaces: 2 });

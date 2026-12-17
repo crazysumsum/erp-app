@@ -1,7 +1,8 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import os from "node:os";
 import { writeFile } from "node:fs/promises";
 import mysql from "mysql2/promise";
+import { ADMIN, ADMIN_CONFIG, runRunner, scratchDatabase } from "../test/integration/supplierScratchDatabase.js";
 
 import idempotencyConfig from "../config/idempotency.js";
 import { createApplication } from "../src/framework/application/createApplication.js";
@@ -19,28 +20,15 @@ function percentile(values, fraction) {
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
 }
 
-function digest(value) {
-  return createHash("sha256").update(value).digest("hex");
-}
-
 const reportPath = outputPath();
-const pool = mysql.createPool({
-  host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT),
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
-  connectionLimit: 25
-});
-
-const createdStoreKeys = [];
+let pool, cleanupScratch;
 let application;
-let roleId;
-let userId;
 let report;
 
 try {
-  await pool.query("DELETE FROM payment_terms WHERE code_key LIKE 'PERF-BM-%'");
+  const { name } = await scratchDatabase({ after: callback => { cleanupScratch = callback; } });
+  await runRunner(name);
+  pool = mysql.createPool({ ...ADMIN_CONFIG(), database: name, connectionLimit: 25 });
   const nowMs = Date.now();
   for (let start = 0; start < 10_000; start += 500) {
     const rows = [];
@@ -62,20 +50,21 @@ try {
 
   const suffix = randomUUID().slice(0, 8);
   const [roleResult] = await pool.execute("INSERT INTO roles (name, description, created_at) VALUES (?, '', ?)", [`perf-bm-${suffix}`, nowMs]);
-  roleId = Number(roleResult.insertId);
+  const roleId = Number(roleResult.insertId);
   const [[viewPermission]] = await pool.query("SELECT id FROM permissions WHERE name = 'business_master.view'");
   await pool.execute("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)", [roleId, viewPermission.id]);
   const [userResult] = await pool.execute(
     "INSERT INTO users (username, password_hash, display_name, created_at, updated_at) VALUES (?, ?, 'Business Master Performance', ?, ?)",
     [`perf-bm-${suffix}`, await hashPassword("Business-Master-Performance-1!"), nowMs, nowMs]
   );
-  userId = Number(userResult.insertId);
+  const userId = Number(userResult.insertId);
   await pool.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [userId, roleId]);
 
   const source = defaultConfigurationSource();
   application = await createApplication({
     configurationSource: {
       ...source,
+      database: { ...source.database, ...ADMIN, database: name, socketPath: undefined },
       application: { ...source.application, port: 0 },
       jwt: { ...source.jwt, secret: randomBytes(32).toString("hex") },
       requestLimiter: { ...source.requestLimiter, maxRequestsPerIpPerWindow: 1_000 }
@@ -104,7 +93,6 @@ try {
     } else {
       const id = idRows[index % idRows.length].id;
       const key = randomUUID();
-      createdStoreKeys.push(`${idempotencyConfig.storeKeyPrefix}:${digest(`jwt:${userId}:POST:/api/v1/business-master/payment-terms/:id/calculate:${key}`)}`);
       response = await fetch(`${url}/api/v1/business-master/payment-terms/${id}/calculate`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json", [idempotencyConfig.headerName]: key },
@@ -153,19 +141,10 @@ try {
   process.exitCode = 1;
 } finally {
   await application?.shutdown("business_master_performance_complete").catch(() => {});
-  if (createdStoreKeys.length > 0) {
-    await pool.query(`DELETE FROM fr_idempotency_keys WHERE store_key IN (${createdStoreKeys.map(() => "?").join(",")})`, createdStoreKeys).catch(() => {});
+  try {
+    await pool?.end();
+  } finally {
+    await cleanupScratch?.();
   }
-  if (userId) {
-    await pool.query("DELETE FROM user_roles WHERE user_id = ?", [userId]).catch(() => {});
-    await pool.query("DELETE FROM users WHERE id = ?", [userId]).catch(() => {});
-    await pool.query("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]).catch(() => {});
-  }
-  if (roleId) {
-    await pool.query("DELETE FROM role_permissions WHERE role_id = ?", [roleId]).catch(() => {});
-    await pool.query("DELETE FROM roles WHERE id = ?", [roleId]).catch(() => {});
-  }
-  await pool.query("DELETE FROM payment_terms WHERE code_key LIKE 'PERF-BM-%'").catch(() => {});
-  await pool.end();
   await writeFile(reportPath, JSON.stringify(report, null, 2));
 }

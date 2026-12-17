@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { ADMIN, runRunner, scratchDatabase } from "../integration/supplierScratchDatabase.js";
 
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
@@ -22,9 +23,17 @@ function request(url, { method = "GET", token, key, body } = {}) {
 }
 
 integrationTest("TC-012 real HTTP authentication and authorized admin flow", async (t) => {
+  let application = null;
+  t.after(() => application?.shutdown("business_master_http_test_complete"));
+  const { name: schema } = await scratchDatabase(t);
+  await runRunner(schema);
   const source = defaultConfigurationSource();
-  const application = await createApplication({
-    configurationSource: { ...source, application: { ...source.application, port: 0 } },
+  application = await createApplication({
+    configurationSource: {
+      ...source,
+      database: { ...source.database, ...ADMIN, database: schema, socketPath: undefined },
+      application: { ...source.application, port: 0 }
+    },
     serviceDiscoveryOptions: {
       additionalModuleUrls: [
         new URL("../../src/modules/businessMaster/BusinessMasterService.js", import.meta.url).href,
@@ -54,23 +63,7 @@ integrationTest("TC-012 real HTTP authentication and authorized admin flow", asy
     { roles: [roleName], permissions: ["business_master.view", "business_master.mgmt"] },
     { subject: String(userResult.insertId), version, authTime: Math.floor(nowMs / 1000) }
   );
-  const termIds = [];
-  let customerId = null, invoiceId = null, creditId = null;
   const currencyCode = "NZD";
-  t.after(async () => {
-    await db.execute("DELETE FROM business_master_audit_logs WHERE actor_user_id = ?", [userResult.insertId]);
-    for (const id of termIds) await db.execute("DELETE FROM payment_terms WHERE id = ?", [id]);
-    if (creditId !== null) await db.execute("DELETE FROM ar_credit_notes WHERE id = ?", [creditId]);
-    if (invoiceId !== null) await db.execute("DELETE FROM ar_invoices WHERE id = ?", [invoiceId]);
-    if (customerId !== null) await db.execute("DELETE FROM customers WHERE id = ?", [customerId]);
-    await db.execute("DELETE FROM currencies WHERE code = ?", [currencyCode]);
-    await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userResult.insertId]);
-    await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [roleResult.insertId]);
-    await db.execute("DELETE FROM users WHERE id = ?", [userResult.insertId]);
-    await db.execute("DELETE FROM roles WHERE id = ?", [roleResult.insertId]);
-    await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userResult.insertId)]);
-    await application.shutdown("business_master_http_test_complete");
-  });
 
   const { url } = await application.start();
   assert.equal((await request(`${url}/api/v1/business-master/currencies`)).status, 401);
@@ -119,18 +112,15 @@ integrationTest("TC-012 real HTTP authentication and authorized admin flow", asy
     customer_code: code, customer_code_key: code.toLowerCase(), legal_name: name, legal_name_key: name.toLowerCase(),
     default_currency_code: "HKD", status: "active", version: 1, created_at: nowMs, updated_at: nowMs
   }]);
-  customerId = customer;
-  const party = { customer_id: customerId, customer_code_snapshot: code, customer_name_snapshot: name, currency_code: currencyCode,
+  const party = { customer_id: customer, customer_code_snapshot: code, customer_name_snapshot: name, currency_code: currencyCode,
     currency_decimal_places: 2, created_by_label: "fixture", created_at: nowMs, updated_at: nowMs };
   const [{ insertId: invoice }] = await db.query("INSERT INTO ar_invoices SET ?", [{
     ...party, status: "CONFIRMED", invoice_date: "2026-01-01", due_date: "2026-01-01",
     total_amount: "10.0000", allocated_amount: "10.0000", outstanding_amount: "0.0000"
   }]);
-  invoiceId = invoice;
-  const [{ insertId: credit }] = await db.query("INSERT INTO ar_credit_notes SET ?", [{
-    ...party, invoice_id: invoiceId, credit_date: "2026-01-01", reason: "Impact preview fixture", total_amount: "5.0000", available_amount: "5.0000"
+  await db.query("INSERT INTO ar_credit_notes SET ?", [{
+    ...party, invoice_id: invoice, credit_date: "2026-01-01", reason: "Impact preview fixture", total_amount: "5.0000", available_amount: "5.0000"
   }]);
-  creditId = credit;
   const changed = await request(`${url}/api/v1/business-master/currencies/${currencyCode}/deactivate`, {
     method: "POST", token, key: randomUUID(), body: { version: 1, reason: "credit added since preview", impactToken: preview.body.data.impactToken }
   });
@@ -178,7 +168,6 @@ integrationTest("TC-012 real HTTP authentication and authorized admin flow", asy
     });
     assert.equal(term.status, 201);
     const { id, version } = term.body.data;
-    termIds.push(id);
     const calculateUrl = `${termsUrl}/${id}/calculate`;
     const body = { baseDate: "2024-02-28", expectedVersion: version };
     const calculated = await post(calculateUrl, body);
