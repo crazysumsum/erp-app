@@ -159,7 +159,6 @@ async function seedUser(db, { username, roleId }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ?", [userId]);
   await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
   await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
@@ -249,9 +248,7 @@ async function cleanupCreatedSku(db, skuCode) {
   const [[sku]] = await db.query("SELECT id, item_id FROM item_skus WHERE sku_code = ?", [skuCode]);
   if (!sku) return;
   await db.execute("DELETE FROM item_sku_uoms WHERE sku_id = ?", [sku.id]);
-  await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'sku' AND target_id = ?", [sku.id]);
   await db.execute("DELETE FROM item_skus WHERE id = ?", [sku.id]);
-  await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'item' AND target_id = ?", [sku.item_id]);
   await db.execute("DELETE FROM items WHERE id = ?", [sku.item_id]);
 }
 
@@ -973,6 +970,7 @@ test("TC-015 逐項 audit 寫入失敗：同一 execution transaction 內嘅 Ite
   const catalog = await seedCatalog(db);
   const worker = application.services.require("job.itemImportWorker");
   const skuCode = `IT-AUDIT-ROLLBACK-${catalog.suffix}`;
+  const itemName = `Audit rollback Item ${catalog.suffix}`;
   let jobId = null;
   t.after(async () => {
     await cleanupCreatedSku(db, skuCode);
@@ -984,7 +982,7 @@ test("TC-015 逐項 audit 寫入失敗：同一 execution transaction 內嘅 Ite
   const { url } = await application.start();
   const names = await seedCatalogNames(db, catalog);
   const uploaded = await uploadCsv(`${url}/api/v1/item-imports/upload`, token, {
-    csvText: csvFrom([{ skuCode, skuName: "Audit rollback SKU", itemName: "Audit rollback Item", ...names }]),
+    csvText: csvFrom([{ skuCode, skuName: "Audit rollback SKU", itemName, ...names }]),
     mode: "create_only"
   });
   jobId = uploaded.body.data.id;
@@ -1014,11 +1012,11 @@ test("TC-015 逐項 audit 寫入失敗：同一 execution transaction 內嘅 Ite
   assert.equal(afterExecution.body.data.job.status, "failed");
   const [skuRows] = await db.query("SELECT id FROM item_skus WHERE sku_code = ?", [skuCode]);
   assert.equal(skuRows.length, 0, "audit 失敗唔可以留低 SKU");
-  const [itemRows] = await db.query("SELECT id FROM items WHERE name = ?", ["Audit rollback Item"]);
+  const [itemRows] = await db.query("SELECT id FROM items WHERE name = ?", [itemName]);
   assert.equal(itemRows.length, 0, "audit 失敗唔可以留低 Item");
   const [aggregateAuditRows] = await db.query(
     "SELECT id FROM item_audit_logs WHERE target_type IN ('item', 'sku') AND target_label IN (?, ?)",
-    ["Audit rollback Item", skuCode]
+    [itemName, skuCode]
   );
   assert.equal(aggregateAuditRows.length, 0, "transaction rollback 唔可以留低半套 aggregate audit");
 });
@@ -1029,6 +1027,7 @@ test("commit 前 failure injection：已寫入的 aggregate、audit 與 complete
   const catalog = await seedCatalog(db);
   const worker = application.services.require("job.itemImportWorker");
   const skuCode = `IT-COMMIT-ROLLBACK-${catalog.suffix}`;
+  const itemName = `Commit rollback Item ${catalog.suffix}`;
   let jobId = null;
   const originalDatabase = worker.database;
   t.after(async () => {
@@ -1042,7 +1041,7 @@ test("commit 前 failure injection：已寫入的 aggregate、audit 與 complete
   const { url } = await application.start();
   const names = await seedCatalogNames(db, catalog);
   const uploaded = await uploadCsv(`${url}/api/v1/item-imports/upload`, token, {
-    csvText: csvFrom([{ skuCode, skuName: "Commit rollback SKU", itemName: "Commit rollback Item", ...names }]),
+    csvText: csvFrom([{ skuCode, skuName: "Commit rollback SKU", itemName, ...names }]),
     mode: "create_only"
   });
   jobId = uploaded.body.data.id;
@@ -1070,11 +1069,11 @@ test("commit 前 failure injection：已寫入的 aggregate、audit 與 complete
   assert.equal(job.failure_count, 1);
   const [skuRows] = await db.query("SELECT id FROM item_skus WHERE sku_code = ?", [skuCode]);
   assert.equal(skuRows.length, 0);
-  const [itemRows] = await db.query("SELECT id FROM items WHERE name = ?", ["Commit rollback Item"]);
+  const [itemRows] = await db.query("SELECT id FROM items WHERE name = ?", [itemName]);
   assert.equal(itemRows.length, 0);
   const [auditRows] = await db.query(
     "SELECT id FROM item_audit_logs WHERE target_type IN ('item', 'sku') AND target_label IN (?, ?)",
-    ["Commit rollback Item", skuCode]
+    [itemName, skuCode]
   );
   assert.equal(auditRows.length, 0);
 });
@@ -1172,7 +1171,7 @@ test("舊 worker 租約過期後恢復：不可覆寫新 owner 已完成的 job 
   const catalog = await seedCatalog(db);
   const worker = application.services.require("job.itemImportWorker");
   const skuCode = `IT-LEASE-FENCE-${catalog.suffix}`;
-  const itemName = "Lease fenced Item";
+  const itemName = `Lease fenced Item ${catalog.suffix}`;
   let jobId = null;
   let releaseOldWorker;
   t.after(async () => {

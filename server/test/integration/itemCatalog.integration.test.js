@@ -47,7 +47,6 @@ async function seedUser(db, { username, password, roleId }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ?", [userId]);
   await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
   await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
@@ -119,13 +118,6 @@ function authed(token, body) {
   };
 }
 
-async function cleanupCatalogAudit(db, { targetType, targetId }) {
-  await db.execute("DELETE FROM item_audit_logs WHERE target_type = ? AND target_id = ?", [
-    targetType,
-    targetId
-  ]);
-}
-
 /** Category／Brand／UOM 三張表，供 T24 Attribute 測試建立一個真正嘅 Item 用
  * （同 itemCreate.integration.test.js 同名 helper 一致，這裡是這個檔案自己
  * 第一次需要真的建一個 Item，之前的測試都只碰 Catalog 本身）。 */
@@ -174,7 +166,6 @@ test("Category 完整生命週期經真實 HTTP＋MySQL：建立、stale version
 
   t.after(async () => {
     if (categoryId !== null) {
-      await cleanupCatalogAudit(db, { targetType: "category", targetId: categoryId });
       await db.execute("DELETE FROM item_categories WHERE id = ?", [categoryId]);
     }
     await cleanupUser(db, actor.userId);
@@ -288,7 +279,6 @@ test("Brand 建立、stale version 409、更新、狀態變更、刪除都經真
 
   t.after(async () => {
     if (brandId !== null) {
-      await cleanupCatalogAudit(db, { targetType: "brand", targetId: brandId });
       await db.execute("DELETE FROM item_brands WHERE id = ?", [brandId]);
     }
     await cleanupUser(db, actor.userId);
@@ -366,7 +356,6 @@ test("UOM 建立（code 建立後不可修改）、stale version 409、更新、
 
   t.after(async () => {
     if (uomId !== null) {
-      await cleanupCatalogAudit(db, { targetType: "uom", targetId: uomId });
       await db.execute("DELETE FROM item_uoms WHERE id = ?", [uomId]);
     }
     await cleanupUser(db, actor.userId);
@@ -458,7 +447,6 @@ test("TC-010 item.view 可唯讀 Catalog；item.mgmt 可讀寫所有 Catalog API
 
   t.after(async () => {
     if (createdByMgmtId !== null) {
-      await cleanupCatalogAudit(db, { targetType: "category", targetId: createdByMgmtId });
       await db.execute("DELETE FROM item_categories WHERE id = ?", [createdByMgmtId]);
     }
     await cleanupUser(db, viewActor.userId);
@@ -630,7 +618,6 @@ test("兩個並行的 category move 想互相移到對方底下，只有一個�
       const [[a]] = await db.query("SELECT parent_id FROM item_categories WHERE id = ?", [categoryAId]);
       const childFirst = a && Number(a.parent_id) === categoryBId ? [categoryAId, categoryBId] : [categoryBId, categoryAId];
       for (const id of childFirst) {
-        await cleanupCatalogAudit(db, { targetType: "category", targetId: id });
         await db.execute("DELETE FROM item_categories WHERE id = ?", [id]);
       }
     }
@@ -725,9 +712,7 @@ async function seedVariantUsage(db, token, url, { categoryId, brandId, uomId, at
       await db.execute("DELETE FROM item_sku_attribute_values WHERE sku_id = ?", [skuId]);
       await db.execute("DELETE FROM item_sku_barcodes WHERE sku_id = ?", [skuId]);
       await db.execute("DELETE FROM item_sku_uoms WHERE sku_id = ?", [skuId]);
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'sku' AND target_id = ?", [skuId]);
       await db.execute("DELETE FROM item_skus WHERE id = ?", [skuId]);
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'item' AND target_id = ?", [itemId]);
       await db.execute("DELETE FROM items WHERE id = ?", [itemId]);
     }
   };
@@ -767,7 +752,6 @@ test("Attribute 建立（連 options）、重複 code／option value 409、原�
         await catalog.cleanup();
       }
       if (attributeId !== null) {
-        await cleanupCatalogAudit(db, { targetType: "attribute", targetId: attributeId });
         await db.execute("DELETE FROM item_attribute_options WHERE attribute_id = ?", [attributeId]);
         await db.execute("DELETE FROM item_attribute_definitions WHERE id = ?", [attributeId]);
       }
@@ -950,12 +934,10 @@ test("Category attribute assignment：expectedAttributeIds 過期時拒絕覆蓋
   t.after(async () => {
     if (categoryId !== null) {
       await db.execute("DELETE FROM item_category_attributes WHERE category_id = ?", [categoryId]);
-      await cleanupCatalogAudit(db, { targetType: "category", targetId: categoryId });
       await db.execute("DELETE FROM item_categories WHERE id = ?", [categoryId]);
     }
     for (const id of [attributeAId, attributeBId]) {
       if (id !== null) {
-        await cleanupCatalogAudit(db, { targetType: "attribute", targetId: id });
         await db.execute("DELETE FROM item_attribute_definitions WHERE id = ?", [id]);
       }
     }

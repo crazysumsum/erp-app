@@ -180,7 +180,6 @@ test.describe.serial("Item Management executable UAT", () => {
     if (!database) return;
 
     try {
-      await database.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ? OR request_id = ?", [userId ?? null, marker]);
       if (variantItemId) await database.execute("DELETE FROM items WHERE id = ?", [variantItemId]);
       if (variantAttributeId) {
         await database.execute("DELETE FROM item_attribute_options WHERE attribute_id = ?", [variantAttributeId]);
@@ -191,7 +190,6 @@ test.describe.serial("Item Management executable UAT", () => {
       await database.execute("DELETE FROM item_brands WHERE name LIKE ?", [`${marker}%`]);
       await database.execute("DELETE FROM item_uoms WHERE code LIKE ?", [`E2E${marker.slice(-4)}%`]);
       if (userId) {
-        await database.execute("DELETE FROM user_audit_logs WHERE actor_user_id = ? OR target_id = ?", [userId, userId]);
         await database.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
         await database.execute("DELETE FROM users WHERE id = ?", [userId]);
       }

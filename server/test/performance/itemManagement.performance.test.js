@@ -86,7 +86,6 @@ async function seedManager(db) {
     claimedRoles: [roleName],
     claimedPermissions: ["item.view", "item.mgmt"],
     async cleanup() {
-      await db.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ?", [userId]);
       await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
       await db.execute("DELETE FROM users WHERE id = ?", [userId]);
       await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [roleId]);
@@ -95,24 +94,9 @@ async function seedManager(db) {
   };
 }
 
-/** 刪返 import KPI 呢個 sub-test自己建立嘅 Item／SKU／audit（用 skuCode
- * prefix 界定範圍）。items→item_skus 係 CASCADE，所以刪 items 順便帶走
- * item_skus／item_sku_uoms；audit log 冇 FK，要自己另外清。 */
+/** 用 skuCode prefix 清理本次匯入嘅 Item 同 SKU，保留稽核紀錄。 */
 async function cleanupImportedItems(db, skuCodePrefix) {
   const likePattern = `${skuCodePrefix}%`;
-  await db.execute(
-    `DELETE al FROM item_audit_logs al
-       JOIN item_skus s ON al.target_type = 'sku' AND al.target_id = s.id
-      WHERE s.sku_code LIKE ?`,
-    [likePattern]
-  );
-  await db.execute(
-    `DELETE al FROM item_audit_logs al
-       JOIN items i ON al.target_type = 'item' AND al.target_id = i.id
-       JOIN item_skus s ON s.item_id = i.id
-      WHERE s.sku_code LIKE ?`,
-    [likePattern]
-  );
   await db.execute(
     `DELETE i FROM items i JOIN item_skus s ON s.item_id = i.id WHERE s.sku_code LIKE ?`,
     [likePattern]
