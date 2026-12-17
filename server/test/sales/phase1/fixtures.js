@@ -81,8 +81,8 @@ export async function migrationFixture(t, tables) {
     for (const action of [...beforeParents.reverse(), ...cleanup.reverse()]) await action(); } finally { try { if (admin && admin !== db) await admin.end(); } finally { await db.end(); } } });
   await lockSalesFixture(db);
   const scoped = { async query(sql, args = []) {
-    // Scope identifiers without changing literal trigger messages.
-    sql = sql.split(/('(?:[^']|'')*')/u).map((part, index) => {
+    // Quoted metadata names must follow the fixture tables. Only trigger messages stay literal.
+    sql = sql.split(/(\bMESSAGE_TEXT\s*=\s*'(?:[^']|'')*')/iu).map((part, index) => {
       if (index % 2) return part;
       for (const [source, target] of Object.entries(names)) part = part.replace(new RegExp(`\\b${source}\\b`, "gu"), target);
       part = part.replace(/\b(fk|chk|trg)_sales_([a-z_]+)\b/gu, `$1_${prefix}_$2`);
