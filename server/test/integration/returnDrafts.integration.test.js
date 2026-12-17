@@ -13,6 +13,7 @@ import { normalizeAdjustmentCommand } from "../../src/modules/inventory/inventor
 import { issueInventoryHighRiskContext } from "../../src/modules/inventory/inventoryHighRiskContext.js";
 import { createTestDevice } from "../../test-support/testDevice.js";
 import { up as seedReturnsPermissions } from "../../database/migrations/0132_seed_returns_permissions.js";
+import { returnsCustomerOpenFlowChecker } from "../../src/modules/returns/ReturnsCustomerOpenFlowChecker.js";
 import { ReturnService } from "../../src/modules/returns/ReturnService.js";
 import { createShipmentReversalService } from "../../src/services/fulfillment/createShipmentReversalService.js";
 import { reversalFixture } from "../fulfillment/shipmentReversalFixture.js";
@@ -229,6 +230,31 @@ async function assertShipmentReturnLockOrder(t, first) {
     Number(after.value) - Number(before.value)], [Number(movement.quantity), Number(movement.quantity), Number(movement.value_delta_hkd)]);
   t.diagnostic(`§7 L95 ${first} locked first: ${shipment.status}, one ${movement.entry_kind}, quantity +${movement.quantity}, cost +${movement.value_delta_hkd} HKD`);
 }
+
+integrationTest("returns v2 waits for an exclusive lock and sees cancellation in the caller transaction", async t => {
+  const { f, post, issue } = await returnPostingFixture(t);
+  const created = await post("/api/v1/customer-returns", {
+    eventId: randomUUID(), sourceId: f.shipmentId, returnDate: "2026-11-25", reason: "Synthetic archive check",
+    lines: [{ sourceDetailId: String(issue.id), baseQuantity: "1", binId: String(issue.bin_id) }]
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const id = created.body.data.id;
+  const count = () => returnsCustomerOpenFlowChecker.countOpenFlows(f.db, f.s.customerId);
+
+  await f.db.query("SET SESSION innodb_lock_wait_timeout = 1");
+  await f.db.beginTransaction();
+  try {
+    await f.execute(() => f.database.withTransaction(async tx => {
+      await tx.query("SELECT id FROM customer_returns WHERE id = ? FOR UPDATE", [id]);
+      await assert.rejects(count(), { errno: 1205 });
+    }));
+    assert.deepEqual(await count(), [{ documentType: "customer_return", openCount: 1 }]);
+    await f.db.execute("UPDATE customer_returns SET status = 'CANCELLED' WHERE id = ?", [id]);
+    assert.deepEqual(await count(), [{ documentType: "customer_return", openCount: 0 }]);
+  } finally {
+    await f.db.rollback();
+  }
+});
 
 integrationTest("customer return drafts keep the shipment snapshot after the customer is renamed and suspended", async t => {
   const { f, api, post, issue } = await returnPostingFixture(t);
