@@ -85,6 +85,27 @@ integrationTest("AP installs exactly twelve tables and registers the six permiss
   ]);
 });
 
+integrationTest("0142 rejects a narrower follow-up notes column and restores the session lock timeout", async (t) => {
+  const db = await connect(t);
+  const { up: createFollowups } = await import("../../database/migrations/0142_create_invoice_followups.js");
+  await db.query("SET SESSION lock_wait_timeout = 23");
+  // Only change the metadata returned to the migration, never the installed table.
+  const drifted = {
+    async query(sql, params) {
+      const result = await db.query(sql, params);
+      if (sql.includes("information_schema.COLUMNS") && params[0] === "ar_invoice_followups") {
+        const notes = result[0].find(column => column.COLUMN_NAME === "notes");
+        assert.equal(notes.COLUMN_TYPE, "varchar(2000)");
+        notes.COLUMN_TYPE = "varchar(1000)";
+      }
+      return result;
+    }
+  };
+  await assert.rejects(createFollowups(drifted), /Unexpected invoice follow-up definition: ar_invoice_followups/u);
+  const [[{ restored }]] = await db.query("SELECT @@SESSION.lock_wait_timeout AS restored");
+  assert.equal(Number(restored), 23);
+});
+
 integrationTest("AP balances, invoice reservations, and audit immutability survive direct SQL writes", async (t) => {
   const db = await connect(t);
   const { ApBusinessMasterImpactChecker } = await import("../../src/modules/accounts-payable/ApBusinessMasterImpactChecker.js");

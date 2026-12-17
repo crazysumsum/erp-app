@@ -195,7 +195,6 @@ export class ArInvoiceService {
     });
   }
 
-  /** 確認：取號，形成應收。 */
   updateFollowup({ claims, invoiceId, input, context }) {
     const id = positiveId(invoiceId, "invoiceId"), body = onlyFields(input, ["eventId", "version", "notes"]);
     if (!Number.isSafeInteger(body.version) || body.version < 0) throw invalid("version");
@@ -204,6 +203,7 @@ export class ArInvoiceService {
       targetId: id, eventId: eventId(body.eventId), payload, context }, (tx, command) => writeFollowup(tx, "ar", id, payload, command));
   }
 
+  /** 確認：取號，形成應收。 */
   confirm(command) {
     return this.#transition(command, { commandType: "CONFIRM_INVOICE", from: "DRAFT", action: "invoice.confirmed", checkShipmentDate: true }, async (tx, invoice, { actor, nowMs }) => {
       const customers = this.customers(tx), customerId = Number(invoice.customer_id);
