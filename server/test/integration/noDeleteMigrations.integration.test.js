@@ -3,20 +3,43 @@ import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import mysql from "mysql2/promise";
 import { deleteStatement, migrationUser, up as protectMasters } from "../../database/migrations/0145_protect_business_master_deletes.js";
+import { up as protectAudits } from "../../database/migrations/0146_protect_audit_deletes.js";
 import { createTestCurrency } from "../sales/phase1/fixtures.js";
 import { ADMIN_CONFIG, runRunner, scratchDatabase } from "./supplierScratchDatabase.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 const masterTables = ["currencies", "payment_terms"];
+const auditTables = ["user_audit_logs", "item_audit_logs", "supplier_audit_logs", "customer_audit_logs",
+  "business_master_audit_logs", "sales_audit_logs", "sales_order_status_history"];
 
-async function seed(db) {
+async function seed(db, tables) {
   const tag = randomUUID().slice(0, 12);
   const now = Date.now();
   const times = { created_at: now, updated_at: now };
   const insert = async (table, row) => (await db.query("INSERT INTO ?? SET ?", [table, row]))[0].insertId;
-  const payment_terms = await insert("payment_terms", { code: tag, code_key: tag, name: tag, calculation_type: "IMMEDIATE",
-    version: 1, status: "ACTIVE", ...times });
-  return { currencies: await createTestCurrency(db, [], now), payment_terms };
+  if (tables === masterTables) {
+    const payment_terms = await insert("payment_terms", { code: tag, code_key: tag, name: tag, calculation_type: "IMMEDIATE",
+      version: 1, status: "ACTIVE", ...times });
+    return { currencies: await createTestCurrency(db, [], now), payment_terms };
+  }
+
+  const keys = {};
+  const actor = { occurred_at: now, action: "CREATE", target_type: "TEST" };
+  for (const table of ["user_audit_logs", "item_audit_logs", "supplier_audit_logs", "customer_audit_logs"]) {
+    keys[table] = await insert(table, { ...actor, actor_username: tag, target_label: tag });
+  }
+  keys.business_master_audit_logs = await insert("business_master_audit_logs",
+    { entity_type: "CURRENCY", entity_key: tag, action: "CREATE", result: "SUCCESS", created_at: now });
+  keys.sales_audit_logs = await insert("sales_audit_logs", { ...actor, actor_label: tag, outcome: "SUCCESS" });
+  const customer = await insert("customers", { customer_code: tag, customer_code_key: tag, legal_name: tag, legal_name_key: tag, ...times });
+  const warehouse = await insert("inventory_warehouses", { warehouse_code: tag, normalized_code: tag, warehouse_name: tag, status: "ACTIVE", ...times });
+  const order = await insert("sales_orders", { sales_order_number: tag, status: "DRAFT", source_type: "MANUAL", customer_id: customer,
+    customer_code_snapshot: tag, customer_name_snapshot: tag, currency_code: "HKD", fulfillment_warehouse_id: warehouse,
+    warehouse_code_snapshot: tag, warehouse_name_snapshot: tag, order_date: "2026-01-01", line_count: 1, total_amount: "0.0000",
+    last_business_updated_at: now, ...times });
+  keys.sales_order_status_history = await insert("sales_order_status_history", { sales_order_id: order, sequence_no: 1,
+    to_status: "DRAFT", action: "CREATE", order_version_after: 1, event_id: randomUUID(), actor_label: tag, occurred_at: now });
+  return keys;
 }
 
 async function checkDeletes(db, keys, allowed = false) {
@@ -66,20 +89,22 @@ async function verify(t, tables, up) {
     user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_NAME });
   try {
     await app.beginTransaction();
-    await checkDeletes(app, await seed(app));
+    await checkDeletes(app, await seed(app, tables));
   } finally {
     try { await app.rollback(); } finally { await app.end(); }
   }
-  const keys = await seed(admin);
+  const keys = await seed(admin, tables);
   await checkDeletes(admin, keys);
   await asTemporaryUser(admin, name, tables, migrationUser.toUpperCase(), db => checkDeletes(db, keys));
   await asTemporaryUser(admin, name, tables, migrationUser, async db => {
-    const [customer] = await admin.query("INSERT INTO customers SET ?", { customer_code: "fixture", customer_code_key: "fixture",
-      legal_name: "Fixture", legal_name_key: "fixture", default_currency_code: keys.currencies, default_payment_term_id: keys.payment_terms,
-      created_at: Date.now(), updated_at: Date.now() });
-    await assert.rejects(db.query("DELETE FROM currencies WHERE code=?", [keys.currencies]), { errno: 1451 });
-    await assert.rejects(db.query("DELETE FROM payment_terms WHERE id=?", [keys.payment_terms]), { errno: 1451 });
-    await admin.query("DELETE FROM customers WHERE id=?", [customer.insertId]);
+    if (tables === masterTables) {
+      const [customer] = await admin.query("INSERT INTO customers SET ?", { customer_code: "fixture", customer_code_key: "fixture",
+        legal_name: "Fixture", legal_name_key: "fixture", default_currency_code: keys.currencies, default_payment_term_id: keys.payment_terms,
+        created_at: Date.now(), updated_at: Date.now() });
+      await assert.rejects(db.query("DELETE FROM currencies WHERE code=?", [keys.currencies]), { errno: 1451 });
+      await assert.rejects(db.query("DELETE FROM payment_terms WHERE id=?", [keys.payment_terms]), { errno: 1451 });
+      await admin.query("DELETE FROM customers WHERE id=?", [customer.insertId]);
+    }
     await checkDeletes(db, keys, true);
   });
 
@@ -94,3 +119,4 @@ async function verify(t, tables, up) {
 }
 
 integrationTest("0145 protects master rows and preserves foreign keys for the migration login", t => verify(t, masterTables, protectMasters));
+integrationTest("0146 protects all seven audit and status tables except for the exact migration login", t => verify(t, auditTables, protectAudits));

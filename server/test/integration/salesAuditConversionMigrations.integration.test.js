@@ -68,7 +68,7 @@ integrationTest("Conversion uniqueness chooses one winner under independent-conn
 
 integrationTest("Append-only migrations repair interrupted missing triggers and reject substituted trigger bodies", async t => {
   const f = await setup(t), table = f.names.sales_audit_logs;
-  const [[trigger]] = await f.db.query("SELECT trigger_name AS name FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND event_object_table=?", [table]);
+  const [[trigger]] = await f.db.query("SELECT trigger_name AS name FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND event_object_table=? AND event_manipulation='UPDATE'", [table]);
   assert.match(trigger.name, /^[a-z0-9_]+$/u);
   await f.db.query(`DROP TRIGGER ${trigger.name}`); await auditUp(f.scoped);
   await f.db.query(`DROP TRIGGER ${trigger.name}`);
