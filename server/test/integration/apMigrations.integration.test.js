@@ -34,6 +34,11 @@ integrationTest("AP installs exactly twelve tables and registers the six permiss
     assert.equal(table.ENGINE, "InnoDB");
     assert.equal(table.TABLE_COLLATION, "utf8mb4_unicode_ci");
   }
+  const { up } = await import("../../database/migrations/0142_create_invoice_followups.js");
+  const timeout = async () => (await db.query("SELECT @@SESSION.lock_wait_timeout AS value"))[0][0].value;
+  const previous = await timeout();
+  await up(db);
+  assert.equal(await timeout(), previous);
   for (const side of ["ap", "ar"]) {
     const table = side + "_invoice_followups";
     const [columns] = await db.query(`SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY, EXTRA
