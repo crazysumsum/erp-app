@@ -250,7 +250,9 @@ integrationTest("TASK-011 purchase order numbers, status and currency precision 
     await rejects(insertOrder(db, order(f, { sequence_no: 6, currency_code: f.currency.toLowerCase() })), "ER_NO_REFERENCED_ROW_2");
     await rejects(insertOrder(db, order(f, { sequence_no: 7, payment_term_id: f.paymentTerm + 1_000_000 })), "ER_NO_REFERENCED_ROW_2");
     await rejects(db.query("DELETE FROM suppliers WHERE id = ?", [f.supplierA]), "ER_ROW_IS_REFERENCED_2");
-    await rejects(db.query("DELETE FROM currencies WHERE code = ?", [f.currency]), "ER_ROW_IS_REFERENCED_2");
+    await assert.rejects(db.query("DELETE FROM currencies WHERE code = ?", [f.currency]), {
+      code: "ER_SIGNAL_EXCEPTION", errno: 1644, sqlState: "45000", sqlMessage: "currencies rows cannot be deleted"
+    });
   });
 });
 
