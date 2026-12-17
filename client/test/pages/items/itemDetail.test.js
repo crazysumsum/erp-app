@@ -23,6 +23,7 @@ vi.mock("@/services/item.js", () => ({
     archiveItem: vi.fn(),
     restoreItem: vi.fn(),
     activateSku: vi.fn(),
+    previewDeactivation: vi.fn(),
     deactivateSku: vi.fn(),
     discontinueSku: vi.fn(),
     archiveSku: vi.fn(),
@@ -102,6 +103,10 @@ describe("pages/items/ItemDetailPage.vue", () => {
     setActivePinia(createPinia());
     document.body.innerHTML = "";
     vi.clearAllMocks();
+    itemService.previewDeactivation.mockResolvedValue({
+      queriedAt: 1700000000000,
+      skus: [{ skuCode: "VITC-90", transfers: { message: "請交倉務核實在途調撥" }, salesOrders: { message: "請交銷售核實尚未出貨的分配" } }]
+    });
   });
 
   describe("FR-025 商品描述屬性", () => {
@@ -344,6 +349,11 @@ describe("pages/items/ItemDetailPage.vue", () => {
 
     await body.findAll(".q-btn").find((btn) => btn.text() === "停用").trigger("click");
     await flushPromises();
+    expect(itemService.deactivateItem).not.toHaveBeenCalled();
+    expect(itemService.previewDeactivation).toHaveBeenCalledWith("item", [{ id: 1, version: 1 }]);
+    await body.findAll("button").find(btn => btn.text() === "已核對，繼續停用").trigger("click");
+    await flushPromises();
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(2);
 
     expect(promptReason).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("1 個啟用中") }));
     expect(itemService.deactivateItem).toHaveBeenCalledWith(1, { reason: "暫停銷售", version: 1 });
@@ -469,6 +479,11 @@ describe("pages/items/ItemDetailPage.vue", () => {
 
     await body.findAll(".q-btn").find((btn) => btn.text() === "停用").trigger("click");
     await flushPromises();
+    expect(itemService.deactivateItem).not.toHaveBeenCalled();
+    expect(itemService.previewDeactivation).toHaveBeenCalledWith("item", [{ id: 1, version: 1 }]);
+    await body.findAll("button").find(btn => btn.text() === "已核對，繼續停用").trigger("click");
+    await flushPromises();
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(2);
 
     expect(itemService.getItem).toHaveBeenCalledTimes(2);
     expect(notifyError).toHaveBeenCalled();
@@ -485,6 +500,11 @@ describe("pages/items/ItemDetailPage.vue", () => {
 
     await body.findAll(".q-item__section").find((el) => el.text() === "停用")?.trigger("click");
     await flushPromises();
+    expect(itemService.deactivateSku).not.toHaveBeenCalled();
+    expect(itemService.previewDeactivation).toHaveBeenCalledWith("sku", [{ id: 10, version: 1 }]);
+    await body.findAll("button").find(btn => btn.text() === "已核對，繼續停用").trigger("click");
+    await flushPromises();
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(2);
 
     expect(itemService.deactivateSku).toHaveBeenCalledWith(10, { reason: "暫停銷售", version: 1 });
   });

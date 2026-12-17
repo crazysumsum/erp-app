@@ -18,6 +18,7 @@
  * 同一個理由。
  */
 import { isDeepStrictEqual } from "node:util";
+import { AuthorizationError } from "../../framework/authorization/authorizationPolicyRegistry.js";
 import {
   activationReasonRequired,
   attributeNotFound,
@@ -2577,6 +2578,80 @@ export class ItemAdminService {
         skuCodes: skuCodes.slice(0, 5)
       };
     });
+  }
+
+  // FR-035 B：每次重新核對操作者及目標版本。預覽不鎖單，不參與停用交易。
+  async previewDeactivation({ actorId, claimedRoles, claimedPermissions, targetType, targets }) {
+    const { permissions } = await assertActorFresh(this.database, { actorId, claimedRoles, claimedPermissions });
+    if (!permissions.includes("item.mgmt")) throw new AuthorizationError();
+
+    const ids = targets.map(target => target.id);
+    const marks = ids.map(() => "?").join(",");
+    const [rows] = await this.database.query(targetType === "item"
+      ? `SELECT i.id, i.version, i.status, s.id AS sku_id, s.sku_code
+           FROM items i LEFT JOIN item_skus s ON s.item_id = i.id AND s.status = 'active'
+          WHERE i.id IN (${marks}) ORDER BY i.id, s.id`
+      : `SELECT id, version, status, id AS sku_id, sku_code FROM item_skus WHERE id IN (${marks}) ORDER BY id`, ids);
+    const current = new Map(rows.map(row => [Number(row.id), row]));
+    for (const { id, version } of targets) {
+      const row = current.get(id);
+      if (!row || Number(row.version) !== version) throw versionConflict();
+      if (row.status !== "active") throw statusTransitionInvalid(row.status, "inactive");
+    }
+    const skus = rows.filter(row => row.sku_id != null);
+    const queriedAt = this.time.nowMs();
+    if (!skus.length) return { queriedAt, skus: [] };
+    const skuIds = skus.map(sku => sku.sku_id);
+    const skuMarks = skuIds.map(() => "?").join(",");
+    const transfers = permissions.includes("inventory.view")
+      ? await this.#deactivationDocuments(
+        `SELECT DISTINCT l.sku_id, t.transfer_number AS document_number
+           FROM inventory_transfer_lines l JOIN inventory_transfers t ON t.id = l.transfer_id
+          WHERE l.sku_id IN (${skuMarks}) AND t.status = 'IN_TRANSIT' AND l.in_transit_quantity > 0`, skuIds)
+      : null;
+    // 保留無法追溯來源的分配，不能讓 INNER JOIN 把它誤報成沒有命中。
+    const sales = permissions.includes("sales.view") && permissions.includes("fulfillment.view")
+      ? await this.#deactivationDocuments(
+        `SELECT DISTINCT r.sku_id, o.sales_order_number AS document_number
+           FROM inventory_allocations a JOIN inventory_reservations r ON r.id = a.reservation_id
+           LEFT JOIN sales_order_line_reservations m ON m.inventory_reservation_id = r.id
+           LEFT JOIN sales_order_lines l ON l.id = m.sales_order_line_id AND l.sku_id = r.sku_id
+           LEFT JOIN sales_orders o ON o.id = l.sales_order_id
+          WHERE r.sku_id IN (${skuMarks}) AND a.outstanding_quantity > 0
+            AND (o.id IS NULL OR o.status IN ('CONFIRMED', 'PARTIALLY_FULFILLED'))`, skuIds)
+      : null;
+    return {
+      queriedAt,
+      skus: skus.map(({ sku_id: id, sku_code: skuCode }) => ({
+        skuCode,
+        transfers: transfers?.get(String(id)) ?? { message: "請交倉務核實在途調撥" },
+        salesOrders: sales?.get(String(id)) ?? { message: "請交銷售核實尚未出貨的分配" }
+      }))
+    };
+  }
+
+  async #deactivationDocuments(sql, ids) {
+    const unknown = "無法核實，請交倉務或銷售核實";
+    const results = new Map(ids.map(id => [String(id), { numbers: [] }]));
+    try {
+      const [rows] = await this.database.query(sql, ids);
+      for (const row of rows) {
+        const result = results.get(String(row.sku_id));
+        if (row.document_number) result.numbers.push(row.document_number);
+        else result.message = unknown;
+      }
+    } catch (error) {
+      void this.logger.warn("item.deactivation_preview_unavailable", "Cannot verify deactivation documents", { code: error.code });
+      for (const result of results.values()) result.message = unknown;
+    }
+    for (const result of results.values()) {
+      if (result.numbers.length) result.numbers.sort();
+      else {
+        delete result.numbers;
+        result.message ??= "查詢時點沒有命中";
+      }
+    }
+    return results;
   }
 
   /**

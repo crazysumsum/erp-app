@@ -212,6 +212,45 @@ async function withBulkItemActivation(t, fixtureOptions) {
   };
 }
 
+test("FR-035 B：預覽只展開啟用中 SKU，每次須核對最新版本及權限，不寫入業務稽核", { skip }, async t => {
+  const application = await startApplication();
+  const { db, token, actorId } = await withManager(t, application, ["item.mgmt", "inventory.view", "sales.view", "fulfillment.view"]);
+  const viewer = await withManager(t, application, ["item.view"]);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSkus(db, catalog, { itemStatus: "active", skuStatus: "active", count: 2, productType: "variant" });
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+  const { url } = await application.start();
+  const endpoint = `${url}/api/v1/item-bulk/status/deactivation-preview`;
+  const preview = async jwt => {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ targetType: "item", targets: [{ id: fixture.itemId, version: 1 }] })
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  await db.execute("UPDATE item_skus SET status = 'inactive' WHERE id = ?", [fixture.skuIds[1]]);
+  const [[sku]] = await db.query("SELECT sku_code FROM item_skus WHERE id = ?", [fixture.skuIds[0]]);
+  assert.equal((await preview(viewer.token)).status, 403);
+  const result = await preview(token);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.ok(result.body.data.queriedAt > 0);
+  const none = { message: "查詢時點沒有命中" };
+  assert.deepEqual(result.body.data.skus, [{ skuCode: sku.sku_code, transfers: none, salesOrders: none }]);
+  await db.execute("UPDATE item_skus SET status = 'active' WHERE id = ?", [fixture.skuIds[1]]);
+  assert.equal((await preview(token)).body.data.skus.length, 2);
+  await db.execute("UPDATE items SET version = version + 1 WHERE id = ?", [fixture.itemId]);
+  assert.equal((await preview(token)).body.error.code, "VERSION_CONFLICT");
+  await db.execute("DELETE FROM user_roles WHERE user_id = ?", [actorId]);
+  assert.equal((await preview(token)).body.error.code, "PERMISSION_STALE");
+  const [audit] = await db.query("SELECT id FROM item_audit_logs WHERE actor_user_id = ?", [actorId]);
+  assert.deepEqual(audit, []);
+});
+
 test("CUT-02 批量啟用草稿商品與兩個草稿 SKU，並各自稽核", { skip }, async (t) => {
   const { db, actorId, fixtures: [{ itemId, skuIds }], activate } = await withBulkItemActivation(t, [
     { productType: "variant", count: 2 }
