@@ -391,6 +391,12 @@ test("selects a regular invoice line, rejects the rounded-up excess and confirms
   const savedReceipt = (await (await detailResponse).json()).data;
   expect(savedReceipt).toMatchObject({ id: receipt.id, status: "CONFIRMED", paymentMethod: "BANK_TRANSFER", reference: "Synthetic partial receipt" });
   await expect(page.locator("dl > div").filter({ has: page.getByText("參考號", { exact: true }) }).locator("dd")).toHaveText(savedReceipt.reference);
+  expect(savedReceipt.refundedAmount).toBe("0.0000");
+  await expect(page.locator("dl > div").filter({ has: page.getByText("已退額", { exact: true }) }).locator("dd"))
+    .toHaveText(savedReceipt.currencyCode + " " + (0).toFixed(savedReceipt.currencyDecimalPlaces));
+  await page.goto("/ar/receipts");
+  await expect(page.getByRole("columnheader", { name: "已退額" })).toBeVisible();
+  await expect(page.getByText(confirmedReceipt.number, { exact: true })).toBeVisible();
   await postSetup(data.url, data.operator, "/api/v1/ar-receipts/" + receipt.id + "/allocations", {
     version: confirmedReceipt.version, allocations: [{ invoiceId: data.regularInvoice.id, amount: "0.01" }]
   });

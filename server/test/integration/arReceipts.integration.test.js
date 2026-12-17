@@ -4,6 +4,7 @@
  * Fixture 見 ../ar/arHttpFixture.js（全檔共用一次）。發票以 SQL 直接寫成 CONFIRMED（開票另有測試檔），全檔約 40 張；
  * 收款全部經 API 建立，約 20 筆。每案 1 次；只有一案用 2 個並發請求驗同一收款不會被超額核銷。沒有容量或效能斷言。
  */
+import { lockArReceipt, updateArReceipt } from "../../src/modules/unallocatedRefundFunds.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -372,4 +373,46 @@ integrationTest("應收帳齡 CSV 沿用查閱權限、篩選及幣別小計，�
   const empty = await exportCsv(`?customerId=${party.id}&currencyCode=ZZZ`, f.viewer.token);
   assert.equal(empty.status, 200);
   assert.equal(parse(await empty.text(), { bom: true }).length, 1);
+});
+
+integrationTest("AR receipt refunds share the locked balance, preserve allocations and guard void", async () => {
+  const f = await fixture(), party = await f.customer();
+  const { id } = await f.receipt(party, "100");
+  const read = async () => f.read(id);
+  const before = await read();
+  const refundId = await f.db.withTransaction(async tx => {
+    const source = await lockArReceipt(tx, id);
+    assert.equal(source.refunded_amount, "0.0000");
+    const change = { refunded_amount: "25.0000", available_amount: "75.0000" };
+    const updated = await updateArReceipt(tx, source, change, Date.now());
+    assert.equal(updated.version, before.version + 1);
+    await assert.rejects(updateArReceipt(tx, source, change, Date.now()), { code: "CONCURRENT_OPERATION" });
+    const [refund] = await tx.query("INSERT INTO ar_refunds SET ?", [{
+      status: "CONFIRMED", receipt_id: id, customer_id: party.id, currency_code: "HKD", refund_date: f.today,
+      amount: "25.00", payment_method: "CASH", created_by_label: "fixture", created_at: Date.now(), updated_at: Date.now()
+    }]);
+    return refund.insertId;
+  });
+  const after = await read();
+  assert.deepEqual([after.refundedAmount, after.availableAmount, after.allocatedAmount, after.allowedActions.includes("void")],
+    ["25.0000", "75.0000", before.allocatedAmount, false]);
+  const blocked = await f.post(`/${id}/void`, { version: after.version, reason: "synthetic void" });
+  assert.deepEqual([blocked.status, blocked.body.error.code], [409, "AR_RECEIPT_HAS_REFUNDS"]);
+  const invoiceId = await f.invoice(party, "100.0000");
+  const excess = await f.post(`/${id}/allocations`, { version: after.version, allocations: [{ invoiceId, amount: "75.01" }] });
+  assert.deepEqual([excess.status, excess.body.error.code], [409, "AR_ALLOCATION_EXCEEDS_AVAILABLE"]);
+  const applied = f.ok(await f.post(`/${id}/allocations`, { version: after.version, allocations: [{ invoiceId, amount: "75" }] }));
+  const exhausted = await read();
+  assert.deepEqual([exhausted.availableAmount, exhausted.allocatedAmount, exhausted.refundedAmount], ["0.0000", "75.0000", "25.0000"]);
+  f.ok(await f.post(`/${id}/allocations/${applied.allocationIds[0]}/unapply`, { version: exhausted.version }));
+  const released = await read();
+  assert.deepEqual([released.availableAmount, released.allocatedAmount, released.refundedAmount], ["75.0000", "0.0000", "25.0000"]);
+  await f.db.withTransaction(async tx => {
+    const source = await lockArReceipt(tx, id);
+    await tx.query("UPDATE ar_refunds SET status = 'VOID' WHERE id = ?", [refundId]);
+    await updateArReceipt(tx, source, { available_amount: "100.0000", refunded_amount: "0.0000" }, Date.now());
+  });
+  const restored = await read();
+  assert.deepEqual([restored.availableAmount, restored.refundedAmount, restored.version], ["100.0000", "0.0000", before.version + 4]);
+  assert.ok(restored.allowedActions.includes("void"));
 });

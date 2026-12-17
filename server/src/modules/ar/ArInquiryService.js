@@ -4,7 +4,7 @@ import { arError } from "./arErrors.js";
 
 const date = (column, alias = column) => `DATE_FORMAT(${column}, '%Y-%m-%d') AS ${alias}`;
 const RECEIPT = `id, receipt_number, status, version, customer_id, customer_code_snapshot, customer_name_snapshot, currency_code, currency_decimal_places,
-  ${date("receipt_date")}, amount, allocated_amount, available_amount, payment_method, reference, created_at, updated_at`;
+  ${date("receipt_date")}, amount, allocated_amount, refunded_amount, available_amount, payment_method, reference, created_at, updated_at`;
 const BUCKETS = ["notDue", "days1To30", "days31To60", "days61To90", "over90"];
 // 帳齡分桶：以到期日計的逾期日數；未到期（含今日到期）歸 notDue。
 const BUCKET_SQL = ["d <= 0", "d BETWEEN 1 AND 30", "d BETWEEN 31 AND 60", "d BETWEEN 61 AND 90", "d > 90"]
@@ -34,14 +34,14 @@ function receiptActions(row, permissions) {
   if (!permissions.includes("ar.receipt.mgmt")) return [];
   if (row.status === "DRAFT") return ["confirm", "cancel"];
   if (row.status !== "CONFIRMED") return [];
-  return [...(storedUnits(row.available_amount) > 0n ? ["allocate"] : []), ...(storedUnits(row.allocated_amount) === 0n ? ["void"] : [])];
+  return [...(storedUnits(row.available_amount) > 0n ? ["allocate"] : []), ...(storedUnits(row.allocated_amount) === 0n && storedUnits(row.refunded_amount) === 0n ? ["void"] : [])];
 }
 
 const receiptSummary = (row, permissions) => ({
   id: Number(row.id), number: row.receipt_number, status: row.status, version: Number(row.version), customerId: Number(row.customer_id),
   customerCode: row.customer_code_snapshot, customerName: row.customer_name_snapshot, currencyCode: row.currency_code,
   currencyDecimalPlaces: Number(row.currency_decimal_places), receiptDate: row.receipt_date, amount: row.amount, allocatedAmount: row.allocated_amount,
-  availableAmount: row.available_amount, paymentMethod: row.payment_method, reference: row.reference, createdAt: Number(row.created_at),
+  refundedAmount: row.refunded_amount, availableAmount: row.available_amount, paymentMethod: row.payment_method, reference: row.reference, createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at), allowedActions: receiptActions(row, permissions)
 });
 

@@ -34,7 +34,7 @@ export const AGING_QUERY = Object.freeze(object({ supplierId: ID, currencyCode: 
 
 const PAYMENT_SUMMARY = {
   id: ID, number: NULLABLE_TEXT, status: { enum: PAYMENT_STATUSES }, version: ID, supplierId: ID, supplierCode: TEXT, supplierName: TEXT, currencyCode: CURRENCY,
-  currencyDecimalPlaces: { type: "integer", minimum: 0, maximum: 4 }, paymentDate: TEXT, amount: AMOUNT, allocatedAmount: AMOUNT, availableAmount: AMOUNT,
+  currencyDecimalPlaces: { type: "integer", minimum: 0, maximum: 4 }, paymentDate: TEXT, amount: AMOUNT, allocatedAmount: AMOUNT, refundedAmount: AMOUNT, availableAmount: AMOUNT,
   paymentMethod: { enum: PAYMENT_METHODS }, reference: TEXT, createdAt: TIME, updatedAt: TIME, allowedActions: actions("confirm", "cancel", "allocate", "void")
 };
 export const PAYMENT_LIST_RESPONSE = Object.freeze(object({ items: { type: "array", maxItems: 100, items: object(PAYMENT_SUMMARY) },

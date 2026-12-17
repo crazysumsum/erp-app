@@ -101,7 +101,7 @@ const overview = computed(() => {
   return [
     ["供應商", `${value.supplierCode} — ${value.supplierName}`], ["貨幣", value.currencyCode], ["付款日期", value.paymentDate],
     ["付款方式", paymentMethodLabels[value.paymentMethod] ?? value.paymentMethod], ["參考號", value.reference || "—"],
-    ["金額", amount(value.amount)], ["已核銷", amount(value.allocatedAmount)], ["可核銷額", amount(value.availableAmount)],
+    ["金額", amount(value.amount)], ["已核銷", amount(value.allocatedAmount)], ["已退額", amount(value.refundedAmount)], ["可核銷額", amount(value.availableAmount)],
     ["建立", `${value.createdByLabel}，${timestamp(value.createdAt)}`],
     ...(value.confirmedAt ? [["確認", `${value.confirmedByLabel}，${timestamp(value.confirmedAt)}`]] : []),
     ...(value.voidedAt ? [["作廢", `${value.voidedByLabel}，${timestamp(value.voidedAt)}`], ["作廢原因", value.voidReason]] : [])
@@ -151,7 +151,7 @@ const ACTIONS = Object.freeze({
   allocate: { label: "核銷", send: (id, body) => ap.allocatePayment(id, body), done: (r) => `已核銷；可核銷額尚餘 ${payment.value.currencyCode} ${money(r.availableAmount, dp.value)}。` },
   unapply: { label: "解除核銷", send: (id, body, meta) => ap.unapplyAllocation(id, meta.allocationId, body), done: () => "已解除核銷。" }
 });
-const RELOAD = ["VERSION_CONFLICT", "AP_STATE_CONFLICT", "CONCURRENT_OPERATION", "AP_PAYMENT_HAS_ALLOCATIONS", "AP_ALLOCATION_EXCEEDS_OUTSTANDING", "AP_ALLOCATION_EXCEEDS_AVAILABLE", "AP_PARTY_MISMATCH"];
+const RELOAD = ["VERSION_CONFLICT", "AP_STATE_CONFLICT", "CONCURRENT_OPERATION", "AP_PAYMENT_HAS_ALLOCATIONS", "AP_PAYMENT_HAS_REFUNDS", "AP_ALLOCATION_EXCEEDS_OUTSTANDING", "AP_ALLOCATION_EXCEEDS_AVAILABLE", "AP_PARTY_MISMATCH"];
 const commandKey = (action, allocationId = "") => `${session.user?.id}:ap-payment:${paymentId.value}:${action}${allocationId ? `:${allocationId}` : ""}`;
 const uncertain = computed(() => command.uncertainRecords.value.filter(({ key }) => key.startsWith(`${session.user?.id}:ap-payment:${paymentId.value}:`)));
 const busy = computed(() => Object.keys(ACTIONS).some((action) => command.isBusy(commandKey(action)))

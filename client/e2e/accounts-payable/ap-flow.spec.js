@@ -612,6 +612,11 @@ test("AP browser flow confirms a receipt-backed invoice, pays it and clears agin
   await expect(page.getByText(paymentReference, { exact: true })).toBeVisible();
   await expect(page.locator("[data-ap-payment-ref]")).toHaveCount(0);
   const paymentNumber = await paymentHeading.textContent();
+  await expect(page.locator("dl > div").filter({ has: page.getByText("已退額", { exact: true }) }).locator("dd")).toHaveText("HKD 0.00");
+  await page.goto("/ap/payments");
+  await expect(page.getByRole("columnheader", { name: "已退額" })).toBeVisible();
+  await expect(page.getByText(paymentNumber, { exact: true })).toBeVisible();
+  await page.goto(paymentPath);
   await page.getByRole("button", { name: `填入 ${confirmedInvoice}` }).click();
   await page.getByRole("button", { name: "核銷", exact: true }).click();
   await expect(page.getByRole("link", { name: confirmedInvoice, exact: true })).toBeVisible();

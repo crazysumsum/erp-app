@@ -5,7 +5,7 @@ import { invoiceUnitPrice, sourceId } from "./apInvoiceDraft.js";
 
 const date = (column, alias = column) => `DATE_FORMAT(${column}, '%Y-%m-%d') AS ${alias}`;
 const PAYMENT = `id, payment_number, status, version, supplier_id, supplier_code_snapshot, supplier_name_snapshot, currency_code, currency_decimal_places,
-  ${date("payment_date")}, amount, allocated_amount, available_amount, payment_method, reference, created_at, updated_at`;
+  ${date("payment_date")}, amount, allocated_amount, refunded_amount, available_amount, payment_method, reference, created_at, updated_at`;
 const INVOICE = `id, invoice_number, status, version, supplier_id, supplier_code_snapshot, supplier_name_snapshot,
   currency_code, currency_decimal_places, supplier_invoice_number, ${date("invoice_date")}, ${date("due_date")},
   supplier_total_amount, total_amount, allocated_amount, outstanding_amount, created_at, updated_at`;
@@ -20,14 +20,14 @@ function paymentActions(row, permissions) {
   if (!permissions.includes("ap.payment.mgmt")) return [];
   if (row.status === "DRAFT") return ["confirm", "cancel"];
   if (row.status !== "CONFIRMED") return [];
-  return [...(storedUnits(row.available_amount) > 0n ? ["allocate"] : []), ...(storedUnits(row.allocated_amount) === 0n ? ["void"] : [])];
+  return [...(storedUnits(row.available_amount) > 0n ? ["allocate"] : []), ...(storedUnits(row.allocated_amount) === 0n && storedUnits(row.refunded_amount) === 0n ? ["void"] : [])];
 }
 
 const paymentSummary = (row, permissions) => ({
   id: Number(row.id), number: row.payment_number, status: row.status, version: Number(row.version), supplierId: Number(row.supplier_id),
   supplierCode: row.supplier_code_snapshot, supplierName: row.supplier_name_snapshot, currencyCode: row.currency_code,
   currencyDecimalPlaces: Number(row.currency_decimal_places), paymentDate: row.payment_date, amount: row.amount, allocatedAmount: row.allocated_amount,
-  availableAmount: row.available_amount, paymentMethod: row.payment_method, reference: row.reference, createdAt: Number(row.created_at),
+  refundedAmount: row.refunded_amount, availableAmount: row.available_amount, paymentMethod: row.payment_method, reference: row.reference, createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at), allowedActions: paymentActions(row, permissions)
 });
 
