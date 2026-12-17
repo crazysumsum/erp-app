@@ -101,7 +101,7 @@ export async function migrationFixture(t, tables) {
   async function insert(table, row, key = "id") {
     const [result] = await db.query(`INSERT INTO ${table} SET ?`, row);
     const id = key === "id" ? Number(result.insertId) : row[key];
-    if (table !== "payment_terms") cleanup.push(() => db.execute(`DELETE FROM ${table} WHERE ${key} = ?`, [id]));
+    if (table !== "payment_terms" && table !== "currencies") cleanup.push(() => db.execute(`DELETE FROM ${table} WHERE ${key} = ?`, [id]));
     return id;
   }
   const currency = await createTestCurrency(db, cleanup, now);

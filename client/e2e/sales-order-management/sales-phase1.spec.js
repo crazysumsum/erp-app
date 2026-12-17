@@ -80,7 +80,9 @@ test("TC-019 Quotation read actions, validation and browser print reflect server
   const secondUom = await f.insert("item_sku_uoms", {
     sku_id: secondSku, uom_id, to_base_factor: 1, is_base: 1, is_default_sale: 1, created_at: f.now, updated_at: f.now
   });
-  if (!(await f.db.query("SELECT 1 FROM currencies WHERE code='JPY'"))[0].length) {
+  if ((await f.db.query("SELECT 1 FROM currencies WHERE code='JPY'"))[0].length) {
+    await f.db.execute("UPDATE currencies SET status='ACTIVE',decimal_places=0 WHERE code='JPY'");
+  } else {
     await f.insert("currencies", { code: "JPY", name: "Japanese Yen", decimal_places: 0,
       status: "ACTIVE", version: 1, created_at: f.now, updated_at: f.now }, "code");
   }
