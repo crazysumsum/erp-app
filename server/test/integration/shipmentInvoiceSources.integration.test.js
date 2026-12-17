@@ -108,29 +108,38 @@ nativeTest("invoice sources keep exact Sales facts and use original confirmation
     shippedBaseQuantity: "2"
   }]);
 
-  await assert.rejects(() => f.execute(() => f.database.withTransaction(async tx => {
+  // Keep the actual MySQL reads. Inject the legacy value only into the returned rows.
+  const readWithFault = (shipmentIds, mutate) => f.execute(() => f.database.withTransaction(async tx => {
     const query = tx.query.bind(tx);
-    // Simulate a legacy NULL date while retaining the actual MySQL reads and guards.
     const fault = t.mock.method(tx, "query", async (sql, values) => {
       const result = await query(sql, values);
-      if (sql.includes("AS shipment_date")) {
-        const saved = result[0].find(row => String(row.shipment_id) === firstId);
-        assert.ok(saved);
-        saved.shipment_date = null;
-      }
+      if (sql.includes("AS shipment_date")) mutate(result[0]);
       return result;
     });
     try {
-      return await readInvoiceSourcesInTransaction(tx, { shipmentIds: [secondId, firstId] });
+      return await readInvoiceSourcesInTransaction(tx, { shipmentIds });
     } finally {
       fault.mock.restore();
     }
-  }, rc)), { code: "FULFILLMENT_DEPENDENCY_UNAVAILABLE" });
+  }, rc));
 
-  // Incomplete history must not be passed off as a first or partial shipment.
-  await f.db.execute("DELETE FROM sales_order_status_history WHERE sales_order_id=? AND event_id=? AND action='FULFILLMENT_CONFIRM'",
-    [f.s.orderId, earlierEvent]);
-  await assert.rejects(() => read([firstId]), { code: "FULFILLMENT_DEPENDENCY_UNAVAILABLE" });
+  await assert.rejects(() => readWithFault([secondId, firstId], rows => {
+    const saved = rows.find(row => String(row.shipment_id) === firstId);
+    assert.ok(saved);
+    saved.shipment_date = null;
+  }), { code: "FULFILLMENT_DEPENDENCY_UNAVAILABLE" });
+
+  // A missing earlier confirmation leaves a NULL sequence in the history LEFT JOIN.
+  let injected = false;
+  await assert.rejects(() => readWithFault([firstId], rows => {
+    const prior = rows.find(row => row.confirmation_event_id === earlierEvent);
+    assert.ok(prior);
+    assert.equal(Number(prior.sequence_no), earlier.lines[0].confirmationSequence);
+    prior.sequence_no = null;
+    injected = true;
+  }), { code: "FULFILLMENT_DEPENDENCY_UNAVAILABLE" });
+  assert.ok(injected);
+  assert.deepEqual(await read([firstId]), [later]);
 });
 
 
