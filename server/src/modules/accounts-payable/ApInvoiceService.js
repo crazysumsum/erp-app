@@ -1,4 +1,5 @@
-import { amountUnits, eventId, nextDocumentNumber, onlyFields, positiveId, reason, storedUnits } from "./apCommand.js";
+import { writeFollowup } from "../invoiceFollowup.js";
+import { amountUnits, eventId, nextDocumentNumber, onlyFields, positiveId, reason, storedUnits, text } from "./apCommand.js";
 import { apError } from "./apErrors.js";
 import { draftFields, editedDueDate, initialDueDate, invoiceTotal, MAX_RECEIPTS, receiptAmounts, requiredText, sourceId } from "./apInvoiceDraft.js";
 
@@ -192,6 +193,14 @@ export class ApInvoiceService {
       return this.#result(id, null, "DRAFT", version + 1, changes.total_amount ?? invoice.total_amount,
         invoice.supplier_id, "invoice.updated", { adjustments });
     });
+  }
+
+  updateFollowup({ claims, invoiceId, input, context }) {
+    const id = positiveId(invoiceId, "invoiceId"), body = onlyFields(input, ["eventId", "version", "notes"]);
+    if (!Number.isSafeInteger(body.version) || body.version < 0) throw invalid("version");
+    const payload = { version: body.version, notes: text(body.notes, "notes", { maximum: 2000, multiline: true }) };
+    return this.commands.run({ claims, permission, commandType: "UPDATE_INVOICE_FOLLOWUP", targetType: "INVOICE",
+      targetId: id, eventId: eventId(body.eventId), payload, context }, (tx, command) => writeFollowup(tx, "ap", id, payload, command));
   }
 
   confirm({ claims, invoiceId, input, context }) {

@@ -2,7 +2,7 @@ import { financialVoidAuth, prepareFinancialVoid } from "../_financialVoid.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { ApWriteHandler } from "../accounts-payable/_apWriteHandler.js";
 import {
-  AP_INVOICE_POLICY, AP_VIEW_POLICY, EMPTY, ID_PARAMS, INVOICE_COMMAND_RESPONSE, INVOICE_DETAIL_RESPONSE,
+  AP_INVOICE_POLICY, AP_VIEW_POLICY, EMPTY, FOLLOWUP_RESPONSE, ID_PARAMS, INVOICE_COMMAND_RESPONSE, INVOICE_DETAIL_RESPONSE,
   INVOICE_LIST_QUERY, INVOICE_LIST_RESPONSE, apCommand, apInquiryService, apInvoiceService
 } from "../accounts-payable/apSchemas.js";
 
@@ -49,6 +49,13 @@ export class UpdateApInvoiceHandler extends InvoiceHandler {
   static handlerName = "updateApInvoice";
   static api = command("/:id/update", "Update an AP invoice draft");
   async execute(req) { return this.response(await this.invoices.update(this.target(req))); }
+}
+
+export class UpdateApInvoiceFollowupHandler extends InvoiceHandler {
+  static rejectedAction = "invoice.followup_updated";
+  static handlerName = "updateApInvoiceFollowup";
+  static api = { ...command("/:id/followup", "Save an internal follow-up on a confirmed AP invoice"), responseSchema: { 200: FOLLOWUP_RESPONSE } };
+  async execute(req) { return this.response(await this.invoices.updateFollowup(this.target(req))); }
 }
 
 export class ConfirmApInvoiceHandler extends InvoiceHandler {

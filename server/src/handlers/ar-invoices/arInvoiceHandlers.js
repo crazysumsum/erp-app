@@ -1,7 +1,7 @@
 import { financialVoidAuth, prepareFinancialVoid } from "../_financialVoid.js";
 import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import {
-  AR_INVOICE_POLICY, AR_VIEW_POLICY, EMPTY, ID_PARAMS, INVOICE_COMMAND_RESPONSE, INVOICE_DETAIL_RESPONSE, INVOICE_LIST_QUERY, INVOICE_LIST_RESPONSE,
+  AR_INVOICE_POLICY, AR_VIEW_POLICY, EMPTY, FOLLOWUP_RESPONSE, ID_PARAMS, INVOICE_COMMAND_RESPONSE, INVOICE_DETAIL_RESPONSE, INVOICE_LIST_QUERY, INVOICE_LIST_RESPONSE,
   arCommand, arInquiryService, arInvoiceService
 } from "../ar/arSchemas.js";
 
@@ -42,6 +42,12 @@ export class UpdateArInvoiceNotesHandler extends InvoiceHandler {
   static handlerName = "updateArInvoiceNotes";
   static api = command("/:id/notes", "Edit only the notes of a shipment invoice draft");
   async execute(req) { return this.response(await this.invoices.updateNotes(this.target(req))); }
+}
+
+export class UpdateArInvoiceFollowupHandler extends InvoiceHandler {
+  static handlerName = "updateArInvoiceFollowup";
+  static api = { ...command("/:id/followup", "Save an internal follow-up on a confirmed AR invoice"), responseSchema: { 200: FOLLOWUP_RESPONSE } };
+  async execute(req) { return this.response(await this.invoices.updateFollowup(this.target(req))); }
 }
 
 export class ConfirmArInvoiceHandler extends InvoiceHandler {

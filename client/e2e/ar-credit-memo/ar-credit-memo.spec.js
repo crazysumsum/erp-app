@@ -298,6 +298,7 @@ test("a read-only user has no credit-note create actions", async ({ page }) => {
   await expect(page.getByRole("link", { name: "新增貸項單", exact: true })).toHaveCount(0);
   await page.goto(`/ar/invoices/${data.origin.id}`);
   await expect(heading(page, data.origin.number)).toBeVisible();
+  await expect(page.getByRole("button", { name: "編輯跟進備註" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "開立貸項單", exact: true })).toHaveCount(0);
   expectBrowserClean(observed);
 });
@@ -446,9 +447,23 @@ test("AP and AR invoice pages and A4 render financial text without interpreting 
   const payable = await postSetup(url, token, apPath + "/" + draft.id + "/confirm", { version: draft.version });
   const observed = observe(page);
   await signIn(page, token);
+  const internal = "Internal-only <b>follow-up</b>";
+  async function editFollowup() {
+    await page.getByRole("button", { name: "編輯跟進備註" }).click();
+    const field = page.getByLabel("跟進內容");
+    const save = page.getByRole("button", { name: "儲存跟進備註" });
+    await field.fill("字".repeat(2001));
+    await expect(save).toBeDisabled();
+    await field.fill(internal);
+    await save.click();
+    await expect(page.getByText(internal, { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(internal, { exact: true })).toBeVisible();
+  }
   const note = page.locator("dd").filter({ hasText: "Synthetic financial text" }).filter({ hasText: "second line" });
   await page.goto("/ap/invoices/" + payable.id);
   await expect(heading(page, payable.number)).toBeVisible();
+  await editFollowup();
   await expect(page.getByRole("rowheader", { name: markup, exact: true })).toBeVisible();
   await expect(note).toBeVisible();
   expect(await note.textContent()).toBe(financialNotes);
@@ -481,11 +496,13 @@ test("AP and AR invoice pages and A4 render financial text without interpreting 
   expect(await note.textContent()).toBe(financialNotes);
   await expect(page.locator("[data-finance-proof]")).toHaveCount(0);
 
+  await editFollowup();
   await page.getByRole("link", { name: "列印預覽" }).click();
   await page.emulateMedia({ media: "print" });
   const printed = page.getByRole("article", { name: "發票預覽" });
   const issuer = printed.locator("p").filter({ hasText: "Synthetic financial text" });
   await expect(issuer).toBeVisible();
+  await expect(printed).not.toContainText("Internal-only");
   expect(await issuer.textContent()).toBe(printHeader);
   await expect(printed.locator("[data-finance-proof]")).toHaveCount(0);
   const pdf = await page.pdf({ format: "A4", preferCSSPageSize: true });

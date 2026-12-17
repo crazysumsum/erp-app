@@ -64,7 +64,9 @@ const INVOICE_LIST_ITEM = object({
 });
 export const INVOICE_LIST_RESPONSE = Object.freeze(object({ items: { type: "array", maxItems: 100, items: INVOICE_LIST_ITEM },
   total: { type: "integer", minimum: 0 }, ...PAGE }));
+export const FOLLOWUP_RESPONSE = Object.freeze(object({ id: ID, version: ID, length: { type: "integer", minimum: 0, maximum: 2000 }, replayed: { type: "boolean" } }));
 export const INVOICE_DETAIL_RESPONSE = Object.freeze(object({
+  followup: object({ notes: TEXT, version: { type: "integer", minimum: 0 }, updatedAt: NULLABLE_TIME, updatedByLabel: NULLABLE_TEXT }),
   ...INVOICE_SUMMARY, paymentTermCode: TEXT, paymentTermName: TEXT, hasBillingAddressSnapshot: { type: "boolean" },
   dueDateOverridden: { type: "boolean" }, dueDateReason: TEXT, notes: TEXT, voidReason: TEXT,
   createdByLabel: TEXT, confirmedByLabel: TEXT, confirmedAt: NULLABLE_TIME, voidedByLabel: TEXT, voidedAt: NULLABLE_TIME,
