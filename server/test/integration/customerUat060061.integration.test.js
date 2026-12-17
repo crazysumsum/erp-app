@@ -2,46 +2,19 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 
-import { createApplication } from "../../src/framework/application/createApplication.js";
-import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
+import { createCustomerScratchApplication } from "./customerScratchApplication.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
 import { createTestDevice } from "../../test-support/testDevice.js";
 
 const integration = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 
 async function fixture(t) {
-  const source = defaultConfigurationSource();
-  const app = await createApplication({
-    configurationSource: { ...source, application: { ...source.application, port: 0 } }
-  });
+  const app = await createCustomerScratchApplication(t);
   const db = app.services.require("mysqldatabase");
   const { url } = await app.start();
   const tag = `uat060061-${randomUUID().slice(0, 8)}`;
   const now = Date.now();
   const password = randomUUID();
-  const subjects = [];
-  const roles = [];
-  const rows = [];
-  t.after(async () => {
-    try {
-      for (const [table, column, value] of rows.reverse()) {
-        await db.execute(`DELETE FROM ${table} WHERE ${column} = ?`, [value]);
-      }
-      for (const userId of subjects) {
-        await db.execute("DELETE FROM customer_audit_logs WHERE actor_user_id = ?", [userId]);
-        await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
-        await db.execute("DELETE FROM user_devices WHERE user_id = ?", [userId]);
-        await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
-        await db.execute("DELETE FROM users WHERE id = ?", [userId]);
-      }
-      for (const roleId of roles) {
-        await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [roleId]);
-        await db.execute("DELETE FROM roles WHERE id = ?", [roleId]);
-      }
-    } finally {
-      await app.shutdown("customer_uat_060_061_complete");
-    }
-  });
 
   async function actor(label, permissions, { signed = false, status = "active" } = {}) {
     const name = `${tag}-${label}`;
@@ -50,11 +23,9 @@ async function fixture(t) {
       [name, name, signed ? await hashPassword(password) : "unused", status, now, now]
     );
     const id = Number(user.insertId);
-    subjects.push(id);
     if (permissions.length === 0) return { id, name };
     const [role] = await db.execute("INSERT INTO roles (name, created_at) VALUES (?, ?)", [name, now]);
     const roleId = Number(role.insertId);
-    roles.push(roleId);
     await db.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [id, roleId]);
     for (const permission of permissions) {
       const [grant] = await db.execute("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?",
@@ -84,11 +55,11 @@ async function fixture(t) {
     });
     return { status: response.status, body: await response.json() };
   }
-  return { db, tag, now, rows, actor, request };
+  return { db, tag, now, actor, request };
 }
 
 integration("Customer catalog writes return closed HTTP responses for all three catalogs", async (t) => {
-  const { db, tag, rows, actor, request } = await fixture(t);
+  const { db, tag, actor, request } = await fixture(t);
   const admin = await actor("settings", ["customer.view", "customer.settings"], { signed: true });
   const observed = [];
   for (const catalog of ["categories", "industries", "territories"]) {
@@ -96,7 +67,6 @@ integration("Customer catalog writes return closed HTTP responses for all three 
     const table = `customer_${catalog}`;
     const fields = { code: tag.toUpperCase(), name: `Synthetic ${catalog}`, description: "", sortOrder: 3 };
     const reason = "Synthetic catalog change";
-    rows.push([table, "code_key", tag]);
     const created = await request(admin, `${path}/create`, { ...fields, reason });
     const [[row]] = await db.execute(`SELECT id, version FROM ${table} WHERE code_key = ?`, [tag]);
     assert.ok(row, `${catalog}: create committed`);
@@ -131,25 +101,26 @@ integration("Customer catalog writes return closed HTTP responses for all three 
 });
 
 integration("Customer edit options are fresh, active-only and scoped to Customer managers", async (t) => {
-  const { db, tag, now, rows, actor, request } = await fixture(t);
+  const { db, tag, now, actor, request } = await fixture(t);
   const editor = await actor("editor", ["customer.view", "customer.mgmt"]);
   const viewer = await actor("viewer", ["customer.view"]);
   const activeManager = await actor("active", []);
   const inactiveManager = await actor("disabled", [], { status: "disabled" });
+  let activeTermId;
   for (const status of ["ACTIVE", "INACTIVE"]) {
     const code = `${tag}-${status}`;
     const [term] = await db.execute(
       "INSERT INTO payment_terms (code, code_key, name, calculation_type, status, version, created_at, updated_at) VALUES (?, ?, ?, 'IMMEDIATE', ?, 1, ?, ?)",
       [code, code.toUpperCase(), code, status, now, now]
     );
-    rows.push(["payment_terms", "id", term.insertId]);
+    if (status === "ACTIVE") activeTermId = Number(term.insertId);
   }
   const path = "/api/v1/customer-lookups/edit-options";
   const result = await request(editor, path);
   assert.equal(result.status, 200);
   const { paymentTerms, accountManagers } = result.body.data;
   assert.deepEqual(paymentTerms.filter(({ code }) => code.startsWith(tag)), [{
-    id: Number(rows[0][2]), code: `${tag}-ACTIVE`, name: `${tag}-ACTIVE`
+    id: activeTermId, code: `${tag}-ACTIVE`, name: `${tag}-ACTIVE`
   }]);
   assert.deepEqual(accountManagers.filter(({ id }) => [activeManager.id, inactiveManager.id].includes(id)),
     [{ id: activeManager.id, name: activeManager.name }]);
@@ -161,7 +132,7 @@ integration("Customer edit options are fresh, active-only and scoped to Customer
 });
 
 integration("FR-057/079 reauthenticated users cannot write outside their Customer roles", async (t) => {
-  const { db, tag, now, rows, actor, request } = await fixture(t);
+  const { db, tag, now, actor, request } = await fixture(t);
   const manager = await actor("general-manager", ["customer.view", "customer.mgmt"], { signed: true });
   const approver = await actor("approval", ["customer.view", "customer.approval"], { signed: true });
   const viewer = await actor("view-only", ["customer.view"], { signed: true });
@@ -183,7 +154,6 @@ integration("FR-057/079 reauthenticated users cannot write outside their Custome
 
   const [customer] = await db.execute("INSERT INTO customers (customer_code,customer_code_key,legal_name,legal_name_key,created_at,updated_at) VALUES (?,?,?,?,?,?)",
     [tag, tag, tag, tag, now, now]);
-  rows.push(["customers", "id", customer.insertId]);
   const bank = { accountHolderName: "Synthetic holder", bankName: "Synthetic bank", accountNumber: "12345678", reason: "Synthetic forbidden bank change" };
   for (const user of [manager, bankView, incompleteBankManager]) {
     const denied = await request(user, `/api/v1/customers/${customer.insertId}/bank-accounts/create`, bank);
@@ -197,7 +167,6 @@ integration("FR-057/079 reauthenticated users cannot write outside their Custome
   const created = await request(bankManager, bankPath + "/create", bank);
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const bankId = created.body.data.id;
-  rows.push(["customer_bank_accounts", "id", bankId]);
   const readBank = async () => (await db.execute("SELECT version,status,account_holder_name FROM customer_bank_accounts WHERE id=?", [bankId]))[0][0];
   const beforeBank = await readBank();
   for (const action of ["update", "deactivate", "default"]) {

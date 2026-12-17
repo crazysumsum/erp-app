@@ -33,7 +33,6 @@ async function fixture(t) {
       if (!application) return;
       const db = application.services.require("mysqldatabase");
       if (customerId) {
-        await db.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [customerId]);
         await db.execute("DELETE FROM customers WHERE id = ?", [customerId]);
       }
       for (const userId of users) {

@@ -34,7 +34,6 @@ integrationTest("Customer attachment upload is encrypted, durable, replay-safe a
   );
   const customerId = Number(customer.insertId); const cleanup = { operationIds: [], historyRoleId: null };
   t.after(async () => {
-    await connection.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [customerId]);
     await connection.execute("DELETE FROM customers WHERE id = ?", [customerId]);
     for (const id of cleanup.operationIds) await connection.execute("DELETE FROM customer_operation_requests WHERE id = ?", [id]);
     if (cleanup.historyRoleId) {

@@ -28,7 +28,6 @@ integrationTest("TC-060..063 import execution atomically resumes commit-unknown 
   );
   const actorId = Number(createdUser.insertId); const cleanup = { jobId: null, customerId: null, extraJobId: null, pendingCustomerId: null, approverId: null, approverRoleId: null };
   t.after(async () => {
-    await connection.execute("DELETE FROM customer_audit_logs WHERE actor_user_id = ?", [actorId]);
     if (cleanup.extraJobId) await connection.execute("DELETE FROM customer_import_jobs WHERE id = ?", [cleanup.extraJobId]);
     if (cleanup.jobId) await connection.execute("DELETE FROM customer_import_jobs WHERE id = ?", [cleanup.jobId]);
     if (cleanup.customerId) await connection.execute("DELETE FROM customers WHERE id = ?", [cleanup.customerId]);

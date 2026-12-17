@@ -52,7 +52,6 @@ integrationTest("TC-066 real MySQL export is filtered, formula-safe, replayable,
   const actorIds = []; const customerIds = []; let exportId = null; let operationId = null;
   t.after(async () => {
     if (exportId) {
-      await connection.execute("DELETE FROM customer_audit_logs WHERE target_type = 'export' AND target_id = ?", [exportId]);
       await connection.execute("DELETE FROM customer_export_jobs WHERE id = ?", [exportId]);
     }
     if (operationId) await connection.execute("DELETE FROM customer_operation_requests WHERE id = ?", [operationId]);

@@ -42,14 +42,12 @@ integrationTest("Local TC-080/081/083 real Customer security and contention", { 
       await approvalDb?.shutdown();
       await db?.shutdown();
       if (actorId) {
-        await admin.execute("DELETE FROM customer_audit_logs WHERE actor_user_id IN (?, ?)", [actorId, approverId ?? 0]);
         await admin.execute("DELETE FROM customer_operation_requests WHERE actor_user_id IN (?, ?)", [actorId, approverId ?? 0]);
         await admin.execute("DELETE FROM customer_activation_requests WHERE customer_id IN (SELECT id FROM customers WHERE created_by = ?)", [actorId]);
         await admin.execute("DELETE FROM customers WHERE created_by = ?", [actorId]);
         await admin.execute("DELETE FROM users WHERE id IN (?, ?)", [actorId, approverId ?? 0]);
       }
       if (roleId) await admin.execute("DELETE FROM roles WHERE id = ?", [roleId]);
-      if (termId) await admin.execute("DELETE FROM payment_terms WHERE id = ?", [termId]);
       await admin.query("DROP TABLE IF EXISTS ??, ??", [canary, deniedCanary]);
     } finally {
       try { await admin.query("DROP USER IF EXISTS ?@'%'", [sqlUser]); }
