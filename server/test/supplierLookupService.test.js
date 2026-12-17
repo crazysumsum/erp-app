@@ -230,6 +230,61 @@ test("unknown purpose, invalid timestamp, missing transaction and unavailable re
   );
 });
 
+test("FR-024: one purchasable pair returns only the four hints and preserves zero days", async () => {
+  const db = fakeDatabase([[supplierRow()], [{
+    supplier_item_code: "AC-7", purchase_sku_uom_id: "42", minimum_order_qty: "12", standard_lead_time_days: 0,
+    relationship_status: "preferred", supplier_item_name: "private", id: 99
+  }]]);
+  const items = {
+    async assertUsable(id, options) {
+      assert.equal(id, 9);
+      assert.deepEqual(options, { purpose: "purchase", atMs: 900 });
+      return { uoms: [{ skuUomId: 42, status: "active" }] };
+    }
+  };
+  assert.deepEqual(await serviceFor(db, { items }).getPurchaseSuggestion(7, 9, { atMs: 900 }), {
+    supplierItemCode: "AC-7", purchaseSkuUomId: 42, minimumOrderQty: 12, standardLeadTimeDays: 0
+  });
+  assert.deepEqual(db.calls.map(({ params }) => params), [[7], [7, 9]]);
+  for (const { sql } of db.calls) {
+    assert.match(sql, /^SELECT /u);
+    assert.doesNotMatch(sql, /FOR UPDATE|FOR SHARE|ORDER BY|LIKE|SELECT \*/iu);
+  }
+});
+
+test("FR-024: an unset UOM keeps the MOQ, but an inactive or unknown mapping hides the whole suggestion", async () => {
+  const row = { supplier_item_code: "", purchase_sku_uom_id: null, minimum_order_qty: 10, standard_lead_time_days: null };
+  const items = { async assertUsable() { return { uoms: [
+    { skuUomId: 41, status: "active" }, { skuUomId: 42, status: "inactive" }
+  ] }; } };
+  const read = (rows) => serviceFor(fakeDatabase([[supplierRow()], rows]), { items }).getPurchaseSuggestion(7, 9);
+  assert.deepEqual(await read([row]), {
+    supplierItemCode: "", purchaseSkuUomId: null, minimumOrderQty: 10, standardLeadTimeDays: null
+  });
+  assert.equal(await read([]), null);
+  for (const id of [42, 43]) {
+    assert.equal(await read([{ ...row, supplier_item_code: "hidden", purchase_sku_uom_id: id }]), null);
+  }
+});
+
+test("FR-024: invalid pairs and ineligible suppliers or SKUs cannot reach the relation read", async () => {
+  const db = fakeDatabase([[], [supplierRow({ status: "suspended" })]]);
+  const service = serviceFor(db, { items: purchasableItems() });
+  for (const [supplierId, skuId] of [[[7], 9], [7, [9]], [0, 9], [7, 1.5], [7, Number.MAX_SAFE_INTEGER + 1]]) {
+    await assert.rejects(service.getPurchaseSuggestion(supplierId, skuId), TypeError);
+  }
+  await assert.rejects(service.getPurchaseSuggestion(7, 9, { atMs: -1 }), TypeError);
+  await assert.rejects(serviceFor(db).getPurchaseSuggestion(7, 9), TypeError);
+  assert.equal(db.calls.length, 0);
+  await assert.rejects(service.getPurchaseSuggestion(7, 9), { code: "SUPPLIER_NOT_FOUND" });
+  await assert.rejects(service.getPurchaseSuggestion(7, 9), { code: "SUPPLIER_NOT_USABLE" });
+  for (const code of ["SKU_NOT_FOUND", "SKU_NOT_USABLE"]) {
+    const items = { async assertUsable() { throw Object.assign(new Error(code), { code }); } };
+    await assert.rejects(serviceFor(db, { items }).getPurchaseSuggestion(7, 9), { code });
+  }
+  assert.ok(db.calls.every(({ sql }) => !sql.includes("supplier_sku_refs")));
+});
+
 test("TC-137 (SKU-009): TASK-052 (HD-163): SKU refs use the caller's connection, tolerate duplicates and return numeric keys and IDs", async () => {
   const database = fakeDatabase([[
     { id: "11", sku_id: "5", relationship_status: "stopped", supplier_item_code: "A-1", last_supplied_at: "2000", bank_account: "must-not-leak" },

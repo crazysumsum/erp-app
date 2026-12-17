@@ -44,6 +44,21 @@ These are Supplier's own APIs for the relation tab. Purchasing does not call the
 - **Purchase UOM must be active.** Choosing a purchase UOM, on create or when changing it, needs that UOM to be active, otherwise 409 `SUPPLIER_SKU_UOM_INACTIVE`. A UOM that belongs to another SKU stays 400 `SUPPLIER_SKU_UOM_INVALID`. An update that keeps the current UOM is accepted even if that UOM has since been deactivated, because it is history. The exception is reactivating a `stopped` relation: like a new purchase target, that needs the UOM to be active, or no UOM (HD-099, REV-088 M-4 A).
 - **Error order on create:** a missing Supplier (404) or an archived one (`SUPPLIER_SKU_RELATION_NOT_ALLOWED`) is reported before any SKU or UOM problem, the same as on update (REV-088 L-3).
 
+## Purchase suggestions for one Supplier and SKU (FR-024)
+
+Purchasing checks the current actor for `purchasing.mgmt` and applies its PO eligibility rules before
+calling `supplierCoreProvider.getPurchaseSuggestion(supplierId, skuId, { atMs })`. No `supplier.view`
+is required. Both IDs must be positive safe integers. The provider checks both records for the
+purchase purpose. Missing or unusable records raise the existing Supplier or SKU errors.
+
+A preferred or alternative relation returns only `{ supplierItemCode, purchaseSkuUomId, minimumOrderQty,
+standardLeadTimeDays }`. The code may be empty. The three numbers may be null. A missing relation,
+a stopped relation or a configured unit that is no longer active for this SKU returns the same `null`.
+
+Show the MOQ in the suggested pack unit. If the unit is unset, flag the MOQ for verification.
+Zero days is a valid lead time. Only apply the unit on explicit selection. These hints do not change
+quantities, dates, saved lines or master data. Purchasing still validates the order at submission.
+
 ## Choosing an ordering address (Purchasing FR-020)
 
 Purchasing authorizes the caller. `getPurchaseDefaults*` still supplies the initial primary address.

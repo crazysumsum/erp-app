@@ -287,6 +287,44 @@ integrationTest("TC-079 (SKU-002): TASK-040 (SKU-002, REV-087 M-2): ties inside 
     "equal preferred → by name; equal name and last supplied → by ID");
 });
 
+integrationTest("FR-024: purchase hints stay within one pair and hide stopped relations and inactive units", async () => {
+  const provider = h.application.services.require("supplierCoreProvider");
+  const code = `P24-${randomUUID().slice(0, 8)}`;
+  const owner = await supplier({ code, name: code });
+  const other = await supplier({ code: `${code}-B`, name: `${code}-B` });
+  const skuId = await sku();
+  const otherSku = await sku();
+  const read = () => provider.getPurchaseSuggestion(owner, skuId, { atMs: Date.now() });
+
+  await relation(other, skuId, { itemCode: "OTHER-SUPPLIER" });
+  await relation(owner, otherSku, { itemCode: "OTHER-SKU" });
+  assert.equal(await read(), null);
+
+  await relation(owner, skuId, { itemCode: "BOX-7" });
+  assert.deepEqual(await read(), {
+    supplierItemCode: "BOX-7", purchaseSkuUomId: null, minimumOrderQty: null, standardLeadTimeDays: null
+  });
+  const now = Date.now();
+  const [unit] = await h.db.execute(
+    "INSERT INTO item_uoms (code, name, created_at, updated_at) VALUES (?, 'Each', ?, ?)", [code, now, now]);
+  h.cleanup.push(["DELETE FROM item_uoms WHERE id = ?", [unit.insertId]]);
+  const [mapping] = await h.db.execute(
+    "INSERT INTO item_sku_uoms (sku_id, uom_id, to_base_factor, is_base, created_at, updated_at) VALUES (?, ?, 1, 1, ?, ?)",
+    [skuId, unit.insertId, now, now]);
+  h.cleanup.push(["DELETE FROM item_sku_uoms WHERE id = ?", [mapping.insertId]]);
+  await h.db.execute(
+    `UPDATE supplier_sku_refs SET purchase_sku_uom_id = ?, minimum_order_qty = 8, standard_lead_time_days = 0,
+       relationship_status = 'preferred' WHERE supplier_id = ? AND sku_id = ?`, [mapping.insertId, owner, skuId]);
+  assert.deepEqual(await read(), {
+    supplierItemCode: "BOX-7", purchaseSkuUomId: Number(mapping.insertId), minimumOrderQty: 8, standardLeadTimeDays: 0
+  });
+  await h.db.execute("UPDATE supplier_sku_refs SET relationship_status = 'stopped' WHERE supplier_id = ? AND sku_id = ?", [owner, skuId]);
+  assert.equal(await read(), null);
+  await h.db.execute("UPDATE supplier_sku_refs SET relationship_status = 'alternative' WHERE supplier_id = ? AND sku_id = ?", [owner, skuId]);
+  await h.db.execute("UPDATE item_uoms SET status = 'inactive' WHERE id = ?", [unit.insertId]);
+  assert.equal(await read(), null);
+});
+
 integrationTest("TC-137 (SKU-009): TASK-052 (HD-163): SKU refs read only this Supplier's rows on the caller's transaction", async () => {
   const prefix = `SKL${randomUUID().slice(0, 8)}`;
   const [stoppedSku, otherSupplierSku, uncommittedSku] = [await sku(), await sku(), await sku()];
