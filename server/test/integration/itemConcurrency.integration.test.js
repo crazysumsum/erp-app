@@ -45,7 +45,6 @@ async function seedUser(db, { username, roleId }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ?", [userId]);
   await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
   await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
@@ -186,12 +185,7 @@ async function seedItemWithSkus(db, catalog, { itemStatus = "active", skuStatuse
       const placeholders = ids.map(() => "?").join(",");
       await db.execute(`DELETE FROM item_sku_barcodes WHERE sku_id IN (${placeholders})`, ids);
       await db.execute(`DELETE FROM item_sku_uoms WHERE sku_id IN (${placeholders})`, ids);
-      await db.execute(
-        `DELETE FROM item_audit_logs WHERE target_type = 'sku' AND target_id IN (${placeholders})`,
-        ids
-      );
       await db.execute(`DELETE FROM item_skus WHERE item_id = ?`, [itemId]);
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'item' AND target_id = ?", [itemId]);
       await db.execute("DELETE FROM items WHERE id = ?", [itemId]);
     }
   };
@@ -334,10 +328,6 @@ test("SKU Code race：兩個並行 create 撞同一個 skuCode，只有一個成
       await db.execute("DELETE FROM item_sku_uoms WHERE sku_id IN (SELECT id FROM item_skus WHERE item_id = ?)", [
         itemId
       ]);
-      await db.execute(
-        "DELETE FROM item_audit_logs WHERE target_type IN ('sku','item') AND target_id IN (SELECT id FROM item_skus WHERE item_id = ?) OR (target_type='item' AND target_id = ?)",
-        [itemId, itemId]
-      );
       await db.execute("DELETE FROM item_skus WHERE item_id = ?", [itemId]);
       await db.execute("DELETE FROM items WHERE id = ?", [itemId]);
     }

@@ -102,7 +102,6 @@ performanceTest("TC-064 imports 10,000 Customer rows within the release budget",
   let application = null;
   t.after(async () => {
     await application?.shutdown("customer_import_performance_complete");
-    await connection.execute("DELETE FROM customer_audit_logs WHERE actor_user_id = ?", [actorId]);
     await connection.execute("DELETE FROM customers WHERE customer_code_key LIKE ?", [codeKeyPrefix]);
     if (jobId) await connection.execute("DELETE FROM customer_import_jobs WHERE id = ?", [jobId]);
     await connection.execute("DELETE FROM customer_operation_requests WHERE actor_user_id = ?", [actorId]);

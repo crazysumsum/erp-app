@@ -81,7 +81,6 @@ async function fixture(t, { status = "draft" } = {}) {
       await db.execute("DELETE FROM inventory_lots WHERE sku_id IN (?, ?)", skuIds);
       await db.execute("DELETE FROM inventory_bins WHERE id = ?", [binId]);
       await db.execute("DELETE FROM inventory_warehouses WHERE id = ?", [warehouseId]);
-      await db.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ?", [actorId]);
       await db.execute("DELETE FROM item_sku_barcodes WHERE sku_id IN (?, ?)", skuIds);
       await db.execute("DELETE FROM item_sku_uoms WHERE sku_id IN (?, ?)", skuIds);
       await db.execute("DELETE FROM item_skus WHERE item_id = ?", [itemId]);
@@ -114,7 +113,6 @@ async function supplierReference(f, { mappingId = f.mappingIds[1], event = false
   f.cleanup.push(async () => {
     await f.db.execute("DELETE FROM supplier_supply_events WHERE supplier_id = ?", [supplierId]);
     await f.db.execute("DELETE FROM supplier_sku_refs WHERE supplier_id = ?", [supplierId]);
-    await f.db.execute("DELETE FROM supplier_audit_logs WHERE supplier_id = ?", [supplierId]);
     await f.db.execute("DELETE FROM suppliers WHERE id = ?", [supplierId]);
   });
   const relationId = await f.insert(`INSERT INTO supplier_sku_refs

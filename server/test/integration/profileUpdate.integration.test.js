@@ -34,10 +34,6 @@ async function seedUser(db, { username, password }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM user_audit_logs WHERE actor_user_id = ? OR target_id = ?", [
-    userId,
-    userId
-  ]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
   await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
 }

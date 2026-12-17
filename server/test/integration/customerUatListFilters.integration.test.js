@@ -2,44 +2,23 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 
-import { createApplication } from "../../src/framework/application/createApplication.js";
-import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
+import { createCustomerScratchApplication } from "./customerScratchApplication.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 const FILTER_OPTIONS = "/api/v1/customer-lookups/filter-options";
 
 async function fixture(t) {
-  const source = defaultConfigurationSource();
-  const app = await createApplication({ configurationSource: { ...source, application: { ...source.application, port: 0 } } });
+  const app = await createCustomerScratchApplication(t);
   const db = app.services.require("mysqldatabase");
   const tag = `uatflt-${randomUUID().slice(0, 8)}`;
   const now = Date.now();
-  const ids = [];
-  const roles = [];
-  const subjects = [];
-  const currencies = [];
-  t.after(async () => {
-    try {
-      for (const [table, id] of ids.reverse()) await db.execute(`DELETE FROM ${table} WHERE id = ?`, [id]);
-      for (const code of currencies) await db.execute("DELETE FROM currencies WHERE code = ?", [code]);
-      for (const id of subjects) await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [id]);
-      for (const id of roles) {
-        await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [id]);
-        await db.execute("DELETE FROM roles WHERE id = ?", [id]);
-      }
-    } finally {
-      await app.shutdown("customer_uat_list_filters_complete");
-    }
-  });
 
   async function insert(table, fields) {
     const columns = Object.keys(fields);
     const [result] = await db.execute(
       `INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`, Object.values(fields)
     );
-    const id = fields.id ?? Number(result.insertId);
-    ids.push([table, id]);
-    return id;
+    return fields.id ?? Number(result.insertId);
   }
   const actor = async (label, status = "active") => {
     const username = `${tag}-${label}`;
@@ -51,14 +30,12 @@ async function fixture(t) {
     const user = await actor(label);
     const role = `${tag}-${label}-role`;
     const [entry] = await db.execute("INSERT INTO roles (name, created_at) VALUES (?, ?)", [role, now]);
-    roles.push(entry.insertId);
     await db.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [user.id, entry.insertId]);
     for (const permission of permissions) {
       const [grant] = await db.execute("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?", [entry.insertId, permission]);
       assert.equal(grant.affectedRows, 1);
     }
     const subject = String(user.id);
-    subjects.push(subject);
     const version = await app.services.require("tokenRevocation").currentVersion(subject);
     return app.services.require("jwt").issue({ roles: [role], permissions }, { subject, version, authTime: Math.floor(now / 1000) });
   }
@@ -77,7 +54,6 @@ async function fixture(t) {
       try {
         await db.execute("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES (?, ?, 2, ?, 1, ?, ?)",
           [code, `Synthetic ${code}`, status, now, now]);
-        currencies.push(code);
         return code;
       } catch (error) {
         if ((error.cause?.code ?? error.code) !== "ER_DUP_ENTRY") throw error;

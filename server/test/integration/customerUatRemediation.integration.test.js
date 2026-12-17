@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 
-import { createApplication } from "../../src/framework/application/createApplication.js";
-import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
+import { createCustomerScratchApplication } from "./customerScratchApplication.js";
 
 import { CustomerAuditLogService } from "../../src/modules/customer/CustomerAuditLogService.js";
 import { CustomerApprovalService } from "../../src/modules/customer/CustomerApprovalService.js";
@@ -14,44 +13,14 @@ const PASSWORD = "Synthetic-Customer-1!";
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 
 integrationTest("Customer UAT withdrawal stays requester-scoped and currency options exclude inactive values", async t => {
-  const source = defaultConfigurationSource();
-  const app = await createApplication({ configurationSource: { ...source, application: { ...source.application, port: 0 } } });
+  const app = await createCustomerScratchApplication(t);
   const db = app.services.require("mysqldatabase");
   const now = Date.now();
   const tag = randomUUID().slice(0, 8);
-  const people = [];
   const passwordHash = await hashPassword(PASSWORD);
-  const currencies = [];
-  const fixture = { customerId: null, activeCatalogs: [], snapshotRows: [] };
-  t.after(async () => {
-    try {
-      if (fixture.customerId) {
-        await db.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [fixture.customerId]);
-        await db.execute("DELETE FROM customer_activation_requests WHERE customer_id = ?", [fixture.customerId]);
-        for (const [table, id] of fixture.snapshotRows.reverse()) await db.query("DELETE FROM ?? WHERE id = ?", [table, id]);
-        await db.execute("DELETE FROM sales_quotations WHERE customer_id = ?", [fixture.customerId]);
-        await db.execute("DELETE FROM customers WHERE id = ?", [fixture.customerId]);
-      }
-      if (fixture.categoryId) await db.execute("DELETE FROM customer_categories WHERE id = ?", [fixture.categoryId]);
-      for (const [table, id] of fixture.activeCatalogs) await db.query("DELETE FROM ?? WHERE id = ?", [table, id]);
-      if (fixture.termId) await db.execute("DELETE FROM payment_terms WHERE id = ?", [fixture.termId]);
-      for (const code of currencies) await db.execute("DELETE FROM currencies WHERE code = ?", [code]);
-      for (const person of people) {
-        await db.execute("DELETE FROM customer_operation_requests WHERE actor_user_id = ?", [person.id]);
-        await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(person.id)]);
-        await db.execute("DELETE FROM user_roles WHERE user_id = ?", [person.id]);
-        await db.execute("DELETE FROM users WHERE id = ?", [person.id]);
-        await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [person.roleId]);
-        await db.execute("DELETE FROM roles WHERE id = ?", [person.roleId]);
-      }
-    } finally {
-      await app.shutdown("customer_uat_remediation_test_complete");
-    }
-  });
 
   async function insertSnapshotFixture(table, values) {
     const [row] = await db.query("INSERT INTO ?? SET ?", [table, { ...values, created_at: now, updated_at: now }]);
-    fixture.snapshotRows.push([table, row.insertId]);
     return row.insertId;
   }
 
@@ -62,7 +31,6 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
       "INSERT INTO users (username, password_hash, display_name, created_at, updated_at) VALUES (?, ?, 'Synthetic Customer UAT role', ?, ?)",
       [role, passwordHash, now, now]);
     const account = { id: createdUser.insertId, roleId: createdRole.insertId, role };
-    people.push(account);
     await db.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [account.id, account.roleId]);
     for (const permission of permissions) {
       await db.execute("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?", [account.roleId, permission]);
@@ -96,7 +64,6 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
     (customer_code, customer_code_key, legal_name, legal_name_key, status, version, created_at, updated_at)
     VALUES (?, ?, ?, ?, 'pending_approval', 2, ?, ?)`, [code, code, code, code, now, now]);
   const customerId = customer.insertId;
-  fixture.customerId = customerId;
   const [request] = await db.execute(`INSERT INTO customer_activation_requests
     (customer_id, requested_by, assigned_approver_id, customer_version, critical_snapshot_hash, summary,
      approval_setting_value, approval_setting_version, requested_at, status, version)
@@ -154,7 +121,6 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
   assert.ok(active && inactive);
   for (const [code, status] of [[active, "ACTIVE"], [inactive, "INACTIVE"]]) {
     await db.execute("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES (?, 'Synthetic test currency', 2, ?, 1, ?, ?)", [code, status, now, now]);
-    currencies.push(code);
   }
   const options = "/api/v1/customer-lookups/currencies";
   const lookup = await call(viewer.token, options);
@@ -418,7 +384,6 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
     const [category] = await db.execute(`INSERT INTO customer_categories
       (code, code_key, name, status, version, created_at, updated_at)
       VALUES (?, ?, 'Synthetic inactive category', 'inactive', 1, ?, ?)`, [code, code.toLowerCase(), now, now]);
-    fixture.categoryId = category.insertId;
 
     const update = {
       legalName: `Renamed ${code}`, tradingName: "", defaultCurrencyCode: active, defaultPaymentTermId: null,
@@ -444,13 +409,11 @@ integrationTest("Customer UAT withdrawal stays requester-scoped and currency opt
         "INSERT INTO ?? (code, code_key, name, status, version, created_at, updated_at) VALUES (?, ?, ?, 'active', 1, ?, ?)",
         [table, `A-${code}`, `a-${code.toLowerCase()}`, `Synthetic ${table}`, now, now]
       );
-      fixture.activeCatalogs.push([table, entry.insertId]);
       catalogIds.push(entry.insertId);
     }
     const [term] = await db.execute(`INSERT INTO payment_terms
       (code, code_key, name, calculation_type, status, version, created_at, updated_at)
       VALUES (?, ?, 'Synthetic active term', 'IMMEDIATE', 'ACTIVE', 1, ?, ?)`, [code, code, now, now]);
-    fixture.termId = term.insertId;
     const changes = {
       defaultCurrencyCode: "HKD", defaultPaymentTermId: term.insertId, accountManagerUserId: otherManager.id,
       categoryId: catalogIds[0], industryId: catalogIds[1], territoryId: catalogIds[2]

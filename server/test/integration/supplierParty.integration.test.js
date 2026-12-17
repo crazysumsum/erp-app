@@ -47,7 +47,6 @@ async function seedActor(pool) {
 
 async function cleanupActor(pool, actorId) {
   if (actorId === null) return;
-  await pool.query("DELETE FROM supplier_audit_logs WHERE actor_user_id = ?", [actorId]);
   await pool.query("DELETE FROM user_roles WHERE user_id = ?", [actorId]);
   await pool.query("DELETE FROM fr_token_versions WHERE subject = ?", [String(actorId)]);
   await pool.query("DELETE FROM users WHERE id = ?", [actorId]);
@@ -60,7 +59,6 @@ async function addressFixture(t) {
   let actorId = null;
   t.after(async () => {
     if (supplierIds.length) {
-      await pool.query(`DELETE FROM supplier_audit_logs WHERE supplier_id IN (${supplierIds.map(() => "?").join(",")})`, supplierIds);
       await pool.query(`DELETE FROM suppliers WHERE id IN (${supplierIds.map(() => "?").join(",")})`, supplierIds);
     }
     await cleanupActor(pool, actorId);
@@ -201,7 +199,6 @@ integrationTest("TC-042 (PARTY-003): Contact ownership, primary switching, concu
   let actorId = null;
   t.after(async () => {
     if (supplierIds.length) {
-      await pool.query(`DELETE FROM supplier_audit_logs WHERE supplier_id IN (${supplierIds.map(() => "?").join(",")})`, supplierIds);
       await pool.query(`DELETE FROM suppliers WHERE id IN (${supplierIds.map(() => "?").join(",")})`, supplierIds);
     }
     await cleanupActor(pool, actorId);
@@ -271,7 +268,6 @@ integrationTest("TC-044 (PARTY-005): Identifier normalization, global uniqueness
   let actorId = null;
   t.after(async () => {
     if (supplierIds.length) {
-      await pool.query(`DELETE FROM supplier_audit_logs WHERE supplier_id IN (${supplierIds.map(() => "?").join(",")})`, supplierIds);
       await pool.query(`DELETE FROM suppliers WHERE id IN (${supplierIds.map(() => "?").join(",")})`, supplierIds);
     }
     await cleanupActor(pool, actorId);

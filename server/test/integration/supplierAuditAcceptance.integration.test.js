@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +7,7 @@ import { stringify } from "csv-stringify/sync";
 
 import { SUPPLIER_CSV_STRINGIFY_OPTIONS, SUPPLIER_IMPORT_COLUMN_NAMES } from "../../src/modules/supplier/import/supplierCsvSchema.js";
 import { SupplierAuditLogService } from "../../src/modules/supplier/SupplierAuditLogService.js";
-import { MISSING, createSupplierHarness } from "./supplierHttpHarness.js";
+import { MISSING, createSupplierHarness, supplierHttpDatabase } from "./supplierHttpHarness.js";
 
 /**
  * TASK-051 step 2b：Supplier audit（AUD-001、AUD-004～008）同詳情（LIST-007），真 app、真 HTTP、真 MySQL。
@@ -18,9 +18,10 @@ const h = Object.assign(createSupplierHarness("aud51"), { users: {} });
 const REASON = "T51 audit acceptance";
 const LOOPBACK = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/u;
 
-before(async () => {
+before(async (t) => {
   if (process.env.DB_INTEGRATION_TESTS !== "1") return;
-  await h.start();
+  t.after(() => h.stop());
+  await h.start({ database: await supplierHttpDatabase(t) });
   h.users.mgmt = await h.makeUser("mgmt", ["supplier.view", "supplier.mgmt"]);
   h.users.view = await h.makeUser("view", ["supplier.view"]);
   h.users.approver = await h.makeUser("apr", ["supplier.view", "supplier.approval"]);
@@ -29,8 +30,6 @@ before(async () => {
   h.users.settings = await h.makeUser("set", ["supplier.settings"]);
   await setApproval(false);
 });
-
-after(() => h.stop());
 
 const tag = () => randomUUID().slice(0, 8).toUpperCase();
 
@@ -623,7 +622,6 @@ integrationTest("TC-014 (LIST-007): detail returns the general data, children, p
   const [term] = await h.db.execute(`INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at)
     VALUES (?, ?, 'Net 30', 'NET_DAYS', 30, 'ACTIVE', 1, ?, ?)`, [`DT-${t}`, `DT-${t}`.toUpperCase(), termNow, termNow]);
   const termId = Number(term.insertId);
-  h.cleanup.push(["DELETE FROM payment_terms WHERE id = ?", [termId]]);
   for (const status of ["draft", "pending_approval", "active", "suspended", "blocked", "archived"]) {
     const id = await h.seedSupplier(`DET-${status.slice(0, 3).toUpperCase()}-${t}`, `Detail ${status} ${t}`, status);
     const now = Date.now();
@@ -676,7 +674,6 @@ integrationTest("detail names the default payment term by code and name, still a
   const [term] = await h.db.execute(`INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at)
     VALUES (?, ?, 'Net 45', 'NET_DAYS', 45, 'ACTIVE', 1, ?, ?)`, [`PT-${t}`, `PT-${t}`.toUpperCase(), now, now]);
   const termId = Number(term.insertId);
-  h.cleanup.push(["DELETE FROM payment_terms WHERE id = ?", [termId]]);
   const withTerm = await h.seedSupplier(`PT-${t}`, `Payment term ${t}`, "active");
   await h.db.execute("UPDATE suppliers SET default_payment_term_id = ? WHERE id = ?", [termId, withTerm]);
   const withoutTerm = await h.seedSupplier(`NT-${t}`, `No term ${t}`, "draft");

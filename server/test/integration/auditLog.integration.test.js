@@ -45,10 +45,6 @@ async function seedUser(db, { username, password, roleId }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM user_audit_logs WHERE actor_user_id = ? OR target_id = ?", [
-    userId,
-    userId
-  ]);
   await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
   await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
@@ -138,7 +134,6 @@ test("an actor holding only user.mgmt can read the audit log, and a manual write
   );
 
   t.after(async () => {
-    await db.execute("DELETE FROM user_audit_logs WHERE target_label = ?", [targetLabel]);
     await cleanupUser(db, actor.userId);
     await limitedRole.cleanup();
     await application.shutdown("integration_test_complete");
@@ -286,7 +281,6 @@ test("pageSize and action filter narrow the result set", { skip }, async (t) => 
   }
 
   t.after(async () => {
-    await db.execute("DELETE FROM user_audit_logs WHERE target_label = ?", [marker]);
     await cleanupUser(db, actor.userId);
     await limitedRole.cleanup();
     await application.shutdown("integration_test_complete");
@@ -340,7 +334,6 @@ test("from/to narrow by time range, and actor narrows by actor_username", { skip
   );
 
   t.after(async () => {
-    await db.execute("DELETE FROM user_audit_logs WHERE target_label = ?", [marker]);
     await cleanupUser(db, actor.userId);
     await limitedRole.cleanup();
     await application.shutdown("integration_test_complete");
@@ -385,7 +378,6 @@ test("filtering device approvals returns only matching device audit rows", { ski
   });
   const target = `it-device-${randomUUID()}`;
   t.after(async () => {
-    await db.execute("DELETE FROM user_audit_logs WHERE target_label = ?", [target]);
     await cleanupUser(db, actor.userId);
     await role.cleanup();
     await application.shutdown("integration_test_complete");

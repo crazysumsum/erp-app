@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
 import mysql from "mysql2/promise";
 
 import { SupplierAuditLogService } from "../../src/modules/supplier/SupplierAuditLogService.js";
@@ -12,11 +13,9 @@ function config() {
 
 integrationTest("TC-105 (AUD-003): Supplier audit follows its caller transaction and committed rows remain queryable", async (t) => {
   const pool = mysql.createPool({ ...config(), connectionLimit: 3 });
-  const requestId = `supplier-audit-${Date.now()}`;
-  t.after(async () => {
-    await pool.query("DELETE FROM supplier_audit_logs WHERE request_id = ?", [requestId]);
-    await pool.end();
-  });
+  const requestId = `supplier-audit-${randomUUID()}`;
+  const target = `COMMIT-${requestId}`;
+  t.after(() => pool.end());
   const audit = new SupplierAuditLogService({
     database: pool,
     time: { nowMs: () => Date.now() },
@@ -33,10 +32,10 @@ integrationTest("TC-105 (AUD-003): Supplier audit follows its caller transaction
 
   const committed = await pool.getConnection();
   await committed.beginTransaction();
-  await audit.record(committed, { actorUsername: "integration", action: "supplier.update", targetType: "supplier", targetId: 99, supplierId: 99, targetLabel: "COMMIT", requestId });
+  await audit.record(committed, { actorUsername: "integration", action: "supplier.update", targetType: "supplier", targetId: 99, supplierId: 99, targetLabel: target, requestId });
   await committed.commit();
   committed.release();
-  const result = await audit.list({ actorId: 1, claimedRoles: [], claimedPermissions: ["supplier.view"], target: "COMMIT" });
+  const result = await audit.list({ actorId: 1, claimedRoles: [], claimedPermissions: ["supplier.view"], target });
   assert.equal(result.total, 1);
   assert.equal(result.items[0].requestId, requestId);
 });

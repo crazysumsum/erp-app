@@ -49,7 +49,6 @@ async function seedUser(db, { username, roleId }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ?", [userId]);
   await db.execute("DELETE FROM user_devices WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
@@ -235,13 +234,8 @@ async function seedItemWithSkus(db, catalog, { itemStatus = "draft", skuStatuses
         const placeholders = ids.map(() => "?").join(",");
         await db.execute(`DELETE FROM item_sku_barcodes WHERE sku_id IN (${placeholders})`, ids);
         await db.execute(`DELETE FROM item_sku_uoms WHERE sku_id IN (${placeholders})`, ids);
-        await db.execute(
-          `DELETE FROM item_audit_logs WHERE target_type = 'sku' AND target_id IN (${placeholders})`,
-          ids
-        );
         await db.execute(`DELETE FROM item_skus WHERE item_id = ?`, [itemId]);
       }
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'item' AND target_id = ?", [itemId]);
       await db.execute("DELETE FROM items WHERE id = ?", [itemId]);
     }
   };
@@ -266,7 +260,6 @@ test("刪除 Item：Draft Item 連同其 Draft SKU、UOM 一齊消失，audit �
   const catalog = await seedCatalog(db);
   const fixture = await seedItemWithSkus(db, catalog, { itemStatus: "draft", skuStatuses: ["draft"] });
   t.after(async () => {
-    await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'item' AND target_id = ?", [fixture.itemId]);
     await catalog.cleanup();
     await application.shutdown("integration_test_complete");
   });
@@ -380,9 +373,7 @@ test("複製 Item：新 Item 係 Draft，UOM 複製埋，Barcode 完全冇複製
     if (newItemId !== null) {
       await db.execute("DELETE FROM item_sku_barcodes WHERE sku_id IN (SELECT id FROM item_skus WHERE item_id = ?)", [newItemId]);
       await db.execute("DELETE FROM item_sku_uoms WHERE sku_id IN (SELECT id FROM item_skus WHERE item_id = ?)", [newItemId]);
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'sku' AND target_id IN (SELECT id FROM item_skus WHERE item_id = ?)", [newItemId]);
       await db.execute("DELETE FROM item_skus WHERE item_id = ?", [newItemId]);
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'item' AND target_id = ?", [newItemId]);
       await db.execute("DELETE FROM items WHERE id = ?", [newItemId]);
     }
     await fixture.cleanup();

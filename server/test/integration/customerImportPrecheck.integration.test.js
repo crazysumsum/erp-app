@@ -35,10 +35,8 @@ integrationTest("TC-059 real MySQL Customer precheck persists evidence without c
   const customerIds = [];
   t.after(async () => {
     for (const jobId of jobIds) {
-      await connection.execute("DELETE FROM customer_audit_logs WHERE target_type = 'import' AND target_id = ?", [jobId]);
       await connection.execute("DELETE FROM customer_import_jobs WHERE id = ?", [jobId]);
     }
-    await connection.execute("DELETE FROM customer_audit_logs WHERE actor_user_id = ?", [actor.id]);
     await connection.execute("DELETE FROM customer_operation_requests WHERE actor_user_id = ?", [actor.id]);
     for (const id of customerIds) {
       await connection.execute("DELETE FROM customer_activation_requests WHERE customer_id = ?", [id]);
