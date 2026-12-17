@@ -6,7 +6,7 @@ import { salesEventId } from "./salesValidation.js";
 import { assertShipmentEventAdmissionInTransaction } from "../fulfillment/shipmentEventAdmission.js";
 
 const TARGETS = Object.freeze({ CREATE_QUOTATION: "QUOTATION", UPDATE_QUOTATION: "QUOTATION", ISSUE_QUOTATION: "QUOTATION",
-  CANCEL_QUOTATION: "QUOTATION", CONVERT_QUOTATION: "QUOTATION", CREATE_ORDER: "SALES_ORDER", UPDATE_ORDER: "SALES_ORDER", WITHDRAW_ORDER: "SALES_ORDER", CANCEL_ORDER: "SALES_ORDER", CLOSE_REMAINING_ORDER: "SALES_ORDER", CONFIRM_IMPORT: "IMPORT_JOB", CANCEL_IMPORT: "IMPORT_JOB" });
+  CANCEL_QUOTATION: "QUOTATION", CONVERT_QUOTATION: "QUOTATION", CREATE_ORDER: "SALES_ORDER", UPDATE_ORDER: "SALES_ORDER", WITHDRAW_ORDER: "SALES_ORDER", CANCEL_ORDER: "SALES_ORDER", CLOSE_REMAINING_ORDER: "SALES_ORDER", CONFIRM_IMPORT: "IMPORT_JOB", CANCEL_IMPORT: "IMPORT_JOB", CREATE_EXPORT: "EXPORT_JOB" });
 const STATUSES = ["DRAFT", "ISSUED", "EXPIRED", "CANCELLED", "CONVERTED", "CONFIRMED", "CLOSED"];
 function identifier(value) {
   if (!Number.isSafeInteger(value) || value <= 0) throw new TypeError("Invalid Sales operation identifier");
@@ -101,14 +101,17 @@ export class SalesOperationService {
           row.target_type !== targetType || (row.target_id === null ? null : Number(row.target_id)) !== targetId) throw salesError("SALES_EVENT_CONFLICT");
       if (row.status === "FAILED" && Object.hasOwn(SALES_ERROR_STATUS, row.error_code)) throw salesError(row.error_code);
       if (row.status !== "SUCCEEDED") throw salesError("CONCURRENT_OPERATION");
-      return { operationId: identifier(Number(row.id)), replay: safeResult(row.result_summary) };
+      return { operationId: identifier(Number(row.id)), replay: commandType === "CREATE_EXPORT" ? safeSalesOperationResult(row.result_summary, commandType) : safeResult(row.result_summary) };
     }
   }
 
-  async succeed(connection, { operationId, result, nowMs }) {
-    const summary = safeResult(result), resultType = summary.number.startsWith("QT-") ? "QUOTATION" : summary.number.startsWith("SI-") ? "IMPORT_JOB" : "SALES_ORDER";
+  async succeed(connection, { operationId, result, nowMs, commandType }) {
+    const exporting = commandType === "CREATE_EXPORT";
+    const summary = exporting ? safeSalesOperationResult(result, commandType) : safeResult(result);
+    const resultType = exporting ? "EXPORT_JOB" : summary.number.startsWith("QT-") ? "QUOTATION" : summary.number.startsWith("SI-") ? "IMPORT_JOB" : "SALES_ORDER";
     const [row] = await connection.execute(`UPDATE sales_operation_requests SET status = 'SUCCEEDED', result_type = ?, result_id = ?,
-      result_summary = ?, updated_at = ?, completed_at = ? WHERE id = ? AND status = 'IN_PROGRESS'`,
+      result_summary = ?, updated_at = ?, completed_at = ? WHERE id = ? AND status = 'IN_PROGRESS'
+      AND ${exporting ? "command_type='CREATE_EXPORT' AND target_type='EXPORT_JOB'" : "command_type<>'CREATE_EXPORT'"}`,
     [resultType, summary.id, JSON.stringify(summary), timestamp(nowMs), nowMs, identifier(operationId)]);
     if (Number(row.affectedRows) !== 1) throw salesError("CONCURRENT_OPERATION");
   }

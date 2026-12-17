@@ -1,3 +1,4 @@
+import { EXPORT_MAX_ROWS } from "./salesConstants.js";
 import { normalizeMoney } from "./salesMoneyMath.js";
 import { salesDate, salesEventId, salesReason } from "./salesValidation.js";
 
@@ -21,7 +22,10 @@ export async function readSalesImportTrace(tx, jobId, actorId, action) {
 const DOCUMENT = ["version", "lineCount", "totalAmount", "currencyCode"];
 const TRANSITION = ["fromStatus", "toStatus", "version"];
 const CONVERSION = ["quotationId", "salesOrderId", "addedCount", "removedCount", "quantityChangedCount", "priceChangedCount", "differenceHash"];
-const BUILDERS = Object.freeze({ "sales_quotation.created": DOCUMENT, "sales_quotation.updated": DOCUMENT,
+const EXPORT = ["scope","filtersHash","rowCount"];
+const BUILDERS = Object.freeze({
+  "sales_export.created": EXPORT, "sales_export.completed": EXPORT, "sales_export.failed": EXPORT,
+  "sales_export.downloaded": EXPORT, "sales_export.expired": EXPORT, "sales_quotation.created": DOCUMENT, "sales_quotation.updated": DOCUMENT,
   "sales_order.created": DOCUMENT, "sales_order.updated": DOCUMENT, "sales_quotation.issued": TRANSITION,
   "sales_quotation.expired": TRANSITION, "sales_quotation.cancelled": TRANSITION, "sales_quotation.converted": CONVERSION,
   "sales_order.withdrawn": [...TRANSITION,"commitmentHash"], "sales_order.cancelled": [...TRANSITION,"commitmentHash"], "sales_order.remaining_closed": [...TRANSITION,"commitmentHash"],
@@ -46,12 +50,13 @@ function detailsFor(action, details) {
   const fields = BUILDERS[action];
   if (!fields || !details || Object.keys(details).sort().join(",") !== [...fields].sort().join(",")) throw new TypeError("Invalid Sales audit details");
   for (const [key, value] of Object.entries(details)) {
-    if (key === "totalAmount") { if (typeof value !== "string" || normalizeMoney(value) !== value) throw new TypeError("Invalid Sales audit amount"); }
+    if (key === "scope") { if (value !== "ACTIVE") throw new TypeError("Invalid Sales export scope"); }
+    else if (key === "totalAmount") { if (typeof value !== "string" || normalizeMoney(value) !== value) throw new TypeError("Invalid Sales audit amount"); }
     else if (key === "currencyCode") { if (typeof value !== "string" || !/^[A-Z]{3}$/u.test(value)) throw new TypeError("Invalid Sales audit currency"); }
-    else if (key === "differenceHash" || key === "commitmentHash") { if (typeof value !== "string" || !/^[a-f0-9]{64}$/u.test(value)) throw new TypeError("Invalid Sales audit hash"); }
+    else if (key === "filtersHash" || key === "differenceHash" || key === "commitmentHash") { if (typeof value !== "string" || !/^[a-f0-9]{64}$/u.test(value)) throw new TypeError("Invalid Sales audit hash"); }
     else if (key === "fromStatus" || key === "toStatus") { if (!(action.startsWith("sales_import.")?IMPORT_STATUSES:STATUSES).includes(value)) throw new TypeError("Invalid Sales audit status"); }
     else if (key === "systemActor") { if (value !== SALES_IMPORT_SYSTEM_ACTOR) throw new TypeError("Invalid Sales audit system actor"); }
-    else if (key.endsWith("Count")) { if (!Number.isSafeInteger(value) || value < (key === "lineCount" ? 1 : 0) || value > (action.startsWith("sales_import.")?(key==="rowCount"?100000:10000):100)) throw new TypeError("Invalid Sales audit count"); }
+    else if (key.endsWith("Count")) { if (!Number.isSafeInteger(value) || value < (key === "lineCount" ? 1 : 0) || value > (action.startsWith("sales_export.")?EXPORT_MAX_ROWS:action.startsWith("sales_import.")?(key==="rowCount"?100000:10000):100)) throw new TypeError("Invalid Sales audit count"); }
     else positive(value);
   }
   return JSON.stringify(Object.fromEntries(fields.map(field => [field, details[field]])));
@@ -81,12 +86,12 @@ export class SalesAuditService {
 
   async record(connection, { actor, action, targetId, targetNumber, eventId, details, nowMs, reason = "", requestId = "", correlationId = "", ipAddress = "" }) {
     const summary = detailsFor(action, details);
-    const outcome = action === "sales_order.confirm_failed" ? "FAILED" : "SUCCESS";
+    const outcome = action === "sales_order.confirm_failed" || action === "sales_export.failed" ? "FAILED" : "SUCCESS";
     if (!Number.isSafeInteger(nowMs) || nowMs < 0) throw new TypeError("Invalid Sales audit timestamp");
     await connection.execute(`INSERT INTO sales_audit_logs
       (occurred_at, actor_user_id, actor_label, action, target_type, target_id, target_number, reason, details,
         event_id, request_id, correlation_id, ip_address, outcome) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [nowMs, actor.id === null ? null : positive(actor.id), bounded(actor.username, 190), action, action.startsWith("sales_quotation.") ? "QUOTATION" : action.startsWith("sales_import.") ? "IMPORT_JOB" : "ORDER",
+    [nowMs, actor.id === null ? null : positive(actor.id), bounded(actor.username, 190), action, action.startsWith("sales_quotation.") ? "QUOTATION" : action.startsWith("sales_import.") ? "IMPORT_JOB" : action.startsWith("sales_export.") ? "EXPORT_JOB" : "ORDER",
       positive(targetId), bounded(targetNumber, 30, { ascii: true }), reason === "" ? "" : salesReason(reason), summary, salesEventId(eventId),
       bounded(requestId, 64, { ascii: true, empty: true }), bounded(correlationId, 64, { ascii: true, empty: true }), bounded(ipAddress, 45, { ascii: true, empty: true }), outcome]);
   }
