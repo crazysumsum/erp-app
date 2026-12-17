@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateSalesExportJobsQuery } from "../../../src/modules/sales/SalesExportService.js";
+import { expired, validateSalesExportJobsQuery } from "../../../src/modules/sales/SalesExportService.js";
 import {
   CreateSalesExportHandler,
   ListSalesExportsHandler,
@@ -86,4 +86,12 @@ test("FR-114 only admits active list filters, with an independent outstanding co
     () => checkFilterError(other),
     (error) => error === other
   );
+});
+
+test("FR-116 completed export expires at the exact database millisecond", () => {
+  const expiresAt = 1800000000000;
+  const job = { status: "COMPLETED", expires_at: expiresAt };
+  assert.equal(expired({ ...job, db_ms: expiresAt - 1 }), false);
+  assert.equal(expired({ ...job, db_ms: expiresAt }), true);
+  assert.equal(expired({ ...job, db_ms: expiresAt + 1 }), true);
 });

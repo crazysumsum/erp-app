@@ -101,7 +101,7 @@ const privateEntry = (stat, directory = false) =>
   (stat.mode & 0o777) === (directory ? 0o700 : 0o600) &&
   (!process.getuid || stat.uid === process.getuid());
 const parsed = (value) => (typeof value === "string" ? JSON.parse(value) : value);
-function expired(row) {
+export function expired(row) {
   return (
     row.status === "EXPIRED" ||
     (row.status === "COMPLETED" && (row.expires_at === null || !(Number(row.db_ms) < Number(row.expires_at))))
