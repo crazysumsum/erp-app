@@ -1,3 +1,4 @@
+import { deleteStatement } from "./0145_protect_business_master_deletes.js";
 import { createSalesTable, inspectSalesTable } from "./0070_create_sales_quotations.js";
 const CONTRACT = {
   table: "sales_audit_logs",
@@ -11,7 +12,10 @@ const CONTRACT = {
   foreignKeys: { actor_user_id: ["users", "id", "SET NULL"] },
   checks: { chk_sales_audit_outcome: "outcome IN ('SUCCESS','FAILED','WARNING')",
     chk_sales_audit_details: "LENGTH(CAST(details AS CHAR CHARSET utf8mb4)) <= 16384" },
-  triggers: { trg_sales_audit_update: ["UPDATE", "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Sales audit is append-only'"] }
+  triggers: {
+    trg_sales_audit_update: ["UPDATE", "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Sales audit is append-only'"],
+    trg_sales_audit_delete: ["DELETE", deleteStatement("sales_audit_logs")]
+  }
 };
 export const inspectSalesAuditSchema = connection => inspectSalesTable(connection, CONTRACT);
 export const up = connection => createSalesTable(connection, CONTRACT);
