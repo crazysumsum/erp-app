@@ -28,7 +28,12 @@ export async function protectDeletes(connection, table) {
 }
 
 export async function up(connection) {
+  const [[{ previous }]] = await connection.query("SELECT @@SESSION.lock_wait_timeout AS previous");
   await connection.query("SET SESSION lock_wait_timeout=10");
-  await protectDeletes(connection, "currencies");
-  await protectDeletes(connection, "payment_terms");
+  try {
+    await protectDeletes(connection, "currencies");
+    await protectDeletes(connection, "payment_terms");
+  } finally {
+    await connection.query("SET SESSION lock_wait_timeout = ?", [Number(previous)]);
+  }
 }
