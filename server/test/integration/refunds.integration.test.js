@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { customerCredit, supplierCredit } from "../refunds/refundCreditFixture.js";
+import { customerCredit, originalFunds, supplierCredit } from "../refunds/refundCreditFixture.js";
 import { arHttpFixture, failure } from "../ar/arHttpFixture.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
@@ -67,5 +67,114 @@ for (const [side, base, number, makeCredit] of [
     assert.deepEqual([voided.status, voided.number], ["VOID", winner.number]);
     const restored = f.ok(await credit());
     assert.deepEqual([restored.availableAmount, restored.refundedAmount], ["10.0000", "0.0000"]);
+  });
+
+  integrationTest(`${side} direct refund shares funds with allocations and restores only its own source on void`, async () => {
+    const f = await arHttpFixture(), area = side.toLowerCase();
+    const customer = side === "AR", type = customer ? "receipt" : "payment", key = `${type}Id`;
+    const token = await refundUser(f, f.outsider, [`${area}.view`, `${area}.refund.mgmt`]);
+    const clerk = await refundUser(f, f.clerk, [`${area}.view`, `${area}.${type}.mgmt`]);
+    const get = async (path, auth = token) => f.ok(await f.send(path, { token: auth }));
+    const post = (path, fields, auth = token) => f.send(path, { token: auth, body: { eventId: randomUUID(), ...fields } });
+    const source = await originalFunds(f, area);
+    const [{ insertId: invoiceId }] = await f.db.query(`INSERT INTO ${area}_invoices SET ?`, [{
+      ...source.header, invoice_number: source.code, invoice_date: f.today, due_date: f.today,
+      total_amount: "10.0000", outstanding_amount: "10.0000", ...(customer ? {} : { supplier_invoice_number: source.code })
+    }]);
+    const aging = () => get(`/api/v1/${area}-aging?${customer ? "customerId" : "supplierId"}=${source.partyId}`);
+    const before = await aging();
+    const fields = { [key]: source.id, refundDate: f.today, amount: "7.50", paymentMethod: "CHEQUE" };
+    assert.equal((await post(base, fields, clerk)).status, 403);
+    assert.equal((await post(base, { ...fields, creditNoteId: source.id })).status, 400);
+    assert.equal((await post(base, { ...fields, amount: "7.501" })).status, 400);
+    assert.equal(failure(await f.send(`${base}?${key}=${source.id}&creditNoteId=${source.id}`, { token }))[1], "REFUND_INPUT_INVALID");
+    const draft = f.ok(await post(base, fields)), path = `${base}/${draft.id}`;
+    const detail = await get(path);
+    assert.deepEqual([detail.creditNoteId, detail.creditNoteNumber, detail[key], detail[`${type}Number`], detail.partyName],
+      [null, null, source.id, source.number, source.code]);
+    assert.deepEqual((await get(path, clerk)).allowedActions, []);
+    const list = await get(`${base}?${key}=${source.id}`);
+    assert.equal(list.total, 1);
+    assert.equal(list.items[0].id, draft.id);
+    assert.ok((await get(`${base}?creditNoteId=${source.id}`)).items.every(row => row[key] === null));
+    assert.equal((await get(source.path)).availableAmount, "10.0000");
+
+    // Inject a failure at the audit write, after both balances and the refund have been written.
+    const transaction = f.db.withTransaction;
+    const method = customer ? "execute" : "query";
+    let failedAudit = false;
+    f.db.withTransaction = (work, options) => transaction.call(f.db, async (tx, context) => {
+      const send = tx[method].bind(tx);
+      tx[method] = (sql, ...args) => {
+        if (sql.startsWith(`INSERT INTO ${area}_audit_logs`)) {
+          failedAudit = true;
+          throw new Error("Synthetic refund audit failure");
+        }
+        return send(sql, ...args);
+      };
+      try { return await work(tx, context); } finally { delete tx[method]; }
+    }, options);
+    try {
+      assert.equal((await post(path + "/confirm", { version: 1 })).status, 500);
+      assert.ok(failedAudit);
+    } finally {
+      delete f.db.withTransaction;
+    }
+    assert.equal((await get(path)).status, "DRAFT");
+    assert.equal((await get(source.path)).availableAmount, "10.0000");
+
+    const confirm = { version: 1, eventId: randomUUID() };
+    const allocate = version => post(source.path + "/allocations", { version, allocations: [{ invoiceId, amount: "7.50" }] }, clerk);
+    const [refund, allocation] = await Promise.all([post(path + "/confirm", confirm), allocate(1)]);
+    assert.deepEqual([refund.status, allocation.status].sort(), [200, 409]);
+    const raced = await get(source.path);
+    assert.equal(raced.availableAmount, "2.5000");
+    if (allocation.status === 200) {
+      assert.equal(refund.body.error.code, "REFUND_EXCEEDS_AVAILABLE");
+      f.ok(await post(`${source.path}/allocations/${raced.allocations[0].id}/unapply`, { version: raced.version }, clerk));
+      confirm.eventId = randomUUID();
+    } else {
+      assert.equal(allocation.body.error.code, "VERSION_CONFLICT");
+    }
+    const confirmed = f.ok(await post(path + "/confirm", confirm));
+    assert.equal(confirmed.status, "CONFIRMED");
+    assert.deepEqual(f.ok(await post(path + "/confirm", confirm)), confirmed);
+    const partial = await get(source.path, clerk);
+    assert.deepEqual([partial.refundedAmount, partial.availableAmount, partial.allocatedAmount], ["7.5000", "2.5000", "0.0000"]);
+    assert.ok(!partial.allowedActions.includes("void"));
+    assert.equal(failure(await post(source.path + "/void", { version: partial.version, reason: "Synthetic test" }, clerk))[1],
+      `${side}_${type.toUpperCase()}_HAS_REFUNDS`);
+    f.ok(await post(source.path + "/allocations", { version: partial.version, allocations: [{ invoiceId, amount: "2.50" }] }, clerk));
+    const allocated = await get(source.path, clerk);
+    assert.deepEqual([allocated.refundedAmount, allocated.availableAmount], ["7.5000", "0.0000"]);
+    const active = allocated.allocations.find(row => row.status === "ACTIVE");
+    f.ok(await post(`${source.path}/allocations/${active.id}/unapply`, { version: allocated.version }, clerk));
+    const released = await get(source.path);
+    assert.deepEqual([released.refundedAmount, released.availableAmount], ["7.5000", "2.5000"]);
+    const rest = f.ok(await post(base, { ...fields, amount: "2.50" }));
+    const restPath = `${base}/${rest.id}`;
+    f.ok(await post(restPath + "/confirm", { version: 1 }));
+    assert.equal((await get(source.path)).availableAmount, "0.0000");
+    assert.deepEqual(await aging(), before);
+    assert.equal(failure(await post(base, fields))[1], "REFUND_EXCEEDS_AVAILABLE");
+    const correction = { version: 2, reason: "Synthetic correction", eventId: randomUUID() };
+    const voided = f.ok(await post(path + "/void", correction));
+    assert.equal(voided.status, "VOID");
+    assert.deepEqual(failure(await post(path + "/void", { ...correction, password: "wrong" })).slice(0, 2), [403, "PASSWORD_INVALID"]);
+    assert.deepEqual(f.ok(await post(path + "/void", correction)), voided);
+    const after = await get(source.path);
+    assert.deepEqual([after.refundedAmount, after.availableAmount], ["2.5000", "7.5000"]);
+    const [[audit]] = await f.db.query(`SELECT detail FROM ${area}_audit_logs WHERE target_type = 'REFUND'
+      AND target_id = ? AND action = 'refund.confirmed' AND outcome = 'SUCCEEDED'`, [draft.id]);
+    assert.equal(audit.detail[key], source.id);
+    f.ok(await post(restPath + "/void", { version: 2, reason: "Synthetic correction" }));
+    const pending = f.ok(await post(base, fields));
+    const restored = await get(source.path);
+    assert.equal(restored.availableAmount, "10.0000");
+    f.ok(await post(source.path + "/void", { version: restored.version, reason: "Synthetic correction" }, clerk));
+    assert.deepEqual((await get(`${base}/${pending.id}`)).allowedActions, ["cancel"]);
+    assert.equal(failure(await post(`${base}/${pending.id}/confirm`, { version: 1 }))[1], "REFUND_SOURCE_STATE_CONFLICT");
+    f.ok(await post(`${base}/${pending.id}/cancel`, { version: 1 }));
+    assert.equal((await get(source.path)).availableAmount, "0.0000");
   });
 }
