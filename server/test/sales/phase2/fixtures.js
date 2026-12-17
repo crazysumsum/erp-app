@@ -25,7 +25,6 @@ export async function setup(t, { waitMs = 2500, backorderEnabled = false } = {})
   for (const permission of ["sales.view","sales.mgmt"]) await f.db.execute("INSERT INTO role_permissions (role_id,permission_id) SELECT ?,id FROM permissions WHERE name=?", [roleId,permission]);
   f.beforeParents.push(async () => {
     await f.db.execute("DELETE FROM sales_orders WHERE customer_id=?", [f.customerId]);
-    await f.db.execute("DELETE FROM sales_audit_logs WHERE actor_user_id=?", [userId]);
     await f.db.execute("DELETE FROM sales_operation_requests WHERE actor_user_id=?", [userId]);
     await f.db.execute("DELETE FROM user_roles WHERE user_id=?", [userId]);
     await f.db.execute("DELETE FROM role_permissions WHERE role_id=?", [roleId]);

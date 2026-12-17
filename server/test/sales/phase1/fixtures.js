@@ -46,12 +46,12 @@ export async function lockSalesFixture(db) {
   // The connection owns this lease until its registered cleanup calls end().
 }
 
-export async function createTestCurrency(db, cleanup, now) {
+export async function createTestCurrency(db, _cleanup, now) {
   for (let attempt = 0; attempt < 16; attempt++) {
     const code = [...randomBytes(3)].map(byte => String.fromCharCode(65 + byte % 26)).join("");
     try {
       await db.execute("INSERT INTO currencies (code,name,decimal_places,status,version,created_at,updated_at) VALUES (?, 'Test currency', 2, 'active', 1, ?, ?)", [code, now, now]);
-      cleanup.push(() => db.execute("DELETE FROM currencies WHERE code = ?", [code]));
+      // Committed multi-connection fixtures retain their private master codes.
       return code;
     } catch (error) { if (error.code !== "ER_DUP_ENTRY") throw error; }
   }
@@ -81,8 +81,13 @@ export async function migrationFixture(t, tables) {
     for (const action of [...beforeParents.reverse(), ...cleanup.reverse()]) await action(); } finally { try { if (admin && admin !== db) await admin.end(); } finally { await db.end(); } } });
   await lockSalesFixture(db);
   const scoped = { async query(sql, args = []) {
-    for (const [source, target] of Object.entries(names)) sql = sql.replace(new RegExp(`\\b${source}\\b`, "gu"), target);
-    sql = sql.replace(/\b(fk|chk|trg)_sales_([a-z_]+)\b/gu, `$1_${prefix}_$2`);
+    // Scope identifiers without changing literal trigger messages.
+    sql = sql.split(/('(?:[^']|'')*')/u).map((part, index) => {
+      if (index % 2) return part;
+      for (const [source, target] of Object.entries(names)) part = part.replace(new RegExp(`\\b${source}\\b`, "gu"), target);
+      part = part.replace(/\b(fk|chk|trg)_sales_([a-z_]+)\b/gu, `$1_${prefix}_$2`);
+      return part;
+    }).join("");
     const connection = /^\s*CREATE TRIGGER\b/iu.test(sql) ? ddl : db;
     const result = await connection.query(sql, args.map(arg => names[arg] ?? (typeof arg === "string" ? arg.replace(/^trg_sales_/u, `trg_${prefix}_`) : arg)));
     if (Array.isArray(result[0])) for (const row of result[0]) {
@@ -96,7 +101,7 @@ export async function migrationFixture(t, tables) {
   async function insert(table, row, key = "id") {
     const [result] = await db.query(`INSERT INTO ${table} SET ?`, row);
     const id = key === "id" ? Number(result.insertId) : row[key];
-    cleanup.push(() => db.execute(`DELETE FROM ${table} WHERE ${key} = ?`, [id]));
+    if (table !== "payment_terms") cleanup.push(() => db.execute(`DELETE FROM ${table} WHERE ${key} = ?`, [id]));
     return id;
   }
   const currency = await createTestCurrency(db, cleanup, now);
