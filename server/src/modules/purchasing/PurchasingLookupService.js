@@ -61,6 +61,21 @@ export class PurchasingLookupService {
       orderingAddress: orderingAddress ? pick(orderingAddress, ["id", ...ADDRESS]) : null };
   }
 
+  async supplierSuggestion({ claims, supplierId, skuId }) {
+    await this.#actor(claims);
+    const atMs = this.time.nowMs();
+    try {
+      const sku = await this.itemProvider.assertUsable(skuId, { purpose: "purchase", atMs });
+      if (!purchasable(sku)) throw purchasingError("SKU_NOT_PURCHASABLE", { field: "skuId" });
+      const ref = await this.supplierProvider.getPurchaseSuggestion(supplierId, skuId, { atMs });
+      return { suggestion: ref ? pick(ref, ["supplierItemCode", "purchaseSkuUomId", "minimumOrderQty", "standardLeadTimeDays"]) : null };
+    } catch (error) {
+      if (["SKU_NOT_FOUND", "SKU_NOT_USABLE"].includes(error.code)) throw purchasingError("SKU_NOT_PURCHASABLE", { field: "skuId" });
+      if (["SUPPLIER_NOT_USABLE", "SUPPLIER_NOT_FOUND"].includes(error.code)) throw purchasingError("SUPPLIER_NOT_PURCHASABLE", { field: "supplierId" });
+      throw error;
+    }
+  }
+
   async orderingAddresses({ claims, supplierId, page = 1, pageSize = 20 }) {
     await this.#actor(claims);
     if (!Number.isSafeInteger((page - 1) * pageSize)) throw purchasingError("PURCHASING_INPUT_INVALID", { field: "page" });
