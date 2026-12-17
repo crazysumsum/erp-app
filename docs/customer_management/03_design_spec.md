@@ -115,7 +115,7 @@ flowchart LR
 | DES-002 | Reuse handler discovery, AJV, permission policy, transaction, idempotency, scheduler, upload and Vue/Quasar conventions; dependency injection remains explicit. | NFR-006..014; SEC-001..014 | `EXISTING` |
 | DES-003 | Application normalization is the sole equality algorithm; canonical `*_key` columns use `utf8mb4_bin`, while display/search columns retain project collation. | FR-002, FR-003, FR-018..021, FR-028, FR-049; BR-005..007 | `ENHANCED` |
 | DES-004 | Customer root and children use stable numeric IDs, optimistic versions and database uniqueness/foreign-key constraints. | FR-017..070; NFR-006..008 | `EXISTING` |
-| DES-005 | Lifecycle is command-based, not arbitrary status update; `ever_activated_at` and registered reference guards protect permanent deletion. | FR-034..041; BR-025..029 | `EXISTING` |
+| DES-005 | Lifecycle is command-based, not arbitrary status update; `ever_activated_at` and restrictive foreign keys protect permanent deletion. | FR-034..041; BR-025..029 | `EXISTING` |
 | DES-006 | Business commands use framework idempotency plus domain invariants; actor+route+canonical payload hash is bound to a durable outcome/resource reference. Commit-unknown is reconciled, never blindly retried. | FR-077, FR-090; NFR-008 | `ENHANCED` |
 | DES-007 | Every write locks in fixed order, performs current-state/version validation, writes domain data and redacted audit in one MySQL transaction. | FR-030, FR-045, FR-074..077, FR-097; NFR-006..008 | `EXISTING` |
 | DES-008 | Address/contact purpose default changes lock the Customer and affected mappings, clear old default and set the new value atomically; unique generated slots are the final defense. | FR-042..049; BR-010..013 | `EXISTING` |
@@ -130,7 +130,7 @@ flowchart LR
 | DES-017 | Downstream lookup is purpose-specific. New sale/manual invoice is Active-only; existing-order fulfillment, shipped-source invoice, existing AR settlement, historical return and history views do not fail solely on Customer status. Address/contact/bank ownership and active-purpose rules still apply at submit. Unknown purpose fails closed. | FR-034, FR-047, FR-048, FR-054..056; BR-025, BR-026, BR-035, BR-042 | `ENHANCED` |
 | DES-018 | Search defaults to exact and normalized token-prefix semantics with bounded input and indexed predicates. Arbitrary infix search is not implied; adding it requires a new indexed design and performance acceptance. | FR-001..010; NFR-001..005 | `ENHANCED` |
 | DES-019 | Query plans use two-step page IDs/summary projections, `EXISTS` for completeness/child filters, allowlisted sort, stable tie-breaker and no multi-child count join. | FR-001..016; NFR-001..005 | `EXISTING + ENHANCED` |
-| DES-020 | Reference/open-matter checks use a versioned provider registry. Delete requires every mandatory provider `READY` and `NO_REFERENCE`; unavailable/unknown fails closed. Archive reports safe blockers and never silently severs existing obligations. | FR-037..041; NFR-010 | `ENHANCED` |
+| DES-020 | Archive checks open flows under the Customer lock. Draft deletion requires no prior activation, no approval history, no bank or attachment rows and no restrictive foreign key reference. | FR-037..041; NFR-010 | `ENHANCED` |
 | DES-021 | Audit actions use allowlisted redacted builders, same-transaction writes for business mutations, immutable application APIs, request correlation and bounded detail. Sensitive access attempts/results are auditable without plaintext. | FR-094..100; SEC-011, SEC-014 | `EXISTING` |
 | DES-022 | Migrations use logical IDs and forward-only, restart-safe DDL. Physical sequence numbers are allocated from latest main at Phase entry; no reserved number is authoritative. | NFR-006, NFR-011 | `ENHANCED` |
 | DES-023 | Logs/metrics/alerts avoid sensitive and high-cardinality labels and cover latency, conflicts, approval age, integrity failures, denied access, file recovery and worker leases. | NFR-001..010; SEC-010..014 | `EXISTING + ENHANCED` |
@@ -150,7 +150,7 @@ active|suspended -> blocked -> suspended
 draft|active|suspended -> archived -> suspended
 ```
 
-Only named commands execute these transitions. Block/unblock requires `customer.approval`; restore/unblock never returns directly to Active. Permanent delete is limited to never-active, currently Draft, unreferenced aggregates with all mandatory reference providers ready.
+Only named commands execute these transitions. Block/unblock requires `customer.approval`; restore/unblock never returns directly to Active. Permanent delete is limited to never-active, currently Draft, unreferenced aggregates with no activation request history, bank accounts or attachments (DES-020).
 
 ### 4.2 Purpose Eligibility Matrix
 
@@ -195,7 +195,7 @@ Preserve the source service boundaries. Add explicit responsibilities:
 
 - `CustomerOperationService`: canonical payload hash/outcome reconciliation around framework idempotency.
 - `CustomerFileRecoveryJob`: finalize or safely fail stale attachment/import file states; verify hashes before activation.
-- `CustomerReferenceProviderRegistry`: mandatory provider readiness/version and tri-state `REFERENCE | NO_REFERENCE | UNKNOWN`.
+- `customerOpenFlowCheckers`: mandatory v2 archive checks on the current transaction (DES-020).
 - `CustomerLookupService`: named/purpose-allowlisted methods matching §4.2; no generic status bypass.
 
 ### 6.2 Transaction and Lock Order
@@ -289,7 +289,7 @@ Bank plaintext exists only inside the active reveal/form component, is cleared o
 | Audit insert fails | Business transaction rolls back. |
 | Scanner/key/storage unavailable | Sensitive/file capability fails closed; core masked/general data remains available where safe. |
 | Crash after file metadata commit | Recovery finalizes deterministic object or marks error; no duplicate active record. |
-| Reference provider unavailable | Delete/archive decision returns unknown and fails closed; no silent bypass. |
+| Reference provider unavailable | Archive fails closed. Draft deletion relies on activation history and restrictive foreign keys. |
 | Permission revoked after page load | Submit/reveal re-checks current authority and returns safe denial without side effect. |
 | Customer/child changed after selection | Consumer submit revalidates purpose/ownership/version and requires reselection where applicable. |
 | Worker crash/lease expiry | Another worker resumes non-terminal rows only; terminal effects are not replayed. |
@@ -546,7 +546,7 @@ Deadlock／lock timeout 回可重試的 `409 CONCURRENT_OPERATION`; service 最�
 
 狀態常數：`draft`、`pending_approval`、`active`、`suspended`、`blocked`、`archived`。允許轉換只按 requirement §7.2；不提供任意 `status/change`。
 
-最低 Active 驗證只包括非空唯一 code、非空唯一 legal name、存在且 active 的 default currency。其他缺失產生 completeness warning，不阻擋 activate。`ever_activated_at` 一旦有值永不清除，用來阻止 permanent delete；下游引用由 `CustomerReferenceGuard` 的 registered checkers 判斷，無法確認任一必要 checker 時 fail closed。
+最低 Active 驗證只包括非空唯一 code、非空唯一 legal name、存在且 active 的 default currency。其他缺失產生 completeness warning，不阻擋 activate。`ever_activated_at` 一旦有值永不清除，用來阻止 permanent delete；封存以 DES-020 的交易內檢查判斷未結業務，缺少任一必要 checker 時 fail closed。
 
 ### 4.2 正規化
 
@@ -599,7 +599,7 @@ CSV使用 RFC 4180 parser；formula-leading cells在所有下載CSV前加安全�
 - Boolean 是 `TINYINT(1)`；日期時間是 `BIGINT UNSIGNED` epoch ms；狀態用 `VARCHAR` 並由 constants／service 驗證，因 MySQL 5.7 不依賴 CHECK。
 - 可編輯 entity 使用 `version INT UNSIGNED NOT NULL DEFAULT 1`。Create version=1；每次成功 command +1；`updated_at/updated_by` 同 transaction 更新。
 - `created_by/updated_by` FK `users(id) ON DELETE SET NULL`，同時 audit 保存 actor username snapshot。Account Manager 亦 `SET NULL`，停用 User 不自動修改 Customer。
-- 下游 reference 指向 stable numeric ID 且 `ON DELETE RESTRICT`。只屬於可合法永久刪除 Draft Customer 的 child 使用 root FK `ON DELETE CASCADE`；service 在 delete 前先跑 reference guards。
+- 下游 reference 指向 stable numeric ID 且 `ON DELETE RESTRICT`。只屬於可合法永久刪除 Draft Customer 的 child 使用 root FK `ON DELETE CASCADE`；刪除前依 DES-020 鎖定客戶並核對啟用、審批歷史、銀行與附件紀錄。
 - 所有 unique 錯誤都捕捉 constraint 名／欄位並轉 public error；不把 SQL、index 名或其他 Customer 值回給 client。
 - Migration DDL 使用 existence guard／`CREATE TABLE IF NOT EXISTS`；seed先查再insert，不用 `INSERT IGNORE` 吞掉資料錯誤。MySQL DDL implicit commit，migration 必須可從半完成狀態安全重跑。
 
@@ -1276,7 +1276,7 @@ Sidebar group「客戶管理」按頁面permission顯示。無權限直接URL由
 - `update()`：lock root → CAS version → reject customerCode property at schema → validate all references → update → invalidate pending critical snapshot when needed → audit。
 - `changeCode()`：high auth already passed → lock → unique → reason → root version++ → audit old/new code；downstream快照不更新。
 - `transition(action)`：每個public action有獨立method；lock、state table、reason、reference guard、minimum fields、audit。
-- `deleteDraft()`：lock → status=draft、ever_activated_at null、all reference checkers false →先寫delete audit logical snapshot → delete root cascade。Audit無FK所以保留。
+- `deleteDraft()`：lock → status=draft、ever_activated_at null、無審批歷史、銀行或附件紀錄 →先寫delete audit logical snapshot → delete root（外鍵 1451 整筆回滾）。Audit無客戶FK所以保留。
 - `list()`：two-query pattern（count＋ids/page，再join summary）或EXISTS projections；不可用多child join直接count。
 
 ### 8.2 `CustomerPartyService`
@@ -1432,7 +1432,7 @@ Shared crypto只提供typed primitive，不提供HTTP handler／generic row decr
 - Update不接受Code；Legal Name引用時reason；catalog inactive不可新指派、舊inactive值detail可讀。
 - 所有允許／拒絕狀態轉換；Active最低欄位；`ever_activated_at`只第一次設定。
 - Code change high-auth context、unique、version、reason、audit；普通update偷渡code由schema擋。
-- Delete只never-active Draft且reference guards全false；audit保留；checker error fail closed。
+- Delete只限從未啟用且無審批歷史、銀行及附件紀錄的 Draft，引用外鍵阻擋時整筆回滾。封存檢查失敗時不得封存。
 - List filter／sort allowlist／escaped LIKE／archived default；projection不洩漏。
 
 ### 10.4 Party與Credit tests
@@ -1824,11 +1824,11 @@ Requirement basis: FR-017..070; NFR-006..008. Provenance: `EXISTING`. The preser
 
 Boundary validation, transaction/CAS rules, idempotent outcome reconciliation, fail-closed dependency handling and auditable recovery apply. Partial or ambiguous effects remain blocked until reconciled against the durable resource/operation state.
 
-## DES-005 — Lifecycle is command-based, not arbitrary status update; `ever_activated_at` and registered reference guards protect permanent deletion.
+## DES-005 — Lifecycle is command-based, not arbitrary status update; `ever_activated_at` and restrictive foreign keys protect permanent deletion.
 
 ### Decision
 
-Lifecycle is command-based, not arbitrary status update; `ever_activated_at` and registered reference guards protect permanent deletion.
+Lifecycle is command-based, not arbitrary status update; `ever_activated_at` and restrictive foreign keys protect permanent deletion.
 
 ### Rationale
 
@@ -2076,11 +2076,16 @@ Requirement basis: FR-001..016; NFR-001..005. Provenance: `EXISTING + ENHANCED`.
 
 Boundary validation, transaction/CAS rules, idempotent outcome reconciliation, fail-closed dependency handling and auditable recovery apply. Partial or ambiguous effects remain blocked until reconciled against the durable resource/operation state.
 
-## DES-020 — Reference/open-matter checks use a versioned provider registry. Delete requires every mandatory provider `READY` and `NO_REFERENCE`; unavailable/unknown fails closed. Archive reports safe blockers and never silently severs existing obligations.
+## DES-020 — Archive checks open flows under the Customer lock. Draft deletion requires no prior activation, no approval history, no bank or attachment rows and no restrictive foreign key reference.
 
 ### Decision
 
-Reference/open-matter checks use a versioned provider registry. Delete requires every mandatory provider `READY` and `NO_REFERENCE`; unavailable/unknown fails closed. Archive reports safe blockers and never silently severs existing obligations.
+Sam approved decision 9 on 2026-12-17 for post-go-live integration. Both commands begin the idempotent operation, lock the Customer row and validate version and status before checking eligibility. Replays do not re-run the checks.
+
+- Delete only a draft with `ever_activated_at IS NULL` and no activation request history. With the root locked, check bank and attachment rows in that order using `FOR SHARE`. Any row, including inactive or pending recovery, returns 409 `CUSTOMER_DELETE_NOT_ALLOWED` without counts or contents. Only bank viewers receive blocker categories. Inactive bank accounts still block deletion. This prevents an implicit cascade from bypassing bank controls or orphaning attachment files. Write the audit in that transaction before DELETE. A restrictive FK violation (1451) rolls everything back with 409 `CUSTOMER_REFERENCED`. Delete uses no external checker.
+- Archive uses `customer-open-flow-checker/v2` on that same connection. Locking reads (`FOR SHARE`) follow this order: Customer activation request, Sales quotation and order, Fulfillment and shipment, customer return, AR credit note, invoice, receipt and refund. Pending activation and open downstream obligations, including unpaid receivables, block archive. Historical closed documents alone do not.
+- Checkers return exactly one nonnegative safe integer per declared type. Missing or invalid checks fail closed with 409 `CUSTOMER_REFERENCE_CHECK_UNAVAILABLE`. Return 409 `CUSTOMER_OPEN_FLOWS` with only module and document type for blockers. Lock conflicts (1213/1205) roll back with 409 `CUSTOMER_CONCURRENT_OPERATION` without automatic retry.
+- The v1 registry remains for legacy diagnostics only. Until all four downstream owners supply their checkers, production archive remains unavailable. No schema or permission change.
 
 ### Rationale
 

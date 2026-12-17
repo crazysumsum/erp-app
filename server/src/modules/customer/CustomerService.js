@@ -1,7 +1,7 @@
 import { CustomerAuditLogService } from "./CustomerAuditLogService.js";
 import { CustomerOperationService } from "./CustomerOperationService.js";
 import { CustomerApprovalService } from "./CustomerApprovalService.js";
-import { CustomerReferenceProviderRegistry } from "./CustomerReferenceProviderRegistry.js";
+import { assertNoCustomerOpenFlows, createCustomerOpenFlowCheckers, isCustomerLockConflict } from "./customerOpenFlowCheckers.js";
 import {
   creditPolicyInvalid,
   customerCodeTaken,
@@ -189,8 +189,15 @@ async function insertImportChildren(connection, { customerId, payload, nowMs, ac
   }
 }
 
+function handleLifecycleConflict(error) {
+  // Never translate an indeterminate commit or rollback into a retryable conflict.
+  const cause = error?.code === "DATABASE_TRANSACTION_FAILED" ? error.cause : error;
+  if (!isCustomerLockConflict(cause)) throw error;
+  throw customerLifecycleConflict("CUSTOMER_CONCURRENT_OPERATION", "客戶資料正由其他操作處理，請稍後重試");
+}
+
 export class CustomerService {
-  constructor({ database, time, logger, audit = new CustomerAuditLogService(), operations = new CustomerOperationService(), actorVerifier = assertActorFresh, businessMaster, approvals, references = new CustomerReferenceProviderRegistry() } = {}) {
+  constructor({ database, time, logger, audit = new CustomerAuditLogService(), operations = new CustomerOperationService(), actorVerifier = assertActorFresh, businessMaster, approvals, openFlowCheckers = createCustomerOpenFlowCheckers() } = {}) {
     if (!database || !time) throw new TypeError("CustomerService requires database and time");
     this.database = database;
     this.time = time;
@@ -200,7 +207,7 @@ export class CustomerService {
     this.actorVerifier = actorVerifier;
     this.businessMaster = businessMaster ?? new BusinessMasterProvider({ database, repository: new BusinessMasterRepository() });
     this.approvals = approvals ?? new CustomerApprovalService({ database, time, audit });
-    this.references = references;
+    this.openFlowCheckers = openFlowCheckers;
   }
 
   async create({ actorId, claimedRoles, claimedPermissions, idempotencyKey, requestId, ip, activate = false, approverUserId, requestNote, ...input }) {
@@ -715,13 +722,12 @@ export class CustomerService {
 
   unblock(input) { return this.#transition(input, { from: ["blocked"], status: "suspended", action: "customer.unblock", requireApproval: true }); }
 
-  archive(input) { return this.#transition(input, { from: ["draft", "active", "suspended"], status: "archived", action: "customer.archive", referenceCheck: true }); }
+  archive(input) { return this.#transition(input, { from: ["draft", "active", "suspended"], status: "archived", action: "customer.archive", referenceCheck: true }).catch(handleLifecycleConflict); }
 
   restore(input) { return this.#transition(input, { from: ["archived"], status: "suspended", action: "customer.restore" }); }
 
   async deleteDraft({ actorId, claimedRoles, claimedPermissions, id, version, reason, requestId, ip, idempotencyKey }) {
     const deleteReason = this.#reason(reason);
-    const references = await this.#checkReferences(id);
     return this.database.withTransaction(async (connection) => {
       const actor = await this.actorVerifier(connection, { actorId, claimedRoles, claimedPermissions });
       const nowMs = this.time.nowMs();
@@ -736,26 +742,41 @@ export class CustomerService {
       if (before.status !== "draft" || before.ever_activated_at !== null) {
         throw customerLifecycleConflict("CUSTOMER_DELETE_NOT_ALLOWED", "只有從未啟用的草稿客戶可永久刪除");
       }
-      this.#assertUnreferenced(references);
       const [[approval]] = await connection.query("SELECT id FROM customer_activation_requests WHERE customer_id = ? LIMIT 1 FOR UPDATE", [id]);
       if (approval) throw customerLifecycleConflict("CUSTOMER_DELETE_NOT_ALLOWED", "已有審批歷史的客戶不可永久刪除");
+      // Both child tables cascade on root deletion, including inactive accounts
+      // and attachments awaiting storage recovery. Never bypass their own lifecycle.
+      const [[bank]] = await connection.query("SELECT COUNT(*) AS total FROM customer_bank_accounts WHERE customer_id = ? FOR SHARE", [id]);
+      const [[attachment]] = await connection.query("SELECT COUNT(*) AS total FROM customer_attachments WHERE customer_id = ? FOR SHARE", [id]);
+      const blockers = [];
+      if (bank.total !== 0 && bank.total !== "0") blockers.push("bank_account");
+      if (attachment.total !== 0 && attachment.total !== "0") blockers.push("attachment");
+      if (blockers.length) {
+        const details = actor.permissions?.includes("customer.bank.view") ? { blockers } : undefined;
+        throw customerLifecycleConflict("CUSTOMER_DELETE_NOT_ALLOWED", "請先由獲授權人員核對銀行資料及移除附件。銀行帳戶即使已停用，客戶仍須保留。", details);
+      }
       await this.audit.record(connection, {
         occurredAt: nowMs, actorUserId: actorId, actorUsername: actor.username, action: "customer.delete",
         targetType: "customer", targetId: Number(id), customerId: Number(id), targetLabel: before.customer_code,
         reason: deleteReason, detail: { before: this.#auditSnapshot(before) }, requestId, ip
       });
-      const [deleted] = await connection.execute("DELETE FROM customers WHERE id = ? AND version = ?", [id, version]);
-      if (deleted.affectedRows !== 1) throw versionConflict(before.version);
+      try {
+        const [deleted] = await connection.execute("DELETE FROM customers WHERE id = ? AND version = ?", [id, version]);
+        if (deleted.affectedRows !== 1) throw versionConflict(before.version);
+      } catch (error) {
+        const cause = error?.code === "DATABASE_OPERATION_FAILED" ? error.cause : error;
+        if (cause?.errno !== 1451 && cause?.code !== "ER_ROW_IS_REFERENCED_2") throw error;
+        throw customerLifecycleConflict("CUSTOMER_REFERENCED", "客戶已有下游引用，不能永久刪除");
+      }
       await this.operations.succeed(connection, {
         operationId: started.operationId, resourceType: "customer", resourceId: Number(id), resultVersion: null, nowMs
       });
       return { id: Number(id) };
-    });
+    }).catch(handleLifecycleConflict);
   }
 
   async #transition(input, { from, status, action, activationCheck = false, referenceCheck = false, requireApproval = false }) {
     const reason = this.#reason(input.reason);
-    const references = referenceCheck ? await this.#checkReferences(input.id) : null;
     return this.database.withTransaction(async (connection) => {
       const actor = await this.actorVerifier(connection, input);
       if (requireApproval && !actor.permissions?.includes("customer.approval")) {
@@ -774,7 +795,7 @@ export class CustomerService {
         throw customerLifecycleConflict("STATUS_TRANSITION_INVALID", "客戶目前不能執行這項狀態操作", { status: before.status });
       }
       if (activationCheck) await this.#assertActivatable(connection, before);
-      if (referenceCheck) this.#assertUnreferenced(references);
+      if (referenceCheck) await assertNoCustomerOpenFlows(connection, Number(before.id), this.openFlowCheckers);
       const result = await this.#transitionLocked(connection, { input: { ...input, reason }, actor, before, status, action });
       await this.operations.succeed(connection, {
         operationId: started.operationId, resourceType: "customer", resourceId: Number(input.id), resultVersion: Number(result.version), nowMs
@@ -838,20 +859,6 @@ export class CustomerService {
       throw customerLifecycleInvalid("CUSTOMER_ACTIVATION_INCOMPLETE", "啟用客戶需要客戶代碼、法定名稱及有效預設幣別");
     }
     await this.businessMaster.assertCurrencyUsableInTransaction(connection, { code: customer.default_currency_code, purpose: "new_assignment" });
-  }
-
-  async #checkReferences(customerId) {
-    let result;
-    try { result = await this.references.checkCustomerReferences(Number(customerId)); } catch { result = null; }
-    return result;
-  }
-
-  #assertUnreferenced(result) {
-    if (result?.status === "NO_REFERENCE") return;
-    if (result?.status === "REFERENCE") {
-      throw customerLifecycleConflict("CUSTOMER_REFERENCED", "客戶已有下游引用，不能執行這項操作", { providers: result.providers });
-    }
-    throw customerLifecycleConflict("CUSTOMER_REFERENCE_CHECK_UNAVAILABLE", "客戶引用檢查暫時不可用，為保障資料不能執行這項操作");
   }
 
   #reason(value) {
