@@ -16,6 +16,31 @@ async function refundUser(f, user, permissions) {
     { subject, version, authTime: Math.floor(Date.now() / 1000) });
 }
 
+integrationTest("direct refund confirmation rejects a mismatched receipt refund total without partial writes", async () => {
+  const f = await arHttpFixture();
+  const token = await refundUser(f, f.outsider, ["ar.view", "ar.refund.mgmt"]);
+  const source = await originalFunds(f, "ar");
+  const draft = f.ok(await f.send("/api/v1/ar-refunds", { token, body: {
+    eventId: randomUUID(), receiptId: source.id, refundDate: f.today, amount: "2.50", paymentMethod: "CHEQUE"
+  } }));
+  // Preserve the receipt's amount check, but no confirmed refund accounts for this dollar.
+  await f.db.query("UPDATE ar_receipts SET refunded_amount = 1, available_amount = 9 WHERE id = ?", [source.id]);
+  const eventId = randomUUID();
+  const snapshot = async () => ({
+    receipt: (await f.db.query("SELECT * FROM ar_receipts WHERE id = ?", [source.id]))[0],
+    refund: (await f.db.query("SELECT * FROM ar_refunds WHERE receipt_id = ? ORDER BY id", [source.id]))[0],
+    audit: (await f.db.query("SELECT * FROM ar_audit_logs WHERE target_type = 'REFUND' AND target_id = ? ORDER BY id", [draft.id]))[0],
+    operation: (await f.db.query("SELECT * FROM ar_operation_requests WHERE event_id = ?", [eventId]))[0]
+  });
+  const before = await snapshot();
+  assert.equal(before.receipt[0].refunded_amount, "1.0000");
+  assert.equal(before.refund[0].status, "DRAFT");
+  const response = await f.send(`/api/v1/ar-refunds/${draft.id}/confirm`, { token, body: { eventId, version: draft.version } });
+  assert.deepEqual(failure(response).slice(0, 2), [409, "REFUND_BALANCE_CONFLICT"]);
+  assert.deepEqual(await snapshot(), before);
+  await f.db.query("UPDATE ar_receipts SET refunded_amount = 0, available_amount = 10 WHERE id = ?", [source.id]);
+});
+
 for (const [side, base, number, makeCredit] of [
   ["AR", "/api/v1/ar-refunds", /^RFD-\d{4}-\d{6}$/u, customerCredit],
   ["AP", "/api/v1/ap-supplier-refunds", /^SRF-\d{4}-\d{6}$/u, supplierCredit]
