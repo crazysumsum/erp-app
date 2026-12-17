@@ -79,8 +79,12 @@ export async function runDailyReport(env, args, connect = mysql.createConnection
   }
 }
 
+export function exitCodeFor(status) {
+  return { CLEAR: 0, INCOMPLETE: 1, DIFFERENCES: 2 }[status];
+}
+
 if (import.meta.main) {
   const report = await runDailyReport(process.env, process.argv.slice(2));
   console.log(JSON.stringify(report));
-  process.exitCode = { CLEAR: 0, INCOMPLETE: 1, DIFFERENCES: 2 }[report.status];
+  process.exitCode = exitCodeFor(report.status);
 }

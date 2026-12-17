@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dailyReport, runDailyReport } from "../../scripts/fulfillmentDailyReport.js";
+import { dailyReport, exitCodeFor, runDailyReport } from "../../scripts/fulfillmentDailyReport.js";
 
 const at = Date.parse("2026-12-31T16:00:00Z");
 const config = { queryTimeoutMs: 8000, transactionTimeoutMs: 20000 };
@@ -36,6 +36,7 @@ test("Daily report checks the previous Hong Kong day across New Year and keeps e
   const result = await dailyReport(db, config, at);
   const page = [Date.parse("2026-12-30T16:00:00Z"), at, "0", 100];
   assert.deepEqual(db.pages, [page, page]);
+  assert.equal(exitCodeFor(result.status), 0);
   assert.deepEqual(result, {
     version: 1, day: "2026-12-31", startedAt: at, status: "CLEAR",
     shipments: 0, movements: 0, differences: 0, recovery: {}
@@ -48,6 +49,7 @@ test("Daily report flags either check and never emits document examples or unkno
     version: 1, day: "2026-12-31", startedAt: at, status: "DIFFERENCES",
     shipments: 1, movements: 0, differences: 1, recovery: {}
   });
+  assert.equal(exitCodeFor(result.status), 2);
   const recovery = [{ code: "MISSING_EVENT", total: "2" }];
   const mismatched = await dailyReport(database({ recovery }), config, at);
   assert.equal(mismatched.status, "DIFFERENCES");
@@ -115,6 +117,7 @@ test("Daily report uses only the job credential over TLS and discards a failed c
   const failure = await runDailyReport(env, [], async () => ({ ...db, ...database({ failure: true, limit: 20000 }) }));
   assert.equal(destroyed, true);
   assert.equal(failure.status, "INCOMPLETE");
+  assert.equal(exitCodeFor(failure.status), 1);
   assert.deepEqual(Object.keys(failure).sort(), ["day", "startedAt", "status", "version"]);
 });
 
