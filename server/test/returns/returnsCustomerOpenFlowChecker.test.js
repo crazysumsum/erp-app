@@ -36,3 +36,14 @@ test("returns v2 rejects unclassified statuses and propagates lock errors withou
     assert.equal(calls, 1);
   }
 });
+
+test("returns v2 rejects invalid customer IDs before querying and invalid grouped counts", async () => {
+  const unused = { query: () => assert.fail("invalid customer ID reached the database") };
+  for (const id of [0, "42", Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(checker.countOpenFlows(unused, id), TypeError);
+  }
+  for (const total of [0, "1e2", "9007199254740992", null]) {
+    const connection = { query: async () => [[{ status: "DRAFT", total }]] };
+    await assert.rejects(checker.countOpenFlows(connection, 42), /Invalid customer return count/u);
+  }
+});
