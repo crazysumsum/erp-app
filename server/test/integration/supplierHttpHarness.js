@@ -6,6 +6,15 @@ import path from "node:path";
 
 import { SupplierBankCrypto } from "../../src/modules/supplier/SupplierBankCrypto.js";
 import { SupplierBankService } from "../../src/modules/supplier/SupplierBankService.js";
+import { ADMIN, runRunner, scratchDatabase } from "./supplierScratchDatabase.js";
+
+// HTTP 同 worker 用唔同連線，讀唔到外層交易未提交嘅幣別同付款條款。
+// 用檔案嘅 TestContext，先登記 t.after 關 app，再由 scratchDatabase 登記刪庫。
+export async function supplierHttpDatabase(t) {
+  const { name } = await scratchDatabase(t);
+  await runRunner(name);
+  return { ...ADMIN, database: name, socketPath: undefined };
+}
 
 export const PASSWORD = "Supplier-T51-Password!";
 export const MISSING = 999_999_999;
@@ -16,7 +25,7 @@ export const MISSING = 999_999_999;
  *
  * 用法：`const h = createSupplierHarness("sec51")`，`before(h.start)`、`after(h.stop)`。
  * `database` 蓋過 config/database.js 嘅欄位（例如連去一個還原咗嘅 scratch database）；`importRoot` 換走匯入檔目錄。
- * `h.supplierIds`／`h.jobIds` 入面嘅會喺 stop 清走（連 child、audit、審批申請）。
+ * `h.supplierIds`／`h.jobIds` 入面嘅會喺 stop 清走（連 child、審批申請，保留稽核）。
  */
 export function createSupplierHarness(prefix, { database = {}, importRoot = null } = {}) {
   const h = {
@@ -26,7 +35,7 @@ export function createSupplierHarness(prefix, { database = {}, importRoot = null
     cleanup: []
   };
 
-  h.start = async () => {
+  h.start = async ({ database: dbConfig = database } = {}) => {
     h.logRoot = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-logs-`));
     const { createApplication } = await import("../../src/framework/application/createApplication.js");
     const { defaultConfigurationSource } = await import("../../src/framework/configuration/applicationConfiguration.js");
@@ -35,7 +44,7 @@ export function createSupplierHarness(prefix, { database = {}, importRoot = null
     // 背景工作會改 supplier_* 表，令「冇副作用」嘅 checksum 唔可靠；淨係留 tokenRevocation.refresh（設定要求）。
     const jobs = (await discoverServiceDefinitions()).flatMap((definition) => (definition.ServiceClass?.jobs ?? []).map((job) => job.name));
     h.application = await createApplication({
-      configurationSource: { ...source, application: { ...source.application, port: 0 }, database: { ...source.database, ...database },
+      configurationSource: { ...source, application: { ...source.application, port: 0 }, database: { ...source.database, ...dbConfig },
         requestLimiter: { ...source.requestLimiter, maxRequestsPerIpPerWindow: 100_000 },
         scheduler: { ...source.scheduler, jobs: Object.fromEntries(jobs.map((name) => [name,
           { ...(source.scheduler.jobs?.[name] ?? {}), enabled: name === "tokenRevocation.refresh" }])) },
@@ -74,18 +83,16 @@ export function createSupplierHarness(prefix, { database = {}, importRoot = null
   async function removeFixtures() {
     for (const id of h.jobIds) {
       await h.db.execute("DELETE FROM supplier_import_rows WHERE job_id = ?", [id]);
-      await h.db.execute("DELETE FROM supplier_audit_logs WHERE target_type = 'import' AND target_id = ?", [id]);
       await h.db.execute("DELETE FROM supplier_import_jobs WHERE id = ?", [id]);
     }
     for (const id of h.supplierIds) {
       for (const table of ["supplier_supply_events", "supplier_sku_refs", "supplier_activation_requests", "supplier_contact_purposes", "supplier_contacts", "supplier_address_purposes",
-        "supplier_addresses", "supplier_identifiers", "supplier_bank_accounts", "supplier_name_grams", "supplier_audit_logs"]) {
+        "supplier_addresses", "supplier_identifiers", "supplier_bank_accounts", "supplier_name_grams"]) {
         await h.db.execute(`DELETE FROM ${table} WHERE supplier_id = ?`, [id]);
       }
       await h.db.execute("DELETE FROM suppliers WHERE id = ?", [id]);
     }
     for (const id of h.userIds) {
-      await h.db.execute("DELETE FROM supplier_audit_logs WHERE actor_user_id = ?", [id]);
       await h.db.execute("DELETE FROM user_devices WHERE user_id = ?", [id]);
       await h.db.execute("DELETE FROM user_roles WHERE user_id = ?", [id]);
       await h.db.execute("DELETE FROM users WHERE id = ?", [id]);

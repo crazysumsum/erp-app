@@ -323,12 +323,11 @@ try {
     const [made] = await admin.query("SELECT id FROM suppliers WHERE supplier_code_key LIKE ?", [`p50w-${RUN.toLowerCase()}-%`]);
     const madeIds = made.map((row) => row.id);
     if (madeIds.length > 0) {
-      for (const table of ["supplier_name_grams", "supplier_audit_logs"]) await admin.query(`DELETE FROM ${table} WHERE supplier_id IN (?)`, [madeIds]);
+      await admin.query("DELETE FROM supplier_name_grams WHERE supplier_id IN (?)", [madeIds]);
       await admin.query("DELETE FROM suppliers WHERE id IN (?)", [madeIds]);
     }
     report.cleanup = { createdSuppliers: madeIds.length };
     if (created.userId) {
-      await admin.query("DELETE FROM supplier_audit_logs WHERE actor_user_id = ?", [created.userId]);
       await admin.query("DELETE FROM user_roles WHERE user_id = ?", [created.userId]);
       await admin.query("DELETE FROM fr_token_versions WHERE subject = ?", [String(created.userId)]).catch(() => {});
       await admin.query("DELETE FROM users WHERE id = ?", [created.userId]);

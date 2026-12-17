@@ -146,7 +146,6 @@ integrationTest("TC-077 (BANK-016): a restored backup reveals with its key ring,
   t.after(async () => {
     if (restored) await restored.end();
     if (supplierId) {
-      await source.execute("DELETE FROM supplier_audit_logs WHERE supplier_id = ?", [supplierId]);
       await source.execute("DELETE FROM supplier_bank_accounts WHERE supplier_id = ?", [supplierId]);
       await source.execute("DELETE FROM suppliers WHERE id = ?", [supplierId]);
     }

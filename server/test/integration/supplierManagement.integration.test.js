@@ -79,7 +79,6 @@ async function seedActor(pool) {
 
 async function cleanupActor(pool, actorId) {
   if (actorId === null) return;
-  await pool.query("DELETE FROM supplier_audit_logs WHERE actor_user_id = ?", [actorId]);
   await pool.query("DELETE FROM user_roles WHERE user_id = ?", [actorId]);
   await pool.query("DELETE FROM fr_token_versions WHERE subject = ?", [String(actorId)]);
   await pool.query("DELETE FROM users WHERE id = ?", [actorId]);
@@ -94,7 +93,6 @@ integrationTest("TC-028 (CORE-012): Supplier create atomically persists root, gr
     const [rows] = await pool.query("SELECT id FROM suppliers WHERE supplier_code_key IN (?, ?)", codes.map((code) => code.toLowerCase()));
     const ids = rows.map((row) => Number(row.id));
     if (ids.length > 0) {
-      await pool.query(`DELETE FROM supplier_audit_logs WHERE supplier_id IN (${ids.map(() => "?").join(",")})`, ids);
       await pool.query(`DELETE FROM suppliers WHERE id IN (${ids.map(() => "?").join(",")})`, ids);
     }
     await cleanupActor(pool, actorId);
@@ -172,7 +170,6 @@ integrationTest("TC-026 (CORE-010): Supplier root update and controlled Code cor
   let actorId = null;
   t.after(async () => {
     if (ids.length > 0) {
-      await pool.query(`DELETE FROM supplier_audit_logs WHERE supplier_id IN (${ids.map(() => "?").join(",")})`, ids);
       await pool.query(`DELETE FROM suppliers WHERE id IN (${ids.map(() => "?").join(",")})`, ids);
     }
     await cleanupActor(pool, actorId);
@@ -280,7 +277,6 @@ integrationTest("TC-037 (STATE-008): Supplier lifecycle is atomic, idempotent at
   let actorId = null;
   t.after(async () => {
     if (ids.length > 0) {
-      await pool.query(`DELETE FROM supplier_audit_logs WHERE supplier_id IN (${ids.map(() => "?").join(",")})`, ids);
       await pool.query(`DELETE FROM suppliers WHERE id IN (${ids.map(() => "?").join(",")})`, ids);
     }
     await cleanupActor(pool, actorId);
@@ -370,7 +366,6 @@ integrationTest("TC-030 (STATE-001): Supplier core lookup keeps history visible 
   let actorId = null;
   t.after(async () => {
     if (supplierIds.length > 0) {
-      await pool.query("DELETE FROM supplier_audit_logs WHERE supplier_id = ?", [supplierIds[0]]);
       await pool.query("DELETE FROM suppliers WHERE id = ?", [supplierIds[0]]);
     }
     await cleanupActor(pool, actorId);

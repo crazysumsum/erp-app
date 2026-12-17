@@ -61,7 +61,6 @@ after(async () => {
   if (!h.db) return;
   for (const id of h.jobIds) {
     await h.db.execute("DELETE FROM supplier_import_rows WHERE job_id = ?", [id]);
-    await h.db.execute("DELETE FROM supplier_audit_logs WHERE target_type = 'import' AND target_id = ?", [id]);
     await h.db.execute("DELETE FROM supplier_import_jobs WHERE id = ?", [id]);
   }
   if (h.userId) await h.db.execute("DELETE FROM users WHERE id = ?", [h.userId]);
