@@ -652,6 +652,10 @@ integrationTest("FR-035 B: distinguish live transfers, reservations, orphaned an
     assert.deepEqual((await preview())[0].salesOrders, mapped);
     await tx.execute("UPDATE sales_orders SET status = 'PARTIALLY_FULFILLED' WHERE id = ?", [order]);
     assert.deepEqual((await preview())[0].salesOrders, mapped);
+    // Keep the allocation outstanding to isolate the order status filter.
+    await tx.execute("UPDATE sales_orders SET status = 'COMPLETED' WHERE id = ?", [order]);
+    assert.deepEqual((await preview())[0].salesOrders, none);
+    await tx.execute("UPDATE sales_orders SET status = 'PARTIALLY_FULFILLED' WHERE id = ?", [order]);
     await tx.execute("UPDATE inventory_allocations SET released_quantity = 1, outstanding_quantity = 0, status = 'RELEASED' WHERE id = ?", [allocation]);
     assert.deepEqual((await preview())[0].salesOrders, none);
 
