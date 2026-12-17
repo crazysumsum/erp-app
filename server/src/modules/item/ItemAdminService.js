@@ -18,6 +18,7 @@
  * 同一個理由。
  */
 import { isDeepStrictEqual } from "node:util";
+import { ApplicationError } from "../../framework/errors/ApplicationError.js";
 import {
   activationReasonRequired,
   attributeNotFound,
@@ -2641,7 +2642,13 @@ export class ItemAdminService {
           });
           results.push({ id: target.id, status: "ok" });
         } catch (error) {
-          const code = error.publicCode ?? error.code ?? "UNKNOWN_ERROR";
+          // InnoDB 遇到死鎖時可能已回滾整筆交易；繼續處理會讓後續目標自動提交。
+          // 資料庫錯誤也繼承 ApplicationError，只彙整有公開訊息的 4xx 業務錯誤。
+          if (!(error instanceof ApplicationError && error.statusCode >= 400 && error.statusCode < 500 &&
+                error.publicCode && error.publicMessage)) {
+            throw error;
+          }
+          const code = error.publicCode;
           const activationIssues = targetType === "item" && action === "activate" && code === "ITEM_NOT_ACTIVATABLE"
             ? error.publicDetails?.issues
             : null;
@@ -2650,7 +2657,7 @@ export class ItemAdminService {
             code,
             message: activationIssues?.length
               ? activationIssues.map((issue) => issue.message).join("；")
-              : error.publicMessage ?? error.message
+              : error.publicMessage
           });
         }
       }

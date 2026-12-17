@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
+import { ItemAdminService } from "../../src/modules/item/ItemAdminService.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
 
 const skip =
@@ -104,7 +105,7 @@ async function withManager(t, application, permissionNames = ["item.view", "item
     await role.cleanup();
   });
 
-  return { db, token, actorId: actor.userId };
+  return { db, token, actorId: actor.userId, roleName: role.roleName };
 }
 
 async function seedCatalog(db) {
@@ -495,4 +496,71 @@ test("Bulk：淨係 item.view 冇 item.mgmt：403", { skip }, async (t) => {
   });
 
   assert.equal(status, 403, JSON.stringify(body));
+});
+
+test("Item bulk 1213 on the second SKU must abort before the third SKU or its audit can commit", { skip }, async t => {
+  const application = await startApplication();
+  const { db, actorId, roleName } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  const fixture = await seedItemWithSkus(db, catalog, { productType: "variant", itemStatus: "active", skuStatus: "active", count: 3 });
+  t.after(async () => {
+    await fixture.cleanup();
+    await catalog.cleanup();
+    await application.shutdown("integration_test_complete");
+  });
+
+  const blocker = await db.pool.getConnection();
+  const visited = [];
+  let fault, failure;
+  try {
+    await blocker.beginTransaction();
+    // Give the competing transaction more undo records so InnoDB rolls back the
+    // bulk transaction. Only this test's UOM is touched, and it is rolled back.
+    for (let i = 0; i < 12; i++) {
+      await blocker.execute("UPDATE item_uoms SET version = version + 1 WHERE id = ?", [catalog.uomId]);
+    }
+    const database = {
+      withTransaction: (work, options) => db.withTransaction(tx => work({
+        execute: tx.execute.bind(tx),
+        async query(sql, args) {
+          if (sql.includes("SELECT sku_code, status, version FROM item_skus")) {
+            visited.push(Number(args[0]));
+            if (visited.length === 2) {
+              // Bulk already owns all three SKU rows. Close a real lock cycle
+              // here, after the first status update and its audit INSERT.
+              const [bulk, peer] = await Promise.allSettled([
+                tx.query("SELECT id FROM item_uoms WHERE id = ? FOR UPDATE", [catalog.uomId]),
+                blocker.query("SELECT id FROM item_skus WHERE id = ? FOR UPDATE", [fixture.skuIds[0]])
+              ]);
+              if (peer.status === "rejected") throw peer.reason;
+              if (bulk.status === "rejected") {
+                fault = bulk.reason;
+                throw fault;
+              }
+            }
+          }
+          return tx.query(sql, args);
+        }
+      }), options)
+    };
+    const service = new ItemAdminService({ database, logger: application.services.require("logging").logger, time: application.services.require("time") });
+    await service.bulkChangeStatus({
+      actorId, claimedRoles: [roleName], claimedPermissions: ["item.view", "item.mgmt"],
+      action: "discontinue", targetType: "sku", targets: fixture.skuIds.map(id => ({ id, version: 1 })),
+      reason: "Synthetic bulk transaction rollback"
+    }).catch(error => { failure = error; });
+  } finally {
+    await blocker.rollback();
+    blocker.release();
+  }
+
+  const [rows] = await db.query("SELECT status, version, purchasable FROM item_skus WHERE item_id = ? ORDER BY id", [fixture.itemId]);
+  const [audit] = await db.query("SELECT target_id, action FROM item_audit_logs WHERE actor_user_id = ?", [actorId]);
+  const facts = { errno: fault?.cause?.errno, code: failure?.publicCode, visited, rows, audit };
+  assert.equal(fault?.cause?.errno, 1213, JSON.stringify(facts));
+  assert.equal(fault.cause.code, "ER_LOCK_DEADLOCK");
+  assert.deepEqual(rows, fixture.skuIds.map(() => ({ status: "active", version: 1, purchasable: 1 })), JSON.stringify(facts));
+  assert.deepEqual(audit, []);
+  assert.deepEqual(visited, fixture.skuIds.slice(0, 2));
+  assert.equal(failure, fault);
 });
