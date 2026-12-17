@@ -17,6 +17,7 @@ test.describe.serial("Item Management executable UAT", () => {
   let variantCategoryId;
   const marker = `e2e-item-${randomUUID().slice(0, 8)}`;
   const username = marker;
+  const brandName = `${marker}-brand`;
   const password = `E2e-${randomUUID()}-Aa1!`;
   const variantAttributeName = `${marker}-colour`;
   const existingOptionLabel = `${marker}-red`;
@@ -232,11 +233,18 @@ test.describe.serial("Item Management executable UAT", () => {
     await page.goto("/items/audit");
     await expect(page.getByRole("heading", { name: "商品變更紀錄" })).toBeVisible();
     await page.getByLabel("操作者").fill(username);
-    await expect(page.getByText(marker, { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("UAT fixture")).toBeVisible();
+    const fixtureRow = page.getByRole("row").filter({
+      has: page.getByRole("cell", { name: `brand/${marker}`, exact: true })
+    });
+    await expect(fixtureRow.getByText("UAT fixture", { exact: true })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "請求編號" })).toBeVisible();
-    const fixtureRow = page.getByRole("row").filter({ hasText: "UAT fixture" });
-    const requestIdColumn = (await page.getByRole("columnheader").allTextContents()).indexOf("請求編號");
+    const headers = await page.getByRole("columnheader").allTextContents();
+    const actorColumn = headers.indexOf("操作者");
+    expect(actorColumn).toBeGreaterThan(-1);
+    const actor = fixtureRow.getByRole("cell").nth(actorColumn);
+    await expect(actor).toBeVisible();
+    await expect(actor).toHaveText(username);
+    const requestIdColumn = headers.indexOf("請求編號");
     expect(requestIdColumn).toBeGreaterThan(-1);
     await expect(fixtureRow.getByRole("cell").nth(requestIdColumn)).toHaveText(marker);
   });
@@ -502,7 +510,6 @@ test.describe.serial("Item Management executable UAT", () => {
   });
 
   test("UAT-006 unreferenced Brand can be created and permanently deleted with audit reason", async () => {
-    const brandName = `${marker}-brand`;
     await page.goto("/items/brands");
     await page.getByRole("button", { name: "新增品牌" }).click();
     await page.getByLabel("品牌名稱").fill(brandName);
@@ -562,9 +569,13 @@ test.describe.serial("Item Management executable UAT", () => {
   test("UAT-010 audit search exposes the Item manager's catalog changes", async () => {
     await page.goto("/items/audit");
     await page.getByLabel("操作者").fill(username);
-    await expect(page.getByText("新增品牌").first()).toBeVisible();
-    await expect(page.getByText("刪除品牌").first()).toBeVisible();
-    await expect(page.getByText("Automated UAT cleanup")).toBeVisible();
+    const brandRows = page.getByRole("row").filter({
+      has: page.getByRole("cell", { name: `brand/${brandName}`, exact: true })
+    });
+    await expect(brandRows.getByText("新增品牌", { exact: true })).toBeVisible();
+    const deleted = brandRows.filter({ has: page.getByText("刪除品牌", { exact: true }) });
+    await expect(deleted.getByText("刪除品牌", { exact: true })).toBeVisible();
+    await expect(deleted.getByText("Automated UAT cleanup", { exact: true })).toBeVisible();
   });
 
   test("UAT-011 item.mgmt-only role can reach every Item surface and no User Management surface", async ({ browser, baseURL }) => {
