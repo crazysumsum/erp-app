@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "decision": "GCP P6, 2026-12-18. PM 044160ba and 64789159 under Sam’s functional CI delegation. TL 7508cdb5 reviewed the 0145 source 494f1782.",
+  "purpose": "Verify delete protection on currencies and payment_terms and preserve foreign keys for the exact migration login.",
+  "data": "One private MySQL schema with migrations, one currency and one payment term per seed, one referencing customer and two temporary logins tested in sequence. A separate seed under the application login is rolled back.",
+  "concurrency": "One serial integration case on the existing MySQL shard. No extra workers.",
+  "repetitions": "Once per functional run. Exercise reapplication, missing trigger repair and incompatible trigger rejection in the same case.",
+  "thresholds": "Require exact trigger definitions and errors, no row loss on denial, case-sensitive login matching, foreign key error 1451 for referenced rows, and deletion of unreferenced rows by erp_migrate. Restore session lock_wait_timeout on success and failure. Keep all coverage floors.",
+  "trigger": "Existing server integration discovery at queue head and daily main close. No new trigger or capacity workload.",
+  "cost": "One additional scratch migration and bounded identity checks. Incremental hosted time is unmeasured. No new runner.",
+  "files": [
+    {
+      "path": "server/database/migrations/0145_protect_business_master_deletes.js",
+      "mode": "100644",
+      "blob": "5b5c8dca45b8aaa5471b0204a2a62abfebd3cec9",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/noDeleteMigrations.integration.test.js",
+      "mode": "100644",
+      "blob": "725055921b57b870921eaa8db3c25872bedb8d28",
+      "kind": "functional",
+      "cases": [
+        "0145 protects master rows and preserves foreign keys for the migration login"
+      ]
+    }
+  ]
+}

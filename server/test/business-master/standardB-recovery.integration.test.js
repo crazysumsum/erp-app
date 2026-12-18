@@ -202,8 +202,8 @@ nativeTest("fifth window catalogue edits, impact confirmation and caller-owned p
     } finally { await db.query("RENAME TABLE fifth_held_receipts TO ar_receipts"); }
     const supplier = await h.seedSupplier("FIFTH-FK", "Fifth reference");
     await db.execute("UPDATE suppliers SET default_currency_code=?, default_payment_term_id=? WHERE id=?", [currency.code, p.json.data.id, supplier]);
-    await assert.rejects(db.execute("DELETE FROM currencies WHERE code=?", [currency.code]), { code: "ER_ROW_IS_REFERENCED_2" });
-    await assert.rejects(db.execute("DELETE FROM payment_terms WHERE id=?", [p.json.data.id]), { code: "ER_ROW_IS_REFERENCED_2" });
+    await assert.rejects(db.execute("DELETE FROM currencies WHERE code=?", [currency.code]), { errno: 1644, sqlState: "45000", sqlMessage: "currencies rows cannot be deleted" });
+    await assert.rejects(db.execute("DELETE FROM payment_terms WHERE id=?", [p.json.data.id]), { errno: 1644, sqlState: "45000", sqlMessage: "payment_terms rows cannot be deleted" });
     for (const path of [currencyPath, termPath]) {
       const deletion = await send("DELETE", path);
       assert.ok([401, 404, 405].includes(deletion.status), deletion.text);
