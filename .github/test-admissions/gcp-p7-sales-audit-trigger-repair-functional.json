@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "decision": "GCP P7, 2026-12-18. PM 49f0d4e2 and 12a3cea7 under Sam’s functional CI delegation. TL 7508cdb5 reviewed the 0146 source a6f4131a.",
+  "purpose": "Keep the Sales UPDATE trigger repair and drift checks deterministic when the table also has a DELETE trigger.",
+  "data": "Four existing Sales migration cases. Each setup creates three scoped tables, a synthetic quotation and an order. Select the UPDATE trigger explicitly for repair. No new rows or requests.",
+  "concurrency": "Retain serial file execution and the existing independent-connection insert race. No additional workers.",
+  "repetitions": "Once per existing server functional run. No additional case or repeat.",
+  "thresholds": "Retain conversion uniqueness and immutability, append-only and byte bounds, one race winner, missing UPDATE trigger repair and rejection of a substituted body. Keep all coverage floors.",
+  "trigger": "Existing server integration discovery on queue-head PRs and daily main. No new trigger or capacity workload.",
+  "cost": "No extra runner. The migration contracts add two delete triggers. Hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "server/database/migrations/0075_create_sales_order_status_history.js",
+      "mode": "100644",
+      "blob": "61c1475c7f736d6bb18fbc878698980a436dbdde",
+      "kind": "support"
+    },
+    {
+      "path": "server/database/migrations/0076_create_sales_audit_logs.js",
+      "mode": "100644",
+      "blob": "ec23c1b8d82a646b9243f135f88a25a550796b90",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/salesAuditConversionMigrations.integration.test.js",
+      "mode": "100644",
+      "blob": "606d91f9f65ea76276a82cc2cbf4bbcb1ac0f062",
+      "kind": "functional",
+      "cases": [
+        "TC-015 Conversion foundation enforces one-to-one/event uniqueness and immutable difference/routing",
+        "Sales History/Audit are append-only with unique ownership and UTF-8 byte bounds",
+        "Conversion uniqueness chooses one winner under independent-connection insert races",
+        "Append-only migrations repair interrupted missing triggers and reject substituted trigger bodies"
+      ]
+    }
+  ]
+}

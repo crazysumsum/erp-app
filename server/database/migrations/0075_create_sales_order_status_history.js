@@ -1,3 +1,4 @@
+import { deleteStatement } from "./0145_protect_business_master_deletes.js";
 import { createSalesTable, inspectSalesTable } from "./0070_create_sales_quotations.js";
 const CONTRACT = {
   table: "sales_order_status_history",
@@ -9,7 +10,10 @@ const CONTRACT = {
     idx_sales_history_order: [1, "sales_order_id,occurred_at,id"] },
   foreignKeys: { sales_order_id: ["sales_orders", "id", "CASCADE"], actor_user_id: ["users", "id", "SET NULL"] },
   checks: { chk_sales_history_values: "sequence_no >= 1 AND order_version_after >= 1" },
-  triggers: { trg_sales_history_update: ["UPDATE", "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Sales history is append-only'"] }
+  triggers: {
+    trg_sales_history_update: ["UPDATE", "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Sales history is append-only'"],
+    trg_sales_history_delete: ["DELETE", deleteStatement("sales_order_status_history")]
+  }
 };
 export const inspectSalesStatusHistorySchema = connection => inspectSalesTable(connection, CONTRACT);
 export const up = connection => createSalesTable(connection, CONTRACT);
