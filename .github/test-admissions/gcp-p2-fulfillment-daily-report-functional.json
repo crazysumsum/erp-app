@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "decision": "P2, 2026-12-18. PM 2ab835b7 and e428f223 under Sam’s functional CI delegation. Sources 5878796a, 3e8ce243, 9d34aa26 and 8832b4b0. PM e428f223 includes server/scripts/fulfillmentDailyReport.js.",
+  "purpose": "Verify the daily reconciliation report and CLI exit codes without running a scheduled job.",
+  "data": "Six cases with synthetic database responses, one simulated discrepancy, bounded credential variants in temporary files and one child process with a missing credential. No production connection.",
+  "concurrency": "Existing serial shard execution. One CLI invocation in the credential failure case.",
+  "repetitions": "Once per functional run.",
+  "thresholds": "Check the Hong Kong date boundary, redaction, rejection of malformed credentials and transport overrides, TLS options, no partial totals and exit codes 0, 1 and 2. Preserve coverage floors.",
+  "trigger": "Existing queue-head PR and daily main functional checks. No capacity execution or additional job.",
+  "cost": "No extra worker or job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "server/scripts/fulfillmentDailyReport.js",
+      "mode": "100644",
+      "blob": "c92295ec4757d99db315dac1688f4410939eea9c",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/fulfillment/fulfillmentDailyReport.test.js",
+      "mode": "100644",
+      "blob": "e6e850786eebb222a39724f9a1240b20cd07fcb2",
+      "kind": "functional",
+      "cases": [
+        "Daily report checks the previous Hong Kong day across New Year and keeps empty totals",
+        "Daily report flags either check and never emits document examples or unknown codes",
+        "Daily report does not return partial totals if the second read fails",
+        "Daily report refuses missing, exposed or malformed credentials and transport overrides before connecting",
+        "Daily report uses only the job credential over TLS and discards a failed connection",
+        "Daily report CLI emits one sanitized incomplete record and exits 1 on credential failure"
+      ]
+    }
+  ]
+}
