@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "Sam's explicit decision of 2026-11-04 in Claude Code session f804490c: \"全部批准，我作為project owner 批準你幫我發digest\", answering the consolidated proposals for the HD-019 Purchasing lookups (6 new functional integration cases), and a one-time project-owner authorization for the agent to publish this receipt's digest GCP A, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Sources 207580d0, 32e5f749, 33de4d60, 67368d09 and 070dd4b4. P2, 2026-12-18. PM 2ab835b7 and e428f223 under Sam’s functional CI delegation. Sources 5878796a, 3e8ce243, 9d34aa26 and 8832b4b0.",
+  "decision": "Sam's explicit decision of 2026-11-04 in Claude Code session f804490c: \"全部批准，我作為project owner 批準你幫我發digest\", answering the consolidated proposals for the HD-019 Purchasing lookups (6 new functional integration cases), and a one-time project-owner authorization for the agent to publish this receipt's digest GCP A, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Sources 207580d0, 32e5f749, 33de4d60, 67368d09 and 070dd4b4. P2, 2026-12-18. PM 2ab835b7 and e428f223 under Sam’s functional CI delegation. Sources 5878796a, 3e8ce243, 9d34aa26 and 8832b4b0. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "The seven purchasing-lookups routes work with purchasing.mgmt alone, refuse purchasing.view, no token and stale permissions; Suppliers, SKUs, Currencies, Payment Terms, warehouses and Buyers return only what a new PO accepts; Supplier defaults carry no internal fields; failures map to the documented codes",
-  "data": "Each case commits 4 users and roles, 2 Payment Terms, 5 Suppliers, 1 address, 1 Item, 3 UOMs, 4 SKUs with their mappings, 3 barcodes and 2 warehouses over real HTTP and MySQL, and deletes them afterwards. No fixture files GCP A. Extend the existing lookup permission and revocation checks from seven routes to eight, including ordering address pagination, field limits and inactive addresses. No additional registration. P2. Four FR-024 API cases reuse the lookup fixture with an inactive unit mapping. Check four projected fields, zero days, missing or stopped relations, inactive units, permission revocation, invalid queries and ineligible pairs.",
+  "data": "Each case commits 4 users and roles, 2 Payment Terms, 5 Suppliers, 1 address, 1 Item, 3 UOMs, 4 SKUs with their mappings, 3 barcodes and 2 warehouses over real HTTP and MySQL, and deletes them afterwards. No fixture files GCP A. Extend the existing lookup permission and revocation checks from seven routes to eight, including ordering address pagination, field limits and inactive addresses. No additional registration. P2. Four FR-024 API cases reuse the lookup fixture with an inactive unit mapping. Check four projected fields, zero days, missing or stopped relations, inactive units, permission revocation, invalid queries and ineligible pairs. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "1",
   "repetitions": "1",
   "thresholds": "All cases pass; coverage floors unchanged",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/purchasingLookups.integration.test.js",
       "mode": "100644",
-      "blob": "ea344b64d5533f6f74b8f6c53f6c9f460749fca8",
+      "blob": "16c35b3ad8eed182fe527ff1da410535670c6439",
       "kind": "functional",
       "cases": [
         "七條 lookup 只要 purchasing.mgmt；purchasing.view 403、冇 token 401",

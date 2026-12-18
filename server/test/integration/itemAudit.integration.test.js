@@ -47,7 +47,6 @@ async function seedUser(db, { username, password, roleId }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ?", [userId]);
   await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
   await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
@@ -138,7 +137,6 @@ test("持有 item.view 可以讀 item audit，手動種的一列會出現在結�
   );
 
   t.after(async () => {
-    await db.execute("DELETE FROM item_audit_logs WHERE target_label = ?", [targetLabel]);
     await cleanupUser(db, actor.userId);
     await limitedRole.cleanup();
     await application.shutdown("integration_test_complete");
@@ -263,7 +261,6 @@ test("pageSize、action 與 targetType 篩選會收窄結果", { skip }, async (
   }
 
   t.after(async () => {
-    await db.execute("DELETE FROM item_audit_logs WHERE target_label = ?", [marker]);
     await cleanupUser(db, actor.userId);
     await limitedRole.cleanup();
     await application.shutdown("integration_test_complete");
@@ -329,7 +326,6 @@ test("from／to 依時間範圍篩選，actor 依 actor_username 篩選", { skip
   );
 
   t.after(async () => {
-    await db.execute("DELETE FROM item_audit_logs WHERE target_label = ?", [marker]);
     await cleanupUser(db, actor.userId);
     await limitedRole.cleanup();
     await application.shutdown("integration_test_complete");

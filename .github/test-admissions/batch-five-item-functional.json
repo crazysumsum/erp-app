@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records.",
-  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data.",
+  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "Existing workers and serial execution in each server shard.",
   "repetitions": "Once through the existing functional entry points, no extra retries.",
   "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
@@ -48,7 +48,7 @@
     {
       "path": "server/test/integration/itemCreate.integration.test.js",
       "mode": "100644",
-      "blob": "d0d284c6ec745617246e93e4de26a356e3a4de8c",
+      "blob": "0a2da027aa3e756171eaa858710bc221a4fe21fd",
       "kind": "functional",
       "cases": [
         "建立 Standard Item＋SKU（唔啟用）：狀態係 draft，UOM／Barcode 一齊寫入，audit 記低 item.create 同 sku.create",

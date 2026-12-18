@@ -153,7 +153,6 @@ before(async () => {
 after(async () => {
   if (!h.application) return;
   for (const id of h.supplierIds) {
-    await h.db.execute("DELETE FROM supplier_audit_logs WHERE supplier_id = ?", [id]);
     await h.db.execute("DELETE FROM supplier_bank_accounts WHERE supplier_id = ?", [id]);
     await h.db.execute("DELETE FROM suppliers WHERE id = ?", [id]);
   }

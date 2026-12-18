@@ -134,7 +134,6 @@ async function seedSupplier(connection, suffix) {
 
 async function cleanup(connection, supplierIds) {
   for (const supplierId of supplierIds.filter(Boolean)) {
-    await connection.execute("DELETE FROM supplier_audit_logs WHERE supplier_id = ?", [supplierId]);
     await connection.execute("DELETE FROM supplier_bank_accounts WHERE supplier_id = ?", [supplierId]);
     await connection.execute("DELETE FROM suppliers WHERE id = ?", [supplierId]);
   }
@@ -490,7 +489,6 @@ integrationTest("the Bank routes answer over real HTTP, and the masked list leak
   let userId = null;
   t.after(async () => {
     if (supplierId) {
-      await db.execute("DELETE FROM supplier_audit_logs WHERE supplier_id = ?", [supplierId]);
       await db.execute("DELETE FROM supplier_bank_accounts WHERE supplier_id = ?", [supplierId]);
       await db.execute("DELETE FROM suppliers WHERE id = ?", [supplierId]);
     }

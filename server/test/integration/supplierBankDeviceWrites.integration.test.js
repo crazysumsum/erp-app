@@ -88,7 +88,6 @@ integrationTest("TC-065 (BANK-004): every Bank write refuses a missing or wrong 
     if (running) await application.shutdown("tc065_complete");
     const cleanup = await mysql.createConnection(config());
     if (ids.supplierId) {
-      await cleanup.execute("DELETE FROM supplier_audit_logs WHERE supplier_id = ?", [ids.supplierId]);
       await cleanup.execute("DELETE FROM supplier_bank_accounts WHERE supplier_id = ?", [ids.supplierId]);
       await cleanup.execute("DELETE FROM suppliers WHERE id = ?", [ids.supplierId]);
     }

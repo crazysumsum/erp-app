@@ -13,7 +13,6 @@ async function setup(t){
  const database=app.services.require("mysqldatabase"),time={nowMs:()=>Date.parse("2026-10-05T16:00:00Z"),at:value=>new Date(value)};
  const logger=app.services.require("logging").logger;
  const quotation=new SalesQuotationService({database,time,logger}),sequence=new SalesSequenceService({time});
- f.beforeParents.push(()=>f.db.execute("DELETE FROM sales_audit_logs WHERE target_type='QUOTATION' AND target_id IN (SELECT id FROM sales_quotations WHERE customer_id=?)",[f.customerId]));
  async function insert(status="ISSUED",validUntil="2026-10-05"){
   const number=await database.withTransaction(tx=>sequence.nextNumberInTransaction(tx,{documentType:"QUOTATION",nowMs:time.nowMs()}));
   return f.insert("sales_quotations",{quotation_number:number,status,customer_id:f.customerId,customer_code_snapshot:"Synthetic",customer_name_snapshot:"Synthetic",currency_code:f.currency,quotation_date:"2026-10-01",valid_until:validUntil,line_count:1,total_amount:"6.6666",version:2,created_at:f.now,updated_at:f.now,last_business_updated_at:f.now});

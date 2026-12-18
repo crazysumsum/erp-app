@@ -50,7 +50,6 @@ after(async () => {
   for (const id of h.jobIds) await h.db.execute("DELETE FROM supplier_import_rows WHERE job_id = ?", [id]);
   for (const id of h.jobIds) await h.db.execute("DELETE FROM supplier_import_jobs WHERE id = ?", [id]);
   for (const id of h.supplierIds) {
-    await h.db.execute("DELETE FROM supplier_audit_logs WHERE supplier_id = ?", [id]);
     await h.db.execute("DELETE FROM suppliers WHERE id = ?", [id]);
   }
   if (h.userId) await h.db.execute("DELETE FROM user_roles WHERE user_id = ?", [h.userId]);

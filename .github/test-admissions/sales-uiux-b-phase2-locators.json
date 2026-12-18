@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "PM f75418ea assigned the Sales UI B R4 copy alignment for the existing Phase 2 browser cases under the pre-go-live functional admission suspension. TL deddd609 accepted reusing the established RequestContext fixture for the TC-022 direct service calls. PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "decision": "PM f75418ea assigned the Sales UI B R4 copy alignment for the existing Phase 2 browser cases under the pre-go-live functional admission suspension. TL deddd609 accepted reusing the established RequestContext fixture for the TC-022 direct service calls. PM 4c0caf81 and 557b000d approved the exact Sales zero-price copy change and existing assertions. No increase in routine registrations, scenarios, data or repetitions. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Preserve the existing confirmation, lifecycle, and backorder browser assertions with current Traditional Chinese UI copy. Use the regular event admission path for the existing TC-022 direct confirmation calls.",
-  "data": "Existing isolated Phase 2 synthetic MySQL fixture and case data are unchanged. Fifth batch delta: Sales order conflicts, quotation and SKU eligibility with synthetic orders.",
+  "data": "Existing isolated Phase 2 synthetic MySQL fixture and case data are unchanged. Fifth batch delta: Sales order conflicts, quotation and SKU eligibility with synthetic orders. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "Existing single Playwright worker.",
   "repetitions": "Existing case frequencies; pre-release verification runs once in UTC and once in Asia/Hong_Kong.",
   "thresholds": "Same 17 cases, assertions, data, deadlines and checks, with equivalent rendered text for affected assertions.",
@@ -12,7 +12,7 @@
     {
       "path": "client/e2e/sales-order-management/sales-phase2.spec.js",
       "mode": "100644",
-      "blob": "e145ac8d2a304ff0db2637ebd638961ef28766f4",
+      "blob": "a825b17c56edf9307eb1479a1440a70b839dbf0b",
       "kind": "functional",
       "cases": [
         "TC-022 real confirmation200 keeps zero price and exact Inventory commitment",

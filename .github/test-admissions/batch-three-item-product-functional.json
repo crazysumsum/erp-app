@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP B, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Item FR-025 19af7706 and FR-029 1a03742f. Item bulk rollback, 2026-12-17. PM ec0d8bf7 approved three functional regressions under Sam’s CI delegation. TL c96756b3 reviewed 0c1f55e1a99f99c4f676d61cda0c6fc56511f859. Renew only the ItemAdminService support pin here. The tests are bound in item-cutover-functional.",
+  "decision": "PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP B, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Item FR-025 19af7706 and FR-029 1a03742f. Item bulk rollback, 2026-12-17. PM ec0d8bf7 approved three functional regressions under Sam’s CI delegation. TL c96756b3 reviewed 0c1f55e1a99f99c4f676d61cda0c6fc56511f859. Renew only the ItemAdminService support pin here. The tests are bound in item-cutover-functional. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
-  "data": "Existing synthetic inventory and reference fixtures, one import template with its header, field guide and example, and existing linked audit records. No additional worker or browser suite. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. GCP B. Check the existing transaction for Item attribute edits and reject invalid SKU minimum life inputs.",
+  "data": "Existing synthetic inventory and reference fixtures, one import template with its header, field guide and example, and existing linked audit records. No additional worker or browser suite. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. GCP B. Check the existing transaction for Item attribute edits and reject invalid SKU minimum life inputs. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
   "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
   "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
@@ -57,7 +57,7 @@
     {
       "path": "server/test/integration/itemAudit.integration.test.js",
       "mode": "100644",
-      "blob": "0151fe882ddd4f3f6895fd4ccf607a5690e5c635",
+      "blob": "aa367f6e07637b544b7c6296a554d6953ed3e01b",
       "kind": "functional",
       "cases": [
         "持有 item.view 可以讀 item audit，手動種的一列會出現在結果裡",
@@ -70,7 +70,7 @@
     {
       "path": "server/test/integration/itemLifecycle.integration.test.js",
       "mode": "100644",
-      "blob": "e9b8090c3caf0798b8496847d0d769a9414a0968",
+      "blob": "5058a03fd1440394dcbfe8e570d7a5d16fa7155f",
       "kind": "functional",
       "cases": [
         "啟用 Item：Draft Item＋Draft SKU，帶 skuIds 一齊啟用，Item 同 SKU 一齊轉 active，各記一筆 audit",

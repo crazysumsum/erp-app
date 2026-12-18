@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point.",
+  "decision": "PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Retain the approved functional regression and its exact support inputs.",
-  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission.",
+  "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "Keep existing functional workers and local browser configuration.",
   "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
   "thresholds": "All selected functional cases must pass. Preserve existing transaction assertions, exact browser counts and global and per-file coverage floors.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/itemCatalog.integration.test.js",
       "mode": "100644",
-      "blob": "9b013257579c5f44a13e972d0c87d72fac978ad7",
+      "blob": "c951e339e84e8ab6c3bf3ba0559afe41b95ea490",
       "kind": "functional",
       "cases": [
         "Category 完整生命週期經真實 HTTP＋MySQL：建立、stale version 409、更新、啟用/停用、封存/恢復、刪除，每步都有 audit",
@@ -30,7 +30,7 @@
     {
       "path": "server/test/integration/itemExport.integration.test.js",
       "mode": "100644",
-      "blob": "7edf524522c28f0f5d78f340663cf3c49a014e67",
+      "blob": "66965b72a33a098b24188cdcc297ee168de16e1e",
       "kind": "functional",
       "cases": [
         "GET /item-exports/skus：按 categoryId 篩選匯出，固定 HKD／tax_not_applicable，updatedAt 係 ISO 8601＋offset",

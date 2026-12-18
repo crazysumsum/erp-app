@@ -28,7 +28,6 @@ async function setup(t) {
   f.beforeParents.push(async () => {
     await f.db.execute("DELETE FROM sales_quotation_conversions WHERE quotation_id IN (SELECT id FROM sales_quotations WHERE customer_id=?)", [f.customerId]);
     await f.db.execute("DELETE FROM sales_orders WHERE customer_id=?", [f.customerId]);
-    await f.db.execute("DELETE FROM sales_audit_logs WHERE actor_user_id=?", [userId]);
     await f.db.execute("DELETE FROM sales_operation_requests WHERE actor_user_id=?", [userId]);
     await f.db.execute("DELETE FROM sales_quotations WHERE customer_id=?", [f.customerId]);
     await f.db.execute("DELETE FROM fr_token_versions WHERE subject=?", [String(userId)]);

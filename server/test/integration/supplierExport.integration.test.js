@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,6 +12,7 @@ import { SUPPLIER_IMPORT_COLUMN_NAMES, isBankColumn } from "../../src/modules/su
 import { SupplierBankCrypto } from "../../src/modules/supplier/SupplierBankCrypto.js";
 import { SupplierBankService } from "../../src/modules/supplier/SupplierBankService.js";
 import { SupplierExportService } from "../../src/modules/supplier/SupplierExportService.js";
+import { supplierHttpDatabase } from "./supplierHttpHarness.js";
 
 /**
  * TASK-047：一般供應商匯出打真 MySQL 同真 HTTP（FR-IMPORT-008/009、BR-028、SEC-012、AC-040；HD-067）。
@@ -19,16 +20,18 @@ import { SupplierExportService } from "../../src/modules/supplier/SupplierExport
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 const PASSWORD = "Export-T47-Password!";
 const ACCOUNT_NUMBER = "778899001122";
-const h = { application: null, url: "", db: null, jwt: null, logRoot: "", supplierIds: [], roleIds: [], userIds: [], termIds: [] };
+const h = { application: null, url: "", db: null, jwt: null, logRoot: "", supplierIds: [], roleIds: [], userIds: [] };
 
-before(async () => {
+before(async (t) => {
   if (process.env.DB_INTEGRATION_TESTS !== "1") return;
+  t.after(stop);
+  const database = await supplierHttpDatabase(t);
   h.logRoot = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-export-logs-"));
   const { createApplication } = await import("../../src/framework/application/createApplication.js");
   const { defaultConfigurationSource } = await import("../../src/framework/configuration/applicationConfiguration.js");
   const source = defaultConfigurationSource();
   h.application = await createApplication({
-    configurationSource: { ...source, application: { ...source.application, port: 0 },
+    configurationSource: { ...source, database: { ...source.database, ...database }, application: { ...source.application, port: 0 },
       logging: { loggers: {
         request: { ...source.logging.loggers.request, directory: path.join(h.logRoot, "requests") },
         system: { ...source.logging.loggers.system, directory: path.join(h.logRoot, "system") } } } }
@@ -38,15 +41,13 @@ before(async () => {
   ({ url: h.url } = await h.application.start());
 });
 
-after(async () => {
+async function stop() {
   if (!h.db) return;
   for (const id of h.supplierIds) {
-    for (const table of ["supplier_bank_accounts", "supplier_audit_logs"]) await h.db.execute(`DELETE FROM ${table} WHERE supplier_id = ?`, [id]);
+    await h.db.execute("DELETE FROM supplier_bank_accounts WHERE supplier_id = ?", [id]);
     await h.db.execute("DELETE FROM suppliers WHERE id = ?", [id]);
   }
-  for (const id of h.termIds) await h.db.execute("DELETE FROM payment_terms WHERE id = ?", [id]);
   for (const id of h.userIds) {
-    await h.db.execute("DELETE FROM supplier_audit_logs WHERE actor_user_id = ?", [id]);
     await h.db.execute("DELETE FROM user_roles WHERE user_id = ?", [id]);
     await h.db.execute("DELETE FROM users WHERE id = ?", [id]);
   }
@@ -56,7 +57,7 @@ after(async () => {
   }
   await h.application.shutdown("test");
   fs.rmSync(h.logRoot, { recursive: true, force: true });
-});
+}
 
 async function makeUser(label, permissions) {
   const now = Date.now();
@@ -97,7 +98,6 @@ async function seedPaymentTerm(code, status = "ACTIVE") {
   const [inserted] = await h.db.execute(
     `INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at)
      VALUES (?, ?, ?, 'NET_DAYS', 30, ?, 1, ?, ?)`, [code, code.toUpperCase(), `Term ${code}`, status, now, now]);
-  h.termIds.push(Number(inserted.insertId));
   return Number(inserted.insertId);
 }
 

@@ -33,14 +33,9 @@ async function fixture(t) {
   const users = [];
   const roles = [];
   const customers = [];
-  const settingsEventIds = [];
   t.after(async () => {
     try {
-      for (const id of settingsEventIds) {
-        await db.execute("DELETE FROM customer_audit_logs WHERE id = ?", [id]);
-      }
       for (const id of customers) {
-        await db.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [id]);
         await db.execute("DELETE FROM customers WHERE id = ?", [id]);
       }
       for (const id of users) {
@@ -102,7 +97,6 @@ async function fixture(t) {
       (occurred_at, actor_user_id, actor_username, action, target_type, target_id, customer_id, target_label, reason, detail, request_id, ip)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'Synthetic customer', ?, ?, ?, '127.0.0.1')`,
       [occurredAt, actor.id, actor.name, action, targetType, targetId, customerId, reason, detail && JSON.stringify(detail), randomUUID()]);
-    if (customerId === null) settingsEventIds.push(insert.insertId);
     return Number(insert.insertId);
   }
 

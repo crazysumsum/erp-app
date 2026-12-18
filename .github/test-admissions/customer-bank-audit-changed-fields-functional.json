@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "PM 8addfdc7 and 586d10d4 approved the Customer VIEW-006 and AUDIT-004/007 combination under Sam's functional CI delegation. Independent TL 6924fd07 reviewed exact b6e0ddc3. Update only the existing functional regression/support blobs for lifecycle status and scoped, masked audit history, retain case counts and common routing. PM 6046c64f approved the Customer source with TL 7bf309b3. Preserve the 23 existing conditional browser registrations and the synthetic functional fixtures.",
+  "decision": "PM 8addfdc7 and 586d10d4 approved the Customer VIEW-006 and AUDIT-004/007 combination under Sam's functional CI delegation. Independent TL 6924fd07 reviewed exact b6e0ddc3. Update only the existing functional regression/support blobs for lifecycle status and scoped, masked audit history, retain case counts and common routing. PM 6046c64f approved the Customer source with TL 7bf309b3. Preserve the 23 existing conditional browser registrations and the synthetic functional fixtures. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Extend the existing Customer bank ownership/version test to verify the bank.update audit exposes changed field names and the masked account only.",
-  "data": "The existing private synthetic Customer and account fixture; change bank name, purpose and the synthetic account number once, then read the matching audit row.",
+  "data": "The existing private synthetic Customer and account fixture; change bank name, purpose and the synthetic account number once, then read the matching audit row. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "The existing serial MySQL integration runner and existing case fixture.",
   "repetitions": "One execution of the unchanged existing case registration. No new registrations, jobs or triggers.",
   "thresholds": "Audit names exactly bankName, purposeCode and accountNumber; exact masked account and default flag; audit serialization contains neither full account. Retain ownership, version and workflow assertions.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/customerBank.integration.test.js",
       "mode": "100644",
-      "blob": "a3cb311727a53518df70090843b3c8a5d1cd9192",
+      "blob": "1360da602b2e7f923d26aff54278a03e3223acf9",
       "kind": "functional",
       "cases": [
         "Customer bank update/default/deactivate enforce ownership and optimistic versions"

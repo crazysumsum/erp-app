@@ -46,7 +46,6 @@ after(async () => {
       if (h.supplierIds.length) await h.db.query(`DELETE FROM ${table} WHERE supplier_id IN (?)`, [h.supplierIds]);
     }
     if (h.supplierIds.length) {
-      await h.db.query("DELETE FROM supplier_audit_logs WHERE supplier_id IN (?)", [h.supplierIds]);
       await h.db.query("DELETE FROM suppliers WHERE id IN (?)", [h.supplierIds]);
     }
     for (const [sql, params] of h.cleanup.reverse()) await h.db.execute(sql, params);

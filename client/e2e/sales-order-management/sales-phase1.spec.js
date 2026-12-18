@@ -16,7 +16,7 @@ test.beforeAll(async()=>{
  app=await createApplication({configurationSource:{...source,application:{...source.application,port:0},security:{...source.security,cors:{...source.security.cors,allowedOrigins:origin}}}});
  async function actor(permissions){const role=`sales-e2e-${randomUUID().slice(0,8)}`,roleId=await f.insert("roles",{name:role,created_at:f.now}),userId=await f.insert("users",{username:role,password_hash:"synthetic-only",display_name:"Synthetic Sales browser",created_at:f.now,updated_at:f.now});
   await f.db.execute("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)",[userId,roleId]);for(const permission of permissions)await f.db.execute("INSERT INTO role_permissions (role_id,permission_id) SELECT ?,id FROM permissions WHERE name=?",[roleId,permission]);
-  f.beforeParents.push(async()=>{await f.db.execute("DELETE FROM sales_audit_logs WHERE actor_user_id=?",[userId]);await f.db.execute("DELETE FROM sales_operation_requests WHERE actor_user_id=?",[userId]);await f.db.execute("DELETE FROM fr_token_versions WHERE subject=?",[String(userId)]);await f.db.execute("DELETE FROM user_roles WHERE user_id=?",[userId]);await f.db.execute("DELETE FROM role_permissions WHERE role_id=?",[roleId]);});
+  f.beforeParents.push(async()=>{await f.db.execute("DELETE FROM sales_operation_requests WHERE actor_user_id=?",[userId]);await f.db.execute("DELETE FROM fr_token_versions WHERE subject=?",[String(userId)]);await f.db.execute("DELETE FROM user_roles WHERE user_id=?",[userId]);await f.db.execute("DELETE FROM role_permissions WHERE role_id=?",[roleId]);});
   return app.services.require("jwt").issue({roles:[role],permissions},{subject:String(userId),version:await app.services.require("tokenRevocation").currentVersion(String(userId)),authTime:Math.floor(f.now/1000)});
  }
  operatorToken=await actor(["sales.view","sales.mgmt"]);viewerToken=await actor(["sales.view"]);
@@ -80,7 +80,9 @@ test("TC-019 Quotation read actions, validation and browser print reflect server
   const secondUom = await f.insert("item_sku_uoms", {
     sku_id: secondSku, uom_id, to_base_factor: 1, is_base: 1, is_default_sale: 1, created_at: f.now, updated_at: f.now
   });
-  if (!(await f.db.query("SELECT 1 FROM currencies WHERE code='JPY'"))[0].length) {
+  if ((await f.db.query("SELECT 1 FROM currencies WHERE code='JPY'"))[0].length) {
+    await f.db.execute("UPDATE currencies SET status='ACTIVE',decimal_places=0 WHERE code='JPY'");
+  } else {
     await f.insert("currencies", { code: "JPY", name: "Japanese Yen", decimal_places: 0,
       status: "ACTIVE", version: 1, created_at: f.now, updated_at: f.now }, "code");
   }

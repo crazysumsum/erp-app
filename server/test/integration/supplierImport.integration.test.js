@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -17,6 +17,8 @@ import { SupplierImportService } from "../../src/modules/supplier/SupplierImport
 import { hashNameBigrams } from "../../src/modules/supplier/supplierDuplicateCandidates.js";
 import { SupplierImportWorkerService } from "../../src/services/supplierImport/SupplierImportWorkerService.js";
 import { SUPPLIER_IMPORT_JOB_NAMES } from "../../src/services/supplierImport/supplierImportFiles.js";
+import { supplierHttpDatabase } from "./supplierHttpHarness.js";
+import { childDatabaseEnv } from "./supplierScratchDatabase.js";
 
 /**
  * TASK-043：上載同 precheck 打真 MySQL 同真檔案系統（IMP-003/004/005/011/014；TC-090、TC-096、TC-099）。
@@ -26,20 +28,23 @@ import { SUPPLIER_IMPORT_JOB_NAMES } from "../../src/services/supplierImport/sup
  */
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 const h = { application: null, url: "", db: null, jwt: null, logRoot: "", importBase: "", worker: null, jobIds: [], supplierIds: [],
-  userId: null, roleIds: [], userIds: [], currencies: [] };
+  userId: null, roleIds: [], userIds: [], workerEnv: null };
 const BANK_VALUE = "GB29NWBK60161331926819";
 let clock = Date.now();
 const time = { nowMs: () => clock };
 
-before(async () => {
+before(async (t) => {
   if (process.env.DB_INTEGRATION_TESTS !== "1") return;
+  t.after(stop);
+  const database = await supplierHttpDatabase(t);
+  h.workerEnv = childDatabaseEnv(database.database);
   h.logRoot = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-import-logs-"));
   h.importBase = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-import-root-"));
   const { createApplication } = await import("../../src/framework/application/createApplication.js");
   const { defaultConfigurationSource } = await import("../../src/framework/configuration/applicationConfiguration.js");
   const source = defaultConfigurationSource();
   h.application = await createApplication({
-    configurationSource: { ...source, application: { ...source.application, port: 0 },
+    configurationSource: { ...source, database: { ...source.database, ...database }, application: { ...source.application, port: 0 },
       // 只停 Supplier import 兩件工作（成個 scheduler 停唔得：JWT revocation 要佢）。
       scheduler: { ...source.scheduler, jobs: { ...source.scheduler.jobs,
         [SUPPLIER_IMPORT_JOB_NAMES.precheck]: { enabled: false }, [SUPPLIER_IMPORT_JOB_NAMES.worker]: { enabled: false } } },
@@ -63,26 +68,23 @@ before(async () => {
   h.userId = Number(user.insertId);
 });
 
-after(async () => {
+async function stop() {
   if (!h.db) return;
   for (const id of h.jobIds) {
     await h.db.execute("DELETE FROM supplier_import_rows WHERE job_id = ?", [id]);
-    await h.db.execute("DELETE FROM supplier_audit_logs WHERE target_type = 'import' AND target_id = ?", [id]);
     await h.db.execute("DELETE FROM supplier_import_jobs WHERE id = ?", [id]);
   }
   for (const id of h.supplierIds) {
-    // T45 嘅執行會整齊成個 aggregate（子資料、name grams、審批申請、audit）。
+    // T45 嘅執行會整齊成個 aggregate（子資料、name grams、審批申請），稽核留喺臨時庫。
     for (const table of ["supplier_address_purposes", "supplier_addresses", "supplier_contact_purposes", "supplier_contacts",
-      "supplier_identifiers", "supplier_name_grams", "supplier_activation_requests", "supplier_audit_logs"]) {
+      "supplier_identifiers", "supplier_name_grams", "supplier_activation_requests"]) {
       await h.db.execute(`DELETE FROM ${table} WHERE supplier_id = ?`, [id]);
     }
     await h.db.execute("DELETE FROM suppliers WHERE id = ?", [id]);
   }
-  for (const code of h.currencies) await h.db.execute("DELETE FROM currencies WHERE code = ?", [code]);
 
   if (h.userId) await h.db.execute("DELETE FROM users WHERE id = ?", [h.userId]);
   for (const id of h.userIds) {
-    await h.db.execute("DELETE FROM supplier_audit_logs WHERE actor_user_id = ?", [id]);
     await h.db.execute("DELETE FROM user_roles WHERE user_id = ?", [id]);
     await h.db.execute("DELETE FROM users WHERE id = ?", [id]);
   }
@@ -93,7 +95,7 @@ after(async () => {
   await h.application.shutdown("test");
   fs.rmSync(h.logRoot, { recursive: true, force: true });
   fs.rmSync(h.importBase, { recursive: true, force: true });
-});
+}
 
 const csv = (records, header = SUPPLIER_IMPORT_COLUMN_NAMES) =>
   Buffer.from(stringify([header, ...records.map((record) => header.map((name) => record[name] ?? ""))], SUPPLIER_CSV_STRINGIFY_OPTIONS));
@@ -858,19 +860,17 @@ async function rowOutcomes(jobId) {
   return result.map((row) => [Number(row.row_number), row.status, row.errors.map((error) => error.code)[0] ?? null]);
 }
 
-/**
- * 一個只供測試用、已啟用嘅 currency（after() 會刪）。代碼唔可以係真 ISO 4217（開發庫可能已經有 CAD、QAR……），
- * 亦唔可以已經存在（REV-072 I-1）。
- */
+/** 用臨時庫未有嘅非 ISO 4217 代碼（REV-072 I-1）。 */
 async function testCurrency(name) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const code = Array.from({ length: 3 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join("");
     if (ISO_4217_LEGAL_TENDER_CODES.has(code)) continue;
-    const [inserted] = await h.db.execute(`INSERT IGNORE INTO currencies (code, name, decimal_places, status, version, created_at, updated_at)
-      VALUES (?, ?, 2, 'ACTIVE', 1, ?, ?)`, [code, name, clock, clock]);
-    if (inserted.affectedRows === 1) {
-      h.currencies.push(code);
+    try {
+      await h.db.execute(`INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at)
+        VALUES (?, ?, 2, 'ACTIVE', 1, ?, ?)`, [code, name, clock, clock]);
       return code;
+    } catch (error) {
+      if (error.cause?.code !== "ER_DUP_ENTRY") throw error;
     }
   }
   throw new Error("no free test currency code");
@@ -1132,7 +1132,7 @@ integrationTest("TASK-045 (HD-060 5A): a confirmer who loses supplier.mgmt stops
 async function crashWorker(point, env = {}) {
   const { spawn } = await import("node:child_process");
   const child = spawn(process.execPath, ["--import", "./test-support/testEnv.js", "test-support/supplierImportCrashChild.js",
-    point, path.join(h.importBase, "imports"), h.logRoot], { cwd: path.resolve(import.meta.dirname, "../.."), env: { ...process.env, ...env },
+    point, path.join(h.importBase, "imports"), h.logRoot], { cwd: path.resolve(import.meta.dirname, "../.."), env: { ...process.env, ...h.workerEnv, ...env },
     stdio: ["ignore", "pipe", "ignore"] });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk; });
@@ -1267,7 +1267,6 @@ integrationTest("TASK-045 (AC-013): confirm reads the policy under a share lock,
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
   await api(owner, "POST", `/api/v1/supplier-imports/${id}/cancel`, { body: { version: version + 1 }, key: randomUUID() });
 });
-
 
 integrationTest("TASK-045 (REV-071 L-1): a job whose rows are all applied completes even if the confirmer loses access before it finalizes", async () => {
   const owner = await makeUser("lf", ["supplier.mgmt"], { withPassword: true });

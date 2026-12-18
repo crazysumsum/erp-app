@@ -68,7 +68,6 @@ async function seedUser(db, { username, roleId }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ?", [userId]);
   await db.execute("DELETE FROM user_devices WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
@@ -188,33 +187,22 @@ test("端到端：Catalog → Item＋兩個 SKU → 搜尋 → 更新 → 生命
       const placeholders = ids.map(() => "?").join(",");
       await db.execute(`DELETE FROM item_sku_barcodes WHERE sku_id IN (${placeholders})`, ids);
       await db.execute(`DELETE FROM item_sku_uoms WHERE sku_id IN (${placeholders})`, ids);
-      await db.execute(
-        `DELETE FROM item_audit_logs WHERE target_type = 'sku' AND target_id IN (${placeholders})`,
-        ids
-      );
     }
     if (itemId !== null) {
       await db.execute("DELETE FROM item_skus WHERE item_id = ?", [itemId]);
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'item' AND target_id = ?", [itemId]);
       await db.execute("DELETE FROM items WHERE id = ?", [itemId]);
     }
     // Category／Brand／UOM 一定要喺 Item 刪咗之後先刪：items.category_id／
     // brand_id 同 item_sku_uoms.uom_id 都係 FK RESTRICT。
     if (categoryId !== null) {
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'category' AND target_id = ?", [categoryId]);
       await db.execute("DELETE FROM item_categories WHERE id = ?", [categoryId]);
     }
     if (brandId !== null) {
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'brand' AND target_id = ?", [brandId]);
       await db.execute("DELETE FROM item_brands WHERE id = ?", [brandId]);
     }
     const uomIds = [uomIdA, uomIdB].filter((id) => id !== null);
     if (uomIds.length > 0) {
       const uomPlaceholders = uomIds.map(() => "?").join(",");
-      await db.execute(
-        `DELETE FROM item_audit_logs WHERE target_type = 'uom' AND target_id IN (${uomPlaceholders})`,
-        uomIds
-      );
       await db.execute(`DELETE FROM item_uoms WHERE id IN (${uomPlaceholders})`, uomIds);
     }
     await cleanupUser(db, actor.userId);

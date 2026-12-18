@@ -36,7 +36,6 @@ integrationTest("TC-012 Customer HTTP create, replay, list, update and operation
   let customerId = null;
   t.after(async () => {
     if (customerId) {
-      await db.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [customerId]);
       await db.execute("DELETE FROM customer_operation_requests WHERE resource_type = 'customer' AND resource_id = ?", [customerId]);
       await db.execute("DELETE FROM customers WHERE id = ?", [customerId]);
     }
@@ -159,7 +158,6 @@ integrationTest("TC-012 Customer HTTP create, replay, list, update and operation
       const [[audits]] = await db.execute("SELECT COUNT(*) AS total FROM customer_audit_logs WHERE customer_id = ?", [legacy.insertId]);
       assert.equal(Number(audits.total), 0, missing);
     } finally {
-      await db.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [legacy.insertId]);
       await db.execute("DELETE FROM customer_operation_requests WHERE actor_user_id = ? AND resource_id = ? AND resource_type IN ('customer','customer_activation_approval')", [userId, legacy.insertId]);
       await db.execute("DELETE FROM customer_activation_requests WHERE customer_id = ?", [legacy.insertId]);
       await db.execute("DELETE FROM customers WHERE id = ?", [legacy.insertId]);

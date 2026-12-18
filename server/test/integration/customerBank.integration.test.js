@@ -88,7 +88,6 @@ async function seedCustomer(connection) {
 
 async function cleanup(connection, customerIds) {
   for (const id of customerIds) {
-    await connection.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [id]);
     await connection.execute("DELETE FROM customers WHERE id = ?", [id]);
   }
 }

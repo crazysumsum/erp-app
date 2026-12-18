@@ -45,7 +45,6 @@ async function seedUser(db, { username, roleId }) {
 }
 
 async function cleanupUser(db, userId) {
-  await db.execute("DELETE FROM item_audit_logs WHERE actor_user_id = ?", [userId]);
   await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
   await db.execute("DELETE FROM users WHERE id = ?", [userId]);
   await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
@@ -193,9 +192,7 @@ async function seedItemWithSku(db, catalog, { itemStatus = "active", skuStatus =
     async cleanup() {
       await db.execute("DELETE FROM item_sku_barcodes WHERE sku_id = ?", [skuId]);
       await db.execute("DELETE FROM item_sku_uoms WHERE sku_id = ?", [skuId]);
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'sku' AND target_id = ?", [skuId]);
       await db.execute("DELETE FROM item_skus WHERE id = ?", [skuId]);
-      await db.execute("DELETE FROM item_audit_logs WHERE target_type = 'item' AND target_id = ?", [itemId]);
       await db.execute("DELETE FROM items WHERE id = ?", [itemId]);
     }
   };

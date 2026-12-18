@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 
-import { createSupplierHarness } from "./supplierHttpHarness.js";
+import { createSupplierHarness, supplierHttpDatabase } from "./supplierHttpHarness.js";
 
 /**
  * DEF-036（HD-126 A）：CLERK（supplier.view＋supplier.mgmt，冇 business_master.view）喺真 app、真 MySQL 讀到表單用嘅
@@ -18,24 +18,18 @@ let clerk;
 
 const get = (path) => h.send(clerk, { key: `GET ${path}`, method: "GET", path, authType: "jwt", idempotent: false });
 
-before(async () => {
+before(async (t) => {
   if (process.env.DB_INTEGRATION_TESTS !== "1") return;
-  await h.start();
+  t.after(() => h.stop());
+  await h.start({ database: await supplierHttpDatabase(t) });
   clerk = await h.makeUser("clerk", ["supplier.view", "supplier.mgmt"]);
   const now = Date.now();
   await h.db.execute("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES (?, 'DEF-036 inactive', 2, 'INACTIVE', 1, ?, ?)",
     [inactiveCurrency, now, now]);
-  h.cleanup.push(["DELETE FROM currencies WHERE code = ?", [inactiveCurrency]]);
   await h.db.execute(`INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at)
     VALUES (?, ?, 'DEF-036 inactive', 'NET_DAYS', 30, 'INACTIVE', 1, ?, ?)`, [inactiveTerm, inactiveTerm, now, now]);
-  h.cleanup.push(["DELETE FROM payment_terms WHERE code_key = ?", [inactiveTerm]]);
   await h.db.execute(`INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at)
     VALUES (?, ?, 'DEF-036 active', 'NET_DAYS', 30, 'ACTIVE', 1, ?, ?)`, [activeTerm, activeTerm, now, now]);
-  h.cleanup.push(["DELETE FROM payment_terms WHERE code_key = ?", [activeTerm]]);
-});
-
-after(async () => {
-  if (process.env.DB_INTEGRATION_TESTS === "1") await h.stop();
 });
 
 integrationTest("a CLERK reads the Active currencies and payment terms the Supplier forms offer, and only those", async () => {

@@ -4,8 +4,7 @@ import test from "node:test";
 
 import { inspectCustomerIdentifierSchema } from "../../database/migrations/0045_create_customer_identifiers.js";
 import { inspectCustomerCreditSchema } from "../../database/migrations/0046_create_customer_credit_profiles.js";
-import { createApplication } from "../../src/framework/application/createApplication.js";
-import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
+import { createCustomerScratchApplication } from "./customerScratchApplication.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
@@ -24,8 +23,7 @@ function request(url, { method = "GET", token, key, body } = {}) {
 }
 
 integrationTest("TC-021..025 real MySQL and HTTP preserve Identifier uniqueness and Credit semantics", async (t) => {
-  const source = defaultConfigurationSource();
-  const application = await createApplication({ configurationSource: { ...source, application: { ...source.application, port: 0 } } });
+  const application = await createCustomerScratchApplication(t);
   const db = application.services.require("mysqldatabase");
   assert.equal(await db.withTransaction((connection) => inspectCustomerIdentifierSchema(connection)), true);
   assert.equal(await db.withTransaction((connection) => inspectCustomerCreditSchema(connection)), true);
@@ -35,39 +33,19 @@ integrationTest("TC-021..025 real MySQL and HTTP preserve Identifier uniqueness 
   const roleName = `task8-role-${suffix}`;
   const username = `task8-user-${suffix}`;
   const marker = `sensitive-${suffix}`;
-  let roleId = null;
-  let userId = null;
   const customerIds = [];
 
-  t.after(async () => {
-    if (customerIds.length) {
-      await db.execute("DELETE FROM customer_audit_logs WHERE customer_id IN (?, ?)", customerIds);
-      await db.execute("DELETE FROM customers WHERE id IN (?, ?)", customerIds);
-    }
-    await db.execute("DELETE FROM currencies WHERE code IN ('TXX','QXZ')");
-    if (userId) {
-      await db.execute("DELETE FROM fr_token_versions WHERE subject = ?", [String(userId)]);
-      await db.execute("DELETE FROM user_roles WHERE user_id = ?", [userId]);
-      await db.execute("DELETE FROM users WHERE id = ?", [userId]);
-    }
-    if (roleId) {
-      await db.execute("DELETE FROM role_permissions WHERE role_id = ?", [roleId]);
-      await db.execute("DELETE FROM roles WHERE id = ?", [roleId]);
-    }
-    await application.shutdown("customer_task8_integration_complete");
-  });
-
   const [role] = await db.execute("INSERT INTO roles (name, created_at) VALUES (?, ?)", [roleName, nowMs]);
-  roleId = Number(role.insertId);
+  const roleId = Number(role.insertId);
   for (const permissionName of ["customer.view", "customer.mgmt"]) {
     const [[permission]] = await db.query("SELECT id FROM permissions WHERE name = ?", [permissionName]);
     await db.execute("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)", [roleId, permission.id]);
   }
   const [user] = await db.execute("INSERT INTO users (username, password_hash, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", [username, await hashPassword(PASSWORD), "Task 8 Integration", nowMs, nowMs]);
-  userId = Number(user.insertId);
+  const userId = Number(user.insertId);
   await db.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [userId, roleId]);
-  await db.execute("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at, created_by, updated_by) VALUES ('TXX', 'Inactive Test Currency', 2, 'INACTIVE', 1, ?, ?, ?, ?)", [nowMs, nowMs, userId, userId]);
-  await db.execute("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES ('QXZ', 'Synthetic Credit Currency', 2, 'ACTIVE', 1, ?, ?)", [nowMs, nowMs]);
+  await db.execute("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at, created_by, updated_by) VALUES ('TXX', 'Inactive Test Currency', 2, 'INACTIVE', 1, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE status = 'INACTIVE'", [nowMs, nowMs, userId, userId]);
+  await db.execute("INSERT INTO currencies (code, name, decimal_places, status, version, created_at, updated_at) VALUES ('QXZ', 'Synthetic Credit Currency', 2, 'ACTIVE', 1, ?, ?) ON DUPLICATE KEY UPDATE status = 'ACTIVE'", [nowMs, nowMs]);
   for (const label of ["A", "B"]) {
     const code = `T8-${label}-${suffix}`;
     const [customer] = await db.execute("INSERT INTO customers (customer_code, customer_code_key, legal_name, legal_name_key, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [code, code.toLowerCase(), code, code.toLowerCase(), nowMs, nowMs, userId, userId]);

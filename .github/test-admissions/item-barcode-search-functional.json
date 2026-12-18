@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "Sam 2026-11-24 extended ordinary functional testing through go-live (#395). PM bbad1e00 authorized the focused Item barcode regression for the UAT-001/007 P2 fix based on TL 4c3f6abe. Independent review and CI administrator registration are required. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "decision": "Sam 2026-11-24 extended ordinary functional testing through go-live (#395). PM bbad1e00 authorized the focused Item barcode regression for the UAT-001/007 P2 fix based on TL 4c3f6abe. Independent review and CI administrator registration are required. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Prevent exact Item and SKU search and SKU export from missing a non-primary internal barcode containing separators. Preserve the existing formatted GTIN lookup.",
-  "data": "One synthetic Item, one SKU, one UOM mapping, one non-primary internal barcode and one EAN-13 barcode. One existing functional MySQL fixture and one synthetic actor. No real UAT rows or credentials. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records.",
+  "data": "One synthetic Item, one SKU, one UOM mapping, one non-primary internal barcode and one EAN-13 barcode. One existing functional MySQL fixture and one synthetic actor. No real UAT rows or credentials. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "One authenticated request at a time, using the existing test runner and shard settings.",
   "repetitions": "Once per existing functional CI invocation. Two lookup terms across three read entry points, six requests in total.",
   "thresholds": "Each term returns only the expected Item and SKU with matching identity, and SKU export contains exactly that SKU. Existing assertions and coverage floors apply.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/itemRead.integration.test.js",
       "mode": "100644",
-      "blob": "d8145a568065a5fb8ebe9db934bd293b6179969b",
+      "blob": "4a5a5574193c8329214f03a9ed18d64e2d0205f3",
       "kind": "functional",
       "cases": [
         "商品及 SKU 列表與 SKU 匯出可按非主要內部條碼或含空格 GTIN 查找",
