@@ -605,3 +605,78 @@ integrationTest("TASK-043: Item-first factor update makes an earlier-snapshot In
     assert.equal((await conversion).toBaseFactor, 30);
   });
 });
+
+integrationTest("FR-035 B: distinguish live transfers, reservations, orphaned and mapped outstanding allocations", async t => {
+  const f = await fixture(t, { status: "active" });
+  const order = await f.salesLine("order", "CONFIRMED");
+  const balance = await f.stock(24);
+  const before = await f.snapshot();
+  // Keep all synthetic cross-module rows local to this test and roll them back together.
+  const rollback = new Error("rollback preview fixture");
+  await assert.rejects(f.db.withTransaction(async tx => {
+    const insert = async (sql, args) => (await tx.execute(sql, args))[0].insertId;
+    const role = `preview-${f.suffix}`;
+    const roleId = await insert("INSERT INTO roles (name, created_at) VALUES (?, ?)", [role, f.now]);
+    const permissions = ["item.mgmt", "inventory.view", "sales.view", "fulfillment.view"];
+    await tx.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [f.command.actorId, roleId]);
+    await tx.execute("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name IN (?,?,?,?)", [roleId, ...permissions]);
+    const service = new ItemAdminService({ database: tx, logger: f.service.logger, time: f.service.time });
+    const preview = async () => (await service.previewDeactivation({
+      actorId: f.command.actorId, claimedRoles: [role], claimedPermissions: permissions,
+      targetType: "sku", targets: f.skuIds.map(id => ({ id, version: 1 }))
+    })).skus;
+    const [[line]] = await tx.query("SELECT id FROM sales_order_lines WHERE sales_order_id = ?", [order]);
+    const event = randomUUID();
+    const operation = (type, sourceLine, sourceEvent = event) => insert(
+      `INSERT INTO inventory_operation_requests (command_type, source_module, source_document_type, source_document_id,
+        source_line_id, source_event_id, request_hash, actor_label, created_at) VALUES (?, 'SALES', 'SALES_ORDER', ?, ?, ?, ?, 'Synthetic', ?)`,
+      [type, String(order), sourceLine, sourceEvent, "a".repeat(64), f.now]);
+    const root = await operation("SALES_BATCH_RESERVE", "");
+    const child = await operation("SALES_LINE_RESERVE", String(line.id));
+    const reservation = await insert(`INSERT INTO inventory_reservations (create_operation_id, warehouse_id, sku_id, original_quantity,
+      outstanding_quantity, purpose, status, created_at, updated_at) VALUES (?, ?, ?, 24, 24, 'SALE', 'ACTIVE', ?, ?)`,
+    [child, f.warehouseId, f.skuIds[0], f.now, f.now]);
+    const none = { message: "查詢時點沒有命中" };
+    assert.deepEqual((await preview())[0].salesOrders, none);
+    const allocate = await operation("ALLOCATION_CREATE", String(line.id), randomUUID());
+    const allocation = await insert(`INSERT INTO inventory_allocations (create_operation_id, reservation_id, stock_balance_id,
+      allocated_quantity, outstanding_quantity, selection_strategy, status, created_at, updated_at) VALUES (?, ?, ?, 1, 1, 'FIFO', 'ACTIVE', ?, ?)`,
+    [allocate, reservation, balance, f.now, f.now]);
+    assert.deepEqual((await preview())[0].salesOrders, { message: "無法核實，請交倉務或銷售核實" });
+    await tx.execute(`INSERT INTO sales_order_line_reservations (sales_order_line_id, inventory_reservation_id, inventory_operation_id,
+      source_event_id, original_base_quantity, outstanding_base_quantity, status, inventory_version, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 24, 24, 'ACTIVE', 1, ?, ?)`, [line.id, reservation, root, event, f.now, f.now]);
+    const mapped = { numbers: [`REF-${f.suffix}`] };
+    assert.deepEqual((await preview())[0].salesOrders, mapped);
+    await tx.execute("UPDATE sales_orders SET status = 'PARTIALLY_FULFILLED' WHERE id = ?", [order]);
+    assert.deepEqual((await preview())[0].salesOrders, mapped);
+    // Keep the allocation outstanding to isolate the order status filter.
+    await tx.execute("UPDATE sales_orders SET status = 'COMPLETED' WHERE id = ?", [order]);
+    assert.deepEqual((await preview())[0].salesOrders, none);
+    await tx.execute("UPDATE sales_orders SET status = 'PARTIALLY_FULFILLED' WHERE id = ?", [order]);
+    await tx.execute("UPDATE inventory_allocations SET released_quantity = 1, outstanding_quantity = 0, status = 'RELEASED' WHERE id = ?", [allocation]);
+    assert.deepEqual((await preview())[0].salesOrders, none);
+
+    const dest = await insert("INSERT INTO inventory_warehouses (warehouse_code, normalized_code, warehouse_name, created_at, updated_at) VALUES (?, ?, 'Destination', ?, ?)",
+      [`DEST-${f.suffix}`, `dest-${f.suffix}`, f.now, f.now]);
+    const create = await insert(`INSERT INTO inventory_operation_requests (command_type, source_module, source_document_type,
+      source_document_id, source_event_id, request_hash, actor_label, created_at) VALUES ('TRANSFER_CREATE', 'inventory', 'transfer', ?, ?, ?, 'Synthetic', ?)`,
+    [f.suffix, randomUUID(), "b".repeat(64), f.now]);
+    const transfer = await insert(`INSERT INTO inventory_transfers (transfer_number, source_warehouse_id, destination_warehouse_id,
+      status, create_operation_id, created_at, updated_at) VALUES (?, ?, ?, 'DRAFT', ?, ?, ?)`, [f.suffix, f.warehouseId, dest, create, f.now, f.now]);
+    for (const number of [1, 2]) {
+      await tx.execute(`INSERT INTO inventory_transfer_lines (transfer_id, line_number, sku_id, source_bin_id, dispatch_stock_status,
+        quantity, in_transit_quantity, sku_code_snapshot) VALUES (?, ?, ?, ?, 'AVAILABLE', 1, 0, 'Reference SKU')`, [transfer, number, f.skuIds[1], f.binId]);
+    }
+    assert.deepEqual((await preview())[1].transfers, none);
+    await tx.execute("UPDATE inventory_transfers SET status = 'IN_TRANSIT' WHERE id = ?", [transfer]);
+    await tx.execute("UPDATE inventory_transfer_lines SET in_transit_quantity = 1 WHERE transfer_id = ?", [transfer]);
+    const rows = await preview();
+    assert.deepEqual(rows[0].transfers, none);
+    assert.deepEqual(rows[1].transfers, { numbers: [f.suffix] });
+    await tx.execute("UPDATE inventory_transfer_lines SET in_transit_quantity = 0 WHERE transfer_id = ?", [transfer]);
+    assert.deepEqual((await preview())[1].transfers, none);
+    throw rollback;
+  }), error => error.cause === rollback);
+  assert.deepEqual(await f.snapshot(), before);
+});

@@ -19,6 +19,7 @@ import SkuEditor from "@/components/items/SkuEditor.vue";
 import AttributeValueList from "@/components/items/AttributeValueList.vue";
 import ItemMediaPanel from "@/components/items/ItemMediaPanel.vue";
 import SkuActivationIssuesDialog from "@/components/items/SkuActivationIssuesDialog.vue";
+import DeactivationPreviewDialog from "@/components/items/DeactivationPreviewDialog.vue";
 import itemService from "@/services/item.js";
 import { useSessionStore } from "@/stores/session.js";
 import { formatItemDateTime } from "./formatItemDateTime.js";
@@ -38,6 +39,7 @@ const STATUS_COLOUR = {
   archived: "warning"
 };
 
+const deactivation = ref(null);
 const route = useRoute();
 const router = useRouter();
 const session = useSessionStore();
@@ -257,11 +259,12 @@ async function activateFlow() {
 }
 
 async function deactivateFlow() {
+  const { id, version } = sku.value;
   const reason = await promptReason({ title: "停用 SKU", message: `停用「${sku.value.skuCode}」？`, okLabel: "停用" });
-  if (reason === null) {
+  if (reason === null || !await deactivation.value?.confirm("sku", [{ id, version }])) {
     return;
   }
-  await runLifecycleAction(() => itemService.deactivateSku(skuId.value, { reason, version: sku.value.version }), "已停用");
+  await runLifecycleAction(() => itemService.deactivateSku(id, { reason, version }), "已停用");
 }
 
 async function discontinueFlow() {
@@ -402,6 +405,7 @@ async function releaseBarcodeFlow({ id, barcode, version }) {
 
 <template>
   <div>
+    <DeactivationPreviewDialog :key="route.fullPath" ref="deactivation" />
     <PageHeader :title="sku ? sku.skuCode : undefined" />
 
     <div class="q-pa-md" style="max-width: 900px">

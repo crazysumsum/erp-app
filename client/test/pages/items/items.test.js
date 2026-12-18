@@ -10,6 +10,7 @@ vi.mock("@/services/item.js", () => ({
     getItem: vi.fn(),
     listSkus: vi.fn(),
     getSku: vi.fn(),
+    previewDeactivation: vi.fn(),
     deactivateSku: vi.fn(),
     discontinueSku: vi.fn(),
     archiveSku: vi.fn(),
@@ -105,6 +106,10 @@ describe("pages/items/ItemsPage.vue", () => {
     setActivePinia(createPinia());
     document.body.innerHTML = "";
     vi.clearAllMocks();
+    itemService.previewDeactivation.mockResolvedValue({
+      queriedAt: 1700000000000,
+      skus: [{ skuCode: "VITC-90", transfers: { message: "請交倉務核實在途調撥" }, salesOrders: { message: "請交銷售核實尚未出貨的分配" } }]
+    });
     itemCatalogService.categoryTree.mockResolvedValue([{ id: 4, name: "飲品" }]);
     itemCatalogService.brandList.mockResolvedValue({ rows: [{ id: 7, name: "測試品牌" }], rowsNumber: 1 });
   });
@@ -301,6 +306,11 @@ describe("pages/items/ItemsPage.vue", () => {
     await flushPromises();
     await body.findAll(".q-item").find((el) => el.text() === "停用").trigger("click");
     await flushPromises();
+    expect(itemService.deactivateSku).not.toHaveBeenCalled();
+    expect(itemService.previewDeactivation).toHaveBeenCalledWith("sku", [{ id: 10, version: 1 }]);
+    await body.findAll("button").find(btn => btn.text() === "已核對，繼續停用").trigger("click");
+    await flushPromises();
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(2);
 
     expect(itemService.deactivateSku).toHaveBeenCalledWith(10, { reason: "暫停銷售", version: 1 });
     expect(itemService.listSkus).toHaveBeenCalledTimes(2);
@@ -369,6 +379,11 @@ describe("pages/items/ItemsPage.vue", () => {
     await flushPromises();
     await body.findAll(".q-btn").find((btn) => btn.text() === "確認執行").trigger("click");
     await flushPromises();
+    expect(itemService.bulkChangeStatus).not.toHaveBeenCalled();
+    expect(itemService.previewDeactivation).toHaveBeenCalledWith("sku", [{ id: 10, version: 1 }]);
+    await body.findAll("button").find(btn => btn.text() === "已核對，繼續停用").trigger("click");
+    await flushPromises();
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(2);
 
     expect(itemService.bulkChangeStatus).toHaveBeenCalledWith({
       targetType: "sku",
@@ -380,6 +395,24 @@ describe("pages/items/ItemsPage.vue", () => {
     expect(notifySuccess).toHaveBeenCalled();
     expect(body.text()).not.toContain("已選取");
     expect(itemService.listSkus).toHaveBeenCalledTimes(2);
+  });
+
+  it("FR-035 B：批量複查期間更改選取，不送出舊批次", async () => {
+    promptPassword.mockResolvedValue({ reason: "合成批量停用", password: "synthetic" });
+    const { body } = await mountItemsPage();
+    const checkbox = body.findAll(".q-checkbox")[1];
+    const click = async label => {
+      await body.findAll("button").find(btn => btn.text() === label).trigger("click");
+      await flushPromises();
+    };
+    await checkbox.trigger("click");
+    await flushPromises();
+    await click("批量狀態操作");
+    await click("確認執行");
+    await checkbox.trigger("click");
+    await click("已核對，繼續停用");
+    expect(notifyError).toHaveBeenCalledWith("選取或操作已變更，請重新核對");
+    expect(itemService.bulkChangeStatus).not.toHaveBeenCalled();
   });
 
   it("批量操作失敗：error.details.issues 有值就逐筆顯示原因，唔會靜靜哋失敗", async () => {
@@ -397,6 +430,11 @@ describe("pages/items/ItemsPage.vue", () => {
     await flushPromises();
     await body.findAll(".q-btn").find((btn) => btn.text() === "確認執行").trigger("click");
     await flushPromises();
+    expect(itemService.bulkChangeStatus).not.toHaveBeenCalled();
+    expect(itemService.previewDeactivation).toHaveBeenCalledWith("sku", [{ id: 10, version: 1 }]);
+    await body.findAll("button").find(btn => btn.text() === "已核對，繼續停用").trigger("click");
+    await flushPromises();
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(2);
 
     expect(notifyError).toHaveBeenCalledWith(expect.stringContaining("畫面上的資料已過期，請重新整理後再試"));
   });

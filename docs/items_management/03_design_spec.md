@@ -798,6 +798,17 @@ CSV 解析使用成熟的 RFC 4180 parser；新增 `csv-parse` 及 `csv-stringif
 
 Phase 3 另提供 `POST /api/v1/item-bulk/status/change`，使用 jwt-password＋`item.mgmt`。Body 帶 `targetType(item/sku)`、`targetIds`（1–100）、`action(activate/deactivate/discontinue/archive/restore)`、各 target 的 expected version、reason 及 password。Service 預先鎖定並驗證全部 target 與影響，單一交易全有全無執行；response 回每個 target 結果。它不支援永久刪除，也不繞過單筆狀態、引用及 activatability 規則。
 
+#### FR-035 B 停用前核對（上線後）
+
+清單、商品及 SKU 詳情以 `POST /api/v1/item-bulk/status/deactivation-preview` 查詢。需 `item.mgmt`、最新操作者權限和有效版本。傳 `targetType`（item 或 sku）及 1–100 個 `targets[{id,version}]`，商品由伺服器展開所有啟用中 SKU。每次都重新查詢，不啟用冪等重播，不傳 Idempotency-Key、eventId、密碼或原因。預覽只用普通 SELECT，不持鎖、不寫業務稽核。
+
+- `inventory.view` 可見狀態為 IN_TRANSIT 且行在途量大於零的調撥單號。不包含採購收貨。
+- 同時有 `sales.view` 和 `fulfillment.view` 才可見已分配未出貨的銷售單號。從 `inventory_allocations.outstanding_quantity > 0` 經預留、對照及同 SKU 銷售行連回 CONFIRMED 或 PARTIALLY_FULFILLED 訂單。單純預留、欠貨及已釋放或耗盡的分配不計。
+- 新增唯讀依賴 `inventory_transfers`、`sales_order_line_reservations`、`sales_orders`。這三張表或既有 `inventory_transfer_lines`、`inventory_allocations`、`inventory_reservations`、`sales_order_lines` 變更時，須檢查 `ItemAdminService.previewDeactivation`。
+- 回傳查詢時間及每個 SKU 代碼的兩段提示。每段獨立授權，無權不查，固定提示交對應部門核實。有權才回去重排序的單號或「查詢時點沒有命中」。缺表、查詢失敗或分配找不到對應銷售單顯示「無法核實，請交倉務或銷售核實」，保留可核實單號。
+
+畫面預設返回。確認時再查，SKU、可見單號或提示改變須再確認，選取改變、版本過期或預覽請求失敗則中止。相同才送原停用 API，沿用原因、批量密碼、末個啟用 SKU 防護、版本、交易及稽核。預覽和寫入之間仍可有新分配，直接呼叫原 API 亦不強制預覽。沿用方案 A 人手核對在途調撥及已確認銷售單，切換期操作不變。
+
 ### 6.9 核心 request 範例
 
 建立 Item＋兩個 SKU（以下節錄一個 SKU）：

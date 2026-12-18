@@ -1,22 +1,26 @@
 {
   "version": 1,
-  "decision": "Sam extended ordinary functional testing through go-live on 2026-11-24 (#395). Sam approved A+ for UAT-001 on 2026-12-07, as recorded by PM b5dcd499, and PM 6aed3264 approved the I2 page-size regression. Independent review and CI administrator registration are required. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507.",
+  "decision": "Sam extended ordinary functional testing through go-live on 2026-11-24 (#395). Sam approved A+ for UAT-001 on 2026-12-07, as recorded by PM b5dcd499, and PM 6aed3264 approved the I2 page-size regression. Independent review and CI administrator registration are required. On 2026-12-09 PM c13538f8 and 9c110529 authorized the Item list, barcode and SKU detail functional assertion updates. PM 95f00eba and CI administrator c961e00c directed rebinding the Item inputs in their existing receipts after Supplier #507. GCP P5, 2026-12-18. Item FR-035 B, source 034cdb47. PM d8530148 and e1a2a11e under Sam’s functional CI delegation.",
   "purpose": "Keep the approved Item and SKU list filters and page size across a shared URL. Keep SKU CSV export scoped to the same filter values, including false, and return to the first page on a filter change.",
-  "data": "Two existing Vitest-style mounts using synthetic list totals of 11 and 25, one category, one brand, and one small CSV blob. No database, fixture expansion, or credentials in the routine cases.",
+  "data": "Two existing Vitest-style mounts using synthetic list totals of 11 and 25, one category, one brand, and one small CSV blob. No database, fixture expansion, or credentials in the routine cases. P5. Extend the list preview and confirmation steps. Add one case that changes the selection while the second preview is pending and rejects the stale submission.",
   "concurrency": "Existing Vitest workers and file settings. Each case makes sequential assertions in its own in-memory router.",
-  "repetitions": "Once per existing functional CI invocation.",
+  "repetitions": "Once per existing functional CI invocation. P5 runs once per existing functional run.",
   "thresholds": "Reopened query retains page size and supported filters. SKU export receives the identical filter set. Item requests omit SKU-only flags. A category selection resets the page to one and preserves page size. Existing assertions and coverage floors apply.",
   "trigger": "Existing functional client CI discovery. No workflow, runner, schedule or capacity change.",
-  "cost": "Two component cases within the existing file. No new job or environment. CI duration impact has not been measured.",
+  "cost": "Two component cases within the existing file. No new job or environment. CI duration impact has not been measured. P5 uses existing jobs and workers. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "client/test/pages/items/items.test.js",
       "mode": "100644",
-      "blob": "6b6eeeccadfb1c4b002656396e2b2679a358a344",
+      "blob": "8b08a752b44827fed799b0608efcba157c388a6d",
       "kind": "functional",
       "cases": [
         "從分享網址還原 SKU 清單的每頁筆數與所有適用篩選，並按同樣條件匯出",
-        "商品視圖忽略 SKU 專用旗標，改分類會返回第一頁且保留每頁筆數"
+        "商品視圖忽略 SKU 專用旗標，改分類會返回第一頁且保留每頁筆數",
+        "FR-035 B：批量複查期間更改選取，不送出舊批次",
+        "SKU row menu：停用會帶 promptReason 嘅 reason／version 叫 deactivateSku，並重新整理列表",
+        "批量操作：確認執行打 bulkChangeStatus() 帶正確 targetType／targets／reason／password，成功後清空選取並重新整理",
+        "批量操作失敗：error.details.issues 有值就逐筆顯示原因，唔會靜靜哋失敗"
       ]
     }
   ]

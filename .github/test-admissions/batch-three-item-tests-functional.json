@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "PM d8cf6b60 and 557b000d approved the Item functional supplement in four existing integration files. Use the existing small synthetic fixture and routine server-only discovery. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
+  "decision": "PM d8cf6b60 and 557b000d approved the Item functional supplement in four existing integration files. Use the existing small synthetic fixture and routine server-only discovery. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged. GCP P5, 2026-12-18. Item FR-035 B, source 034cdb47. PM d8530148 and e1a2a11e under Sam’s functional CI delegation.",
   "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
-  "data": "Four named regressions in the four existing integration files, using the existing isolated test patterns, synthetic item attributes and existing reference/write guards. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
+  "data": "Four named regressions in the four existing integration files, using the existing isolated test patterns, synthetic item attributes and existing reference/write guards. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion. P5. Add one MySQL transaction for a reservation, outstanding allocation and a transfer with two lines. Check visibility and quantities, force rollback and require the original snapshot.",
   "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
-  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery.",
+  "repetitions": "Each approved case uses its existing entry point and repetitions. The two local-only browser cases are omitted from routine CI discovery. P5 runs once per existing functional run.",
   "thresholds": "All selected functional cases pass, preserving previous assertions, test counts required by browser gates, global coverage floors and high-risk per-file floors.",
   "trigger": "Current admitted PR and main functional discovery only. The standalone Supplier FR-010 and BM-c browser specs remain developer-local without a CI selector change.",
-  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
+  "cost": "Incremental GitHub execution time for the selected functional changes is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured. P5 uses existing jobs and workers. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "server/test/integration/itemHighRisk.integration.test.js",
@@ -39,7 +39,7 @@
     {
       "path": "server/test/integration/itemReferenceGuards.integration.test.js",
       "mode": "100644",
-      "blob": "f1c9bb33e0b46c57c3b7b737a80dce70c3f7f035",
+      "blob": "3ad347bec1b9807384e56d3bbeec9ae0fa1b30f5",
       "kind": "functional",
       "cases": [
         "TC-004/TC-005 TASK-043 C: real Supplier relations and events reject Draft deletion with public types and atomic rollback",
@@ -66,7 +66,8 @@
         "TASK-043: Inventory profile and UOM resolution read current locked values after an earlier RR snapshot",
         "FR-023 銷售查找及庫存收貨均不可使用草稿 SKU",
         "TASK-043: the real Inventory receipt consumer posts the locked Item conversion and rolls back its caller transaction",
-        "TASK-043: Item-first factor update makes an earlier-snapshot Inventory consumer observe the committed conversion"
+        "TASK-043: Item-first factor update makes an earlier-snapshot Inventory consumer observe the committed conversion",
+        "FR-035 B: distinguish live transfers, reservations, orphaned and mapped outstanding allocations"
       ]
     }
   ]
