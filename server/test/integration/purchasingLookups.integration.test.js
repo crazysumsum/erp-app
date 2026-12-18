@@ -1,40 +1,40 @@
 /**
  * HD-019：PO 表單 lookup 經真 HTTP、真 JWT 同真 MySQL（設計 §5.5）。重點係只有 purchasing.mgmt 都用得（六個權限互不繼承），
- * 同埋資格由 provider 決定。資料已 commit，所以全部用 tag 搜尋，唔假設 DB 入面冇其他資料；完咗刪走。
+ * 同埋資格由 provider 決定。HTTP 要讀到已 commit 嘅資料，付款條款不可刪除，所以每檔用一個臨時庫，各案例用 tag 區分。
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import test from "node:test";
+import test, { before } from "node:test";
 
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
 import { purchasingLookupService } from "../../src/handlers/purchasing/purchasingSchemas.js";
+import { ADMIN, runRunner, scratchDatabase } from "./supplierScratchDatabase.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
+let database;
+before(async (t) => {
+  if (process.env.DB_INTEGRATION_TESTS !== "1") return;
+  const { name } = await scratchDatabase(t);
+  await runRunner(name);
+  database = name;
+});
 
 async function setup(t) {
   const source = defaultConfigurationSource();
-  const application = await createApplication({ configurationSource: { ...source, application: { ...source.application, port: 0 } } });
+  const application = await createApplication({ configurationSource: { ...source, application: { ...source.application, port: 0 },
+    database: { ...source.database, ...ADMIN, socketPath: undefined, database } } });
+  t.after(() => application.shutdown("purchasing_lookup_integration_complete"));
   const db = application.services.require("mysqldatabase"), jwt = application.services.require("jwt");
-  const tag = randomUUID().replaceAll("-", "").slice(0, 12), now = Date.now(), cleanup = [];
-  const insert = async (table, row) => {
-    const id = Number((await db.query(`INSERT INTO ${table} SET ?`, [row]))[0].insertId);
-    cleanup.push([table, "id", id]);
-    return id;
-  };
-  t.after(async () => {
-    try { for (const [table, column, id] of cleanup.reverse()) await db.query(`DELETE FROM ${table} WHERE ${column} = ?`, [id]); }
-    finally { await application.shutdown("purchasing_lookup_integration_complete"); }
-  });
+  const tag = randomUUID().replaceAll("-", "").slice(0, 12), now = Date.now();
+  const insert = async (table, row) => Number((await db.query(`INSERT INTO ${table} SET ?`, [row]))[0].insertId);
 
   const actor = async (suffix, permission, user = {}) => {
     const name = `po_lookup_${suffix}_${tag}`;
     const role = await insert("roles", { name, created_at: now });
     await db.query("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?", [role, permission]);
-    cleanup.push(["role_permissions", "role_id", role]);
     const id = await insert("users", { username: name, password_hash: "synthetic", display_name: "", created_at: now, updated_at: now, ...user });
     await db.query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", [id, role]);
-    cleanup.push(["user_roles", "user_id", id], ["fr_token_versions", "subject", String(id)]);
     const version = await application.services.require("tokenRevocation").currentVersion(String(id));
     const token = await jwt.issue({ roles: [name], permissions: [permission] }, { subject: String(id), version, authTime: Math.floor(now / 1000) });
     return { id, role, token, name };
@@ -54,7 +54,6 @@ async function setup(t) {
     longer: await supplier(`SA-${tag}`, { supplier_name: `AAA ${tag}`, supplier_name_key: `aaa ${tag}`, display_name: `AAA ${tag}` }) };
   const address = await insert("supplier_addresses", { supplier_id: suppliers.main, label: "HQ", address_line1: "1 Probe Road", city: "Hong Kong", country_code: "HK", phone: "+852", notes: "internal", created_at: now, updated_at: now });
   await db.query("INSERT INTO supplier_address_purposes (address_id, supplier_id, purpose_code, is_primary, created_at, updated_at) VALUES (?, ?, 'ordering', 1, ?, ?)", [address, suppliers.main, now, now]);
-  cleanup.splice(cleanup.findIndex(([table]) => table === "supplier_addresses") + 1, 0, ["supplier_address_purposes", "address_id", address]);
 
   const item = await insert("items", { name: `Item ${tag}`, status: "active", created_at: now, updated_at: now });
   const uom = await insert("item_uoms", { code: `E${tag}`, name: "Each", created_at: now, updated_at: now });
