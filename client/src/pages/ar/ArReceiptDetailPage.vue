@@ -98,7 +98,7 @@ const overview = computed(() => {
   return [
     ["客戶", `${value.customerCode} — ${value.customerName}`], ["貨幣", value.currencyCode], ["收款日期", value.receiptDate],
     ["收款方式", paymentMethodLabels[value.paymentMethod] ?? value.paymentMethod], ["參考號", value.reference || "—"],
-    ["金額", amount(value.amount)], ["已核銷", amount(value.allocatedAmount)], ["可核銷額", amount(value.availableAmount)],
+    ["金額", amount(value.amount)], ["已核銷", amount(value.allocatedAmount)], ["已退額", amount(value.refundedAmount)], ["可核銷額", amount(value.availableAmount)],
     ["建立", `${value.createdByLabel}，${timestamp(value.createdAt)}`],
     ...(value.confirmedAt ? [["確認", `${value.confirmedByLabel}，${timestamp(value.confirmedAt)}`]] : []),
     ...(value.voidedAt ? [["作廢", `${value.voidedByLabel}，${timestamp(value.voidedAt)}`], ["作廢原因", value.voidReason]] : [])
@@ -148,7 +148,7 @@ const ACTIONS = Object.freeze({
   allocate: { label: "核銷", send: (id, body) => ar.allocateReceipt(id, body), done: (r) => `已核銷；可核銷額尚餘 ${receipt.value.currencyCode} ${money(r.availableAmount, dp.value)}。` },
   unapply: { label: "解除核銷", send: (id, body, meta) => ar.unapplyAllocation(id, meta.allocationId, body), done: () => "已解除核銷。" }
 });
-const RELOAD = ["VERSION_CONFLICT", "AR_STATE_CONFLICT", "CONCURRENT_OPERATION", "AR_RECEIPT_HAS_ALLOCATIONS", "AR_ALLOCATION_EXCEEDS_OUTSTANDING", "AR_ALLOCATION_EXCEEDS_AVAILABLE", "AR_PARTY_MISMATCH"];
+const RELOAD = ["VERSION_CONFLICT", "AR_STATE_CONFLICT", "CONCURRENT_OPERATION", "AR_RECEIPT_HAS_ALLOCATIONS", "AR_RECEIPT_HAS_REFUNDS", "AR_ALLOCATION_EXCEEDS_OUTSTANDING", "AR_ALLOCATION_EXCEEDS_AVAILABLE", "AR_PARTY_MISMATCH"];
 const commandKey = (action, allocationId = "") => `${session.user?.id}:${receiptId.value}:${action}${allocationId ? `:${allocationId}` : ""}`;
 const uncertain = computed(() => command.uncertainRecords.value.filter(({ key }) => key.startsWith(`${session.user?.id}:${receiptId.value}:`)));
 const busy = computed(() => Object.keys(ACTIONS).some((action) => command.isBusy(commandKey(action)))

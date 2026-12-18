@@ -43,3 +43,25 @@ export async function supplierCredit(f, post, get) {
   await f.db.query("UPDATE suppliers SET status = 'archived' WHERE id = ?", [supplierId]);
   return { partyKey: "supplierId", partyId: Number(supplierId), currency: "HKD", credit: () => get(path), number: confirmed.number };
 }
+
+export async function originalFunds(f, area, partyId) {
+  const customer = area === "ar", party = customer ? "customer" : "supplier", type = customer ? "receipt" : "payment";
+  const code = `F-${randomUUID().slice(0, 8)}`, now = Date.now(), name = customer ? "legal_name" : "supplier_name";
+  if (partyId == null) {
+    const [created] = await f.db.query(`INSERT INTO ${party}s SET ?`, [{
+      [`${party}_code`]: code, [`${party}_code_key`]: code.toLowerCase(), [name]: code, [`${name}_key`]: code.toLowerCase(),
+      default_currency_code: "HKD", status: "active", created_at: now, updated_at: now
+    }]);
+    partyId = created.insertId;
+  }
+  const header = {
+    [`${party}_id`]: partyId, [`${party}_code_snapshot`]: code, [`${party}_name_snapshot`]: code,
+    currency_code: "HKD", currency_decimal_places: 2, status: "CONFIRMED", created_at: now, updated_at: now, created_by_label: "fixture"
+  };
+  const number = `${customer ? "RCT" : "PAY"}-${code}`;
+  const [{ insertId: id }] = await f.db.query(`INSERT INTO ${area}_${type}s SET ?`, [{
+    ...header, [`${type}_number`]: number, [`${type}_date`]: f.today, amount: "10.0000", available_amount: "10.0000",
+    payment_method: "CHEQUE", reference: "Synthetic payment", confirmed_at: now
+  }]);
+  return { id: Number(id), partyId: Number(partyId), code, number, header, path: `/api/v1/${area}-${type}s/${id}` };
+}

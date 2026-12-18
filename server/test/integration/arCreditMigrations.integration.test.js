@@ -52,7 +52,7 @@ integrationTest("0134 and 0135 rerun and preserve the approved AR credit and ref
     ar_credit_note_lines: "id,credit_note_id,invoice_id,line_no,invoice_line_id,customer_return_line_id,base_quantity,amount,description",
     ar_credit_applications: "id,credit_note_id,invoice_id,is_origin,amount,status,created_by,created_by_label,created_at,unapplied_by,unapplied_by_label,unapplied_at",
     ar_refunds: "id,refund_number,status,credit_note_id,customer_id,currency_code,refund_date,amount,payment_method,reference,notes,void_reason," +
-      "version,created_by,confirmed_by,voided_by,created_by_label,confirmed_by_label,voided_by_label,confirmed_at,voided_at,created_at,updated_at"
+      "version,created_by,confirmed_by,voided_by,created_by_label,confirmed_by_label,voided_by_label,confirmed_at,voided_at,created_at,updated_at,receipt_id"
   });
 
   const [indexes] = await db.query(`
@@ -75,6 +75,7 @@ integrationTest("0134 and 0135 rerun and preserve the approved AR credit and ref
     "ar_credit_notes:UNIQUE:id,invoice_id",
     "ar_refunds:KEY:credit_note_id,status,id",
     "ar_refunds:KEY:customer_id,refund_date,id",
+    "ar_refunds:KEY:receipt_id,status,id",
     "ar_refunds:PRIMARY:id",
     "ar_refunds:UNIQUE:refund_number"
   ].sort());
@@ -108,6 +109,7 @@ integrationTest("0134 and 0135 rerun and preserve the approved AR credit and ref
     "ar_refunds:credit_note_id->ar_credit_notes:id:RESTRICT",
     "ar_refunds:currency_code->currencies:code:RESTRICT",
     "ar_refunds:customer_id->customers:id:RESTRICT",
+    "ar_refunds:receipt_id->ar_receipts:id:RESTRICT",
     "ar_refunds:voided_by->users:id:SET NULL"
   ].sort());
 
@@ -117,7 +119,7 @@ integrationTest("0134 and 0135 rerun and preserve the approved AR credit and ref
   assert.deepEqual(checks, [
     "chk_ar_credit_application_amount", "chk_ar_credit_application_origin", "chk_ar_credit_application_status",
     "chk_ar_credit_note_amounts", "chk_ar_credit_note_line_amount", "chk_ar_credit_note_line_quantity",
-    "chk_ar_credit_note_status", "chk_ar_credit_note_total", "chk_ar_refund_amount", "chk_ar_refund_method", "chk_ar_refund_status"
+    "chk_ar_credit_note_status", "chk_ar_credit_note_total", "chk_ar_refund_amount", "chk_ar_refund_method", "chk_ar_refund_source", "chk_ar_refund_status"
   ].map((name) => ({ name, enforced: "YES" })));
 
   const [triggers] = await db.query(`
@@ -158,6 +160,8 @@ integrationTest("0135 enforces credit balances, positive lines and applications,
     await assert.rejects(db.query("INSERT INTO ar_refunds SET ?", [{ ...refund, payment_method: "bank_transfer" }]), check);
     await assert.rejects(db.query("INSERT INTO ar_refunds SET ?", [{ ...refund, status: "POSTED" }]), check);
     await assert.rejects(db.query("INSERT INTO ar_refunds SET ?", [{ ...refund, amount: "0.0000" }]), check);
+    await assert.rejects(db.query("INSERT INTO ar_refunds SET ?", [{ ...refund, credit_note_id: null }]), check);
+    await assert.rejects(db.query("INSERT INTO ar_refunds SET ?", [{ ...refund, receipt_id: 1 }]), check);
     await db.query("INSERT INTO ar_refunds SET ?", [refund]);
 
     await db.query("UPDATE ar_credit_notes SET status = 'CONFIRMED', applied_amount = 3, refunded_amount = 2, available_amount = 5 WHERE id = ?", [noteId]);
