@@ -13,6 +13,7 @@ import ReferencePicker from "@/framework/ui/ReferencePicker.vue";
 import { statusLabels,statusColors,sourceLabels,quantityLabels } from "@/components/sales/salesOrderPresentation.js";
 import { can } from "@/framework/authorization/can.js";
 import { useSessionStore } from "@/stores/session.js";
+import SalesExportButton from "@/components/sales/SalesExportButton.vue";
 import sales from "@/services/sales.js";
 import { searchCustomerReferences, searchWarehouseReferences } from "@/services/referenceLookups.js";
 const props=defineProps({outstanding:{type:Boolean,default:false}});
@@ -55,14 +56,18 @@ const columns=[{name:"number",label:"訂單編號",field:"number",align:"left",s
  {name:"totalAmount",label:"總額",field:"totalAmount",align:"right",sortable:true},{name:"hasBackorder",label:"欠貨",field:"hasBackorder"},{name:"updatedAt",label:"更新時間",field:"updatedAt",sortable:true},...quantityColumns,{name:"actions",label:"操作",align:"right"}];
 const controller=new AbortController();onBeforeUnmount(()=>controller.abort());
 const pagination=()=>({page:Number.isSafeInteger(Number(route.query.page))&&Number(route.query.page)>0?Number(route.query.page):1,rowsPerPage:appConfig.pageSizeOptions.includes(Number(route.query.pageSize))?Number(route.query.pageSize):appConfig.defaultPageSize,rowsNumber:0,sortBy:columns.some(c=>c.name===route.query.sortBy&&c.sortable)?route.query.sortBy:"orderDate",descending:route.query.descending!=="false"});
+const applied=ref(null);
+watch(tableKey,()=>{applied.value=null;});
 async function fetchRows(params){const key=tableKey.value,query={...filterQuery.value},result=await (props.outstanding?sales.listOutstanding:sales.listOrders)({...params,...query,filter:query.q??"",signal:controller.signal});
- if(key===tableKey.value&&!controller.signal.aborted){rows.value=result.rows;await router.replace({query:{...query,page:String(params.page),pageSize:String(params.rowsPerPage),sortBy:params.sortBy??"orderDate",descending:String(params.descending)}});}return result;}
+ if(key===tableKey.value&&!controller.signal.aborted){rows.value=result.rows;
+  applied.value={...query,sortBy:params.sortBy??"orderDate",descending:params.descending??true,...(props.outstanding?{outstanding:true}:{})};
+  await router.replace({query:{...query,page:String(params.page),pageSize:String(params.rowsPerPage),sortBy:params.sortBy??"orderDate",descending:String(params.descending)}});}return result;}
 function apply(){router.replace({query:Object.fromEntries(Object.entries(filters).filter(([,value])=>value!==null&&value!==""))});}
 function reset(){router.replace({query:{}});}
 function acceptId(value,done){if(/^[1-9]\d*$/u.test(value)&&Number.isSafeInteger(Number(value)))done({id:value,code:`ID ${value}`},"add-unique");}
 function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia/Hong_Kong",dateStyle:"short",timeStyle:"short"}).format(new Date(value));}
 </script>
-<template><div><PageHeader :title="outstanding?'未完成銷售訂單':'銷售訂單'" :subtitle="outstanding?'已確認且尚有未履約數量；數量以基本單位顯示。':'查詢尚未封存的銷售訂單。'"><template #actions><q-btn flat :label="outstanding?'全部訂單':'未完成訂單'" :to="outstanding?'/sales/orders':'/sales/orders/outstanding'" /><q-btn v-if="manage" color="primary" label="新增銷售訂單" to="/sales/orders/new" /></template></PageHeader>
+<template><div><PageHeader :title="outstanding?'未完成銷售訂單':'銷售訂單'" :subtitle="outstanding?'已確認且尚有未履約數量；數量以基本單位顯示。':'查詢尚未封存的銷售訂單。'"><template #actions><SalesExportButton :filters="applied??{}" :disabled="!applied" /><q-btn flat label="匯出工作" to="/sales/exports" /><q-btn flat :label="outstanding?'全部訂單':'未完成訂單'" :to="outstanding?'/sales/orders':'/sales/orders/outstanding'" /><q-btn v-if="manage" color="primary" label="新增銷售訂單" to="/sales/orders/new" /></template></PageHeader>
  <div class="q-px-md q-pb-md"><div class="row q-col-gutter-md">
   <div class="col-12 col-md-3"><q-select v-model="filters.view" label="常用檢視" :options="outstanding?viewOptions.slice(0,2):viewOptions" emit-value map-options outlined dense /></div>
   <div class="col-12 col-md-4"><q-input v-model="filters.q" label="客戶代碼／名稱／PO" aria-label="客戶代碼／名稱／PO" maxlength="190" outlined dense @keyup.enter="apply" /></div>

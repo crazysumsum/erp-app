@@ -5,6 +5,10 @@ const write = (path, { idempotencyKey, ...body } = {}, options = {}) => httpClie
 const lookup = (kind, { signal, ...params } = {}) => httpClient.get(`/api/v1/sales-lookups/${kind}`, { params, signal });
 
 export default {
+  createExport(payload,{signal}={}) {return write("/api/v1/sales-exports/create",payload,{signal});},
+  listExports({page=1,rowsPerPage,pageSize=20,signal}={}) {return httpClient.get("/api/v1/sales-exports",{params:{page,pageSize:rowsPerPage??pageSize},signal});},
+  getExport(id,{signal}={}) {return httpClient.get(`/api/v1/sales-exports/${id}`,{signal});},
+  downloadExport(id,{signal}={}) {return httpClient.getBlob(`/api/v1/sales-exports/${id}/download`,{signal});},
   lookupCustomers(query) { return lookup("customers", query); },
   lookupSkus(query) { return lookup("skus", query); },
   lookupWarehouses(query) { return lookup("warehouses", query); },

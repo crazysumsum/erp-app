@@ -60,17 +60,18 @@ const summarySelect=`id,sales_order_number,status,source_type,source_quotation_i
 export function toSalesOrderSummary(row){return {id:Number(row.id),number:row.sales_order_number,status:row.status,sourceType:row.source_type,sourceQuotationId:row.source_quotation_id===null?null:Number(row.source_quotation_id),channelCode:row.channel_code_snapshot,externalOrderId:row.external_order_id_snapshot,
  version:Number(row.version),customerId:Number(row.customer_id),customerCode:row.customer_code_snapshot,customerName:row.customer_name_snapshot,currencyCode:row.currency_code,fulfillmentWarehouseId:Number(row.fulfillment_warehouse_id),warehouseCode:row.warehouse_code_snapshot,warehouseName:row.warehouse_name_snapshot,
  orderDate:row.order_date,lineCount:Number(row.line_count),totalAmount:String(row.total_amount),hasBackorder:Boolean(row.has_backorder),backorderLineCount:Number(row.backorder_line_count),createdAt:Number(row.created_at),updatedAt:Number(row.updated_at)};}
-export class SalesInquiryService{
- constructor({database,time,logger}={}){this.database=database;this.time=time;this.logger=logger;}
- async list({claims,input={},outstanding=false}){const query=validateSalesOrderQuery(input),{where:filterWhere,values}=salesOrderWhere(query);let where=filterWhere;outstanding=outstanding||query.view==="outstanding";
-  return this.database.withTransaction(async tx=>{const actor=await requireSalesActor(tx,claims,"sales.view"),constraints=[];
-   if(query.view==="mine"){constraints.push("created_by=?");values.push(actor.id);}
+export function salesListSelection(query,actorId,outstanding=false){
+   const {where:filterWhere,values}=salesOrderWhere(query),constraints=[];
+   let where=filterWhere;
+   outstanding=outstanding||query.view==="outstanding";
+   if(query.view==="mine"){constraints.push("created_by=?");values.push(actorId);}
    if(query.view==="backorder")constraints.push("has_backorder=1");
    if(query.view==="finalized")constraints.push("status IN ('COMPLETED','CLOSED','CANCELLED')");
    if(outstanding)constraints.push("status IN ('CONFIRMED','PARTIALLY_FULFILLED') AND (SELECT 1 FROM sales_order_lines l WHERE l.sales_order_id=sales_orders.id AND l.ordered_base_quantity>l.fulfilled_base_quantity+l.cancelled_base_quantity LIMIT 1)=1");
    if(constraints.length)where+=(where?" AND ":" WHERE ")+constraints.join(" AND ");
-   const [[count]]=await tx.query(`SELECT COUNT(*) AS total FROM sales_orders${where}`,values);
-   const [page]=await tx.query(`SELECT id FROM sales_orders${where} ORDER BY ${sort[query.sortBy]} ${query.descending?"DESC":"ASC"},id ${query.descending?"DESC":"ASC"} LIMIT ? OFFSET ?`,[...values,query.pageSize,(query.page-1)*query.pageSize]);
+   return {where,values,column:sort[query.sortBy],direction:query.descending?"DESC":"ASC"};
+}
+export async function salesListRows(tx,page){
    const [rows]=page.length?await tx.query(`SELECT ${summarySelect} FROM sales_orders WHERE id IN (${page.map(()=>"?").join(",")})`,page.map(row=>row.id)):[[]];
    const byId=new Map(rows.map(row=>[String(row.id),row]));
    // An order-wide total is meaningful only when all lines share a verified base unit.
@@ -85,7 +86,18 @@ export class SalesInquiryService{
     HAVING COUNT(u.id)=COUNT(*) AND COUNT(DISTINCT u.id)=1`,page.map(row=>row.id)):[[]];
    const quantities=new Map(totals.map(row=>[String(row.sales_order_id),{baseUomCode:row.base_uom_code,...Object.fromEntries(
     ["ordered","reserved","backordered","fulfilled","cancelled","outstanding"].map(key=>[key+"BaseQuantity",String(row[key])]))}]));
-   return {items:page.map(row=>({...toSalesOrderSummary(byId.get(String(row.id))),quantities:quantities.get(String(row.id))??null})),total:Number(count.total),page:query.page,pageSize:query.pageSize};});
+   return page.map(row=>({...toSalesOrderSummary(byId.get(String(row.id))),quantities:quantities.get(String(row.id))??null}));
+}
+export class SalesInquiryService{
+ constructor({database,time,logger}={}){this.database=database;this.time=time;this.logger=logger;}
+ async list({claims,input={},outstanding=false}){
+  const query=validateSalesOrderQuery(input);
+  return this.database.withTransaction(async tx=>{
+   const actor=await requireSalesActor(tx,claims,"sales.view");
+   const {where,values,column,direction}=salesListSelection(query,actor.id,outstanding);
+   const [[count]]=await tx.query(`SELECT COUNT(*) AS total FROM sales_orders${where}`,values);
+   const [page]=await tx.query(`SELECT id FROM sales_orders${where} ORDER BY ${column} ${direction},id ${direction} LIMIT ? OFFSET ?`,[...values,query.pageSize,(query.page-1)*query.pageSize]);
+   return {items:await salesListRows(tx,page),total:Number(count.total),page:query.page,pageSize:query.pageSize};});
  }
  listOutstanding(request){return this.list({...request,outstanding:true});}
  async listAudit({claims,input={}}) {
