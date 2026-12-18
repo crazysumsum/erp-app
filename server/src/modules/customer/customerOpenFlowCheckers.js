@@ -1,3 +1,7 @@
+import { salesCustomerOpenFlowChecker } from "../sales/SalesCustomerOpenFlowChecker.js";
+import { fulfillmentCustomerOpenFlowChecker } from "../fulfillment/FulfillmentCustomerOpenFlowChecker.js";
+import { returnsCustomerOpenFlowChecker } from "../returns/ReturnsCustomerOpenFlowChecker.js";
+import { arCustomerOpenFlowChecker } from "../ar/ArCustomerOpenFlowChecker.js";
 import { CUSTOMER_APPROVAL_REQUEST_STATUSES } from "./CustomerApprovalService.js";
 import { customerLifecycleConflict } from "./customerErrors.js";
 
@@ -32,8 +36,10 @@ const activationRequests = Object.freeze({
 });
 
 export function createCustomerOpenFlowCheckers() {
-  // Add each owner's actual checker only once its module is available.
-  return Object.freeze([activationRequests]);
+  return Object.freeze([
+    activationRequests, salesCustomerOpenFlowChecker, fulfillmentCustomerOpenFlowChecker,
+    returnsCustomerOpenFlowChecker, arCustomerOpenFlowChecker
+  ]);
 }
 
 function matches(checker, module, types) {

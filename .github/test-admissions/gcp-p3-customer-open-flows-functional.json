@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "GCP P3, 2026-12-18. PM 0a55c2cd under Sam’s functional CI delegation. AR 062035d3, Sales 11104969, Fulfillment 40f490a5, Returns 070da465 and Customer 72a33ff3.",
+  "decision": "GCP P3, 2026-12-18. PM 0a55c2cd under Sam’s functional CI delegation. AR 062035d3, Sales 11104969, Fulfillment 40f490a5, Returns 070da465 and Customer 72a33ff3. Customer default composition and functional regressions approved by PM eca1e7b4 and TL bb0161bb under the same delegation.",
   "purpose": "Verify customer archive blockers and draft deletion safeguards across Customer, AR, Sales, Fulfillment and Returns.",
-  "data": "Fourteen unit checks with synthetic states and counts. Seven MySQL checks use isolated records for AR and Sales document locks, pending activation, restrictive quotation FK, missing providers, bank history and attachment bytes. The Returns lock check stays with its existing fixture owner.",
+  "data": "Fourteen unit checks with synthetic states and counts. Seven MySQL checks use isolated records for AR and Sales document locks, pending activation, restrictive quotation FK, missing providers, bank history and attachment bytes. The Returns lock check stays with its existing fixture owner. Add one readiness check and six serial MySQL cases for archive replay with audit, one open sales order, picked fulfillment, draft return, outstanding invoice and draft-to-confirmed refund. Five document cases share one disposable migrated database with separate synthetic customers. The existing pending activation case uses the default composition.",
   "concurrency": "Existing serial server shards. A second connection checks lock ordering where needed. No additional worker.",
   "repetitions": "Once per functional run. No automatic retries.",
-  "thresholds": "Require caller transaction visibility, conservative status classification, propagation of lock errors, safe blocker summaries and rollback of audit and operation records. Preserve all coverage floors.",
+  "thresholds": "Require caller transaction visibility, conservative status classification, propagation of lock errors, safe blocker summaries and rollback of audit and operation records. Preserve all coverage floors. Require all five providers ready in lock order, a single archive audit after replay, exact module and document blockers with rollback, and successful archive after refund confirmation.",
   "trigger": "Existing queue-head PR and daily main server checks. No capacity execution or new workflow.",
-  "cost": "No new job. Incremental hosted time is unmeasured.",
+  "cost": "No new job. Incremental hosted time is unmeasured. The 12-case Customer integration file took about 6.3 seconds locally including scratch setup.",
   "files": [
     {
       "path": "server/src/modules/ar/ArBusinessMasterImpactChecker.js",
@@ -30,7 +30,7 @@
     {
       "path": "server/src/modules/customer/customerOpenFlowCheckers.js",
       "mode": "100644",
-      "blob": "e66740e63fccee3f3159b2270757136937a6fa26",
+      "blob": "5829264c7c725b4af0f588d20af12752047249e4",
       "kind": "support"
     },
     {
@@ -110,14 +110,21 @@
     {
       "path": "server/test/integration/customerOpenFlows.integration.test.js",
       "mode": "100644",
-      "blob": "3889ec6b9e5971fd563f26bd3bcfd10b4113b071",
+      "blob": "ab491ac24592a94c7fdb19d21c297d08be46b8aa",
       "kind": "functional",
       "cases": [
         "TC-032 pending activation blocks archive with a locking MySQL read",
         "TC-032 MySQL restrictive quotation FK rolls back the preceding deletion audit and operation",
         "TC-032 incomplete checker set fails closed and rolls back the MySQL operation",
         "TC-032 MySQL draft deletion preserves inactive bank accounts",
-        "TC-032 MySQL draft deletion preserves attachment metadata and bytes until explicit attachment removal"
+        "TC-032 MySQL draft deletion preserves attachment metadata and bytes until explicit attachment removal",
+        "TC-032 default archive readiness lists all five providers in lock order",
+        "TC-032 default archive commits once with an audit when no flows are open",
+        "TC-032 default archive blocks an open sales order",
+        "TC-032 default archive blocks a picked fulfillment",
+        "TC-032 default archive blocks a draft return after shipment",
+        "TC-032 default archive blocks an outstanding invoice",
+        "TC-032 default archive blocks a draft refund but permits a confirmed refund"
       ]
     },
     {

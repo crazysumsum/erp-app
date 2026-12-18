@@ -11,22 +11,23 @@ import databaseConfig from "../../config/database.js";
 import { normalizeDatabaseConfig } from "../../src/framework/configuration/normalizeDatabaseConfig.js";
 import { CustomerAuditLogService } from "../../src/modules/customer/CustomerAuditLogService.js";
 import { CustomerService } from "../../src/modules/customer/CustomerService.js";
-import { createCustomerOpenFlowCheckers } from "../../src/modules/customer/customerOpenFlowCheckers.js";
+import { CustomerReferenceService } from "../../src/services/customer/CustomerReferenceService.js";
+import { createCustomerScratchApplication } from "./customerScratchApplication.js";
 import { RequestContextService } from "../../src/services/context/RequestContextService.js";
 import { createMySqlDatabasePool } from "../../src/services/mysqldatabase/connection.js";
 import { MySqlDatabaseService } from "../../src/services/mysqldatabase/MySqlDatabaseService.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 
-async function fixture(t) {
+async function fixture(t, scratchDb) {
   const config = normalizeDatabaseConfig(databaseConfig);
   const time = { nowMs: Date.now };
   const context = new RequestContextService({ services: { require: () => time } });
-  const db = new MySqlDatabaseService({ pool: createMySqlDatabasePool(config), config, context });
+  const db = scratchDb ?? new MySqlDatabaseService({ pool: createMySqlDatabasePool(config), config, context });
   const code = "C32-" + randomUUID().slice(0, 12);
   const now = Date.now();
   let id = null, actorId = null;
-  t.after(async () => {
+  if (!scratchDb) t.after(async () => {
     try {
       if (id) {
         // Keep the UUID-scoped customer and its audit history after the test.
@@ -64,24 +65,141 @@ async function fixture(t) {
   return { db, service, command, code, now, unchanged };
 }
 
+test("TC-032 default archive readiness lists all five providers in lock order", () => {
+  const contract = "customer-open-flow-checker/v2";
+  assert.deepEqual(new CustomerReferenceService().inspectReadiness(), {
+    contract, status: "READY",
+    providers: ["customer", "sales", "fulfillment", "returns", "ar"].map(id => ({ id, contract, status: "READY" }))
+  });
+});
+
+integrationTest("TC-032 default archive commits once with an audit when no flows are open", async t => {
+  const { db, service, command } = await fixture(t);
+  const customer = service();
+  const archived = await customer.archive(command);
+  assert.equal(archived.status, "archived");
+  assert.equal(archived.version, 2);
+  await customer.archive(command);
+  const [rows] = await db.query("SELECT status, version FROM customers WHERE id = ?", [command.id]);
+  assert.deepEqual(rows, [{ status: "archived", version: 2 }]);
+  const [audit] = await db.query("SELECT action, reason FROM customer_audit_logs WHERE customer_id = ?", [command.id]);
+  assert.deepEqual(audit, [{ action: "customer.archive", reason: command.reason }]);
+});
+
+// Committed documents have restrictive foreign keys. Isolate them in the file's scratch database.
+async function flowFixture(t) {
+  const app = await createCustomerScratchApplication(t);
+  const db = app.services.require("mysqldatabase");
+  const { service, command, code, now, unchanged } = await fixture(t, db);
+  const snapshot = { customer_id: command.id, customer_code_snapshot: code, customer_name_snapshot: code };
+  const date = "2026-01-01";
+  async function insert(table, values) {
+    const [row] = await db.query("INSERT INTO ?? SET ?", [table, { ...values, created_at: now, updated_at: now }]);
+    return row.insertId;
+  }
+  async function blocked(module, documentType) {
+    await assert.rejects(service().archive(command), {
+      statusCode: 409, publicCode: "CUSTOMER_OPEN_FLOWS", publicDetails: { blockers: [{ module, documentType }] }
+    });
+    await unchanged();
+  }
+  return { db, service, command, code, now, snapshot, date, insert, blocked };
+}
+
+async function orderFixture(t, status) {
+  const flow = await flowFixture(t);
+  const { code, now, snapshot, date, insert } = flow;
+  const warehouseId = await insert("inventory_warehouses", {
+    warehouse_code: code, normalized_code: code.toUpperCase(), warehouse_name: code
+  });
+  const warehouse = { warehouse_code_snapshot: code, warehouse_name_snapshot: code };
+  const orderId = await insert("sales_orders", {
+    ...snapshot, ...warehouse, sales_order_number: code, status, source_type: "MANUAL",
+    currency_code: "HKD", fulfillment_warehouse_id: warehouseId, order_date: date,
+    line_count: 1, total_amount: "10.0000", last_business_updated_at: now
+  });
+  return { ...flow, orderId, warehouseId, warehouse };
+}
+
+integrationTest("TC-032 default archive blocks an open sales order", async t => {
+  const { blocked } = await orderFixture(t, "CONFIRMED");
+  await blocked("sales", "sales_order");
+});
+
+async function fulfillmentFixture(t) {
+  const flow = await orderFixture(t, "CLOSED");
+  const { code, now, snapshot, insert, orderId, warehouseId, warehouse } = flow;
+  const fulfillmentId = await insert("fulfillments", {
+    ...snapshot, ...warehouse, fulfillment_number: code, sales_order_id: orderId,
+    sales_order_number_snapshot: code, warehouse_id: warehouseId, status: "PICKED", line_count: 1,
+    last_business_updated_at: now
+  });
+  return { ...flow, fulfillmentId };
+}
+
+integrationTest("TC-032 default archive blocks a picked fulfillment", async t => {
+  const { blocked } = await fulfillmentFixture(t);
+  await blocked("fulfillment", "fulfillment");
+});
+
+integrationTest("TC-032 default archive blocks a draft return after shipment", async t => {
+  const { db, code, now, fulfillmentId, orderId, warehouseId, snapshot, date, insert, blocked } = await fulfillmentFixture(t);
+  const addressId = await insert("customer_addresses", {
+    customer_id: snapshot.customer_id, label: "Synthetic shipping", address_line1: "Synthetic shipping address"
+  });
+  const shipmentId = await insert("shipments", {
+    shipment_number: code, fulfillment_id: fulfillmentId, sales_order_id: orderId,
+    customer_id: snapshot.customer_id, warehouse_id: warehouseId, shipping_address_id: addressId,
+    shipping_address_version: 1, status: "DRAFT", line_count: 1, last_business_updated_at: now
+  });
+  await db.execute("UPDATE shipments SET status = 'SHIPPING', version = version + 1 WHERE id = ?", [shipmentId]);
+  await db.execute(`UPDATE shipments SET status = 'SHIPPED', version = version + 1, shipped_at = ?,
+    customer_code_snapshot = ?, customer_name_snapshot = ? WHERE id = ?`, [now, code, code, shipmentId]);
+  await db.execute("UPDATE fulfillments SET status = 'SHIPPED', version = version + 1, shipped_at = ? WHERE id = ?", [now, fulfillmentId]);
+  await insert("customer_returns", {
+    ...snapshot, shipment_id: shipmentId, return_date: date, reason: "synthetic return", created_by_label: code
+  });
+  await blocked("returns", "customer_return");
+});
+
+async function invoiceFixture(t, settled) {
+  const flow = await flowFixture(t);
+  const { snapshot, code, date, insert } = flow;
+  const party = { ...snapshot, currency_code: "HKD", currency_decimal_places: 2, created_by_label: code };
+  const invoiceId = await insert("ar_invoices", {
+    ...party, status: "CONFIRMED", invoice_number: code, invoice_date: date, due_date: date,
+    total_amount: "1.00", allocated_amount: settled ? "1.00" : "0.00", outstanding_amount: settled ? "0.00" : "1.00"
+  });
+  return { ...flow, party, invoiceId };
+}
+
+integrationTest("TC-032 default archive blocks an outstanding invoice", async t => {
+  const { blocked } = await invoiceFixture(t, false);
+  await blocked("ar", "invoice");
+});
+
+integrationTest("TC-032 default archive blocks a draft refund but permits a confirmed refund", async t => {
+  const { db, service, command, code, date, insert, blocked, party, invoiceId } = await invoiceFixture(t, true);
+  const creditId = await insert("ar_credit_notes", {
+    ...party, status: "CONFIRMED", invoice_id: invoiceId, credit_date: date, reason: "synthetic credit",
+    total_amount: "1.00", refunded_amount: "1.00", available_amount: "0.00"
+  });
+  const refundId = await insert("ar_refunds", {
+    credit_note_id: creditId, customer_id: command.id, currency_code: "HKD", amount: "1.00",
+    payment_method: "CASH", refund_date: date, created_by_label: code
+  });
+  await blocked("ar", "refund");
+  await db.execute("UPDATE ar_refunds SET status = 'CONFIRMED' WHERE id = ?", [refundId]);
+  assert.equal((await service().archive(command)).status, "archived");
+});
+
 integrationTest("TC-032 pending activation blocks archive with a locking MySQL read", async t => {
   const { db, service, command, now, unchanged } = await fixture(t);
   await db.execute(`INSERT INTO customer_activation_requests
     (customer_id, requested_by, customer_version, critical_snapshot_hash, summary,
      approval_setting_value, approval_setting_version, requested_at, status)
     VALUES (?, ?, 1, ?, '{}', 1, 1, ?, 'pending')`, [command.id, command.actorId, Buffer.alloc(32), now]);
-  const [customer] = createCustomerOpenFlowCheckers();
-  const openFlowCheckers = [customer];
-  for (const [module, documentTypes] of Object.entries({
-    sales: ["quotation", "sales_order"], fulfillment: ["fulfillment", "shipment"],
-    returns: ["customer_return"], ar: ["credit_note", "invoice", "receipt", "refund"]
-  })) {
-    openFlowCheckers.push(Object.freeze({
-      module, documentTypes, contract: "customer-open-flow-checker/v2",
-      async countOpenFlows() { return documentTypes.map(documentType => ({ documentType, openCount: 0 })); }
-    }));
-  }
-  await assert.rejects(service({ openFlowCheckers }).archive(command), {
+  await assert.rejects(service().archive(command), {
     statusCode: 409, publicCode: "CUSTOMER_OPEN_FLOWS",
     publicDetails: { blockers: [{ module: "customer", documentType: "activation_request" }] }
   });
