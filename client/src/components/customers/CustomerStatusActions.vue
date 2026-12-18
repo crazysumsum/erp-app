@@ -16,6 +16,14 @@ const DEFINITIONS = Object.freeze({
   restore: { label: "還原", target: "已暫停", service: "restore", from: ["archived"], manage: true, reason: true, password: true },
   deleteCustomer: { label: "永久刪除", target: "永久刪除", service: "deleteCustomer", from: ["draft"], manage: true, reason: true, password: true, device: true, destructive: true }
 });
+const MODULE_LABELS = new Map([
+  ["customer", "客戶"], ["sales", "銷售"], ["fulfillment", "履約"], ["returns", "退貨"], ["ar", "應收"]
+]);
+const DOCUMENT_LABELS = new Map([
+  ["activation_request", "啟用申請"], ["quotation", "報價"], ["sales_order", "銷售訂單"],
+  ["fulfillment", "揀貨／履約單"], ["shipment", "出貨單"], ["customer_return", "客戶退貨"],
+  ["credit_note", "貸項單"], ["invoice", "發票"], ["receipt", "收款"], ["refund", "退款"]
+]);
 const actions = computed(() => Object.entries(DEFINITIONS).filter(([, action]) => action.from.includes(props.customer.status)).filter(([, action]) => (action.manage && props.canManage) || (action.approve && props.canApprove)).map(([key, action]) => ({ key, ...action })));
 const open = ref(false); const selected = ref(null); const saving = ref(false); const error = ref(""); const errorRef = ref(null);
 const approvalRequired = ref(false); const approvers = ref([]); const blockers = ref([]);
@@ -41,7 +49,13 @@ async function submit() {
     if (selected.value.service === "deleteCustomer") emit("deleted"); else emit("refresh");
   } catch (e) {
     form.password = "";
-    blockers.value = (e.details?.providers ?? []).filter((provider) => provider.status === "REFERENCE").map((provider) => ({ name: provider.id, count: provider.referenceCount }));
+    if (e.code === "CUSTOMER_OPEN_FLOWS" && Array.isArray(e.details?.blockers)) {
+      blockers.value = e.details.blockers.map(({ module, documentType }) =>
+        `${MODULE_LABELS.get(module) ?? module}：${DOCUMENT_LABELS.get(documentType) ?? documentType}`);
+    } else {
+      blockers.value = (e.details?.providers ?? []).filter(provider => provider.status === "REFERENCE")
+        .map(provider => `${provider.id}：${provider.referenceCount}`);
+    }
     if (e.code === "APPROVER_REQUIRED") {
       approvalRequired.value = true;
       error.value = "目前設定要求選擇另一名審批人。";
@@ -56,7 +70,7 @@ async function submit() {
 <template>
   <div v-if="actions.length" class="row q-gutter-xs">
     <q-btn v-for="action in actions" :key="action.key" outline dense :color="action.destructive || action.key === 'block' ? 'negative' : 'primary'" :label="action.label" @click="show(action)" />
-    <q-dialog v-model="open" persistent><q-card style="width:min(560px,94vw)"><q-form @submit.prevent="submit"><input class="reauth-username" type="text" autocomplete="username" :value="username" tabindex="-1" aria-hidden="true"><q-card-section><h2 class="text-h6 q-ma-none">{{ selected?.label }}客戶</h2></q-card-section><q-card-section class="q-pt-none"><q-banner class="bg-warning text-dark q-mb-md">客戶：{{ customer.code }} — {{ customer.legalName }}。完成後：{{ selected?.target }}。既有交易及稽核歷史不會被改寫；封存／永久刪除會先檢查下游引用。<span v-if="selected?.device"> 此操作還要求已核准裝置。</span></q-banner><div v-if="error" ref="errorRef" role="alert" tabindex="-1"><q-banner class="bg-negative text-white q-mb-md">{{ error }}<ul v-if="blockers.length" class="q-mb-none"><li v-for="blocker in blockers" :key="blocker.name">{{ blocker.name }}：{{ blocker.count }}</li></ul><template v-if="error.includes('載入最新')" #action><q-btn flat label="載入最新資料" @click="open = false; emit('refresh')" /></template></q-banner></div><q-select v-if="approvalRequired" v-model="form.approverUserId" :options="approvers" emit-value map-options outlined dense label="審批人 *" /><q-input v-if="approvalRequired" v-model="form.requestNote" outlined dense type="textarea" maxlength="500" label="提交備註（選填）" class="q-mt-md" /><q-input v-if="selected?.reason" v-model="form.reason" label="原因 *" type="textarea" outlined dense maxlength="500" hint="最少 5 個字元" /><q-input v-if="selected?.password" v-model="form.password" label="目前密碼 *" type="password" outlined dense maxlength="1024" autocomplete="current-password" class="q-mt-md" /></q-card-section><q-card-actions align="right"><q-btn flat label="取消" v-close-popup /><q-btn :color="selected?.destructive || selected?.key === 'block' ? 'negative' : 'primary'" :label="approvalRequired ? '確認提交審批' : `確認${selected?.label ?? ''}`" type="submit" :disable="!valid" :loading="saving" /></q-card-actions></q-form></q-card></q-dialog>
+    <q-dialog v-model="open" persistent><q-card style="width:min(560px,94vw)"><q-form @submit.prevent="submit"><input class="reauth-username" type="text" autocomplete="username" :value="username" tabindex="-1" aria-hidden="true"><q-card-section><h2 class="text-h6 q-ma-none">{{ selected?.label }}客戶</h2></q-card-section><q-card-section class="q-pt-none"><q-banner class="bg-warning text-dark q-mb-md">客戶：{{ customer.code }} — {{ customer.legalName }}。完成後：{{ selected?.target }}。既有交易及稽核歷史不會被改寫；封存／永久刪除會先檢查下游引用。<span v-if="selected?.device"> 此操作還要求已核准裝置。</span></q-banner><div v-if="error" ref="errorRef" role="alert" tabindex="-1"><q-banner class="bg-negative text-white q-mb-md">{{ error }}<ul v-if="blockers.length" class="q-mb-none"><li v-for="blocker in blockers" :key="blocker">{{ blocker }}</li></ul><template v-if="error.includes('載入最新')" #action><q-btn flat label="載入最新資料" @click="open = false; emit('refresh')" /></template></q-banner></div><q-select v-if="approvalRequired" v-model="form.approverUserId" :options="approvers" emit-value map-options outlined dense label="審批人 *" /><q-input v-if="approvalRequired" v-model="form.requestNote" outlined dense type="textarea" maxlength="500" label="提交備註（選填）" class="q-mt-md" /><q-input v-if="selected?.reason" v-model="form.reason" label="原因 *" type="textarea" outlined dense maxlength="500" hint="最少 5 個字元" /><q-input v-if="selected?.password" v-model="form.password" label="目前密碼 *" type="password" outlined dense maxlength="1024" autocomplete="current-password" class="q-mt-md" /></q-card-section><q-card-actions align="right"><q-btn flat label="取消" v-close-popup /><q-btn :color="selected?.destructive || selected?.key === 'block' ? 'negative' : 'primary'" :label="approvalRequired ? '確認提交審批' : `確認${selected?.label ?? ''}`" type="submit" :disable="!valid" :loading="saving" /></q-card-actions></q-form></q-card></q-dialog>
   </div>
 </template>
 

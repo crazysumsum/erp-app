@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Buffer } from "node:buffer";
+import process from "node:process";
 
 const user = { id: 1, username: "customer-manager", displayName: "Customer Manager", roles: [], permissions: ["customer.view", "customer.mgmt"] };
 const customer = { id: 7, code: "CUS-007", legalName: "Evergreen Customer", displayName: "Evergreen", defaultCurrencyCode: "HKD", status: "draft", updatedAt: "2026-09-22T00:00:00.000Z" };
@@ -590,6 +591,36 @@ test("@technical activation collects an eligible approver when policy requires a
   expect(calls.filter((call) => call.path === "/api/v1/customers/create").at(-1)?.body).toMatchObject({
     customerCode: "CUS-042", activate: true, approverUserId: 10
   });
+  expect(problems).toEqual([]);
+});
+
+// Local only. Supply a short-lived session for a synthetic customer with one draft quotation.
+test("@technical local archive lists a quotation from the real API", async ({ page }) => {
+  test.skip(Boolean(process.env.CI) || !process.env.CUSTOMER_ARCHIVE_FIXTURE, "Requires an isolated local Customer API fixture");
+  const { customerId, token, password } = JSON.parse(process.env.CUSTOMER_ARCHIVE_FIXTURE);
+  const api = new URL(process.env.VITE_API_BASE_URL);
+  expect(api.hostname).toBe("127.0.0.1");
+  expect(process.env.CUSTOMER_TEST_OWN_SERVER).toBe("1");
+  const problems = collectConsole(page, { ignore: ["status of 409"] });
+  await page.addInitScript(session => {
+    localStorage.setItem("erp.token", session);
+    localStorage.setItem("erp.token.deadline", String(Date.now() + 3_600_000));
+    localStorage.setItem("erp.session.deadline", String(Date.now() + 7_200_000));
+  }, token);
+  await page.goto(`/customers/${customerId}`);
+  await page.getByRole("button", { name: "封存", exact: true }).click();
+  await page.getByLabel("原因 *").fill("封存進行客戶覆核");
+  await page.getByLabel("目前密碼 *").fill(password);
+  const response = page.waitForResponse(res => res.request().method() === "POST" && res.url() === `${api.origin}/api/v1/customers/${customerId}/archive`);
+  await page.getByRole("button", { name: "確認封存" }).click();
+  const result = await response;
+  expect(result.status()).toBe(409);
+  expect((await result.json()).error).toMatchObject({
+    code: "CUSTOMER_OPEN_FLOWS", details: { blockers: [{ module: "sales", documentType: "quotation" }] }
+  });
+  await expect(page.getByRole("dialog").getByRole("listitem")).toHaveText(["銷售：報價"]);
+  await expect(page.getByRole("dialog").getByRole("list")).not.toContainText("undefined");
+  await expect(page.getByLabel("目前密碼 *")).toHaveValue("");
   expect(problems).toEqual([]);
 });
 
