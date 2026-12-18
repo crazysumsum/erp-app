@@ -19,6 +19,7 @@ import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import { can } from "@/framework/authorization/can.js";
 import { promptPassword, promptReason } from "@/framework/ui/confirm.js";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
+import DeactivationPreviewDialog from "@/components/items/DeactivationPreviewDialog.vue";
 import itemService from "@/services/item.js";
 import itemCatalogService from "@/services/itemCatalog.js";
 import itemImportService from "@/services/itemImport.js";
@@ -28,6 +29,7 @@ import { formatItemDateTime } from "./formatItemDateTime.js";
 const session = useSessionStore();
 const canManage = computed(() => can(session, { permissions: ["item.mgmt"] }));
 
+const deactivation = ref(null);
 const route = useRoute();
 const router = useRouter();
 
@@ -254,6 +256,10 @@ async function submitBulkAction() {
     return;
   }
 
+  const targetType = view.value;
+  const action = bulkAction.value;
+  const selection = () => selectedRows.value.map(({ id, version }) => ({ id, version }));
+  const targets = selection();
   const draftActivationNotice = view.value === "item" && bulkAction.value === "activate" &&
     selectedRows.value.some((row) => row.status === "draft")
     ? "草稿商品會連同其草稿 SKU 一併啟用。"
@@ -272,13 +278,13 @@ async function submitBulkAction() {
 
   bulkSubmitting.value = true;
   try {
-    await itemService.bulkChangeStatus({
-      targetType: view.value,
-      action: bulkAction.value,
-      targets: selectedRows.value.map((row) => ({ id: row.id, version: row.version })),
-      ...outcome
-    });
-    notifySuccess(`已完成批量${BULK_ACTION_LABEL[bulkAction.value]}（${selectedRows.value.length} 筆）`);
+    if (action === "deactivate" && !await deactivation.value?.confirm(targetType, targets)) return;
+    if (action !== bulkAction.value || targetType !== view.value || JSON.stringify(targets) !== JSON.stringify(selection())) {
+      notifyError("選取或操作已變更，請重新核對");
+      return;
+    }
+    await itemService.bulkChangeStatus({ targetType, action, targets, ...outcome });
+    notifySuccess(`已完成批量${BULK_ACTION_LABEL[action]}（${targets.length} 筆）`);
     showBulkDialog.value = false;
     selectedRows.value = [];
     dataTableRef.value?.reload();
@@ -339,11 +345,12 @@ async function skuRowAction(row, action, successVerb) {
 }
 
 async function deactivateSkuRow(row) {
+  const { id, version } = row;
   const reason = await promptReason({ title: "停用 SKU", message: `停用「${row.skuCode}」？`, okLabel: "停用" });
-  if (reason === null) {
+  if (reason === null || !await deactivation.value?.confirm("sku", [{ id, version }])) {
     return;
   }
-  await skuRowAction(row, () => itemService.deactivateSku(row.id, { reason, version: row.version }), "已停用");
+  await skuRowAction(row, () => itemService.deactivateSku(id, { reason, version }), "已停用");
 }
 
 async function discontinueSkuRow(row) {
@@ -401,6 +408,7 @@ function formatPrice(price) {
 
 <template>
   <div>
+    <DeactivationPreviewDialog :key="route.fullPath" ref="deactivation" />
     <PageHeader>
       <template #actions>
         <q-btn-toggle
@@ -643,6 +651,7 @@ function formatPrice(price) {
           <q-select
             v-else
             v-model="bulkAction"
+            :disable="bulkSubmitting"
             outlined
             emit-value
             map-options

@@ -10,6 +10,7 @@ vi.mock("@/services/item.js", () => ({
     getSku: vi.fn(),
     updateSku: vi.fn(),
     activateSku: vi.fn(),
+    previewDeactivation: vi.fn(),
     deactivateSku: vi.fn(),
     discontinueSku: vi.fn(),
     archiveSku: vi.fn(),
@@ -106,6 +107,10 @@ describe("pages/items/SkuDetailPage.vue", () => {
     setActivePinia(createPinia());
     document.body.innerHTML = "";
     vi.clearAllMocks();
+    itemService.previewDeactivation.mockReset().mockResolvedValue({
+      queriedAt: 1700000000000,
+      skus: [{ skuCode: "VITC-90", transfers: { message: "請交倉務核實在途調撥" }, salesOrders: { message: "請交銷售核實尚未出貨的分配" } }]
+    });
   });
 
   it("item.view-only：睇得到詳情，冇「編輯」按鈕", async () => {
@@ -294,11 +299,61 @@ describe("pages/items/SkuDetailPage.vue", () => {
 
     await body.findAll(".q-btn").find((btn) => btn.text() === "停用").trigger("click");
     await flushPromises();
+    expect(itemService.deactivateSku).not.toHaveBeenCalled();
+    expect(itemService.previewDeactivation).toHaveBeenCalledWith("sku", [{ id: 10, version: 1 }]);
+    await body.findAll("button").find(btn => btn.text() === "已核對，繼續停用").trigger("click");
+    await flushPromises();
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(2);
 
     expect(promptReason).toHaveBeenCalledWith(expect.objectContaining({ title: "停用 SKU" }));
     expect(itemService.deactivateSku).toHaveBeenCalledWith(10, { reason: "暫停銷售", version: 1 });
     expect(notifySuccess).toHaveBeenCalledWith(expect.stringContaining("已停用"));
     expect(body.text()).toContain("版本 2");
+  });
+
+  it("FR-035 B：複查單號有變須再次確認，只有時間改變可繼續停用", async () => {
+    promptReason.mockResolvedValue("暫停銷售測試");
+    const snapshot = queriedAt => ({
+      queriedAt,
+      skus: [{ skuCode: "VITC-90", transfers: { numbers: ["TR-01"] }, salesOrders: { message: "無法核實，請交倉務或銷售核實" } }]
+    });
+    itemService.previewDeactivation.mockResolvedValueOnce({
+      queriedAt: 100, skus: [{ ...snapshot(100).skus[0], transfers: { message: "查詢時點沒有命中" } }]
+    }).mockResolvedValueOnce(snapshot(200)).mockResolvedValueOnce(snapshot(300));
+    itemService.deactivateSku.mockResolvedValue({ ...SKU, status: "inactive", version: 2 });
+    const { body } = await mountPage();
+    const click = async label => {
+      await body.findAll("button").find(btn => btn.text() === label).trigger("click");
+      await flushPromises();
+    };
+    await click("停用");
+    expect(body.text()).toContain("查詢時點沒有命中");
+    await click("已核對，繼續停用");
+    expect(itemService.deactivateSku).not.toHaveBeenCalled();
+    expect(body.text()).toContain("停用影響已變更");
+    expect(body.text()).toContain("TR-01");
+    expect(body.text()).toContain("無法核實，請交倉務或銷售核實");
+    await click("已核對，繼續停用");
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(3);
+    expect(itemService.deactivateSku).toHaveBeenCalledTimes(1);
+  });
+
+  it("FR-035 B：預覽返回或複查版本過期均不送出停用", async () => {
+    promptReason.mockResolvedValue("暫停銷售測試");
+    const { body } = await mountPage();
+    const click = async label => {
+      await body.findAll("button").find(btn => btn.text() === label).trigger("click");
+      await flushPromises();
+    };
+    await click("停用");
+    expect(body.text()).toContain("請交倉務核實在途調撥");
+    await click("返回");
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(1);
+    await click("停用");
+    itemService.previewDeactivation.mockRejectedValueOnce(Object.assign(new Error("資料已過期，請重新整理"), { code: "VERSION_CONFLICT" }));
+    await click("已核對，繼續停用");
+    expect(notifyError).toHaveBeenCalledWith("資料已過期，請重新整理");
+    expect(itemService.deactivateSku).not.toHaveBeenCalled();
   });
 
   it("取消 promptReason 唔會呼叫任何 API", async () => {
@@ -402,6 +457,11 @@ describe("pages/items/SkuDetailPage.vue", () => {
 
     await body.findAll(".q-btn").find((btn) => btn.text() === "停用").trigger("click");
     await flushPromises();
+    expect(itemService.deactivateSku).not.toHaveBeenCalled();
+    expect(itemService.previewDeactivation).toHaveBeenCalledWith("sku", [{ id: 10, version: 1 }]);
+    await body.findAll("button").find(btn => btn.text() === "已核對，繼續停用").trigger("click");
+    await flushPromises();
+    expect(itemService.previewDeactivation).toHaveBeenCalledTimes(2);
 
     expect(itemService.getSku).toHaveBeenCalledTimes(2);
     expect(notifyError).toHaveBeenCalled();

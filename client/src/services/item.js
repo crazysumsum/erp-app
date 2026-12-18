@@ -224,6 +224,12 @@ export default {
     return httpClient.post("/api/v1/items/duplicates/check", { body: { name, categoryId, brandId }, signal });
   },
 
+  previewDeactivation(targetType, targets) {
+    return httpClient.post("/api/v1/item-bulk/status/deactivation-preview", {
+      body: { targetType, targets }
+    });
+  },
+
   /** 最多 100 筆 Item／SKU 的全有全無批量狀態變更（Phase 3）。`targets` 係
    * `[{ id, version }]`；高風險操作，用 password signing，唔係一般
    * request——同單筆 discontinue／archive／restore 一致。 */

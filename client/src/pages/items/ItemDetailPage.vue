@@ -20,6 +20,7 @@ import ItemAttributeEditor from "@/components/items/ItemAttributeEditor.vue";
 import AttributeValueList from "@/components/items/AttributeValueList.vue";
 import ItemMediaPanel from "@/components/items/ItemMediaPanel.vue";
 import SkuActivationIssuesDialog from "@/components/items/SkuActivationIssuesDialog.vue";
+import DeactivationPreviewDialog from "@/components/items/DeactivationPreviewDialog.vue";
 import itemService from "@/services/item.js";
 import { useSessionStore } from "@/stores/session.js";
 
@@ -38,6 +39,7 @@ const STATUS_COLOUR = {
   archived: "warning"
 };
 
+const deactivation = ref(null);
 const route = useRoute();
 const router = useRouter();
 const session = useSessionStore();
@@ -229,16 +231,17 @@ async function runItemLifecycleAction(action, successVerb) {
 }
 
 async function deactivateItemFlow() {
+  const { id, version } = item.value;
   const reason = await promptReason({
     title: "停用商品",
     message: `停用「${item.value.name}」？目前有 ${activeSkuCount.value} 個啟用中的 SKU 會一併轉為已停用。`,
     okLabel: "停用"
   });
-  if (reason === null) {
+  if (reason === null || !await deactivation.value?.confirm("item", [{ id, version }])) {
     return;
   }
   await runItemLifecycleAction(
-    () => itemService.deactivateItem(itemId.value, { reason, version: item.value.version }),
+    () => itemService.deactivateItem(id, { reason, version }),
     "已停用"
   );
 }
@@ -370,11 +373,12 @@ async function activateSkuRow(sku) {
 }
 
 async function deactivateSkuRow(sku) {
+  const { id, version } = sku;
   const reason = await promptReason({ title: "停用 SKU", message: `停用「${sku.skuCode}」？`, okLabel: "停用" });
-  if (reason === null) {
+  if (reason === null || !await deactivation.value?.confirm("sku", [{ id, version }])) {
     return;
   }
-  await runSkuLifecycleAction(sku, () => itemService.deactivateSku(sku.id, { reason, version: sku.version }), "已停用");
+  await runSkuLifecycleAction(sku, () => itemService.deactivateSku(id, { reason, version }), "已停用");
 }
 
 async function discontinueSkuRow(sku) {
@@ -476,6 +480,7 @@ async function submitCopy() {
 
 <template>
   <div>
+    <DeactivationPreviewDialog :key="route.fullPath" ref="deactivation" />
     <PageHeader :title="item ? item.name : undefined" />
 
     <div class="q-pa-md" style="max-width: 900px">
