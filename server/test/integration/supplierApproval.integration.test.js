@@ -76,7 +76,6 @@ async function seedActors(connection, suffix) {
 async function cleanupActors(connection, who) {
   if (!who) return;
   for (const id of [who.requesterId, who.approverId]) {
-    await connection.execute("DELETE FROM supplier_audit_logs WHERE actor_user_id = ?", [id]);
     await connection.execute("DELETE FROM user_roles WHERE user_id = ?", [id]);
     await connection.execute("DELETE FROM users WHERE id = ?", [id]);
   }
@@ -103,10 +102,6 @@ async function seed(connection, suffix, { requesterId, approverId }) {
 }
 
 async function cleanup(connection, supplierId) {
-  // supplier_audit_logs has no FK to suppliers, so an audit row committed by a
-  // connection that is still finishing would be orphaned by a supplier-id-only
-  // delete. The request_id sweep catches it whichever order they land in.
-  await connection.execute("DELETE FROM supplier_audit_logs WHERE supplier_id = ? OR request_id IN ('req-int', 'req-race')", [supplierId]);
   await connection.execute("DELETE FROM supplier_activation_requests WHERE supplier_id = ?", [supplierId]);
   await connection.execute("DELETE FROM suppliers WHERE id = ?", [supplierId]);
 }
@@ -1005,23 +1000,22 @@ integrationTest("an unassigned request refuses every decision until a reassignme
 
 integrationTest("the detail names the payment terms in its difference, an inactive one included (DEF-040, HD-133 A)", async (t) => {
   const connection = await mysql.createConnection(config());
-  let who = null;
-  let seeded = null;
-  let termId = null;
-  const otherTerms = [];
   t.after(async () => {
-    if (seeded) await cleanup(connection, seeded.supplierId);
-    for (const id of [termId, ...otherTerms].filter(Boolean)) await connection.execute("DELETE FROM payment_terms WHERE id = ?", [id]);
-    await cleanupActors(connection, who);
-    await connection.end();
+    try {
+      await connection.rollback();
+    } finally {
+      await connection.end();
+    }
   });
+  await connection.beginTransaction();
   const suffix = randomUUID().slice(0, 8);
-  who = await seedActors(connection, suffix);
-  seeded = await seed(connection, suffix, who);
+  const who = await seedActors(connection, suffix);
+  const seeded = await seed(connection, suffix, who);
   const now = Date.now();
   const [term] = await connection.execute(`INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at)
     VALUES (?, ?, 'Retired Net 60', 'NET_DAYS', 60, 'INACTIVE', 1, ?, ?)`, [`RT-${suffix}`, `RT-${suffix}`.toUpperCase(), now, now]);
-  termId = Number(term.insertId);
+  const termId = Number(term.insertId);
+  const otherTerms = [];
   // 提交時係 Active 嘅 A；而家係已停用嘅 B；另外一個無關嘅 Active C 唔應該出現（REV-117 L-1）。
   for (const code of [`SA-${suffix}`, `UC-${suffix}`]) {
     const [inserted] = await connection.execute(`INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at)

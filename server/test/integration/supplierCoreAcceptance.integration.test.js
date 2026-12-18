@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 
-import { MISSING, createSupplierHarness } from "./supplierHttpHarness.js";
+import { MISSING, createSupplierHarness, supplierHttpDatabase } from "./supplierHttpHarness.js";
 
 /**
  * TASK-051 step 2b：建立、Code、冪等、樂觀鎖、狀態機同 child ownership（CORE-001/004/008/011、STATE-002/005/007/009、
@@ -12,9 +12,10 @@ const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.s
 const h = Object.assign(createSupplierHarness("core51"), { users: {} });
 const REASON = "T51 core acceptance";
 
-before(async () => {
+before(async (t) => {
   if (process.env.DB_INTEGRATION_TESTS !== "1") return;
-  await h.start();
+  t.after(() => h.stop());
+  await h.start({ database: await supplierHttpDatabase(t) });
   h.users.mgmt = await h.makeUser("mgmt", ["supplier.view", "supplier.mgmt"]);
   h.users.approver = await h.makeUser("apr", ["supplier.view", "supplier.approval"]);
   h.users.settings = await h.makeUser("set", ["supplier.settings"]);
@@ -27,8 +28,6 @@ before(async () => {
     assert.equal(off.status, 200, off.text);
   }
 });
-
-after(() => h.stop());
 
 const tag = () => randomUUID().slice(0, 8).toUpperCase();
 
@@ -600,7 +599,6 @@ integrationTest("FR-026: real Supplier edits revalidate format, lookup compatibi
     "INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at) VALUES (?, ?, ?, 'NET_DAYS', 30, 'INACTIVE', 1, ?, ?)",
     [`EDIT-${t}`, `EDIT-${t}`, "Retired edit fixture", now, now]);
   const termId = Number(inserted.insertId);
-  h.cleanup.push(["DELETE FROM payment_terms WHERE id = ?", [termId]]);
   const update = h.route("POST /api/v1/suppliers/:id/update");
   for (const [id, fields, status, code] of [
     [active, { generalEmail: "invalid-email" }, 400, "EMAIL_INVALID"],

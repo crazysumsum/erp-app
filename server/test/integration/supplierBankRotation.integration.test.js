@@ -132,7 +132,6 @@ async function seedAccount(connection, crypto, { supplierId, account, slot }) {
 
 async function cleanup(connection, supplierIds) {
   for (const supplierId of supplierIds.filter(Boolean)) {
-    await connection.execute("DELETE FROM supplier_audit_logs WHERE supplier_id = ?", [supplierId]);
     await connection.execute("DELETE FROM supplier_bank_accounts WHERE supplier_id = ?", [supplierId]);
     await connection.execute("DELETE FROM suppliers WHERE id = ?", [supplierId]);
   }

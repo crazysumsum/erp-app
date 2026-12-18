@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,6 +8,7 @@ import path from "node:path";
 import { SupplierBankCrypto } from "../../src/modules/supplier/SupplierBankCrypto.js";
 import { SupplierBankService } from "../../src/modules/supplier/SupplierBankService.js";
 import { SupplierContactService } from "../../src/modules/supplier/SupplierContactService.js";
+import { supplierHttpDatabase } from "./supplierHttpHarness.js";
 
 /**
  * TASK-051 step 2b（HD-107）：列表、搜尋、篩選、排序同子資料分頁，打真 HTTP 同真 MySQL。
@@ -15,16 +16,18 @@ import { SupplierContactService } from "../../src/modules/supplier/SupplierConta
  */
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 const PASSWORD = "List-T51-Password!";
-const h = { application: null, url: "", db: null, jwt: null, logRoot: "", supplierIds: [], roleIds: [], userIds: [], termIds: [] };
+const h = { application: null, url: "", db: null, jwt: null, logRoot: "", supplierIds: [], roleIds: [], userIds: [] };
 
-before(async () => {
+before(async (t) => {
   if (process.env.DB_INTEGRATION_TESTS !== "1") return;
+  t.after(stop);
+  const database = await supplierHttpDatabase(t);
   h.logRoot = fs.mkdtempSync(path.join(os.tmpdir(), "supplier-list-logs-"));
   const { createApplication } = await import("../../src/framework/application/createApplication.js");
   const { defaultConfigurationSource } = await import("../../src/framework/configuration/applicationConfiguration.js");
   const source = defaultConfigurationSource();
   h.application = await createApplication({
-    configurationSource: { ...source, application: { ...source.application, port: 0 },
+    configurationSource: { ...source, database: { ...source.database, ...database }, application: { ...source.application, port: 0 },
       // 呢度一個 case 要發幾百個 request；同 supplierSkuLookup 一樣放寬每 IP 上限，唔係測緊限流。
       requestLimiter: { ...source.requestLimiter, maxRequestsPerIpPerWindow: 10_000 },
       logging: { loggers: {
@@ -36,18 +39,16 @@ before(async () => {
   ({ url: h.url } = await h.application.start());
 });
 
-after(async () => {
+async function stop() {
   if (!h.db) return;
   for (const id of h.supplierIds) {
     for (const table of ["supplier_contact_purposes", "supplier_contacts", "supplier_address_purposes", "supplier_addresses",
-      "supplier_identifiers", "supplier_bank_accounts", "supplier_audit_logs"]) {
+      "supplier_identifiers", "supplier_bank_accounts"]) {
       await h.db.execute(`DELETE FROM ${table} WHERE supplier_id = ?`, [id]);
     }
     await h.db.execute("DELETE FROM suppliers WHERE id = ?", [id]);
   }
-  for (const id of h.termIds) await h.db.execute("DELETE FROM payment_terms WHERE id = ?", [id]);
   for (const id of h.userIds) {
-    await h.db.execute("DELETE FROM supplier_audit_logs WHERE actor_user_id = ?", [id]);
     await h.db.execute("DELETE FROM user_roles WHERE user_id = ?", [id]);
     await h.db.execute("DELETE FROM users WHERE id = ?", [id]);
   }
@@ -57,7 +58,7 @@ after(async () => {
   }
   await h.application.shutdown("test");
   fs.rmSync(h.logRoot, { recursive: true, force: true });
-});
+}
 
 async function makeUser(label, permissions) {
   const now = Date.now();
@@ -133,7 +134,6 @@ async function seedPaymentTerm(code) {
   const [inserted] = await h.db.execute(
     `INSERT INTO payment_terms (code, code_key, name, calculation_type, due_days, status, version, created_at, updated_at)
      VALUES (?, ?, ?, 'NET_DAYS', 30, 'ACTIVE', 1, ?, ?)`, [code, code.toUpperCase(), `Term ${code}`, now, now]);
-  h.termIds.push(Number(inserted.insertId));
   return Number(inserted.insertId);
 }
 

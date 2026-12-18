@@ -173,7 +173,7 @@ async function cleanup() {
   for (let start = 0; start < ids.length; start += 500) {
     const chunk = ids.slice(start, start + 500);
     for (const table of ["supplier_address_purposes", "supplier_addresses", "supplier_contact_purposes", "supplier_contacts",
-      "supplier_identifiers", "supplier_name_grams", "supplier_activation_requests", "supplier_audit_logs"]) {
+      "supplier_identifiers", "supplier_name_grams", "supplier_activation_requests"]) {
       await db.query(`DELETE FROM ${table} WHERE supplier_id IN (?)`, [chunk]);
     }
     await db.query("DELETE FROM suppliers WHERE id IN (?)", [chunk]);
@@ -184,11 +184,9 @@ async function cleanup() {
       FROM supplier_import_rows WHERE job_id = ? AND status <> 'applied' ORDER BY \`row_number\` LIMIT 20`, [created.jobId]);
     report.notApplied = notApplied;
     await db.execute("DELETE FROM supplier_import_rows WHERE job_id = ?", [created.jobId]);
-    await db.execute("DELETE FROM supplier_audit_logs WHERE target_type = 'import' AND target_id = ?", [created.jobId]);
     await db.execute("DELETE FROM supplier_import_jobs WHERE id = ?", [created.jobId]);
   }
   if (created.userId !== null) {
-    await db.execute("DELETE FROM supplier_audit_logs WHERE target_type IN ('import', 'export') AND actor_user_id = ?", [created.userId]);
     await db.execute("DELETE FROM user_roles WHERE user_id = ?", [created.userId]);
     await db.execute("DELETE FROM users WHERE id = ?", [created.userId]);
   }
