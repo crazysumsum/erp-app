@@ -17,13 +17,10 @@ integrationTest("DEF-034001 real MySQL Customer search preserves prefix, ranking
   const marker = `search-${suffix}`;
   const now = Date.now();
   const customerIds = [];
-  let paymentTermId = null;
   t.after(async () => {
-    try {
-      if (customerIds.length) await db.query(`DELETE FROM customers WHERE id IN (${customerIds.map(() => "?").join(",")})`, customerIds);
-      if (paymentTermId) await db.execute("DELETE FROM payment_terms WHERE id = ?", [paymentTermId]);
-    } finally { await db.end(); }
+    try { await db.rollback(); } finally { await db.end(); }
   });
+  await db.beginTransaction();
   const service = new CustomerService({ database: db, time: { nowMs: () => now }, actorVerifier: async () => ({ username: marker }) });
 
   async function customer(overrides = {}) {
@@ -101,7 +98,7 @@ integrationTest("DEF-034001 real MySQL Customer search preserves prefix, ranking
       "INSERT INTO payment_terms (code,code_key,name,calculation_type,status,version,created_at,updated_at) VALUES (?,?,?,'days_from_invoice','ACTIVE',1,?,?)",
       [marker, marker, marker, now, now]
     );
-    paymentTermId = Number(term.insertId);
+    const paymentTermId = Number(term.insertId);
     const fixtures = [];
     for (const source of ["root", "identifiers", "contacts", "addresses"]) {
       for (const status of ["draft", "active", "suspended", "blocked", "archived"]) {
