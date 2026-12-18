@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "PM ec2993c0, 6c61e70a and 0dfeee45 approved the exact BM-a route input correction and one existing-CI functional case; independent TL 4008d1d3.",
+  "decision": "PM ec2993c0, 6c61e70a and 0dfeee45 approved the exact BM-a route input correction and one existing-CI functional case; independent TL 4008d1d3. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Reject malformed currency fields with no Business Master or audit writes while preserving valid currency edits under the explicit input contract.",
-  "data": "Existing shard-local MySQL service and schema. Five new currency rows with a synthetic ownership marker, nine rejected field variants, one invalid JSON input, one DELETE, and one synthetic actor with a test device; existing fixture cleanup removes the test rows.",
+  "data": "Existing shard-local MySQL service and schema. Five new currency rows with a synthetic ownership marker, nine rejected field variants, one invalid JSON input, one DELETE, and one synthetic actor with a test device; existing fixture cleanup removes the test rows. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "Run serially with the existing server test worker.",
   "repetitions": "One named server functional case in the existing eight-shard runner.",
   "thresholds": "Effective field errors, no unexpected currency or audit mutation, and existing functional coverage gates.",
@@ -24,7 +24,7 @@
     {
       "path": "server/test/business-master/standardB.integration.test.js",
       "mode": "100644",
-      "blob": "b049ef425c11103a2569e37b58d2cf884501b3cd",
+      "blob": "b076d112ac76de8c47b96bfd084f53b5e9073fb6",
       "kind": "functional",
       "cases": [
         "BM-a currency enforces its code and precision contract without catalogue or audit writes on refusal"

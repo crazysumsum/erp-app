@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "PM 5a9657c9 and f56082d2 approve extending the existing TC-071 integration and REV-113 M-3 client assertions only. Independent TL 5bfe552b passed source 98260134. GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302.",
+  "decision": "PM 5a9657c9 and f56082d2 approve extending the existing TC-071 integration and REV-113 M-3 client assertions only. Independent TL 5bfe552b passed source 98260134. GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Verify that Supplier bank update audit detail records only names of changed fields, keeps the existing mask and account-change flag, and displays approved Traditional Chinese labels.",
-  "data": "Reuse the existing synthetic audit record, one Supplier bank account and the two original updates. No fixture or workload expansion. GCP C. dd01dcfc. Inactive supplier bank accounts are opt-in, masked and read-only. Synthetic active and inactive records cover filtering, reveal refusal and clearing plaintext on filter changes.",
+  "data": "Reuse the existing synthetic audit record, one Supplier bank account and the two original updates. No fixture or workload expansion. GCP C. dd01dcfc. Inactive supplier bank accounts are opt-in, masked and read-only. Synthetic active and inactive records cover filtering, reveal refusal and clearing plaintext on filter changes. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "Existing client worker configuration and existing Supplier MySQL integration fixture.",
   "repetitions": "Existing TC-071 and REV-113 M-3 run under their original functional entry points. No added case, retry or browser job.",
   "thresholds": "Audit data uses the approved field-name allowlist without raw account values. The client shows the existing mask and Chinese labels and ignores unrecognized names. Existing gates and coverage apply.",
@@ -33,7 +33,7 @@
     {
       "path": "server/test/integration/supplierBankAcceptance.integration.test.js",
       "mode": "100644",
-      "blob": "bdcca2e2aeb8f21d417c0f2f8da083fd936a7ff4",
+      "blob": "cb53af2cccfbe90b810a283958394ca80ba95ded",
       "kind": "functional",
       "cases": [
         "TC-062 (BANK-001): every role that may list Bank rows sees only masks, short accounts fully masked, no crypto metadata",

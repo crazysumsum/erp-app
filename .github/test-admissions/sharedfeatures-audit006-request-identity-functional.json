@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "PM 10b2d4e1 and c282f10b approve the functional request-identity cases and the existing profile-update audit assertions. PM be976977 assigns CI receipt binding for source 691237e2. TL 2a2935a6 passed the reviewed product and functional source.",
+  "decision": "PM 10b2d4e1 and c282f10b approve the functional request-identity cases and the existing profile-update audit assertions. PM be976977 assigns CI receipt binding for source 691237e2. TL 2a2935a6 passed the reviewed product and functional source. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Verify a server-owned request UUID and consistent correlation across headers, logging and audit records.",
-  "data": "One synthetic request with logging disabled and two sequential synthetic requests with the same inbound header. Existing profile-update HTTP and MySQL fixtures are unchanged.",
+  "data": "One synthetic request with logging disabled and two sequential synthetic requests with the same inbound header. Existing profile-update HTTP and MySQL fixtures are unchanged. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "Existing server test workers with sequential synthetic calls.",
   "repetitions": "Two new in-process unit cases run once per existing server invocation. Existing profile HTTP integration and request logging registrations remain.",
   "thresholds": "Response ID and audit correlation match and are nonempty. Caller-provided identifiers do not become the server identity. Repeated inbound values still produce distinct server IDs. Existing coverage and gates apply.",
@@ -36,7 +36,7 @@
     {
       "path": "server/test/integration/profileUpdate.integration.test.js",
       "mode": "100644",
-      "blob": "42f2b1a587dda8c2209889acf1f15d373ac0125d",
+      "blob": "daa09ac9d17ac4f19ebc6f72a305eb6505c7aae1",
       "kind": "functional",
       "cases": [
         "a user can update their own displayName and email, and it is audited",

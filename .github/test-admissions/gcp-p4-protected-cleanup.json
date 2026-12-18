@@ -1,0 +1,309 @@
+{
+  "version": 1,
+  "decision": "GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged. PM f7a758b6 records Sam’s decision on 「容量測試只合併改動、不執行，你批准嗎？」: 「批准 A」。 Merge the cleanup changes only. No performance or capacity execution. Four manual Supplier and Business Master scripts plus five catalogued files covering audit-13/14/17/18/20 and tc042-business and tc042-grouping. Only remove protected cleanup deletes or isolate fixtures. Preserve scale, concurrency, repetitions, thresholds and routine exclusions. Any future execution requires separate approval. PM 8102a7ed records Sam’s reply to 「批准 A 擴大到 customerOperationalGuards 這一檔嗎？」: 「批准擴大」。 Extend merge-only approval to customerOperationalGuards.integration.test.js at 514ab043, blob 9db7bd9579446feffb541f739c0868b4d739d011, mixed audit-08/09. Remove only the t.after deletes for customer_audit_logs and payment_terms. Cases, concurrency, assertions and volume unchanged. Total six catalogued files, nine IDs and four manual scripts. No capacity or performance execution.",
+  "purpose": "Keep functional fixtures compatible with protected master and audit rows. The four manual scripts are pinned as supporting source only and remain outside discovery.",
+  "data": "Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion. Customer requests use a per-file scratch database. Existing Sales and Supplier capacity inputs stay unchanged.",
+  "concurrency": "Existing eight shards with serial execution per shard. No increase in concurrency.",
+  "repetitions": "Once per selected functional case. Zero manual benchmarks or capacity cases.",
+  "thresholds": "Preserve the full assertion set, coverage floors and existing capacity criteria.",
+  "trigger": "Existing functional PR and daily main discovery with all catalog exclusions. No permission to run manual or capacity workloads.",
+  "cost": "No added workers or jobs. Incremental time for scratch databases is unmeasured.",
+  "files": [
+    {
+      "path": "server/scripts/benchmarkSupplierImport.js",
+      "mode": "100644",
+      "blob": "902e07ea29036da6e4c735e8dd36b9937a2e3713",
+      "kind": "support"
+    },
+    {
+      "path": "server/scripts/benchmarkSupplierManagement.js",
+      "mode": "100644",
+      "blob": "b96c48d8b70755e4a70fb652247b0432c2048820",
+      "kind": "support"
+    },
+    {
+      "path": "server/scripts/runBusinessMasterPerformanceAcceptance.js",
+      "mode": "100644",
+      "blob": "e89c0ac697af331b1c607fb784087ff50a7f1843",
+      "kind": "support"
+    },
+    {
+      "path": "server/scripts/runBusinessMasterRecoveryAcceptance.js",
+      "mode": "100644",
+      "blob": "39d64f2cc6ddb2a7cb89775f917f97d920c972ab",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/customerScratchApplication.js",
+      "mode": "100644",
+      "blob": "ccc47821948682230da504a4f73efb21df5de208",
+      "kind": "functional",
+      "cases": [
+        "Per-file isolated Customer application fixture for committed HTTP requests"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerSearch.integration.test.js",
+      "mode": "100644",
+      "blob": "db6e67720460d7369d03eb3b33448ed6815cdaa7",
+      "kind": "functional",
+      "cases": [
+        "DEF-034001 real MySQL Customer search preserves prefix, ranking, filter and pagination semantics"
+      ]
+    },
+    {
+      "path": "server/test/integration/itemConcurrency.integration.test.js",
+      "mode": "100644",
+      "blob": "e6c2a0b68ceda4d391a6f2805bfb00ee3621370c",
+      "kind": "functional",
+      "cases": [
+        "Sales reference committed while an Item writer waits is visible to its current reference guard",
+        "SKU stable writer and Draft deletion serialize through roots without a child-lock inversion",
+        "TC-004 Version race：兩個並行 update 撞同一個 version，只有一個贏，輸嗰個 409",
+        "SKU Code race：兩個並行 create 撞同一個 skuCode，只有一個成功",
+        "Barcode race：兩個並行 create 撞同一個條碼，只有一個成功",
+        "Base UOM race：兩個並行 update 撞同一個 SKU version，各自想換去唔同 Base UOM，只有一個贏",
+        "Last-active race：兩個並行 deactivate 想同時停用一個 Item 底下兩個 Active SKU，唔可以兩個都成功",
+        "Last-active rollback retry is bounded, preserves one audit and never replays unknown outcomes"
+      ]
+    },
+    {
+      "path": "server/test/integration/itemManagement.integration.test.js",
+      "mode": "100644",
+      "blob": "ffefdae096437f090cde77421b02868a2af9be98",
+      "kind": "functional",
+      "cases": [
+        "端到端：Catalog → Item＋兩個 SKU → 搜尋 → 更新 → 生命週期 → audit → cleanup"
+      ]
+    },
+    {
+      "path": "server/test/integration/itemMedia.integration.test.js",
+      "mode": "100644",
+      "blob": "c1cf249f4e6b19b8d213d8253439d62a9aed1234",
+      "kind": "functional",
+      "cases": [
+        "TC-008 Item 層級 media：上傳、下載、update、delete 全部經真實 HTTP＋MySQL＋檔案系統，每步都有 audit",
+        "SKU 層級 media：item_id 由目標 SKU 現在嘅 item_id 解析，唔接受 client 自己聲稱",
+        "上傳第二張 primary image：舊嗰張自動變返 0，同一時間只有一張 primary（靠真 MySQL 嘅 generated column）",
+        "SVG 唔喺 route 嘅 allowlist 之內，415 UPLOAD_TYPE_NOT_ALLOWED，唔會落盤",
+        "宣告 kind=image 但實際上傳 PDF：400 MEDIA_KIND_MISMATCH，已落盤嘅檔案由框架自動清走",
+        "圖片超過圖片專屬上限（但喺 route 較寬鬆嘅上限之內）：400 MEDIA_FILE_TOO_LARGE，唔留 orphan 檔案",
+        "目標 Item 嘅 version 唔對版：409 VERSION_CONFLICT",
+        "item.view 可下載但不可寫；item.mgmt 可下載及寫入；完全冇 token 回 401",
+        "delete 密碼錯：403 PASSWORD_INVALID，metadata 同檔案都唔會被刪"
+      ]
+    },
+    {
+      "path": "server/test/integration/salesCapacity.integration.test.js",
+      "mode": "100644",
+      "blob": "b4da2ef260bc6fc1b450f15692296cc82f83e880",
+      "kind": "capacity",
+      "cases": [
+        "TC-032 50 distinct interactive users with mixed1/100-line HTTP confirmation and actual background jobs (no confirmation warmup)",
+        "TC-032 50 distinct interactive users with mixed1/100-line HTTP confirmation and actual background jobs (five confirmation warmups)"
+      ],
+      "capacityIds": [
+        "audit-13"
+      ]
+    },
+    {
+      "path": "server/test/integration/salesImportCapacity.integration.test.js",
+      "mode": "100644",
+      "blob": "fb3c88cdabc4e566a6ec83a1a1f1e5801f6a74ae",
+      "kind": "capacity",
+      "cases": [
+        "TC-042 CI business baseline actual2000-order10000-line streaming HTTP CSV with10 foreground users and fixed scheduled workers",
+        "TC-042 isolated noncontiguous10MiB CSV grouping retains original Phase0 memory bounds"
+      ],
+      "capacityIds": [
+        "tc042-business",
+        "tc042-grouping"
+      ]
+    },
+    {
+      "path": "server/test/integration/salesQuotationExpiry.integration.test.js",
+      "mode": "100644",
+      "blob": "07eaf02c5c86d40d3976adbd49df534b65a9bc5d",
+      "kind": "functional",
+      "cases": [
+        "TC-013 native expiry changes only past HKT Issued documents and audits one transition",
+        "TC-013 native overlap locks and rechecks without duplicate transition or audit",
+        "TC-013 native required audit failure rolls the expiry and version back",
+        "TC-013 native shutdown abort rolls back an in-flight expiry batch"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierAudit.integration.test.js",
+      "mode": "100644",
+      "blob": "b5aee0fa8ee2614f87b404195560df08ae361673",
+      "kind": "functional",
+      "cases": [
+        "TC-105 (AUD-003): Supplier audit follows its caller transaction and committed rows remain queryable"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierBank.integration.test.js",
+      "mode": "100644",
+      "blob": "20c1eb64ad5c9037336e469a978a2d3dbcaea335",
+      "kind": "functional",
+      "cases": [
+        "TC-066 (BANK-005): create really writes every column, and the encrypted ones are binary of the right width",
+        "TC-066 (BANK-005): the plaintext account appears in no column of the Bank table or the audit log",
+        "TC-069 (BANK-008): the database refuses a second active default even if the service is bypassed",
+        "TC-069 (BANK-008): switching the default clears the old one, and deactivating frees the slot",
+        "TC-069 (BANK-008): two concurrent default switches leave exactly one default",
+        "TC-070 (BANK-009): the same account twice under one Supplier is refused by the database as well as the service",
+        "reveal round-trips through real MySQL and leaves an audit row behind",
+        "TC-067 (BANK-006): a row moved to another Supplier cannot be revealed, because the AAD is bound to the owner",
+        "TC-070 (BANK-009): a real ER_DUP_ENTRY from the driver becomes a 409, not a 500 carrying the blind index",
+        "the Bank routes answer over real HTTP, and the masked list leaks nothing",
+        "TC-114 (AUTH-004): no Bank route reaches another Supplier's row, and the refusal changes nothing",
+        "TC-074 (BANK-013): after success and failure flows, no channel on this baseline carries the account"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierBankDeviceWrites.integration.test.js",
+      "mode": "100644",
+      "blob": "dcde981df34ec3470fb18d2816960f21e3303db0",
+      "kind": "functional",
+      "cases": [
+        "TC-065 (BANK-004): every Bank write refuses a missing or wrong password, a missing or revoked device, a moved signature and a replayed nonce"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierBankRestore.integration.test.js",
+      "mode": "100644",
+      "blob": "526c43086be1fad1f03f5ec622aeda314477546c",
+      "kind": "functional",
+      "cases": [
+        "TC-077 (BANK-016): a restored backup reveals with its key ring, and fails closed without it"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierBankRotation.integration.test.js",
+      "mode": "100644",
+      "blob": "cb185714f3e07ba825aa271f56c4998f1fc547af",
+      "kind": "functional",
+      "cases": [
+        "TC-076 (BANK-015): encryption rotation re-encrypts real rows and leaves them decryptable and un-reindexed",
+        "TC-076 (BANK-015): lookup rotation rewrites index and key id together, and the unique constraint holds",
+        "TC-076 (BANK-015): a duplicate is still refused while the ring is half rotated",
+        "TC-076 (BANK-015): an interrupted rotation resumes and finishes on real rows",
+        "the CLI exits 1 when the rotation ran and rows failed"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierBusinessMasterOptions.integration.test.js",
+      "mode": "100644",
+      "blob": "fbacdff736fca1ba268295d224344b12ec14f5de",
+      "kind": "functional",
+      "cases": [
+        "a CLERK reads the Active currencies and payment terms the Supplier forms offer, and only those",
+        "the Business Master lists themselves still refuse the same CLERK"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierImportExecution.integration.test.js",
+      "mode": "100644",
+      "blob": "43c6f26ef18ef4388ef98a08f6408d99da5ec071",
+      "kind": "functional",
+      "cases": [
+        "TASK-042: the two migrations converge on rerun and refuse a hand-divergent table",
+        "TASK-042: the database itself enforces the applied marker and keeps rows when a job is deleted",
+        "TASK-042: a worker claims only queued or lease-expired jobs, oldest first, and skips invalid rows",
+        "TASK-042: a row's Supplier, audit and applied marker commit together, or none of them does",
+        "TC-095 (IMP-010): TASK-042: a row applied before a crash is not applied again, and the job resumes after the lease expires",
+        "TASK-042: job counts are rebuilt from rows, and a job with pending rows cannot be finalized",
+        "TASK-043 (HD-049): a job whose rows no longer add up to the precheck total fails instead of completing",
+        "TASK-042: a queued job without a confirmer fails instead of jumping the queue, and a running job without a lease is resumable",
+        "TASK-042: a claim skips a job another transaction holds instead of waiting for it",
+        "TASK-042: every row renews the lease, applied or failed",
+        "TASK-042: a worker that loses its lease while a row fails leaves that row for the new owner",
+        "TASK-042: a failure that is not a domain error is stored as the fixed Supplier pair and logged once, without its message",
+        "TASK-042: applyRow cannot commit the Supplier ahead of its marker",
+        "TASK-045 (HD-060 4A): a deadlock, lock-wait or transaction timeout fails the row with a code that says it can be retried",
+        "TASK-049 (HD-075): a worker that stops between rows releases its lease, so the job resumes at once without redoing a row",
+        "TASK-049 (REV-078 M-1, REV-079 I-B): the capacity benchmark refuses to start while another import job is pending",
+        "DEF-049: picking the next row locks that row only, however many rows the job has applied",
+        "DEF-049: picking a row of a job with no warning rows does not block a newer job's staging",
+        "DEF-049: the row pick sees what a writer holding the job lock committed while it waited"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierImportRetention.integration.test.js",
+      "mode": "100644",
+      "blob": "e791cdc777e6d7e109ef72cc93e274ad8f0a1a1b",
+      "kind": "functional",
+      "cases": [
+        "TC-100 (IMP-015): TASK-048: executed jobs past 365 days lose their files and answer 410; the job, its rows and audit stay",
+        "TASK-048 (HD-071 B): a job never confirmed for 30 days is cancelled as expired, audited, and its source deleted",
+        "TASK-048 (HD-044/050/053): unreferenced files older than a day are removed; newer ones and symlinks are not",
+        "TASK-048 (REV-059 L-6): a hard-linked or undeletable file is refused, logged without detail, and retried next run"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierListAcceptance.integration.test.js",
+      "mode": "100644",
+      "blob": "fdf6f6a5747c3b871261e627b4a252b8dab55384",
+      "kind": "functional",
+      "cases": [
+        "TC-008 (LIST-001): the list pages 20 by default and at most 100, refuses other bounds, and hides Archived unless asked",
+        "TC-009 (LIST-002): every searchable field matches in full and in part, Code and Name ignore case and edge spaces, with no duplicate rows",
+        "TC-010 (LIST-003): filters return only their intersection, with missing contact, address and Bank and both date ranges exact at the edges",
+        "TC-011 (LIST-004): each allowed sort orders the set, ties fall back to ID in the same direction, and pages neither skip nor repeat",
+        "TC-012 (LIST-005): LIKE wildcards are searched literally, an unknown sort is 400, and nothing in the database moves",
+        "TC-048 (PARTY-009): detail carries at most 100 contacts and addresses; the dedicated lists page the rest exactly",
+        "REV-094 L-3: a primary contact deactivated through the service leaves the Supplier missing one",
+        "REV-094 L-4: export lets only a supplier.view holder filter on Bank existence",
+        "the list names each Supplier's payment term by code and name, an inactive one included, and null without one (DEF-040, HD-133 A)"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierManagement.integration.test.js",
+      "mode": "100644",
+      "blob": "93e81561dd0187e07fde7581cbb3eb623b1f8ab5",
+      "kind": "functional",
+      "cases": [
+        "TC-028 (CORE-012): Supplier create atomically persists root, grams and audit while duplicate codes and audit failure leave no partial data",
+        "TC-026 (CORE-010): Supplier root update and controlled Code correction enforce CAS, global uniqueness and reference guard",
+        "TC-037 (STATE-008): Supplier lifecycle is atomic, idempotent at the target state and preserves delete audit",
+        "TC-030 (STATE-001): Supplier core lookup keeps history visible and revalidates purchase eligibility in the caller transaction",
+        "Supplier Business Master impact checks fail closed for unclassified persisted statuses"
+      ]
+    },
+    {
+      "path": "server/test/integration/supplierSkuRelations.integration.test.js",
+      "mode": "100644",
+      "blob": "02e728423cca1b4370aac2d6c4ffb2a21ce83938",
+      "kind": "mixed",
+      "cases": [
+        "TC-007 (MIG-007): TASK-038 (MIG-007): without the Item SKU/UOM tables the migration refuses and creates nothing",
+        "TC-081 (SKU-004): TASK-038 (SKU-004): create and update keep MOQ, lead time and status in bounds, with one audit each and no price",
+        "TASK-038: one relation per Supplier and SKU, one SKU per Supplier Item Code, and the purchase UOM must belong to the SKU",
+        "TASK-038 (FR-SKU-005, Item §5.14): only purchasable SKUs become new targets; existing relations stay and can be stopped",
+        "TC-083 (SKU-006): TASK-038 (SKU-006): recordSupply is idempotent, never makes a relation preferred and fails closed without a source verifier",
+        "TC-035 (STATE-006): TASK-038: a Supplier with a SKU relation cannot be permanently deleted",
+        "TC-007 (MIG-007): TASK-038: a rerun accepts the real tables but refuses a hand-made one whose foreign keys differ",
+        "TASK-038 (REV-085 M1, M2): over HTTP, authorization, the owner check, list search and a partial update are enforced",
+        "TASK-038 (REV-085 H1): more concurrent rebinds than the pool has connections all succeed",
+        "TASK-038 (REV-085 H2): concurrent first projections do not deadlock, and identical events write once",
+        "TASK-038 (REV-085 L1, L4, L5, L6 and M2): command checks, case-sensitive events, long codes, no projected UOM, clearing a UOM",
+        "TASK-038 (REV-085 M2, HD-090 L4): a rerun refuses a missing column, a missing index or a case-insensitive event_id",
+        "TASK-038 (REV-085 M2): without UNIQUE(id, sku_id) on item_sku_uoms the migration refuses",
+        "TASK-038 (REV-086 M-1): creates and first projections above the pool size all succeed",
+        "TASK-038 (REV-086 M-1): the same event or source line sent to different Suppliers succeeds once and conflicts for the rest",
+        "TASK-038 (REV-086 M-1, L-1): over HTTP, stale actors are refused on create and update, every update field is required, and the list order holds",
+        "TASK-038 (REV-086 L-1): command checks per field, empty codes on one Supplier, and the projection's version bump",
+        "TASK-038 (REV-086 L-1): a rerun refuses a case-insensitive code key, a non-binary payload hash and a changed column type",
+        "TASK-039 (HD-098): a purchase UOM must be active to be chosen; the list names it and keeps an inactive one as history",
+        "TASK-039 (HD-098): over HTTP the SKU picker lists purchasable SKUs with their UOM mapping IDs, for supplier.mgmt only",
+        "TASK-039 (HD-098, REV-088 M-4 A): reactivating a stopped relation needs its purchase UOM to be active again",
+        "TASK-039 (REV-088 L-3): create reports a missing or archived Supplier before any SKU or UOM problem",
+        "TASK-039 (REV-088 L-1, L-2): the picker returns an exact SKU by ID however many share its prefix, and refuses a huge page"
+      ],
+      "capacityIds": [
+        "audit-20"
+      ]
+    }
+  ]
+}

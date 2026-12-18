@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
   "purpose": "Supplier permissions, export, settings and audit evidence, including the added supplier snapshot checks inside the existing AC-011 purchasing case.",
-  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data.",
+  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
   "concurrency": "Existing workers and serial execution in each server shard.",
   "repetitions": "Once through the existing functional entry points, no extra retries.",
   "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
@@ -12,7 +12,7 @@
     {
       "path": "server/test/integration/supplierApproval.integration.test.js",
       "mode": "100644",
-      "blob": "d05b99b319da407c3fcf59de75ef5e4c16a5fe58",
+      "blob": "f509fc4093ce32f1841502b90a2ffaf38080a0bf",
       "kind": "functional",
       "cases": [
         "TC-054 (APR-006): approving runs against real MySQL: every column exists and the row really moves",
@@ -38,7 +38,7 @@
     {
       "path": "server/test/integration/supplierAuditAcceptance.integration.test.js",
       "mode": "100644",
-      "blob": "a53b36c37713aa1d140551e9deeff59dca2219dc",
+      "blob": "f0d1fccdec3a7326ad5c9fe05ea9b52dadb91e6c",
       "kind": "functional",
       "cases": [
         "TC-103 (AUD-001): every state-changing or sensitive Supplier action writes exactly its audit rows, with actor, target, Code, before/after, reason, requestId and IP",
@@ -57,7 +57,7 @@
     {
       "path": "server/test/integration/supplierExport.integration.test.js",
       "mode": "100644",
-      "blob": "b72f7e80525d08bab0d4164cf6b94e4b413ac614",
+      "blob": "ff4196a40abe4bf6426e47fb1aa200d6b57cdd6b",
       "kind": "functional",
       "cases": [
         "TC-102 (IMP-017): TASK-047 (HD-067 2A): the export is the list's rows in the list's order, under the import template v1 header",
