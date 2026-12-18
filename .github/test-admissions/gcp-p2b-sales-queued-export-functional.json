@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "decision": "GCP P2b, 2026-12-18. PM 0a55c2cd under Sam’s functional CI delegation. Sales FR-114 to FR-116, reviewed source 5973df0d.",
+  "purpose": "Check queued Sales CSV export contracts, permissions, idempotency, publication, private downloads and expiry.",
+  "data": "Six API unit cases and seven MySQL cases use synthetic orders, five views, JSON byte boundaries and an additional user for ownership checks. Use a zero row limit to test rejection and a one-row batch for stable ordering. Inject audit and publication failures. No capacity workload.",
+  "concurrency": "Use the existing serial server shard per file. No added workers.",
+  "repetitions": "Each case once per functional run. Retry and lease recovery are assertions inside the cases.",
+  "thresholds": "Require exact amounts, formula-safe CSV, idempotent creation, one completion, no unauthorized publication or download, fail-closed audit and correct expiry. Keep every coverage floor.",
+  "trigger": "Existing server functional discovery on the queue-head PR and daily main run. No additional workflow or job.",
+  "cost": "Incremental runner time is unmeasured. No increase in runner concurrency.",
+  "files": [
+    {
+      "path": "client/src/components/sales/SalesExportButton.vue",
+      "mode": "100644",
+      "blob": "6bf96bc88b1eab190b3ecb67a33d58ca5cc0497b",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/sales/SalesExportFilters.vue",
+      "mode": "100644",
+      "blob": "5f124a391cf6e9e3d044ab62874d51f120b22695",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/sales/SalesExportJobsPage.vue",
+      "mode": "100644",
+      "blob": "6f285ac9739cd54731012bfa2db1ed974f90badc",
+      "kind": "support"
+    },
+    {
+      "path": "server/database/migrations/0144_create_sales_export_jobs.js",
+      "mode": "100644",
+      "blob": "a9504dc7ef1910c594337ef0daeb96f503199cd3",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/sales-exports/salesExportHandlers.js",
+      "mode": "100644",
+      "blob": "0b0a2869634c7e7162a52e9fe04ca2d64a04e505",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/sales-exports/salesExportSchemas.js",
+      "mode": "100644",
+      "blob": "7e3ac20326e0ab5da60d1fb022b8c757e327c3a8",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/sales/SalesExportService.js",
+      "mode": "100644",
+      "blob": "d855d8bf54fa00b4c6dfe7099f804d55722f37a9",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/sales/SalesOperationService.js",
+      "mode": "100644",
+      "blob": "b48303d978239851fb5d74e98b2204f13dc2823d",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/sales/salesAuthorization.js",
+      "mode": "100644",
+      "blob": "2bfbc476c25061c5ac4d5229e72d9aa4eb555951",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/sales/salesErrors.js",
+      "mode": "100644",
+      "blob": "c54337a22ff8a3b61f593124edf66830bcbad7dc",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/services/salesJobs/jobs/SalesExportJob.js",
+      "mode": "100644",
+      "blob": "4239e6287e9c499780876355c836e3d92f3e7cb5",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/services/salesJobs/jobs/SalesFileRetentionJob.js",
+      "mode": "100644",
+      "blob": "ed73bc2f75efdf19730d80821346cb92a5fbf04c",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/integration/salesQueuedExport.integration.test.js",
+      "mode": "100644",
+      "blob": "d129f27f88dc98dd42bbe20e3fe39994cfd027a0",
+      "kind": "functional",
+      "cases": [
+        "FR-114 migration re-entry restores session locks and enforces both JSON byte boundaries",
+        "FR-114/115 export replays once and matches all active views, exact amounts, CSV safety and private download",
+        "FR-116 expired attempts can be reclaimed but invalid filters, revoked permission and excess rows cannot publish",
+        "FR-115 rechecks ownership, rejects symlinks and withholds files on failed download audit",
+        "FR-116 publish acknowledgement loss keeps the committed file and only one completion",
+        "FR-114 stable equal sort values span batches, with no totals for mixed units",
+        "FR-116 unknown publication and unsettled read retain the attempt for safe takeover"
+      ]
+    },
+    {
+      "path": "server/test/sales/phase4/SalesExportApi.test.js",
+      "mode": "100644",
+      "blob": "a12d08b63eb6e2a60943067805005e032f1a9a4f",
+      "kind": "functional",
+      "cases": [
+        "TC-045 Export job list accepts bounded pages and never accepts an owner override",
+        "TC-045 Export HTTP handlers use view permission and create always declares202",
+        "TC-045 Export contracts close filter and safe summary boundaries",
+        "TC-045 Export operation identity contains only id and cannot masquerade as a document",
+        "FR-114 only admits active list filters, with an independent outstanding constraint",
+        "FR-116 completed export expires at the exact database millisecond"
+      ]
+    }
+  ]
+}

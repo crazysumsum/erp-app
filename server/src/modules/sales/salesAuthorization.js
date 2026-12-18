@@ -22,6 +22,9 @@ export async function requireSalesWriteActor(connection, claims) {
 export async function requireSalesRecoveryActor(connection, actorId) {
   return requireOriginalSalesActor(connection,actorId,"sales.mgmt");
 }
+export async function requireSalesExportActorById(connection, actorId) {
+  return requireOriginalSalesActor(connection,actorId,"sales.view");
+}
 export async function requireSalesImportActorById(connection, actorId) {
   return requireOriginalSalesActor(connection,actorId,"sales.import");
 }

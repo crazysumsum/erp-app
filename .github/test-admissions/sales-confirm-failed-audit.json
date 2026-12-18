@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM agentmsg a6519964, b1658fb6 and 3c85dba4, under Sam's 2026-12-07 delegation for routine functional CI. Approves the existing TC-021 outcome assertions and four existing integration assertions for recovered audit behavior. TL F-1 preserves the legacy parameter positions. PM eeace78c assigns the existing salesConfirmation integration pin and TC-021 assertion to its current D-01 receipt. These other four pins retain their previously reviewed classifications and case lists. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. GCP E, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. PM 1bee9f4e records Sam’s decision to withhold downloads if audit persistence fails.",
+  "decision": "PM agentmsg a6519964, b1658fb6 and 3c85dba4, under Sam's 2026-12-07 delegation for routine functional CI. Approves the existing TC-021 outcome assertions and four existing integration assertions for recovered audit behavior. TL F-1 preserves the legacy parameter positions. PM eeace78c assigns the existing salesConfirmation integration pin and TC-021 assertion to its current D-01 receipt. These other four pins retain their previously reviewed classifications and case lists. PM 6046c64f approved the Sales source with TL c1adf7b4. Existing server/client functional discovery continues. Sales Phase 1, Phase 2 and quote-to-ship specs retain their existing local entry points and do not enter related-browser selection. The existing Sales CSV TC-034 stays path-scoped. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. GCP E, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. PM 1bee9f4e records Sam’s decision to withhold downloads if audit persistence fails. GCP P2b, 2026-12-18. PM 0a55c2cd under Sam’s functional CI delegation. Sales FR-114 to FR-116, reviewed source 5973df0d.",
   "purpose": "Check correct terminal audit outcomes and durable audit for leased Sales confirmation recovery.",
   "data": "Same two in-memory INSERT calls and existing Sales confirmation and recovery integration fixtures. No new cases, fixture rows or seed workloads. GCP D1. 62f97d82. Check CSV trace propagation and queue observations using synthetic identifiers, counters and small native records. Reject missing or ambiguous attribution. Keep audit-14 classified and excluded from functional execution. GCP E. 49a8ffab. Use a small synthetic Sales report to check audit-before-download, rollback, safe failures, disconnect and unknown commit. No capacity execution.",
   "concurrency": "Existing workers, shards and concurrency remain.",
@@ -32,7 +32,7 @@
     {
       "path": "server/src/modules/sales/SalesAuditService.js",
       "mode": "100644",
-      "blob": "2f9abbee15b8b13ec55a47f1767a92af1974459f",
+      "blob": "e1cc2b48c2b3d821bfb2d6ace5914a4978f6f514",
       "kind": "support"
     },
     {
