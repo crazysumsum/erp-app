@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "decision": "PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. PM e142e199 retains the fourth-PR scope. After TL 43da69b8 required a naming correction, AP/AR replacement 2dc746caa4ab2775d52407118345d05899f61641 renames only the five rejection-audit handler properties to rejectedAction. Preserve the AP audit actions, test registrations, filters, fixtures and thresholds. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation.",
-  "purpose": "Retain the approved functional regression and its exact support inputs.",
+  "decision": "PM 6046c64f approved the finance source with TL 3a59b210. PM a891d2df approved one named AR and one named AP Chromium case in the existing related-browser job. AR becomes six and AP becomes three. Existing selectors, one worker, one execution, zero retries and all coverage floors remain. PM e142e199 retains the fourth-PR scope. After TL 43da69b8 required a naming correction, AP/AR replacement 2dc746caa4ab2775d52407118345d05899f61641 renames only the five rejection-audit handler properties to rejectedAction. Preserve the AP audit actions, test registrations, filters, fixtures and thresholds. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. P1, 2026-12-18. PM 8230d977 and abcb6690 under Sam’s functional CI delegation. Sources 332fa43f and 36d1f2f6.",
+  "purpose": "Retain the approved functional regression and its exact support inputs. P1 updates the pinned inputs for invoice follow-ups and unallocated refunds.",
   "data": "Use the bounded synthetic rows and isolated test schemas checked in by the approved sources. Audit-14, where listed, keeps its existing catalog definition and separate admission. Fifth batch delta: AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases. GCP D1. 8919d2f2, 0a11ad81, cc5ae305. Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration.",
   "concurrency": "Keep existing functional workers and local browser configuration.",
   "repetitions": "Run each functional registration once per its existing entry point. The local-only browser specs remain outside routine discovery.",
@@ -12,7 +12,7 @@
     {
       "path": "client/src/pages/ap/ApInvoiceDetailPage.vue",
       "mode": "100644",
-      "blob": "c52d728d097e6a634ab17a90323f4c3f2e297960",
+      "blob": "b60a12673ed56646880cc265566d79dd3363f7b3",
       "kind": "support"
     },
     {
@@ -30,7 +30,7 @@
     {
       "path": "server/src/handlers/ap-invoices/apInvoiceHandlers.js",
       "mode": "100644",
-      "blob": "dd72fb4c02b05b01c878942a4d09152a2d4c392b",
+      "blob": "049d8532c858006aaedf782d34e8bd4528f8f5f8",
       "kind": "support"
     },
     {
@@ -54,19 +54,19 @@
     {
       "path": "server/src/handlers/refunds/_refundHandlerSupport.js",
       "mode": "100644",
-      "blob": "cf43e1862b8a4c5da1d55f3138c9bf8f7f69a13a",
+      "blob": "ef9af65c2514bfe9fbfb75efe7b2a7f19d51364c",
       "kind": "support"
     },
     {
       "path": "server/src/modules/accounts-payable/ApInvoiceService.js",
       "mode": "100644",
-      "blob": "b4fd060e302b90f052c1fdd94d956d098689350b",
+      "blob": "9c0e09985d006612bc42cb6debef14a668f41d38",
       "kind": "support"
     },
     {
       "path": "server/src/modules/accounts-payable/apErrors.js",
       "mode": "100644",
-      "blob": "5ebd25f28acccfb9d32f3d4f7766d1e4fa2bc651",
+      "blob": "41cbb0d60deccd14675cbff2ef11dc4af244914a",
       "kind": "support"
     }
   ]
