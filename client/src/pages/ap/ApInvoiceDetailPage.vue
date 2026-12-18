@@ -2,6 +2,7 @@
 export const page = { name: "ap-invoice-detail", path: "/ap/invoices/:id", title: "應付發票詳情", requires: { permissions: ["ap.view"] } };
 </script>
 <script setup>
+import InvoiceFollowup from "@/components/InvoiceFollowup.vue";
 import { promptVoidPassword } from "@/components/financialVoid.js";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -14,7 +15,7 @@ import { notifySuccess } from "@/framework/ui/notify.js";
 import { useSessionStore } from "@/stores/session.js";
 import ap from "@/services/ap.js";
 
-const route = useRoute(), session = useSessionStore(), command = useCommandEvent();
+const route = useRoute(), session = useSessionStore(), command = useCommandEvent({ definitiveRejections: ["VERSION_CONFLICT", "AP_STATE_CONFLICT"] });
 const dialog = ref(null), invoice = ref(null), error = ref(null), loadError = ref(""), loading = ref(false), editing = ref(false);
 const id = computed(() => String(route.params.id));
 const scope = computed(() => `${session.user?.id}:ap-invoice:${id.value}:`);
@@ -26,8 +27,8 @@ const mayCredit = computed(() => session.permissions.includes("ap.credit.mgmt") 
 const form = reactive({ supplierInvoiceNumber: "", supplierTotalAmount: "", dueDate: "", dueDateReason: "", notes: "" });
 const expenses = ref([]), receiptEdits = ref([]);
 const changedDueDate = computed(() => form.dueDate !== invoice.value?.dueDate);
-const actionLabels = { update: "儲存草稿", confirm: "確認發票", cancel: "取消草稿", void: "作廢發票" };
-const sendAction = { update: ap.updateInvoice, confirm: ap.confirmInvoice, cancel: ap.cancelInvoice, void: ap.voidInvoice };
+const actionLabels = { followup: "儲存跟進備註", update: "儲存草稿", confirm: "確認發票", cancel: "取消草稿", void: "作廢發票" };
+const sendAction = { followup: ap.updateInvoiceFollowup, update: ap.updateInvoice, confirm: ap.confirmInvoice, cancel: ap.cancelInvoice, void: ap.voidInvoice };
 const uncertain = computed(() => command.uncertainRecords.value.find(({ key }) => key.startsWith(scope.value)));
 const busy = computed(() => Object.keys(sendAction).some((action) => command.isBusy(scope.value + action)));
 const locked = computed(() => busy.value || Boolean(uncertain.value));
@@ -178,6 +179,9 @@ async function ask(action) {
             </dl>
           </q-card-section>
         </q-card>
+        <InvoiceFollowup v-if="invoice.followup && ['CONFIRMED', 'VOID'].includes(invoice.status)" :followup="invoice.followup"
+          :updated-at="timestamp(invoice.followup.updatedAt)" :editable="invoice.status === 'CONFIRMED' && session.permissions.includes('ap.invoice.mgmt')"
+          :locked="locked" @save="run('followup', $event)" />
         <form v-if="editing" method="post" class="q-mb-md" @submit.prevent="save">
           <fieldset class="q-pa-md q-mb-md" :disabled="locked">
             <legend>編輯草稿</legend>

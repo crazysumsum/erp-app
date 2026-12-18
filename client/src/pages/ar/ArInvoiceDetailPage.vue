@@ -2,6 +2,7 @@
 export const page = { name: "ar-invoice-detail", path: "/ar/invoices/:id", title: "發票詳情", requires: { permissions: ["ar.view"] } };
 </script>
 <script setup>
+import InvoiceFollowup from "@/components/InvoiceFollowup.vue";
 import { promptVoidPassword } from "@/components/financialVoid.js";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -18,7 +19,7 @@ import ar from "@/services/ar.js";
 import shipment from "@/services/shipment.js";
 
 const route = useRoute(), session = useSessionStore();
-const command = useCommandEvent();
+const command = useCommandEvent({ definitiveRejections: ["VERSION_CONFLICT", "AR_STATE_CONFLICT"] });
 const invoice = ref(null), loading = ref(false), error = ref("");
 const draftNotes = ref(null);
 const shipmentNumbers = ref(new Map());
@@ -104,6 +105,7 @@ const creditColumns = [
 ];
 
 const ACTIONS = Object.freeze({
+  followup: { label: "儲存跟進備註", send: ar.updateInvoiceFollowup, done: () => "已儲存跟進備註。" },
   editNotes: { label: "編輯備註", send: ar.updateInvoiceNotes, done: () => "已儲存草稿備註。" },
   confirm: { label: "確認發票", send: ar.confirmInvoice, done: (r) => `已確認，發票編號 ${r.number}。` },
   cancel: { label: "取消草稿", send: ar.cancelInvoice, done: () => "草稿已取消，出貨已釋放。" },
@@ -191,6 +193,9 @@ async function ask(action) {
             </form>
           </q-card-section>
         </q-card>
+        <InvoiceFollowup v-if="invoice.followup && ['CONFIRMED', 'VOID'].includes(invoice.status)" :followup="invoice.followup"
+          :updated-at="timestamp(invoice.followup.updatedAt)" :editable="invoice.status === 'CONFIRMED' && session.permissions.includes('ar.invoice.mgmt')"
+          :locked="busy || uncertain.length > 0" @save="run('followup', $event)" />
         <h2 v-if="!invoice.openingReference" class="text-h6 q-ma-none q-mb-md">明細</h2>
         <DataTable v-if="!invoice.openingReference" :rows="invoice.lines" :columns="lineColumns" :initial-pagination="{ page: 1, rowsPerPage: appConfig.defaultPageSize, sortBy: null, descending: false }">
           <template #body-cell-sku="{ row }"><EllipsisCell :text="`${row.skuCode} — ${row.skuName}`" max-width="160px" /></template>

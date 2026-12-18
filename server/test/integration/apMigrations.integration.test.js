@@ -20,19 +20,40 @@ async function connect(t) {
   return db;
 }
 
-integrationTest("AP installs exactly eleven tables and registers the six permissions without default role grants", async (t) => {
+integrationTest("AP installs exactly twelve tables and registers the six permissions without default role grants", async (t) => {
   const db = await connect(t);
   const [tables] = await db.query(
     "SELECT TABLE_NAME, ENGINE, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LEFT(TABLE_NAME, 3) = 'ap_' ORDER BY TABLE_NAME"
   );
   assert.deepEqual(tables.map(({ TABLE_NAME }) => TABLE_NAME), [
     "ap_audit_logs", "ap_credit_applications", "ap_credit_note_lines", "ap_credit_notes",
-    "ap_document_sequences", "ap_invoice_lines", "ap_invoices", "ap_operation_requests",
+    "ap_document_sequences", "ap_invoice_followups", "ap_invoice_lines", "ap_invoices", "ap_operation_requests",
     "ap_payment_allocations", "ap_payments", "ap_supplier_refunds"
   ]);
   for (const table of tables) {
     assert.equal(table.ENGINE, "InnoDB");
     assert.equal(table.TABLE_COLLATION, "utf8mb4_unicode_ci");
+  }
+  const { up: createFollowups } = await import("../../database/migrations/0142_create_invoice_followups.js");
+  const timeout = async () => (await db.query("SELECT @@SESSION.lock_wait_timeout AS value"))[0][0].value;
+  const previous = await timeout();
+  await createFollowups(db);
+  assert.equal(await timeout(), previous);
+  for (const side of ["ap", "ar"]) {
+    const table = side + "_invoice_followups";
+    const [columns] = await db.query(`SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY, EXTRA
+      FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`, [table]);
+    assert.deepEqual(columns.map(row => Object.values(row)), [
+      ["invoice_id", "bigint unsigned", "NO", null, "PRI", ""],
+      ["notes", "varchar(2000)", "NO", "", "", ""],
+      ["version", "int unsigned", "NO", "1", "", ""],
+      ["updated_at", "bigint unsigned", "NO", null, "", ""],
+      ["updated_by", "bigint unsigned", "YES", null, "MUL", ""],
+      ["updated_by_label", "varchar(190)", "NO", null, "", ""]
+    ]);
+    const [keys] = await db.query(`SELECT REFERENCED_TABLE_NAME, DELETE_RULE, UPDATE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS
+      WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY CONSTRAINT_NAME`, [table]);
+    assert.deepEqual(keys.map(row => Object.values(row)), [[side + "_invoices", "RESTRICT", "RESTRICT"], ["users", "SET NULL", "RESTRICT"]]);
   }
   const [grants] = await db.query(
     "SELECT p.name, r.name AS role FROM permissions p LEFT JOIN role_permissions rp ON rp.permission_id = p.id LEFT JOIN roles r ON r.id = rp.role_id WHERE p.name LIKE 'ap.%' ORDER BY p.name"
@@ -62,6 +83,27 @@ integrationTest("AP installs exactly eleven tables and registers the six permiss
     ["invoice_line_id", "ap_invoice_lines", "id"],
     ["supplier_return_line_id", "supplier_return_lines", "id"]
   ]);
+});
+
+integrationTest("0142 rejects a narrower follow-up notes column and restores the session lock timeout", async (t) => {
+  const db = await connect(t);
+  const { up: createFollowups } = await import("../../database/migrations/0142_create_invoice_followups.js");
+  await db.query("SET SESSION lock_wait_timeout = 23");
+  // Only change the metadata returned to the migration, never the installed table.
+  const drifted = {
+    async query(sql, params) {
+      const result = await db.query(sql, params);
+      if (sql.includes("information_schema.COLUMNS") && params[0] === "ar_invoice_followups") {
+        const notes = result[0].find(column => column.COLUMN_NAME === "notes");
+        assert.equal(notes.COLUMN_TYPE, "varchar(2000)");
+        notes.COLUMN_TYPE = "varchar(1000)";
+      }
+      return result;
+    }
+  };
+  await assert.rejects(createFollowups(drifted), /Unexpected invoice follow-up definition: ar_invoice_followups/u);
+  const [[{ restored }]] = await db.query("SELECT @@SESSION.lock_wait_timeout AS restored");
+  assert.equal(Number(restored), 23);
 });
 
 integrationTest("AP balances, invoice reservations, and audit immutability survive direct SQL writes", async (t) => {

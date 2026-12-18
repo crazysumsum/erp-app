@@ -1,3 +1,4 @@
+import { writeFollowup } from "../invoiceFollowup.js";
 import { amountUnits, eventId, formatUnits, localDate, nextDocumentNumber, onlyFields, positiveId, reason as validReason, storedUnits, text } from "./arCommand.js";
 import { arError } from "./arErrors.js";
 
@@ -192,6 +193,14 @@ export class ArInvoiceService {
           detail: { version, previousLength: [...invoice.notes].length, newLength: [...payload.notes].length } }
       };
     });
+  }
+
+  updateFollowup({ claims, invoiceId, input, context }) {
+    const id = positiveId(invoiceId, "invoiceId"), body = onlyFields(input, ["eventId", "version", "notes"]);
+    if (!Number.isSafeInteger(body.version) || body.version < 0) throw invalid("version");
+    const payload = { version: body.version, notes: text(body.notes, "notes", { maximum: 2000, multiline: true }) };
+    return this.commands.run({ claims, permission: PERMISSION, commandType: "UPDATE_INVOICE_FOLLOWUP", targetType: "INVOICE",
+      targetId: id, eventId: eventId(body.eventId), payload, context }, (tx, command) => writeFollowup(tx, "ar", id, payload, command));
   }
 
   /** 確認：取號，形成應收。 */
