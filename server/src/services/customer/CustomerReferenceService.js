@@ -1,8 +1,7 @@
-import { CustomerReferenceProviderRegistry } from "../../modules/customer/CustomerReferenceProviderRegistry.js";
+import { createCustomerOpenFlowCheckers, inspectOpenFlowReadiness } from "../../modules/customer/customerOpenFlowCheckers.js";
 
-// Startup observations and destructive commands use this same registry instance.
-// Unconfigured providers remain NOT_READY/UNKNOWN; they never block core reads.
-export class CustomerReferenceService extends CustomerReferenceProviderRegistry {
+// Startup reports composition only. The actual checks require a locked customer.
+export class CustomerReferenceService {
   static service = Object.freeze({
     name: "customer.references",
     lifecycle: "singleton",
@@ -10,7 +9,7 @@ export class CustomerReferenceService extends CustomerReferenceProviderRegistry 
     eager: true
   });
 
-  constructor({ options = {} } = {}) {
-    super(options);
+  inspectReadiness() {
+    return inspectOpenFlowReadiness(createCustomerOpenFlowCheckers());
   }
 }

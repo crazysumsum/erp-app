@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { CustomerService } from "../src/modules/customer/CustomerService.js";
+import { createCustomerOpenFlowCheckers } from "../src/modules/customer/customerOpenFlowCheckers.js";
 
 function row(status = "draft") {
   return {
@@ -13,7 +14,7 @@ function row(status = "draft") {
   };
 }
 
-function harness({ approval = false, status = "draft", referenceStatus = "NO_REFERENCE", operationReplay = null, approvalRequest = null } = {}) {
+function harness({ approval = false, status = "draft", openFlowCheckers, deleteError, operationReplay = null, approvalRequest = null } = {}) {
   const customer = row(status);
   const events = [];
   const connection = {
@@ -22,6 +23,7 @@ function harness({ approval = false, status = "draft", referenceStatus = "NO_REF
       events.push(["query", text]);
       if (text.includes("customer_settings")) return [[{ require_activation_approval: approval ? 1 : 0, version: 7 }]];
       if (text.includes("FROM customers")) return [[customer]];
+      if (text.includes("COUNT(*) AS total")) return [[{ total: "0" }]];
       if (text.includes("customer_activation_requests")) return [approvalRequest ? [approvalRequest] : []];
       return [[]];
     },
@@ -34,7 +36,7 @@ function harness({ approval = false, status = "draft", referenceStatus = "NO_REF
         customer.version += 1;
         return [{ affectedRows: 1 }];
       }
-      if (text.startsWith("DELETE FROM customers")) return [{ affectedRows: 1 }];
+      if (text.startsWith("DELETE FROM customers") && deleteError) throw deleteError;
       return [{ affectedRows: 1 }];
     }
   };
@@ -48,16 +50,16 @@ function harness({ approval = false, status = "draft", referenceStatus = "NO_REF
   };
   const service = new CustomerService({
     database: { withTransaction: async (work) => work(connection) }, time: { nowMs: () => 100 },
-    actorVerifier: async () => ({ username: "sam", permissions: ["customer.view", "customer.mgmt", "customer.approval"] }), audit: { async record(_connection, input) { events.push(["audit", input]); } },
+    actorVerifier: async () => ({ username: "sam", permissions: ["customer.view", "customer.mgmt", "customer.approval", "customer.bank.view"] }), audit: { async record(_connection, input) { events.push(["audit", input]); } },
     businessMaster: { async assertCurrencyUsableInTransaction(_connection, input) { events.push(["currency", input]); } },
     approvals,
     operations: {
       async begin(_connection, input) { events.push(["operation", input]); return { operationId: "11111111-1111-4111-8111-111111111111", replay: operationReplay }; },
       async succeed(_connection, input) { events.push(["operationSucceeded", input]); }
     },
-    references: { async checkCustomerReferences() { events.push(["reference"]); return { status: referenceStatus, providers: [] }; } }
+    openFlowCheckers
   });
-  return { service, customer, events };
+  return { service, customer, events, connection };
 }
 
 const input = { actorId: 2, claimedRoles: [], claimedPermissions: ["customer.view", "customer.mgmt"], id: 4, version: 3, idempotencyKey: "lifecycle-4", requestId: "request-1", ip: "127.0.0.1" };
@@ -112,18 +114,118 @@ test("TC-011 approval OFF rejects a superfluous approver before changing status"
   assert.equal(customer.status, "draft");
 });
 
-test("TC-011 lifecycle only allows named transitions and archive/delete fail closed on unknown references", async () => {
-  const { service } = harness({ status: "active", referenceStatus: "UNKNOWN" });
+test("TC-011 lifecycle only allows named transitions and archive fails closed without mandatory checkers", async () => {
+  const { service } = harness({ status: "active", openFlowCheckers: [] });
   const suspended = await service.suspend({ ...input, reason: "暫停銷售使用" });
   assert.equal(suspended.status, "suspended");
   await assert.rejects(() => service.archive({ ...input, version: 4, reason: "封存舊客戶資料" }), (error) => error.publicCode === "CUSTOMER_REFERENCE_CHECK_UNAVAILABLE");
   await assert.rejects(() => service.deleteDraft({ ...input, version: 4, reason: "刪除未使用草稿" }), (error) => error.publicCode === "CUSTOMER_DELETE_NOT_ALLOWED");
 });
 
-test("TC-032 reference checks finish before the Customer row is locked", async () => {
-  const { service, events } = harness({ status: "active" });
-  await service.archive({ ...input, reason: "封存舊客戶資料" });
-  assert.ok(events.findIndex(([kind]) => kind === "reference") < events.findIndex(([kind, sql]) => kind === "query" && sql.includes("FROM customers") && sql.includes("FOR UPDATE")));
+test("TC-032 archive locks the customer before checking open flows on the same transaction", async () => {
+  const checks = [];
+  const checkers = fakeCheckers((module, connection, id) => {
+    checks.push(module);
+    assert.equal(connection, context.connection);
+    assert.equal(id, input.id);
+    context.events.push(["reference", module]);
+  });
+  const context = harness({ status: "active", openFlowCheckers: checkers });
+  await context.service.archive({ ...input, reason: "封存舊客戶資料" });
+  const lock = context.events.findIndex(([kind, sql]) => kind === "query" && sql.includes("FROM customers") && sql.includes("FOR UPDATE"));
+  const check = context.events.findIndex(([kind]) => kind === "reference");
+  assert.ok(lock >= 0 && lock < check && check < context.events.findIndex(([kind]) => kind === "execute"));
+  assert.deepEqual(checks, ["customer", "sales", "fulfillment", "returns", "ar"]);
+  assert.equal(context.customer.status, "archived");
+});
+
+function fakeCheckers(onCheck, count = () => 0) {
+  const required = {
+    customer: ["activation_request"], sales: ["quotation", "sales_order"],
+    fulfillment: ["fulfillment", "shipment"], returns: ["customer_return"],
+    ar: ["credit_note", "invoice", "receipt", "refund"]
+  };
+  return Object.entries(required).map(([module, documentTypes]) => Object.freeze({
+    contract: "customer-open-flow-checker/v2", module, documentTypes: Object.freeze(documentTypes),
+    async countOpenFlows(connection, id) {
+      onCheck?.(module, connection, id);
+      return documentTypes.map(documentType => ({ documentType, openCount: count(documentType) }));
+    }
+  }));
+}
+
+const lifecycleCommand = { ...input, reason: "測試客戶狀態操作" };
+
+test("TC-032 archive reports only safe open document types including outstanding AR", async () => {
+  const checkers = fakeCheckers(null, type => ["quotation", "invoice", "receipt", "refund"].includes(type) ? 2 : 0);
+  const { service, events } = harness({ openFlowCheckers: checkers });
+  await assert.rejects(service.archive(lifecycleCommand), error => {
+    assert.equal(error.statusCode, 409);
+    assert.equal(error.publicCode, "CUSTOMER_OPEN_FLOWS");
+    assert.deepEqual(error.publicDetails, { blockers: [
+      { module: "sales", documentType: "quotation" }, { module: "ar", documentType: "invoice" },
+      { module: "ar", documentType: "receipt" }, { module: "ar", documentType: "refund" }
+    ] });
+    return true;
+  });
+  assert.ok(!events.some(([kind]) => ["execute", "audit", "operationSucceeded"].includes(kind)));
+});
+
+test("TC-032 missing, duplicate, incompatible or uncertain checkers cannot authorize archive", async () => {
+  const all = fakeCheckers();
+  const sales = all[1];
+  const replace = changes => all.with(1, Object.freeze({ ...sales, ...changes }));
+  const quotation = { documentType: "quotation", openCount: 0 };
+  const order = { documentType: "sales_order", openCount: 0 };
+  for (const checkers of [
+    ...all.map(omitted => all.filter(item => item !== omitted)), [...all, sales], all.with(2, sales),
+    replace({ contract: "v1" }), replace({ documentTypes: ["sales_order", "quotation"] }),
+    replace({ countOpenFlows: null }), replace({ countOpenFlows() { throw new Error("private detail"); } }),
+    ...[null, [], [order], [order, order], [order, quotation, quotation], [order, { documentType: "unknown", openCount: 0 }],
+      ...[-1, 0.1, "0", null, Number.MAX_SAFE_INTEGER + 1].map(openCount => [order, { ...quotation, openCount }])
+    ].map(rows => replace({ countOpenFlows: async () => rows }))
+  ]) {
+    const { service, events } = harness({ openFlowCheckers: checkers });
+    await assert.rejects(service.archive(lifecycleCommand), { statusCode: 409, publicCode: "CUSTOMER_REFERENCE_CHECK_UNAVAILABLE" });
+    assert.ok(!events.some(([kind]) => ["execute", "audit", "operationSucceeded"].includes(kind)));
+  }
+});
+
+test("TC-032 archive maps checker and row lock conflicts without retry", async () => {
+  for (const error of [{ errno: 1213 }, { code: "ER_LOCK_WAIT_TIMEOUT" }]) {
+    let calls = 0;
+    const { service, connection } = harness({ openFlowCheckers: fakeCheckers(() => { calls++; throw error; }) });
+    await assert.rejects(service.archive(lifecycleCommand), { statusCode: 409, publicCode: "CUSTOMER_CONCURRENT_OPERATION" });
+    assert.equal(calls, 1);
+    connection.query = async () => { throw error; };
+    await assert.rejects(service.archive(lifecycleCommand), { statusCode: 409, publicCode: "CUSTOMER_CONCURRENT_OPERATION" });
+    assert.equal(calls, 1);
+  }
+});
+
+test("TC-032 draft deletion bypasses providers but rejects activation and approval history", async () => {
+  const { service, events, customer } = harness({ openFlowCheckers: fakeCheckers(() => assert.fail("unexpected checker")) });
+  customer.ever_activated_at = 0;
+  await assert.rejects(service.deleteDraft(lifecycleCommand), { publicCode: "CUSTOMER_DELETE_NOT_ALLOWED" });
+  assert.ok(!events.some(([kind]) => kind === "audit"));
+  const prior = harness({ approvalRequest: { id: 1 } });
+  await assert.rejects(prior.service.deleteDraft(lifecycleCommand), { publicCode: "CUSTOMER_DELETE_NOT_ALLOWED" });
+  customer.ever_activated_at = null;
+  assert.deepEqual(await service.deleteDraft(lifecycleCommand), { id: input.id });
+  assert.deepEqual(events.slice(-3).map(([kind]) => kind), ["audit", "execute", "operationSucceeded"]);
+});
+
+test("TC-032 draft deletion maps only the restrictive foreign key violation and preserves replay", async () => {
+  const conflict = harness({ deleteError: { errno: 1451 } });
+  await assert.rejects(conflict.service.deleteDraft(lifecycleCommand), {
+    statusCode: 409, publicCode: "CUSTOMER_REFERENCED", publicDetails: undefined
+  });
+  assert.ok(!conflict.events.some(([kind]) => kind === "operationSucceeded"));
+  const failure = new Error("storage failed");
+  await assert.rejects(harness({ deleteError: failure }).service.deleteDraft(lifecycleCommand), error => error === failure);
+  const replay = harness({ operationReplay: { status: "succeeded", resourceType: "customer", resourceId: input.id } });
+  assert.deepEqual(await replay.service.deleteDraft(lifecycleCommand), { id: input.id });
+  assert.deepEqual(replay.events.map(([kind]) => kind), ["operation"]);
 });
 
 test("TC-011 lifecycle commands bind a durable password-free outcome", async () => {
@@ -277,4 +379,37 @@ test("TC-060 import update preserves omitted fields and uses the precheck Custom
   assert.equal(customer.legal_name, "Updated Customer");
   assert.equal(events.find(([kind]) => kind === "invalidate")?.[1].requestId, "import-12");
   assert.equal(events.find(([kind]) => kind === "audit")[1].action, "customer.update");
+});
+
+test("TC-032 draft deletion checks every bank and attachment state before audit and reports only blocker types", async () => {
+  for (const table of ["customer_bank_accounts", "customer_attachments"]) {
+    const { service, connection, events } = harness();
+    const query = connection.query;
+    connection.query = async (sql, params) => {
+      if (!sql.includes(table)) return query(sql, params);
+      assert.deepEqual(params, [input.id]);
+      assert.match(sql, /WHERE customer_id = \? FOR SHARE/u);
+      return [[{ total: 7 }]];
+    };
+    await assert.rejects(service.deleteDraft(lifecycleCommand), {
+      statusCode: 409, publicCode: "CUSTOMER_DELETE_NOT_ALLOWED", publicDetails: { blockers: [table === "customer_attachments" ? "attachment" : "bank_account"] }
+    });
+    assert.ok(!events.some(([kind]) => ["execute", "audit", "operationSucceeded"].includes(kind)));
+  }
+});
+
+test("TC-032 activation checker ignores historical decisions but rejects unknown states and invalid counts", async () => {
+  const [checker] = createCustomerOpenFlowCheckers();
+  const read = rows => checker.countOpenFlows({ async query(sql, params) {
+    assert.match(sql, /GROUP BY status FOR SHARE$/u);
+    assert.deepEqual(params, [4]);
+    return [rows];
+  } }, 4);
+  const history = ["approved", "rejected", "withdrawn", "invalidated"].map(status => ({ status, total: 1 }));
+  assert.deepEqual(await read(history), [{ documentType: "activation_request", openCount: 0 }]);
+  assert.deepEqual(await read([...history, { status: "pending", total: "1" }]), [{ documentType: "activation_request", openCount: 1 }]);
+  await assert.rejects(read([{ status: "unexpected", total: 1 }]));
+  for (const total of [true, "1e0", null, -1, 0, 1.2, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(read([{ status: "pending", total }]));
+  }
 });

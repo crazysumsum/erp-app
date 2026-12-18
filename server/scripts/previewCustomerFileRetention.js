@@ -1,10 +1,11 @@
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
-import { previewCustomerFileRetention } from "../src/services/customerImport/CustomerFileRetention.js";
+import { previewCustomerFileRetention, previewMonthlyRetentionBatch } from "../src/services/customerImport/CustomerFileRetention.js";
 
 async function main() {
-  if (process.argv.length !== 2) {
-    console.error("Usage: node server/scripts/previewCustomerFileRetention.js (read-only, no arguments)");
+  const monthly = process.argv.length === 3 && process.argv[2] === "--monthly-review";
+  if (!monthly && process.argv.length !== 2) {
+    console.error("Usage: node server/scripts/previewCustomerFileRetention.js [--monthly-review] (read-only)");
     process.exitCode = 1;
     return;
   }
@@ -21,7 +22,8 @@ async function main() {
   }
   const pool = createMySqlDatabasePool(database);
   try {
-    const files = await previewCustomerFileRetention({
+    const preview = monthly ? previewMonthlyRetentionBatch : previewCustomerFileRetention;
+    const files = await preview({
       database: pool, nowMs: Date.now(), resultRetentionDays: customer.import.resultRetentionDays
     });
     console.log(JSON.stringify(files));
