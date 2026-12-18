@@ -74,6 +74,8 @@ export class ArReceiptService {
   void(command) {
     return this.#transition(command, { commandType: "VOID_RECEIPT", from: "CONFIRMED", action: "receipt.voided", needsReason: true }, async (tx, receipt, { actor, nowMs }, request) => {
       if (storedUnits(receipt.allocated_amount) !== 0n) throw arError("AR_RECEIPT_HAS_ALLOCATIONS");
+      const [[active]] = await tx.query("SELECT id FROM ar_refunds WHERE receipt_id = ? AND status = 'CONFIRMED' LIMIT 1 FOR UPDATE", [receipt.id]);
+      if (active || storedUnits(receipt.refunded_amount) !== 0n) throw arError("AR_RECEIPT_HAS_REFUNDS");
       return { changes: { status: "VOID", allocated_amount: "0.0000", available_amount: "0.0000", void_reason: request.reason,
         voided_by: actor.id, voided_by_label: actor.username, voided_at: nowMs } };
     });
@@ -154,7 +156,7 @@ export class ArReceiptService {
 
   /** 鎖收款並驗版本及狀態。 */
   async #lock(tx, id, version, status) {
-    const [[receipt]] = await tx.query(`SELECT id, receipt_number, status, version, customer_id, currency_code, currency_decimal_places, allocated_amount, available_amount,
+    const [[receipt]] = await tx.query(`SELECT id, receipt_number, status, version, customer_id, currency_code, currency_decimal_places, allocated_amount, refunded_amount, available_amount,
       payment_method, reference, notes, DATE_FORMAT(receipt_date, '%Y-%m-%d') AS receipt_date FROM ar_receipts WHERE id = ? FOR UPDATE`, [id]);
     if (!receipt) throw arError("AR_RECEIPT_NOT_FOUND");
     if (Number(receipt.version) !== version) throw arError("VERSION_CONFLICT", { currentVersion: Number(receipt.version) });

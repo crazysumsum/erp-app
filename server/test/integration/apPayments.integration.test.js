@@ -1,4 +1,5 @@
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
+import { lockApPayment, updateApPayment } from "../../src/modules/unallocatedRefundFunds.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { after } from "node:test";
@@ -370,4 +371,47 @@ integrationTest("AP aging CSV matches the two filters and protects supplier name
   const empty = await exportCsv(`?supplierId=${party.id}&currencyCode=ZZZ`, f.viewer);
   assert.equal(empty.status, 200);
   assert.equal(parse(await empty.text(), { bom: true }).length, 1);
+});
+
+integrationTest("AP payment refunds share the locked balance, preserve allocations and guard void", async () => {
+  const f = await fixture(), party = await f.supplier();
+  const draft = ok(await f.draft(party, "100"));
+  const { id } = ok(await f.post(`/${draft.id}/confirm`, { version: 1 }));
+  const read = async () => ok(await f.read(id));
+  const before = await read();
+  const refundId = await f.db.withTransaction(async tx => {
+    const source = await lockApPayment(tx, id);
+    assert.equal(source.refunded_amount, "0.0000");
+    const change = { refunded_amount: "25.0000", available_amount: "75.0000" };
+    const updated = await updateApPayment(tx, source, change, Date.now());
+    assert.equal(updated.version, before.version + 1);
+    await assert.rejects(updateApPayment(tx, source, change, Date.now()), { code: "CONCURRENT_OPERATION" });
+    const [refund] = await tx.query("INSERT INTO ap_supplier_refunds SET ?", [{
+      status: "CONFIRMED", payment_id: id, supplier_id: party.id, currency_code: "HKD", refund_date: f.today,
+      amount: "25.00", payment_method: "CASH", created_by_label: "fixture", created_at: Date.now(), updated_at: Date.now()
+    }]);
+    return refund.insertId;
+  });
+  const after = await read();
+  assert.deepEqual([after.refundedAmount, after.availableAmount, after.allocatedAmount, after.allowedActions.includes("void")],
+    ["25.0000", "75.0000", before.allocatedAmount, false]);
+  const blocked = await f.post(`/${id}/void`, { version: after.version, reason: "synthetic void" });
+  assert.deepEqual([blocked.status, blocked.body.error.code], [409, "AP_PAYMENT_HAS_REFUNDS"]);
+  const invoiceId = await f.invoice(party, "100.0000");
+  const excess = await f.post(`/${id}/allocations`, { version: after.version, allocations: [{ invoiceId, amount: "75.01" }] });
+  assert.deepEqual([excess.status, excess.body.error.code], [409, "AP_ALLOCATION_EXCEEDS_AVAILABLE"]);
+  const applied = ok(await f.post(`/${id}/allocations`, { version: after.version, allocations: [{ invoiceId, amount: "75" }] }));
+  const exhausted = await read();
+  assert.deepEqual([exhausted.availableAmount, exhausted.allocatedAmount, exhausted.refundedAmount], ["0.0000", "75.0000", "25.0000"]);
+  ok(await f.post(`/${id}/allocations/${applied.allocationIds[0]}/unapply`, { version: exhausted.version }));
+  const released = await read();
+  assert.deepEqual([released.availableAmount, released.allocatedAmount, released.refundedAmount], ["75.0000", "0.0000", "25.0000"]);
+  await f.db.withTransaction(async tx => {
+    const source = await lockApPayment(tx, id);
+    await tx.query("UPDATE ap_supplier_refunds SET status = 'VOID' WHERE id = ?", [refundId]);
+    await updateApPayment(tx, source, { available_amount: "100.0000", refunded_amount: "0.0000" }, Date.now());
+  });
+  const restored = await read();
+  assert.deepEqual([restored.availableAmount, restored.refundedAmount, restored.version], ["100.0000", "0.0000", before.version + 4]);
+  assert.ok(restored.allowedActions.includes("void"));
 });

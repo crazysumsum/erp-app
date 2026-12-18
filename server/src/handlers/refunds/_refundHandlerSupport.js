@@ -3,15 +3,16 @@ import { BaseRequestHandler } from "../../framework/api/BaseRequestHandler.js";
 import { PAYMENT_METHODS } from "../../modules/ar/ArReceiptService.js";
 import { RefundInquiryService } from "../../modules/refunds/RefundInquiryService.js";
 import { refundError } from "../../modules/refunds/refundErrors.js";
-import { REFUND_STATES } from "../../modules/refunds/refundTypes.js";
+import { REFUND_KINDS, REFUND_STATES } from "../../modules/refunds/refundTypes.js";
 import { AMOUNT, CURRENCY, DATE, EMPTY, ID, ID_PARAMS, NULLABLE_TEXT, NULLABLE_TIME, PAGE, TEXT, TIME,
   actions, object } from "../ar/arSchemas.js";
 
 const STATES = { enum: REFUND_STATES };
 const IDENTITY = { id: ID, number: NULLABLE_TEXT, status: STATES, version: ID, amount: AMOUNT };
 const RESULT = object({ ...IDENTITY, replayed: { type: "boolean" } });
+const NULLABLE_ID = { ...ID, type: ["integer", "null"] };
 const SUMMARY = {
-  ...IDENTITY, creditNoteId: ID, creditNoteNumber: NULLABLE_TEXT, partyName: TEXT, currencyCode: CURRENCY,
+  ...IDENTITY, creditNoteId: NULLABLE_ID, creditNoteNumber: NULLABLE_TEXT, partyName: TEXT, currencyCode: CURRENCY,
   currencyDecimalPlaces: { type: "integer", minimum: 0, maximum: 4 }, refundDate: DATE,
   paymentMethod: { enum: PAYMENT_METHODS }, reference: TEXT
 };
@@ -19,9 +20,10 @@ const DETAIL = {
   notes: TEXT, voidReason: TEXT, createdByLabel: TEXT, confirmedByLabel: TEXT, voidedByLabel: TEXT,
   createdAt: TIME, confirmedAt: NULLABLE_TIME, voidedAt: NULLABLE_TIME, allowedActions: actions("confirm", "cancel", "void")
 };
-const LIST_QUERY = object({ ...PAGE, page: { ...PAGE.page, maximum: 1_000_000 }, creditNoteId: ID, status: STATES }, []);
 export function readHandler(name, side, list = false) {
-  const summary = { ...SUMMARY, [side.party]: ID };
+  const { original } = REFUND_KINDS[side.kind];
+  const listQuery = object({ ...PAGE, page: { ...PAGE.page, maximum: 1_000_000 }, creditNoteId: ID, [original.key]: ID, status: STATES }, []);
+  const summary = { ...SUMMARY, [side.party]: ID, [original.key]: NULLABLE_ID, [original.numberKey]: NULLABLE_TEXT };
   const response = list
     ? object({ items: { type: "array", items: object(summary), maxItems: 100 }, total: { type: "integer", minimum: 0 }, ...PAGE })
     : object({ ...summary, ...DETAIL });
@@ -31,7 +33,7 @@ export function readHandler(name, side, list = false) {
     static api = {
       method: "GET", path: list ? side.base : side.base + "/:id", description: list ? "List refund records" : "Read a refund record",
       authType: "jwt", authorizationPolicies: [side.read],
-      requestSchema: { params: list ? EMPTY : ID_PARAMS, query: list ? LIST_QUERY : EMPTY, body: EMPTY },
+      requestSchema: { params: list ? EMPTY : ID_PARAMS, query: list ? listQuery : EMPTY, body: EMPTY },
       responseSchema: { 200: response }
     };
 

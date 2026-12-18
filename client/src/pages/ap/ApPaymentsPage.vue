@@ -31,6 +31,7 @@ const columns = [
   { name: "paymentDate", label: "付款日期", field: "paymentDate", align: "left" },
   { name: "paymentMethod", label: "方式", field: "paymentMethod", align: "left" },
   { name: "amount", label: "金額", field: "amount", align: "right" },
+  { name: "refundedAmount", label: "已退額", field: "refundedAmount", align: "right" },
   { name: "availableAmount", label: "可核銷額", field: "availableAmount", align: "right" },
   { name: "updatedAt", label: "更新時間", field: "updatedAt", align: "left" },
   { name: "actions", label: "操作", align: "right" }
@@ -70,6 +71,7 @@ function reset() { router.replace({ query: {} }); }
         <template #body-cell-supplier="{ row }"><EllipsisCell :text="`${row.supplierCode} — ${row.supplierName}`" max-width="160px" /></template>
         <template #body-cell-paymentMethod="{ row }"><q-td>{{ paymentMethodLabels[row.paymentMethod] ?? row.paymentMethod }}</q-td></template>
         <template #body-cell-amount="{ row }"><q-td class="text-right">{{ row.currencyCode }} {{ money(row.amount, row.currencyDecimalPlaces) }}</q-td></template>
+        <template #body-cell-refundedAmount="{ row }"><q-td class="text-right">{{ row.currencyCode }} {{ money(row.refundedAmount, row.currencyDecimalPlaces) }}</q-td></template>
         <template #body-cell-availableAmount="{ row }"><q-td class="text-right">{{ row.currencyCode }} {{ money(row.availableAmount, row.currencyDecimalPlaces) }}</q-td></template>
         <template #body-cell-updatedAt="{ row }"><q-td>{{ timestamp(row.updatedAt) }}</q-td></template>
         <template #body-cell-actions="{ row }"><q-td class="text-right"><q-btn flat dense label="查看" :aria-label="`查看 ${row.number || `草稿 ${row.id}`}`" :to="`/ap/payments/${row.id}`" /></q-td></template>
