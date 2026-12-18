@@ -54,6 +54,7 @@ export default {
     return httpClient.getBlob("/api/v1/ar-aging/export" + (params ? "?" + params : ""), { signal });
   },
   updateInvoiceNotes(id, payload) { return write(`/api/v1/ar-invoices/${id}/notes`, payload); },
+  updateInvoiceFollowup(id, payload) { return write(`/api/v1/ar-invoices/${id}/followup`, payload); },
   confirmInvoice(id, payload) { return write(`/api/v1/ar-invoices/${id}/confirm`, payload); },
   cancelInvoice(id, payload) { return write(`/api/v1/ar-invoices/${id}/cancel`, payload); },
   voidInvoice(id, payload) { return write(`/api/v1/ar-invoices/${id}/void`, payload); }

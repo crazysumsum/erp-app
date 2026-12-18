@@ -1,3 +1,4 @@
+import { readFollowup } from "../invoiceFollowup.js";
 import { asciiPredicate } from "../../services/mysqldatabase/asciiPredicate.js";
 import { formatUnits, localDate, storedUnits } from "./arCommand.js";
 import { arError } from "./arErrors.js";
@@ -111,6 +112,7 @@ export class ArInquiryService {
     const time = (value) => value === null ? null : Number(value);
     return {
       ...invoiceSummary(row, claims?.permissions ?? []), paymentTermCode: row.payment_term_code_snapshot, paymentTermName: row.payment_term_name_snapshot,
+      followup: await readFollowup(tx, "ar", id),
       hasBillingAddressSnapshot: Number(row.has_billing_address_snapshot) === 1,
       dueDateOverridden: Boolean(row.due_date_overridden), dueDateReason: row.due_date_reason, notes: row.notes, voidReason: row.void_reason,
       createdByLabel: row.created_by_label, confirmedByLabel: row.confirmed_by_label, confirmedAt: time(row.confirmed_at), voidedByLabel: row.voided_by_label, voidedAt: time(row.voided_at),

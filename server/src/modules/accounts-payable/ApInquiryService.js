@@ -1,3 +1,4 @@
+import { readFollowup } from "../invoiceFollowup.js";
 import { asciiPredicate } from "../../services/mysqldatabase/asciiPredicate.js";
 import { formatUnits, localDate, storedUnits } from "./apCommand.js";
 import { apError } from "./apErrors.js";
@@ -117,7 +118,7 @@ export class ApInquiryService {
           c.credit_note_number, ${date("c.credit_date", "credit_date")} FROM ap_credit_applications a
         JOIN ap_credit_notes c ON c.id = a.credit_note_id WHERE a.invoice_id = ? ORDER BY a.id`, [id]);
       return {
-        ...invoiceSummary(row, claims?.permissions ?? []),
+        ...invoiceSummary(row, claims?.permissions ?? []), followup: await readFollowup(tx, "ap", id),
         paymentTermCode: row.payment_term_code_snapshot, paymentTermName: row.payment_term_name_snapshot,
         dueDateOverridden: Boolean(Number(row.due_date_overridden)), dueDateReason: row.due_date_reason, noPoReason: row.no_po_reason,
         notes: row.notes, voidReason: row.void_reason, createdByLabel: row.created_by_label, confirmedByLabel: row.confirmed_by_label,

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { getArInvoicePrint } from "../../src/modules/ar/getArInvoicePrint.js";
 import { normalizeInvoiceCompanyConfig } from "../../src/modules/ar/normalizeInvoiceCompanyConfig.js";
@@ -72,6 +73,12 @@ integrationTest("帳單地址缺失保留草稿，確認取號保存當時名稱
   await f.db.query(`CREATE TRIGGER test_ar_print_audit_failure BEFORE INSERT ON ar_audit_logs
     FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Synthetic print audit error'`);
   try {
+    const eventId = randomUUID();
+    const failed = await f.invoicePost(`/${draft.id}/followup`, { version: 0, notes: "private rollback" }, f.biller.token, eventId);
+    assert.equal(failed.status, 500);
+    assert.ok(!JSON.stringify(failed.body).includes("private rollback"));
+    assert.equal(await f.count("ar_invoice_followups WHERE invoice_id = ?", [draft.id]), 0);
+    assert.equal(await f.count("ar_operation_requests WHERE event_id = ?", [eventId]), 0);
     const blocked = await print();
     assert.equal(blocked.status, 500);
     assert.equal(blocked.body.data, undefined);
@@ -98,6 +105,7 @@ integrationTest("帳單地址缺失保留草稿，確認取號保存當時名稱
   const detail = f.ok(await f.send(path, { token: f.viewer.token }));
   assert.equal(detail.hasBillingAddressSnapshot, true);
   assert.equal(Object.hasOwn(detail, "billingAddress"), false);
+  f.ok(await f.invoicePost(`/${draft.id}/followup`, { version: 0, notes: "internal only" }));
   const reprint = await print();
   assert.deepEqual(f.ok(reprint), document);
   assert.deepEqual((await printAudit()).map(({ request_id }) => request_id), [firstPrint.body.meta.requestId, reprint.body.meta.requestId]);

@@ -64,7 +64,9 @@ export const INVOICE_LIST_QUERY = Object.freeze(object({ ...PAGE, supplierId: ID
   invoiceDateFrom: DATE, invoiceDateTo: DATE, dueDateFrom: DATE, dueDateTo: DATE, outstandingOnly: { type: "boolean" }, q: { type: "string", minLength: 1, maxLength: 190 } }, []));
 export const INVOICE_LIST_RESPONSE = Object.freeze(object({ items: { type: "array", maxItems: 100, items: object(INVOICE_SUMMARY) },
   total: { type: "integer", minimum: 0 }, ...PAGE }));
+export const FOLLOWUP_RESPONSE = Object.freeze(object({ id: ID, version: ID, length: { type: "integer", minimum: 0, maximum: 2000 }, replayed: { type: "boolean" } }));
 export const INVOICE_DETAIL_RESPONSE = Object.freeze(object({
+  followup: object({ notes: TEXT, version: { type: "integer", minimum: 0 }, updatedAt: NULLABLE_TIME, updatedByLabel: NULLABLE_TEXT }),
   ...INVOICE_SUMMARY, paymentTermCode: TEXT, paymentTermName: TEXT, dueDateOverridden: { type: "boolean" }, dueDateReason: TEXT, noPoReason: TEXT,
   notes: TEXT, voidReason: TEXT, createdByLabel: TEXT, confirmedByLabel: TEXT, confirmedAt: NULLABLE_TIME, voidedByLabel: TEXT, voidedAt: NULLABLE_TIME,
   lines: { type: "array", items: object({ id: ID, lineNo: ID, lineType: { enum: ["RECEIPT", "EXPENSE"] }, goodsReceiptId: NULLABLE_SOURCE_ID,
