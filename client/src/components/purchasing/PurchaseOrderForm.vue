@@ -336,7 +336,7 @@ async function submit() {
           <q-banner v-if="defaultCurrency && form.currencyCode !== defaultCurrency" class="bg-warning text-dark q-mb-md">貨幣與供應商預設（{{ defaultCurrency }}）不同。</q-banner>
           <q-banner v-if="form.lines.length && entryCurrency && form.currencyCode !== entryCurrency" class="bg-warning text-dark q-mb-md">貨幣已更改；單價不自動換算，請檢查每行單價。</q-banner>
         </section>
-        <PurchaseOrderLineEditor v-model="form.lines" :line-warnings="lineWarnings" :currency-code="form.currencyCode" :currency-places="places" :order-date="form.orderDate" :field-error="fieldError" @sku-selected="pendingSku = $event" />
+        <PurchaseOrderLineEditor v-model="form.lines" :supplier-id="form.supplierId" :line-warnings="lineWarnings" :currency-code="form.currencyCode" :currency-places="places" :order-date="form.orderDate" :field-error="fieldError" @sku-selected="pendingSku = $event" />
         <section aria-labelledby="po-notes-heading">
           <h2 id="po-notes-heading" class="text-h6 q-my-md">備註及參考</h2>
           <div class="row q-col-gutter-md">

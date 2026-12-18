@@ -59,7 +59,7 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
   }
 
   // Intercept only the report SELECT and its audit INSERT on this private app. All commits and readbacks use MySQL.
-  async function request(t, path, { deny = false, tooLarge = false, failInsert = false, loseAck = false } = {}) {
+  async function request(t, path, { deny = false, tooLarge = false, failInsert = false, loseAck = false, bearer = token } = {}) {
     const events = [];
     let actorChecks = 0;
     const run = db.withTransaction.bind(db);
@@ -100,8 +100,9 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
       res.writeHead = (...args) => { events.push("headers"); return send(...args); };
     });
     const auth = deny ? app.services.require("jwt").issue({ roles: [username], permissions: [] },
-      { subject: String(userId), version: 0, authTime: Math.floor(Date.now() / 1000) }) : token;
-    const prefix = path.startsWith("expiry") ? "/api/v1/inventory/exports/" : "/api/v1/inventory/reports/";
+      { subject: String(userId), version: 0, authTime: Math.floor(Date.now() / 1000) }) : bearer;
+    const prefix = path.startsWith("valuation") ? "/api/v1/inventory/" :
+      path.startsWith("expiry") ? "/api/v1/inventory/exports/" : "/api/v1/inventory/reports/";
     const response = await fetch(origin + prefix + path, { headers: { Authorization: "Bearer " + auth } });
     const body = await response.text();
     const id = response.headers.get("x-request-id");
@@ -234,6 +235,68 @@ describe("SEC-012 inventory CSV", { skip: process.env.DB_INTEGRATION_TESTS !== "
     assert.equal(JSON.parse(body).error.code, "SERVICE_UNAVAILABLE");
     assert.deepEqual(events, ["read released", "insert", "committed", "headers"]);
     assert.deepEqual(rows.map(row => row.outcome), ["SUCCEEDED"]);
+  });
+
+  test("Valuation CSV denies a quantity viewer without starting an export", async t => {
+    const { response, events, rows } = await request(t, "valuation/export");
+    assert.equal(response.status, 403);
+    assert.deepEqual(events, ["headers"]);
+    assert.deepEqual(rows, []);
+  });
+
+  describe("Valuation CSV audit", () => {
+    const path = "valuation/export?skuCode=private-marker-" + randomUUID();
+    let bearer;
+
+    before(async () => {
+      await observer.execute(`INSERT INTO role_permissions(role_id,permission_id)
+        SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.name=? AND p.name='inventory.cost.view'`, [username]);
+      bearer = app.services.require("jwt").issue({ roles: [username], permissions: ["inventory.view", "inventory.cost.view"] }, {
+        subject: String(userId), version: await app.services.require("tokenRevocation").currentVersion(String(userId)),
+        authTime: Math.floor(Date.now() / 1000)
+      });
+    });
+
+    after(async () => {
+      await observer.execute(`DELETE rp FROM role_permissions rp JOIN roles r ON r.id=rp.role_id
+        JOIN permissions p ON p.id=rp.permission_id WHERE r.name=? AND p.name='inventory.cost.view'`, [username]);
+    });
+
+    test("Valuation CSV commits the verified actor before headers even for a total-only file", async t => {
+      const { response, body, events, rows, actorChecks } = await request(t, path, { bearer });
+      assert.equal(response.status, 200);
+      assert.equal(actorChecks, 2);
+      assert.match(response.headers.get("content-disposition"), /inventory-valuation\.csv/);
+      assert.match(body, /\r\nTOTAL,,,,,,0\.0000\r\n$/);
+      assert.deepEqual(events, ["read released", "insert", "committed", "headers"]);
+      assert.deepEqual(rows.map(r => [r.target_label, r.outcome, r.before_summary]), [
+        ["INVENTORY_VALUATION_CSV", "SUCCEEDED", {
+          hasSkuFilter: true, hasWarehouseFilter: false, hasLotFilter: false, rowCount: 1, resultCode: "EXPORT"
+        }]
+      ]);
+    });
+
+    test("Valuation list and invalid CSV input do not write export audit", async t => {
+      const list = await request(t, path.replace("/export", ""), { bearer });
+      assert.equal(list.response.status, 200);
+      assert.deepEqual(list.rows, []);
+      const invalid = await request(t, path + "&page=1", { bearer });
+      assert.equal(invalid.response.status, 400);
+      assert.deepEqual(invalid.rows, []);
+    });
+
+    for (const fault of ["failInsert", "loseAck"]) {
+      test("Valuation CSV returns 503 without a file or compensating audit on " + fault, async t => {
+        const errors = reportErrors(t);
+        const { response, body, rows, events } = await request(t, path, { bearer, [fault]: true });
+        assert.equal(response.status, 503);
+        assert.equal(JSON.parse(body).error.code, "SERVICE_UNAVAILABLE");
+        const committed = fault === "loseAck";
+        assert.deepEqual(errors, [committed ? "inventory.report.audit_commit_indeterminate" : "inventory.report.audit_failed"]);
+        assert.deepEqual(events, ["read released", "insert", ...(committed ? ["committed"] : []), "headers"]);
+        assert.deepEqual(rows.map(r => [r.target_label, r.outcome]), committed ? [["INVENTORY_VALUATION_CSV", "SUCCEEDED"]] : []);
+      });
+    }
   });
 
   describe("Expiry CSV", () => {

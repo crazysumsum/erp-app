@@ -243,6 +243,38 @@ export class SupplierLookupService {
     };
   }
 
+  /** FR-024：只供已授權嘅採購表單提示，唔代替送審時嘅資格檢查。 */
+  async getPurchaseSuggestion(supplierId, skuId, { atMs } = {}) {
+    if (!Number.isSafeInteger(supplierId) || supplierId <= 0 || !Number.isSafeInteger(skuId) || skuId <= 0) {
+      throw new TypeError("Supplier and SKU IDs must be positive safe integers");
+    }
+    if (!this.items) throw new TypeError("SupplierLookupService.getPurchaseSuggestion requires an Item lookup service");
+    const options = lookupOptions({ purpose: "purchase", atMs: atMs ?? this.time.nowMs() });
+    const sku = await this.items.assertUsable(skuId, options);
+    return this.#read(async (connection) => {
+      await this.#assertUsable(connection, supplierId, options, false);
+      const [[row]] = await connection.query(
+        `SELECT supplier_item_code, purchase_sku_uom_id, minimum_order_qty, standard_lead_time_days
+           FROM supplier_sku_refs
+          WHERE supplier_id = ? AND sku_id = ? AND relationship_status IN ('preferred', 'alternative')`,
+        [supplierId, skuId]
+      );
+      if (!row) return null;
+
+      // 未填單位時保留 MOQ 供人核對；已填但失效就隱藏成組建議。
+      const purchaseSkuUomId = row.purchase_sku_uom_id === null ? null : Number(row.purchase_sku_uom_id);
+      if (purchaseSkuUomId !== null && !sku.uoms.some((uom) => uom.skuUomId === purchaseSkuUomId && uom.status === "active")) {
+        return null;
+      }
+      return {
+        supplierItemCode: row.supplier_item_code,
+        purchaseSkuUomId,
+        minimumOrderQty: row.minimum_order_qty === null ? null : Number(row.minimum_order_qty),
+        standardLeadTimeDays: row.standard_lead_time_days === null ? null : Number(row.standard_lead_time_days)
+      };
+    });
+  }
+
   /**
    * PO Line 嘅 Supplier－SKU 對照（Purchasing HD-015 2C）：只係預設／提示，唔係採購資格，所以唔驗 Supplier 或 SKU 狀態，
    * stopped 照回，冇 relation 就冇嗰個 key。用普通讀取：對未存在嘅行唔攞 gap lock（REV-085 H2）；relation 唔會被刪，
