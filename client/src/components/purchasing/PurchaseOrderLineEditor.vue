@@ -5,6 +5,7 @@ import purchasing from "@/services/purchasing.js";
 import { isZeroPrice, previewBaseQuantity, previewLineAmount, validPrice, validQuantity } from "./purchasingEditorMath.js";
 
 const props = defineProps({
+  supplierId: { type: Number, default: null },
   lineWarnings: { type: Map, default: () => new Map() },
   modelValue: { type: Array, required: true }, currencyCode: { type: String, default: "" }, currencyPlaces: { type: Number, default: null },
   orderDate: { type: String, default: "" }, fieldError: { type: Function, default: () => "" }
@@ -21,6 +22,28 @@ const chosenUom = computed(() => selectedSku.value?.uoms.find((uom) => uom.skuUo
 watch(selectedSku, (sku) => {
   selectedUom.value = (sku?.uoms.find((uom) => uom.isDefaultPurchase) ?? sku?.uoms.find((uom) => uom.isBase) ?? sku?.uoms[0])?.skuUomId ?? null;
   emit("sku-selected", sku);
+});
+
+const suggestion = ref(null), suggestionStatus = ref("");
+const suggestedUom = computed(() => selectedSku.value?.uoms.find((uom) => uom.skuUomId === suggestion.value?.purchaseSkuUomId));
+watch([() => props.supplierId, selectedSku], async ([supplierId, sku], previous, onCleanup) => {
+  suggestion.value = null;
+  suggestionStatus.value = "";
+  if (!supplierId || !sku) return;
+  const request = new AbortController();
+  onCleanup(() => request.abort());
+  suggestionStatus.value = "正在查詢供應商建議…";
+  try {
+    const result = await purchasing.getSupplierSuggestion(supplierId, sku.skuId, { signal: request.signal });
+    if (request.signal.aborted) return;
+    suggestionStatus.value = "";
+    if (result?.purchaseSkuUomId && !sku.uoms.some((uom) => uom.skuUomId === result.purchaseSkuUomId)) return;
+    if (result && (result.supplierItemCode || result.purchaseSkuUomId || result.minimumOrderQty || result.standardLeadTimeDays !== null)) {
+      suggestion.value = result;
+    }
+  } catch {
+    if (!request.signal.aborted) suggestionStatus.value = "未能載入供應商建議，仍可手動選擇採購單位。";
+  }
 });
 
 async function lookup(query, update) {
@@ -77,6 +100,16 @@ const amount = (line) => formatMoney(previewLineAmount(line.orderedQuantity, lin
       <div class="col-12 col-md-auto"><q-btn label="新增明細" no-wrap :disable="!chosenUom || modelValue.length >= MAX_LINES" @click="addLine" /></div>
     </div>
     <p v-if="selectedSku" class="text-caption" data-testid="sku-summary">可採購；基本單位 {{ selectedSku.baseUomCode }}；追蹤：{{ TRACKING[selectedSku.trackingPolicy] ?? selectedSku.trackingPolicy }}<template v-if="selectedSku.minimumReceiptLifeDays !== null">；最短收貨效期 {{ selectedSku.minimumReceiptLifeDays }} 天</template></p>
+    <p v-if="suggestionStatus" role="status">{{ suggestionStatus }}</p>
+    <div v-if="suggestion" role="group" aria-label="供應商建議" class="po-suggestion row items-center q-gutter-sm q-mb-md">
+      <strong>供應商建議</strong>
+      <span v-if="suggestion.supplierItemCode">供應商貨號 {{ suggestion.supplierItemCode }}</span>
+      <span v-if="suggestedUom">採購單位 {{ uomOption(suggestedUom) }}</span>
+      <span v-if="suggestion.minimumOrderQty">最低訂購量 {{ suggestion.minimumOrderQty }} {{ suggestedUom?.uomCode ?? '（單位待核對）' }}</span>
+      <span v-if="suggestion.standardLeadTimeDays !== null">一般交期 {{ suggestion.standardLeadTimeDays }} 天</span>
+      <q-btn v-if="suggestedUom" type="button" outline dense color="primary" label="套用建議單位"
+        :disable="selectedUom === suggestedUom.skuUomId" @click="selectedUom = suggestedUom.skuUomId" />
+    </div>
     <p v-if="message" role="status">{{ message }}</p>
     <p v-if="!modelValue.length" role="status">尚未新增明細；搜尋可採購貨品後選擇單位。</p>
     <div v-for="(line, index) in modelValue" :key="line.key" class="po-line" role="group" :aria-label="`明細 ${index + 1}：${line.skuCode}`" data-testid="po-line"
@@ -104,6 +137,7 @@ const amount = (line) => formatMoney(previewLineAmount(line.orderedQuantity, lin
 <style scoped>
 /* 同一份 DOM：窄屏係 card，夠闊先排成一行 grid，所以唔使兩份 markup，亦唔會有頁面級橫向捲動（§7.3、§7.9）。睇內容闊度唔睇視窗：1024px 開住側欄淨低 724px。 */
 .po-lines { container-type: inline-size; }
+.po-suggestion { overflow-wrap: anywhere; }
 .po-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; padding: .75rem; margin-bottom: .75rem; border: 1px solid var(--app-border); border-radius: 4px; }
 .po-line__actions { display: flex; gap: .25rem; }
 @container (min-width: 60rem) {

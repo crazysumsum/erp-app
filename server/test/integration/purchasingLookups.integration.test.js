@@ -67,7 +67,7 @@ async function setup(t) {
   };
   const skus = { main: await sku("KA", { tracking_policy: "batch" }), untracked: await sku("KB", { inventory_tracked: 0 }), serial: await sku("KC", { tracking_policy: "serial" }), stopped: await sku("KD", { purchasable: 0 }) };
   const packMapping = await insert("item_sku_uoms", { sku_id: skus.main.id, uom_id: pack, to_base_factor: 12, is_default_purchase: 1, created_at: now, updated_at: now });
-  await insert("item_sku_uoms", { sku_id: skus.main.id, uom_id: closedUom, to_base_factor: 6, created_at: now, updated_at: now });
+  const closedMapping = await insert("item_sku_uoms", { sku_id: skus.main.id, uom_id: closedUom, to_base_factor: 6, created_at: now, updated_at: now });
   await insert("item_sku_barcodes", { sku_id: skus.main.id, sku_uom_id: skus.main.mapping, barcode_type: "internal", barcode: `B${tag}`, normalized_barcode: `B${tag}`, created_at: now, updated_at: now });
   await insert("item_sku_barcodes", { sku_id: skus.untracked.id, sku_uom_id: skus.untracked.mapping, barcode_type: "internal", barcode: `U${tag}`, normalized_barcode: `U${tag}`, created_at: now, updated_at: now });
 
@@ -82,7 +82,7 @@ async function setup(t) {
     return { status: response.status, body: await response.json() };
   };
   const lookup = purchasingLookupService(application.services, application.services.require("logging").logger);
-  return { db, get, lookup, tag, buyer, plain, viewer, stopped, suppliers, skus, packMapping, term, stoppedTerm, address, warehouse };
+  return { db, get, lookup, tag, buyer, plain, viewer, stopped, suppliers, skus, packMapping, closedMapping, insert, term, stoppedTerm, address, warehouse };
 }
 
 const invalid = (result, field) => {
@@ -97,6 +97,58 @@ const conflict = (result, code, field) => {
 };
 
 const pathsFor = ({ suppliers }) => ["suppliers", `suppliers/${suppliers.main}/defaults`, `suppliers/${suppliers.main}/ordering-addresses`, "skus", "currencies", "payment-terms", "warehouses", "buyers"];
+
+integrationTest("FR-024 單一配對只回四欄，保留零天及未指定單位的 MOQ", async (t) => {
+  const { get, suppliers, skus, packMapping, insert, db } = await setup(t);
+  const path = `suppliers/${suppliers.main}/suggestion?skuId=${skus.main.id}`;
+  const id = await insert("supplier_sku_refs", { supplier_id: suppliers.main, sku_id: skus.main.id, supplier_item_code: "PACK",
+    supplier_item_code_key: "pack", purchase_sku_uom_id: packMapping, minimum_order_qty: 10, standard_lead_time_days: 0,
+    relationship_status: "preferred", created_at: Date.now(), updated_at: Date.now() });
+  const result = await get(path);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const suggestion = { supplierItemCode: "PACK", purchaseSkuUomId: packMapping, minimumOrderQty: 10, standardLeadTimeDays: 0 };
+  assert.deepEqual(result.body.data, { suggestion });
+  await db.query("UPDATE supplier_sku_refs SET purchase_sku_uom_id = NULL, relationship_status = 'alternative' WHERE id = ?", [id]);
+  assert.deepEqual((await get(path)).body.data, { suggestion: { ...suggestion, purchaseSkuUomId: null } });
+});
+
+integrationTest("FR-024 缺少關係、停止供貨及停用單位均不透露建議", async (t) => {
+  const { get, suppliers, skus, closedMapping, insert, db } = await setup(t);
+  const path = `suppliers/${suppliers.main}/suggestion?skuId=${skus.main.id}`;
+  const absent = async () => {
+    const result = await get(path);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.deepEqual(result.body.data, { suggestion: null });
+  };
+  await absent();
+  const id = await insert("supplier_sku_refs", { supplier_id: suppliers.main, sku_id: skus.main.id, minimum_order_qty: 5,
+    relationship_status: "stopped", created_at: Date.now(), updated_at: Date.now() });
+  await absent();
+  await db.query("UPDATE supplier_sku_refs SET relationship_status = 'alternative', purchase_sku_uom_id = ? WHERE id = ?", [closedMapping, id]);
+  await absent();
+});
+
+integrationTest("FR-024 拒絕無權、權限已撤及非單一 SKU 的查詢", async (t) => {
+  const { get, suppliers, skus, buyer, viewer, db } = await setup(t);
+  const base = `suppliers/${suppliers.main}/suggestion`, path = `${base}?skuId=${skus.main.id}`;
+  assert.equal((await get(path, null)).status, 401);
+  assert.equal((await get(path, viewer.token)).status, 403);
+  assert.equal((await get(base)).status, 400);
+  invalid(await get(`${path}&skuId=2`), "skuId");
+  invalid(await get(`${path}&q=abc`), "query");
+  await db.query("DELETE FROM role_permissions WHERE role_id = ?", [buyer.role]);
+  const stale = await get(path);
+  assert.equal(stale.status, 403);
+  assert.equal(stale.body.error.code, "PERMISSION_STALE");
+});
+
+integrationTest("FR-024 供應商或 SKU 不可採購時回 409", async (t) => {
+  const { get, suppliers, skus } = await setup(t);
+  const read = (supplierId, skuId) => get(`suppliers/${supplierId}/suggestion?skuId=${skuId}`);
+  conflict(await read(suppliers.stopped, skus.main.id), "SUPPLIER_NOT_PURCHASABLE", "supplierId");
+  conflict(await read(suppliers.main, skus.stopped.id), "SKU_NOT_PURCHASABLE", "skuId");
+  conflict(await read(suppliers.main, skus.serial.id), "SKU_NOT_PURCHASABLE", "skuId");
+});
 
 integrationTest("八條 lookup 只要 purchasing.mgmt；purchasing.view 403、冇 token 401", async (t) => {
   const context = await setup(t), { get, viewer } = context;

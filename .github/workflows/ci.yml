@@ -345,7 +345,7 @@ jobs:
           import os, pathlib, xml.etree.ElementTree as ET
           report=pathlib.Path(os.environ['HARNESS_RUN_DIR'])/'purchasing-approval-browser.xml'
           root=ET.parse(report).getroot()
-          assert len(list(root.iter('testcase')))==1, 'The Purchasing approval flow must execute'
+          assert len(list(root.iter('testcase')))==2, 'The Purchasing approval flow must execute'
           assert not any(list(root.iter(tag)) for tag in ['failure','error','skipped']), 'Purchasing approval failures/skips block CI'
           PY3
 

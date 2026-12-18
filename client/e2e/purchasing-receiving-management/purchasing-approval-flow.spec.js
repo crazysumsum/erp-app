@@ -932,3 +932,71 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
     expect(browserErrors).toEqual([]);
   });
 });
+
+test("FR-024: buyer applies or overrides the suggested unit without changing quantity or delivery date", async ({ browser }) => {
+  const code = `FR024-${run}`.toUpperCase(), now = Date.now();
+  const [vendor] = await db.query("INSERT INTO suppliers SET ?", [{ supplier_code: code, supplier_code_key: code.toLowerCase(),
+    supplier_name: code, display_name: code, supplier_name_key: code.toLowerCase(), default_currency_code: "HKD",
+    status: "active", created_at: now, updated_at: now }]);
+  await db.execute(`INSERT INTO supplier_sku_refs (supplier_id, sku_id, supplier_item_code, supplier_item_code_key,
+      purchase_sku_uom_id, minimum_order_qty, standard_lead_time_days, created_at, updated_at)
+    SELECT ?, sku_id, 'SUP-BOX', 'sup-box', sku_uom_id, 10, 0, ?, ? FROM item_sku_barcodes WHERE sku_id = ? AND barcode = ?`,
+    [vendor.insertId, now, now, skuId, packBarcode]);
+  const { context, page } = await actorPage(browser);
+  try {
+    await login(page, users.U1);
+    await page.goto("/purchasing/purchase-orders/new");
+    const chooseVendor = () => pickLookup(page, { label: "供應商 *", kind: "suppliers", text: code, optionPrefix: `${code} — `, defaults: true });
+    await chooseVendor();
+    const path = `/api/v1/purchasing-lookups/suppliers/${vendor.insertId}/suggestion`;
+    const lookup = response(page, "GET", path);
+    await pickLookup(page, { label: "搜尋貨品", kind: "skus", text: skuCode, optionPrefix: `${skuCode} — ` });
+    expect((await lookup).status()).toBe(200);
+    const hint = page.getByRole("group", { name: "供應商建議" });
+    await expect(hint).toContainText("供應商貨號 SUP-BOX");
+    await expect(hint).toContainText(`採購單位 ${packCode} — Box（1 = 100 EA）`);
+    await expect(hint).toContainText(`最低訂購量 10 ${packCode}`);
+    await expect(hint).toContainText("一般交期 0 天");
+    const apply = hint.getByRole("button", { name: "套用建議單位" });
+    await expect(apply).toBeEnabled();
+    await apply.click();
+    await expect(apply).toBeDisabled();
+    const addLine = page.getByRole("button", { name: "新增明細", exact: true });
+    await addLine.click();
+    await expect(hint).toHaveCount(0);
+    await expect(page.getByTestId("po-line")).toContainText(`${packCode} ＝ 100 EA`);
+    await expect(page.getByLabel("數量 1 *", { exact: true })).toHaveValue("1");
+    await expect(page.getByLabel("交期 1", { exact: true })).toHaveValue("");
+    await page.getByLabel("單價 1 *", { exact: true }).fill("2");
+
+    await page.getByLabel("條碼（精確搜尋）", { exact: true }).fill(packBarcode);
+    await page.getByRole("button", { name: "搜尋條碼" }).click();
+    await expect(apply).toBeEnabled();
+    await apply.click();
+    await page.getByLabel("採購單位", { exact: true }).click();
+    await page.getByRole("option", { name: /^EA — /u }).click();
+    await expect(apply).toBeEnabled();
+
+    const supplier = page.getByLabel("供應商 *", { exact: true });
+    await supplier.click();
+    await supplier.fill(supplierCode);
+    await page.getByRole("option", { name: new RegExp(`^${supplierCode} — `) }).click();
+    await expect(hint).toHaveCount(0);
+    await page.route(`**${path}?*`, (route) => route.abort(), { times: 1 });
+    await chooseVendor();
+    await expect(page.getByText(/未能載入供應商建議/u)).toBeVisible();
+    await expect(hint).toHaveCount(0);
+    await addLine.click();
+    await expect(page.getByText(/未能載入供應商建議/u)).toHaveCount(0);
+    await page.getByLabel("單價 2 *", { exact: true }).fill("1");
+    const saved = response(page, "POST", "/api/v1/purchase-orders/create");
+    await page.getByRole("button", { name: "儲存草稿", exact: true }).click();
+    expect((await saved).status()).toBe(201);
+    await page.waitForURL("**/purchasing/purchase-orders/*/edit");
+    await expect(page.getByTestId("po-line")).toHaveCount(2);
+    await page.reload();
+    await expect(page.getByTestId("po-line")).toContainText([`${packCode} ＝ 100 EA`, "EA ＝ 1 EA"]);
+    await expect(hint).toHaveCount(0);
+    expect(browserErrors).toEqual([]);
+  } finally { await context.close(); }
+});
