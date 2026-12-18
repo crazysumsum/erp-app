@@ -29,12 +29,11 @@ async function fixture(t) {
   t.after(async () => {
     try {
       if (id) {
-        await db.execute("DELETE FROM customer_audit_logs WHERE customer_id = ?", [id]);
+        // Keep the UUID-scoped customer and its audit history after the test.
         await db.execute("DELETE FROM customer_bank_accounts WHERE customer_id = ?", [id]);
         await db.execute("DELETE FROM customer_attachments WHERE customer_id = ?", [id]);
         await db.execute("DELETE FROM customer_activation_requests WHERE customer_id = ?", [id]);
         await db.execute("DELETE FROM sales_quotations WHERE customer_id = ?", [id]);
-        await db.execute("DELETE FROM customers WHERE id = ?", [id]);
       }
       if (actorId) {
         await db.execute("DELETE FROM customer_operation_requests WHERE actor_user_id = ?", [actorId]);
