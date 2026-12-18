@@ -11,9 +11,8 @@ import {
   salesExportListRequest,
 } from "./salesExportSchemas.js";
 class ExportHandler extends BaseRequestHandler {
-  constructor(services = {}) {
-    super(services);
-    this.exports = services.require("salesJobs").exports;
+  get exports() {
+    return this.services.require("salesJobs").exports;
   }
 }
 export class CreateSalesExportHandler extends ExportHandler {
