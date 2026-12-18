@@ -47,8 +47,8 @@ describe("CustomerStatusActions", () => {
 
     expect(customerService.activate).toHaveBeenLastCalledWith(7, { version: 3, approverUserId: 9, requestNote: "" });
   });
-  it("shows named downstream reference blockers", async () => {
-    customerService.archive.mockRejectedValue(Object.assign(new Error("referenced"), { code: "CUSTOMER_REFERENCED", details: { providers: [{ id: "sales", status: "REFERENCE", referenceCount: 3 }] } }));
+  async function archiveError(code, details) {
+    customerService.archive.mockRejectedValueOnce(Object.assign(new Error("archive blocked"), { code, details }));
     const wrapper = mount(CustomerStatusActions, { props: { customer, canManage: true }, global: { plugins: [Quasar] }, attachTo: document.body });
     const body = new DOMWrapper(document.body);
     await wrapper.findAll("button").find((button) => button.text() === "封存").trigger("click");
@@ -56,6 +56,39 @@ describe("CustomerStatusActions", () => {
     await body.findAll(".q-field").find((field) => field.text().includes("目前密碼")).find("input").setValue("secret");
     await body.findAll("button").find((button) => button.text() === "確認封存").trigger("click");
     await flushPromises();
+    const alert = body.get('[role="alert"][tabindex="-1"]');
+    expect(alert.text()).toContain("archive blocked");
+    return alert;
+  }
+
+  it("shows named downstream reference blockers", async () => {
+    const body = await archiveError("CUSTOMER_REFERENCED", { providers: [{ id: "sales", status: "REFERENCE", referenceCount: 3 }] });
     expect(body.text()).toContain("sales：3");
+  });
+
+  it("lists open sales and AR documents in Chinese without counts", async () => {
+    const alert = await archiveError("CUSTOMER_OPEN_FLOWS", { blockers: [
+      { module: "sales", documentType: "quotation" }, { module: "ar", documentType: "refund" }
+    ] });
+    expect(alert.findAll("li").map(item => item.text())).toEqual(["銷售：報價", "應收：退款"]);
+  });
+
+  it("preserves unknown archive blocker codes", async () => {
+    const alert = await archiveError("CUSTOMER_OPEN_FLOWS", { blockers: [
+      { module: "sales", documentType: "new_document" }, { module: "other", documentType: "constructor" }
+    ] });
+    expect(alert.findAll("li").map(item => item.text())).toEqual(["銷售：new_document", "other：constructor"]);
+  });
+
+  it("keeps counts only for referenced legacy providers", async () => {
+    const alert = await archiveError("CUSTOMER_REFERENCED", { providers: [
+      { id: "sales", status: "REFERENCE", referenceCount: 3 }, { id: "ar", status: "CLEAR", referenceCount: 0 }
+    ] });
+    expect(alert.findAll("li").map(item => item.text())).toEqual(["sales：3"]);
+  });
+
+  it("does not list blockers when the reference check is unavailable", async () => {
+    const alert = await archiveError("CUSTOMER_REFERENCE_CHECK_UNAVAILABLE");
+    expect(alert.find("ul").exists()).toBe(false);
   });
 });
