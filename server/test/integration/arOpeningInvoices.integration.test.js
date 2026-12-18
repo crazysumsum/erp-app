@@ -51,6 +51,32 @@ integrationTest("期初發票保留舊號、防重，作廢可重登，核銷後
   const list = async () => f.ok(await f.send(`/api/v1/ar-invoices?q=${encodeURIComponent(` ${openingReference} `)}`, { token: f.viewer.token }));
   const aging = async () => f.ok(await f.send(`/api/v1/ar-aging?customerId=${party.id}&currencyCode=HKD`, { token: f.viewer.token }));
   const first = await read(opened.id);
+  assert.deepEqual(first.followup, { version: 0, notes: "", updatedAt: null, updatedByLabel: null });
+  const path = `/${opened.id}/followup`, notes = "📝".repeat(2000), eventId = randomUUID();
+  const save = (version, value, actor, key) => f.invoicePost(path, { version, notes: value }, actor, key);
+  for (const actor of [token, f.clerk.token, f.viewer.token]) assert.equal((await save(0, notes, actor)).status, 403);
+  assert.equal((await save(0, notes + "x")).status, 400);
+  const summary = f.ok(await save(0, notes, f.biller.token, eventId));
+  assert.deepEqual(summary, { id: opened.id, version: 1, length: 2000, replayed: false });
+  const saved = await read(opened.id);
+  assert.equal(saved.followup.updatedByLabel, f.biller.username);
+  assert.ok(saved.followup.updatedAt > 0);
+  assert.equal(saved.followup.notes, notes);
+  assert.deepEqual({ ...saved, followup: first.followup }, first);
+  assert.equal((await save(0, "different", f.biller.token, eventId)).status, 409);
+  assert.equal(f.ok(await save(1, "")).version, 2);
+  assert.equal((await save(0, "stale")).status, 409);
+  assert.deepEqual(f.ok(await save(0, notes, f.biller.token, eventId)), summary);
+  const cleared = (await read(opened.id)).followup;
+  assert.deepEqual([cleared.version, cleared.notes], [2, ""]);
+  const [[operation]] = await f.db.query("SELECT result_summary FROM ar_operation_requests WHERE event_id = ?", [eventId]);
+  assert.ok(!JSON.stringify(operation).includes("📝"));
+  const [logs] = await f.db.query("SELECT reason, detail FROM ar_audit_logs WHERE action = 'invoice.followup_updated' AND target_id = ? ORDER BY id", [opened.id]);
+  assert.equal(logs.length, 2);
+  assert.deepEqual(logs.map(row => row.reason), ["", ""]);
+  assert.ok(!JSON.stringify(logs).includes("📝"));
+  assert.deepEqual(typeof logs[1].detail === "string" ? JSON.parse(logs[1].detail) : logs[1].detail,
+    { previousVersion: 1, version: 2, previousLength: 2000, newLength: 0 });
   assert.deepEqual([first.openingReference, first.invoiceDate, first.dueDate, first.outstandingAmount, first.allocatedAmount, first.lines],
     [openingReference, input.invoiceDate, input.dueDate, "65.2500", "0.0000", []]);
   assert.deepEqual((await list()).items.map(({ openingReference: reference }) => reference), [openingReference]);

@@ -19,6 +19,7 @@ import { reversalFixture } from "../fulfillment/shipmentReversalFixture.js";
 import { p1Fixture, startP1Http } from "../fulfillment/p1Fixture.js";
 import { findShipmentReturnsInTransaction } from "../../src/modules/returns/findShipmentReturnsInTransaction.js";
 import { installOpeningCost } from "../returns/returnShipmentCostFixture.js";
+import { originalFunds } from "../refunds/refundCreditFixture.js";
 import { confirmedSupplierReceipt } from "../returns/supplierReturnFixture.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
@@ -260,6 +261,9 @@ integrationTest("customer return drafts keep the shipment snapshot after the cus
 
 integrationTest("customer returns link every movement before posting and roll back a failed batch", async t => {
   const { f, api, post, issue, otherBin } = await returnPostingFixture(t, await shippedReturnLot(t));
+  await originalFunds({ db: f.db, today: "2026-11-24" }, "ar", f.s.customerId);
+  const receipts = () => f.db.query("SELECT * FROM ar_receipts WHERE customer_id = ? ORDER BY id", [f.s.customerId]);
+  const [receiptsBefore] = await receipts();
   const customerDocuments = async () => (await f.db.query(`SELECT
     (SELECT COUNT(*) FROM ar_invoices WHERE customer_id = ?) AS invoices,
     (SELECT COUNT(*) FROM ar_credit_notes WHERE customer_id = ?) AS credits,
@@ -314,6 +318,7 @@ integrationTest("customer returns link every movement before posting and roll ba
   };
   const twoLines = await newCustomerDraft(["1", "1"]);
   assert.deepEqual(await customerDocuments(), documentsBefore);
+  assert.deepEqual((await receipts())[0], receiptsBefore);
   const customerPath = `/api/v1/customer-returns/${twoLines}/post`;
   await f.db.execute("UPDATE customer_return_lines SET bin_id = ? WHERE return_id = ? AND line_no = 2", [otherBin, twoLines]);
   const blockedCustomer = await post(customerPath, { eventId: randomUUID(), version: 1 });
@@ -348,6 +353,7 @@ integrationTest("customer returns link every movement before posting and roll ba
   assert.equal(postedCustomer.status, 200, JSON.stringify(postedCustomer.body));
   assert.equal(postedCustomer.body.data.status, "POSTED");
   assert.deepEqual(await customerDocuments(), documentsBefore);
+  assert.deepEqual((await receipts())[0], receiptsBefore);
   assert.deepEqual((await post(customerPath, customerCommand)).body, postedCustomer.body);
   const customerFacts = await stockFacts(f, "CUSTOMER_RETURN");
   const [[issueCost]] = await f.db.query(
@@ -370,6 +376,7 @@ integrationTest("customer returns link every movement before posting and roll ba
   assert.equal(customerRace.find(response => response.status === 409).body.error?.code, "RETURN_QUANTITY_EXCEEDED");
   assert.equal((await stockFacts(f, "CUSTOMER_RETURN")).length, 3);
   assert.deepEqual(await customerDocuments(), documentsBefore);
+  assert.deepEqual((await receipts())[0], receiptsBefore);
   await assertCustomerReturnRelease(f, issue);
   t.diagnostic("§7 L90/L96: customer return adds no financial documents; the returned lot moves to AVAILABLE with identical stock total, cost pool and ledger");
   // A prior draft would always block reversal, so race CREATE against Phase A before posting the winner.
@@ -379,6 +386,10 @@ integrationTest("customer returns link every movement before posting and roll ba
 integrationTest("supplier returns post against the original receipt without changing it and serialize the shared quantity cap", async t => {
   const { f, api, post, issue, otherBin } = await returnPostingFixture(t);
   const { receipt, detail: receiptDetail } = await confirmedSupplierReceipt(f, api, issue.bin_id);
+  const [[goods]] = await f.db.query("SELECT supplier_id FROM goods_receipts WHERE id = ?", [receipt.id]);
+  await originalFunds({ db: f.db, today: "2026-11-24" }, "ap", goods.supplier_id);
+  const payments = () => f.db.query("SELECT * FROM ap_payments WHERE supplier_id = ? ORDER BY id", [goods.supplier_id]);
+  const [paymentsBefore] = await payments();
   const supplierSource = await api("GET", `/api/v1/supplier-returns/sources/${receipt.number}`);
   assert.equal(supplierSource.status, 200, JSON.stringify(supplierSource.body));
   assert.equal(supplierSource.body.data.details[0].remainingBaseQuantity, "5");
@@ -418,6 +429,9 @@ integrationTest("supplier returns post against the original receipt without chan
   assert.deepEqual(extra, []);
   assert.equal(supplierFact.direction, "OUT");
   assert.equal(supplierFact.value_delta_hkd, `-${Number(supplierFact.quantity).toFixed(4)}`);
+  assert.deepEqual((await payments())[0], paymentsBefore);
+  const [refunds] = await f.db.query("SELECT id FROM ap_supplier_refunds WHERE supplier_id = ?", [goods.supplier_id]);
+  assert.deepEqual(refunds, []);
   const [[storedReceipt]] = await f.db.query("SELECT status, total_received_base_quantity, total_reversed_base_quantity FROM goods_receipts WHERE id = ?", [receipt.id]);
   assert.deepEqual([storedReceipt.status, Number(storedReceipt.total_received_base_quantity), Number(storedReceipt.total_reversed_base_quantity)], ["CONFIRMED", 5, 0]);
 });

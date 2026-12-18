@@ -73,6 +73,8 @@ export class ApPaymentService {
   void(command) {
     return this.#transition(command, { commandType: "VOID_PAYMENT", from: "CONFIRMED", action: "payment.voided", needsReason: true }, async (tx, payment, { actor, nowMs }, request) => {
       if (storedUnits(payment.allocated_amount) !== 0n) throw apError("AP_PAYMENT_HAS_ALLOCATIONS");
+      const [[active]] = await tx.query("SELECT id FROM ap_supplier_refunds WHERE payment_id = ? AND status = 'CONFIRMED' LIMIT 1 FOR UPDATE", [payment.id]);
+      if (active || storedUnits(payment.refunded_amount) !== 0n) throw apError("AP_PAYMENT_HAS_REFUNDS");
       return { changes: { status: "VOID", allocated_amount: "0.0000", available_amount: "0.0000", void_reason: request.reason,
         voided_by: actor.id, voided_by_label: actor.username, voided_at: nowMs } };
     });
@@ -168,7 +170,7 @@ export class ApPaymentService {
 
   /** 驗付款版本及狀態。確認預付款須在鎖付款之前先鎖供應商。 */
   async #readPayment(tx, id, version, status, { lock = true } = {}) {
-    const [[payment]] = await tx.query(`SELECT id, payment_number, status, version, supplier_id, currency_code, currency_decimal_places, allocated_amount, available_amount,
+    const [[payment]] = await tx.query(`SELECT id, payment_number, status, version, supplier_id, currency_code, currency_decimal_places, allocated_amount, refunded_amount, available_amount,
       payment_method, reference, notes,
       DATE_FORMAT(payment_date, '%Y-%m-%d') AS payment_date FROM ap_payments WHERE id = ?${lock ? " FOR UPDATE" : ""}`, [id]);
     if (!payment) throw apError("AP_PAYMENT_NOT_FOUND");

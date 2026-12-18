@@ -17,6 +17,11 @@ const isCustomer = props.area === "ar";
 const base = `/${props.area}/refunds`;
 const title = isCustomer ? "客戶退款" : "供應商退款";
 const party = isCustomer ? "客戶" : "供應商";
+const original = isCustomer ? "收款單" : "付款單";
+const sourceTitle = row => row.creditNoteId ? "貸項單" : original;
+const sourceNumber = row => row.creditNoteNumber ?? row.receiptNumber ?? row.paymentNumber;
+const sourcePath = row => row.creditNoteId ? `/${props.area}/credit-notes/${row.creditNoteId}`
+  : isCustomer ? `/ar/receipts/${row.receiptId}` : `/ap/payments/${row.paymentId}`;
 const creating = props.id === "new";
 const session = useSessionStore(), command = useCommandEvent({ definitiveRejections: REFUND_REJECTIONS }), controller = new AbortController();
 onBeforeUnmount(() => controller.abort());
@@ -31,7 +36,7 @@ const amount = row => `${row.currencyCode} ${formatMoney(money(row.amount, row.c
 const columns = [
   { name: "number", label: "退款編號", field: number, align: "left" },
   { name: "status", label: "狀態", field: row => receiptStatusLabels[row.status], align: "left" },
-  { name: "creditNoteNumber", label: "來源貸項單", field: "creditNoteNumber", align: "left" },
+  { name: "source", label: "退款來源", field: row => `${sourceTitle(row)} · ${sourceNumber(row)}`, align: "left" },
   { name: "party", label: party, field: "partyName", align: "left" },
   { name: "refundDate", label: "退款日期", field: "refundDate", align: "left" },
   { name: "amount", label: "金額", field: amount, align: "right" }
@@ -64,17 +69,18 @@ async function submit(action, payload) {
     if (!controller.signal.aborted) await load();
   } catch (failure) {
     if (controller.signal.aborted) return;
-    if (["VERSION_CONFLICT", "REFUND_STATE_CONFLICT", "REFUND_CREDIT_STATE_CONFLICT"].includes(failure.code)) await load();
+    if (["VERSION_CONFLICT", "REFUND_STATE_CONFLICT", "REFUND_CREDIT_STATE_CONFLICT", "REFUND_SOURCE_STATE_CONFLICT"].includes(failure.code)) await load();
     error.value = failure.message || "未能更新退款記錄";
   }
 }
 
 async function ask(action) {
   const row = detail.value, label = commandLabels[action];
+  const balance = row.creditNoteId ? "貸項單的可用額" : `${original}的未核銷可用額`;
   const messages = {
-    confirm: `確認後，貸項單的可用額會減少 ${amount(row)}。`,
+    confirm: `確認後，${balance}會減少 ${amount(row)}。`,
     cancel: "取消後，這筆草稿無法再確認。",
-    void: `作廢後，${amount(row)} 會回到貸項單的可用額。請填寫原因（至少 5 字）。`
+    void: `作廢後，${amount(row)} 會回到${balance}。請填寫原因（至少 5 字）。`
   };
   const options = { title: label, message: messages[action], okLabel: label, cancelLabel: "返回" };
   const payload = { version: row.version };
@@ -119,8 +125,8 @@ onMounted(() => { if (props.id && !creating) void load(); });
       <template v-else-if="detail">
         <dl>
           <dt>狀態</dt><dd>{{ receiptStatusLabels[detail.status] }}</dd>
-          <dt>來源貸項單</dt>
-          <dd><RouterLink :to="`/${area}/credit-notes/${detail.creditNoteId}`">{{ detail.creditNoteNumber }}</RouterLink></dd>
+          <dt>來源{{ sourceTitle(detail) }}</dt>
+          <dd><RouterLink :to="sourcePath(detail)">{{ sourceNumber(detail) }}</RouterLink></dd>
           <dt>{{ party }}</dt><dd>{{ detail.partyName }}</dd>
           <dt>退款日期</dt><dd>{{ detail.refundDate }}</dd>
           <dt>退款金額</dt><dd>{{ amount(detail) }}</dd>

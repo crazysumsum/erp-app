@@ -25,7 +25,13 @@ function fixture(kind, overrides = {}) {
   const calls = [];
   const tx = {
     async query(sql, params) {
-      if (sql.startsWith("SELECT credit_note_id")) { calls.push("discover"); return [[{ credit_note_id: 7 }]]; }
+      if (sql.startsWith("SELECT credit_note_id")) { calls.push("discover"); return [[overrides.route ?? { credit_note_id: 7 }]]; }
+      if (sql.includes("FROM ar_receipts") || sql.includes("FROM ap_payments")) {
+        assert.ok(sql.endsWith("FOR UPDATE"));
+        calls.push("original");
+        return [[credit]];
+      }
+      if (sql.includes("SUM(amount)")) { calls.push("total"); return [[{ total: "0.0000" }]]; }
       if (sql.includes(`FROM ${d.credit}`) && sql.endsWith("FOR UPDATE")) { calls.push("credit"); return [[credit]]; }
       if (sql.includes(`FROM ${d.refund}`) && sql.endsWith("FOR UPDATE")) { calls.push("refund"); return [[refund]]; }
       if (sql === `INSERT INTO ${d.refund} SET ?`) { calls.push(["insert", params[0]]); return [{ insertId: 9 }]; }
@@ -65,6 +71,18 @@ function fixture(kind, overrides = {}) {
 }
 const action = (version = 1, fields = {}) => ({ refundId: 9, claims: {}, input: { eventId, version, ...fields } });
 
+test("refund drafts require exactly one source on the correct side", async () => {
+  for (const [kind, key, wrong] of [["customer", "receiptId", "paymentId"], ["supplier", "paymentId", "receiptId"]]) {
+    const { service, calls } = fixture(kind);
+    for (const source of [{}, { [key]: 0 }, { [wrong]: 7 }, { creditNoteId: 7, [key]: 7 }, { [key]: 7, creditNoteId: null }]) {
+      assert.throws(() => service.create({ claims: {}, input: {
+        ...source, eventId, refundDate: "2026-11-24", amount: "12.34", paymentMethod: "BANK_TRANSFER"
+      } }), { code: "REFUND_INPUT_INVALID" });
+    }
+    assert.deepEqual(calls, []);
+  }
+});
+
 test("refund confirmation locks the credit before the refund and takes the number after updating the exact credit balance", async () => {
   for (const kind of ["customer", "supplier"]) {
     const { service, calls } = fixture(kind);
@@ -97,11 +115,24 @@ test("credit already spent or a different party prevents all writes on confirmat
   for (const [overrides, code] of [
     [{ credit: { available_amount: "2.0000" } }, "REFUND_EXCEEDS_CREDIT"],
     [{ refund: { customer_id: 12 } }, "REFUND_BALANCE_CONFLICT"],
+    [{ refund: { credit_note_id: null, receipt_id: 7 } }, "REFUND_BALANCE_CONFLICT"],
+    [{ refund: { currency_code: "USD" } }, "REFUND_BALANCE_CONFLICT"],
     [{ refund: { version: 2 } }, "VERSION_CONFLICT"]
   ]) {
     const { service, calls } = fixture("customer", overrides);
     await assert.rejects(service.confirm(action()), { code });
     assert.deepEqual(calls, ["CONFIRM_REFUND", "discover", "credit", "refund"]);
+  }
+});
+
+test("direct refund rejects a mismatched party, currency or confirmed refund total before writing", async () => {
+  for (const [kind, column] of [["customer", "receipt_id"], ["supplier", "payment_id"]]) {
+    const route = { credit_note_id: null, [column]: 7 };
+    for (const mismatch of [{ [dimensions[kind].party]: 12 }, { currency_code: "USD" }, {}]) {
+      const { service, calls } = fixture(kind, { route, refund: { ...route, ...mismatch } });
+      await assert.rejects(service.confirm(action()), { code: "REFUND_BALANCE_CONFLICT" });
+      assert.deepEqual(calls, ["CONFIRM_REFUND", "discover", "original", "refund", ...(Object.keys(mismatch).length ? [] : ["total"])]);
+    }
   }
 });
 

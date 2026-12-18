@@ -34,7 +34,7 @@ export const AGING_QUERY = Object.freeze(object({ supplierId: ID, currencyCode: 
 
 const PAYMENT_SUMMARY = {
   id: ID, number: NULLABLE_TEXT, status: { enum: PAYMENT_STATUSES }, version: ID, supplierId: ID, supplierCode: TEXT, supplierName: TEXT, currencyCode: CURRENCY,
-  currencyDecimalPlaces: { type: "integer", minimum: 0, maximum: 4 }, paymentDate: TEXT, amount: AMOUNT, allocatedAmount: AMOUNT, availableAmount: AMOUNT,
+  currencyDecimalPlaces: { type: "integer", minimum: 0, maximum: 4 }, paymentDate: TEXT, amount: AMOUNT, allocatedAmount: AMOUNT, refundedAmount: AMOUNT, availableAmount: AMOUNT,
   paymentMethod: { enum: PAYMENT_METHODS }, reference: TEXT, createdAt: TIME, updatedAt: TIME, allowedActions: actions("confirm", "cancel", "allocate", "void")
 };
 export const PAYMENT_LIST_RESPONSE = Object.freeze(object({ items: { type: "array", maxItems: 100, items: object(PAYMENT_SUMMARY) },
@@ -64,7 +64,9 @@ export const INVOICE_LIST_QUERY = Object.freeze(object({ ...PAGE, supplierId: ID
   invoiceDateFrom: DATE, invoiceDateTo: DATE, dueDateFrom: DATE, dueDateTo: DATE, outstandingOnly: { type: "boolean" }, q: { type: "string", minLength: 1, maxLength: 190 } }, []));
 export const INVOICE_LIST_RESPONSE = Object.freeze(object({ items: { type: "array", maxItems: 100, items: object(INVOICE_SUMMARY) },
   total: { type: "integer", minimum: 0 }, ...PAGE }));
+export const FOLLOWUP_RESPONSE = Object.freeze(object({ id: ID, version: ID, length: { type: "integer", minimum: 0, maximum: 2000 }, replayed: { type: "boolean" } }));
 export const INVOICE_DETAIL_RESPONSE = Object.freeze(object({
+  followup: object({ notes: TEXT, version: { type: "integer", minimum: 0 }, updatedAt: NULLABLE_TIME, updatedByLabel: NULLABLE_TEXT }),
   ...INVOICE_SUMMARY, paymentTermCode: TEXT, paymentTermName: TEXT, dueDateOverridden: { type: "boolean" }, dueDateReason: TEXT, noPoReason: TEXT,
   notes: TEXT, voidReason: TEXT, createdByLabel: TEXT, confirmedByLabel: TEXT, confirmedAt: NULLABLE_TIME, voidedByLabel: TEXT, voidedAt: NULLABLE_TIME,
   lines: { type: "array", items: object({ id: ID, lineNo: ID, lineType: { enum: ["RECEIPT", "EXPENSE"] }, goodsReceiptId: NULLABLE_SOURCE_ID,

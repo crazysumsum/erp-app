@@ -46,6 +46,7 @@ export default {
     const params = new URLSearchParams(listParams(query)).toString();
     return httpClient.getBlob("/api/v1/ap-aging/export" + (params ? "?" + params : ""), { signal });
   },
+  updateInvoiceFollowup(id, payload) { return write(`/api/v1/ap-invoices/${id}/followup`, payload); },
   confirmInvoice(id, payload) { return write(`/api/v1/ap-invoices/${id}/confirm`, payload); },
   cancelInvoice(id, payload) { return write(`/api/v1/ap-invoices/${id}/cancel`, payload); },
   voidInvoice(id, payload) { return write(`/api/v1/ap-invoices/${id}/void`, payload); }

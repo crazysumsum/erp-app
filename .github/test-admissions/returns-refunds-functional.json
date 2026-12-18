@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Sam's 2026-11-24 extension 「延續到上線」 in AGENTS.md (#395) applies to ordinary functional cases. PM 2c39d09c and ed4aa0bb directed rebuild on actual main a1aa82ff0e3cb9b3d304936ca4b95f49be3435e2, source 2a96bd536c118618bbe507e0f13de03466c724d2. Independent review and trusted administrator registration apply. The three local refund browser cases are the Refunds subset of Sam's separate 2026-11-25 approval 「都照建議批准」 (PM 65c74e1d, decision dc903209); the future browser workflow is outside this change. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation.",
+  "decision": "Sam's 2026-11-24 extension 「延續到上線」 in AGENTS.md (#395) applies to ordinary functional cases. PM 2c39d09c and ed4aa0bb directed rebuild on actual main a1aa82ff0e3cb9b3d304936ca4b95f49be3435e2, source 2a96bd536c118618bbe507e0f13de03466c724d2. Independent review and trusted administrator registration apply. The three local refund browser cases are the Refunds subset of Sam's separate 2026-11-25 approval 「都照建議批准」 (PM 65c74e1d, decision dc903209); the future browser workflow is outside this change. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. P1, 2026-12-18. PM 8230d977 and abcb6690 under Sam’s functional CI delegation. Sources 332fa43f and 36d1f2f6.",
   "purpose": "Verify refunds against real customer and supplier credit notes. Draft cancellation, credit caps, locking, event replay, permissions, exact reversal, and the real browser path for resolving a lost rejection.",
-  "data": "Two MySQL cases, each on one confirmed HKD 10.00 credit note, one cancelled and two competing HKD 7.50 drafts. Eight unit cases use bounded inline fixtures. Browser cases use synthetic customer and supplier data in one disposable UUID schema per run. GCP D1. 8919d2f2, 0a11ad81, cc5ae305. Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration.",
-  "concurrency": "Two confirmation callers against one credit in each HTTP case; existing Node functional runner unchanged. Browser uses one worker.",
+  "data": "Two credit-based MySQL cases, each on one confirmed HKD 10.00 credit note, one cancelled and two competing HKD 7.50 drafts. Eight unit cases use bounded inline fixtures. Browser cases use synthetic customer and supplier data in one disposable UUID schema per run. GCP D1. 8919d2f2, 0a11ad81, cc5ae305. Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration. P1. Use a synthetic HKD 10 source per side for direct refunds. Check source selection, audit rollback, exact replay, allocation, partial reversal and unchanged aging. Reject receipt total drift with no writes. Two unit cases reject invalid sources and inconsistent balances. Extend the existing customer and supplier browser flows.",
+  "concurrency": "Two confirmation callers against one credit in each credit-based HTTP case; existing Node functional runner unchanged. Browser uses one worker. P1 races one refund confirmation against one allocation per side in the same worker.",
   "repetitions": "Once per applicable functional CI run. Local browser suite once per selected time zone, no retries.",
-  "thresholds": "One success, one REFUND_EXCEEDS_CREDIT, exact four-place balance and one audit event; void restores exactly the same credit. Test assertions for permission, replay, visible state, console and network must pass. Coverage floors unchanged.",
-  "trigger": "Existing admitted PR and ordinary main/scheduled functional discovery. The three browser cases require explicit local config in this change. Existing workflow, jobs and capacity remain unchanged.",
-  "cost": "Estimated one small MySQL fixture per side in the existing shard; preview suite elapsed 21–23 seconds including 33 other backend cases. Hosted increment unmeasured. No new CI job. Existing workers. Incremental hosted time is unmeasured.",
+  "thresholds": "One success, one REFUND_EXCEEDS_CREDIT, exact four-place balance and one audit event; void restores exactly the same credit. Test assertions for permission, replay, visible state, console and network must pass. Coverage floors unchanged. Require one 200 and one 409 in each race, no partial writes on failure and exact source balances after void.",
+  "trigger": "Existing functional discovery on queue-head PRs and daily main, with the existing path selection for related browser suites. No capacity execution.",
+  "cost": "Estimated one small MySQL fixture per side in the existing shard; preview suite elapsed 21–23 seconds including 33 other backend cases. Hosted increment unmeasured. No new CI job. Existing workers. Incremental hosted time is unmeasured. P1 adds no job or worker. Hosted time delta is unmeasured.",
   "files": [
     {
       "path": "client/e2e/refunds/playwright.config.js",
@@ -23,7 +23,7 @@
     {
       "path": "client/e2e/refunds/refund-workspace.spec.js",
       "mode": "100644",
-      "blob": "0201ea6d2deea9d84f231bf0ea0aa866954e4b3a",
+      "blob": "4612eee5abe180df997dcc4eb10ce9c8011f4179",
       "kind": "functional",
       "cases": [
         "customer can create, confirm, refresh, and void a refund",
@@ -34,12 +34,16 @@
     {
       "path": "server/test/integration/refunds.integration.test.js",
       "mode": "100644",
-      "blob": "0d1865bac109c78b2b25c618cdcf266f910fc2db",
+      "blob": "eed3485b0e10c02c23090ee37169018f6762378b",
       "kind": "functional",
       "cases": [
         "AR refund API creates from a real credit, serializes confirmations, and restores funds on void",
         "AP refund API creates from a real credit, serializes confirmations, and restores funds on void",
-        "${side} refund API creates from a real credit, serializes confirmations, and restores funds on void"
+        "${side} refund API creates from a real credit, serializes confirmations, and restores funds on void",
+        "direct refund confirmation rejects a mismatched receipt refund total without partial writes",
+        "${side} direct refund shares funds with allocations and restores only its own source on void",
+        "AR direct refund shares funds with allocations and restores only its own source on void",
+        "AP direct refund shares funds with allocations and restores only its own source on void"
       ]
     },
     {
@@ -56,27 +60,34 @@
     {
       "path": "server/test/refunds/refundCommands.test.js",
       "mode": "100644",
-      "blob": "adac78cdb9b1b3646664c9f6cee83e40738b9cb8",
+      "blob": "f7c056ed8580934efa0f9666f4bb523438fe7bd0",
       "kind": "functional",
       "cases": [
         "refund confirmation locks the credit before the refund and takes the number after updating the exact credit balance",
         "a refund draft cannot consume credit and derives party and currency from its source",
         "credit already spent or a different party prevents all writes on confirmation",
         "void restores only this refund to the credit and keeps the document number",
-        "cancelling a draft still works after the source credit was voided and leaves funds untouched"
+        "cancelling a draft still works after the source credit was voided and leaves funds untouched",
+        "refund drafts require exactly one source on the correct side",
+        "direct refund rejects a mismatched party, currency or confirmed refund total before writing"
       ]
     },
     {
       "path": "server/test/refunds/refundCreditFixture.js",
       "mode": "100644",
-      "blob": "26a21ce136b943386e933a532ae45b8fcfb2ab64",
+      "blob": "57ead04d469fcaa2177453fbe65d298d4362b442",
       "kind": "functional",
       "cases": [
         "AR refund API creates from a real credit, serializes confirmations, and restores funds on void",
         "AP refund API creates from a real credit, serializes confirmations, and restores funds on void",
         "customer can create, confirm, refresh, and void a refund",
         "supplier can cancel a draft and confirm another refund",
-        "a lost rejection can be resolved by replay, then the amount can be corrected"
+        "a lost rejection can be resolved by replay, then the amount can be corrected",
+        "direct refund confirmation rejects a mismatched receipt refund total without partial writes",
+        "AR direct refund shares funds with allocations and restores only its own source on void",
+        "AP direct refund shares funds with allocations and restores only its own source on void",
+        "customer returns link every movement before posting and roll back a failed batch",
+        "supplier returns post against the original receipt without changing it and serialize the shared quantity cap"
       ]
     }
   ]

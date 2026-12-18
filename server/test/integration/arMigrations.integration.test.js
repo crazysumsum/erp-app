@@ -42,7 +42,7 @@ const COLUMNS = {
     "quantity", "unit_price_snapshot", "line_amount"],
   ar_receipts: ["id", "receipt_number", "status", ...PARTY, "receipt_date", "amount", "allocated_amount", "available_amount", "payment_method",
     "reference", "notes", "void_reason", "voided_by", "voided_by_label", "voided_at", "version", "created_by", "created_by_label",
-    "confirmed_by", "confirmed_by_label", "confirmed_at", "created_at", "updated_at"],
+    "confirmed_by", "confirmed_by_label", "confirmed_at", "created_at", "updated_at", "refunded_amount"],
   ar_receipt_allocations: ["id", "receipt_id", "invoice_id", "amount", "status", "created_by", "created_by_label", "created_at",
     "unapplied_by", "unapplied_by_label", "unapplied_at"],
   ar_audit_logs: ["id", "occurred_at", "actor_user_id", "actor_label", "action", "outcome", "target_type", "target_id", "customer_id",
@@ -241,6 +241,10 @@ integrationTest("invoice lines: a shipment line sits on one active invoice at a 
 }));
 
 integrationTest("receipts: amount relation holds by status, a void receipt keeps its amount with nothing allocated or available", (t) => probe(t, async (db, insert) => {
+  for (const status of ["DRAFT", "CANCELLED", "VOID"]) {
+    await rejects(insert("ar_receipts", receipt({ status, refunded_amount: "1.00", available_amount: status === "VOID" ? "0" : "99.00" })), CHECK, "chk_ar_receipt_amounts");
+  }
+  await rejects(insert("ar_receipts", receipt({ status: "CONFIRMED", refunded_amount: "-1", available_amount: "101" })), CHECK, "chk_ar_receipt_amounts");
   const id = await insert("ar_receipts", receipt());
   await db.query("UPDATE ar_receipts SET status = 'CONFIRMED', receipt_number = 'RCT-2099-000001', allocated_amount = '30.0000', available_amount = '70.0000' WHERE id = ?", [id]);
   await rejects(insert("ar_receipts", receipt({ receipt_number: "RCT-2099-000001" })), DUPLICATE);

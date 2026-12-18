@@ -10,12 +10,12 @@ import "../../../server/test-support/testEnv.js";
 import { hashPassword } from "../../../server/src/modules/user/passwordHash.js";
 import { createApplication } from "../../../server/src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../../server/src/framework/configuration/applicationConfiguration.js";
-import { customerCredit, supplierCredit } from "../../../server/test/refunds/refundCreditFixture.js";
+import { customerCredit, originalFunds, supplierCredit } from "../../../server/test/refunds/refundCreditFixture.js";
 
 const password = randomUUID();
 const run = promisify(execFile);
 const migrate = fileURLToPath(new URL("../../../server/scripts/migrate.js", import.meta.url));
-let app, admin, ownedSchema, token, viewerToken, customer, supplier, newSupplierCredit, post, today;
+let app, admin, ownedSchema, token, viewerToken, customer, supplier, newSupplierCredit, newOriginal, post, today;
 const permissions = ["ar.view", "ap.view", "ar.credit.mgmt", "ap.credit.mgmt", "ar.refund.mgmt", "ap.refund.mgmt"];
 
 async function issueUser(db, granted) {
@@ -69,6 +69,7 @@ test.beforeAll(async () => {
   const f = { db, today, other: "HKD",
     ok(result) { assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.data; } };
   post = (endpoint, data) => request(endpoint, { eventId: randomUUID(), ...data });
+  newOriginal = area => originalFunds(f, area);
   newSupplierCredit = () => supplierCredit(f, post, request);
   customer = await customerCredit(f, post, request);
   supplier = await newSupplierCredit();
@@ -102,9 +103,13 @@ function observe(page) {
 
 async function createDraft(page, source, title, { validate = false } = {}) {
   await page.getByRole("link", { name: `新增${title}`, exact: true }).click();
-  const credit = page.getByLabel(/來源貸項單/u);
+  await fillDraft(page, source, "貸項單", validate);
+}
+
+async function fillDraft(page, source, type, validate) {
+  const selector = page.getByLabel(`來源${type} *`, { exact: true });
   const save = page.getByRole("button", { name: "建立草稿", exact: true });
-  await credit.click();
+  await selector.click();
   await page.getByRole("option", { name: new RegExp(source.number, "u") }).click();
   await expect(page.getByText("可退款金額 HKD 10.00", { exact: true })).toBeVisible();
   const amount = page.getByLabel(/退款金額/u);
@@ -113,7 +118,7 @@ async function createDraft(page, source, title, { validate = false } = {}) {
   await page.getByRole("option", { name: "支票", exact: true }).click();
   if (validate) {
     await save.click();
-    await expect(page.getByText("退款金額超過貸項可用額", { exact: true })).toBeVisible();
+    await expect(page.getByText(type === "貸項單" ? "退款金額超過貸項可用額" : "退款金額超過未核銷可用額", { exact: true })).toBeVisible();
     await expect(amount).toBeFocused();
     await amount.fill("7.50");
   }
@@ -136,6 +141,39 @@ async function voidRefund(page) {
   await page.getByRole("button", { name: "確認作廢", exact: true }).click();
   await expect(page.getByText("已作廢", { exact: true })).toBeVisible();
   await expect(page.getByText("Synthetic void reason", { exact: true })).toBeVisible();
+}
+
+async function checkOriginalRefund(page, area, credit) {
+  const type = area === "ar" ? "收款單" : "付款單";
+  await page.goto(`/${area}/refunds/new`);
+  await page.getByLabel(/來源貸項單/u).click();
+  await page.getByRole("option", { name: new RegExp(credit.number, "u") }).click();
+  await page.getByLabel(/退款金額/u).fill("5");
+  const original = page.getByRole("button", { name: `原${type}`, exact: true });
+  await original.click();
+  await expect(page.getByLabel(/退款金額/u)).toHaveValue("");
+  await expect(page.getByText("可退款金額 —", { exact: true })).toBeVisible();
+  await page.getByLabel(`來源${type} *`, { exact: true }).click();
+  await expect(page.getByText(`本頁沒有可退款的${type}`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  const source = await newOriginal(area);
+  await page.getByRole("button", { name: "貸項單", exact: true }).click();
+  await original.click();
+  await fillDraft(page, source, type, true);
+  const link = page.getByRole("link", { name: source.number, exact: true });
+  await expect(link).toHaveAttribute("href", `/${area}/${area === "ar" ? "receipts" : "payments"}/${source.id}`);
+  await confirmDraft(page, "確認退款記錄");
+  await expect(page.getByText("已確認", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(link).toBeVisible();
+  await page.getByRole("link", { name: "返回列表", exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: `${type} · ${source.number}` });
+  await row.getByRole("link").click();
+  await voidRefund(page);
+  await link.click();
+  await expect(page.getByRole("heading", { name: source.number, exact: true })).toBeVisible();
+  await expect(page.getByText("已退額", { exact: true })).toBeVisible();
+  expect((await credit.credit()).body.data.availableAmount).toBe("10.0000");
 }
 
 test("customer can create, confirm, refresh, and void a refund", async ({ page, browser }) => {
@@ -169,6 +207,7 @@ test("customer can create, confirm, refresh, and void a refund", async ({ page, 
   await page.getByRole("link", { name: customer.number, exact: true }).click();
   await expect(page).toHaveURL(/\/ar\/credit-notes\/\d+$/u);
   await expect(page.getByRole("heading", { name: customer.number, exact: true })).toBeVisible();
+  await checkOriginalRefund(page, "ar", customer);
   expect(failures).toEqual([]);
 });
 
@@ -194,6 +233,7 @@ test("supplier can cancel a draft and confirm another refund", async ({ page }) 
   await page.getByRole("link", { name: supplier.number, exact: true }).click();
   await expect(page).toHaveURL(/\/ap\/credit-notes\/\d+$/u);
   await expect(page.getByRole("heading", { name: supplier.number, exact: true })).toBeVisible();
+  await checkOriginalRefund(page, "ap", supplier);
   expect(failures).toEqual([]);
 });
 

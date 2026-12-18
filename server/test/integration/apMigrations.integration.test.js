@@ -20,25 +20,60 @@ async function connect(t) {
   return db;
 }
 
-integrationTest("AP installs exactly eleven tables and registers the six permissions without default role grants", async (t) => {
+integrationTest("AP installs exactly twelve tables and registers the six permissions without default role grants", async (t) => {
   const db = await connect(t);
   const [tables] = await db.query(
     "SELECT TABLE_NAME, ENGINE, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LEFT(TABLE_NAME, 3) = 'ap_' ORDER BY TABLE_NAME"
   );
   assert.deepEqual(tables.map(({ TABLE_NAME }) => TABLE_NAME), [
     "ap_audit_logs", "ap_credit_applications", "ap_credit_note_lines", "ap_credit_notes",
-    "ap_document_sequences", "ap_invoice_lines", "ap_invoices", "ap_operation_requests",
+    "ap_document_sequences", "ap_invoice_followups", "ap_invoice_lines", "ap_invoices", "ap_operation_requests",
     "ap_payment_allocations", "ap_payments", "ap_supplier_refunds"
   ]);
   for (const table of tables) {
     assert.equal(table.ENGINE, "InnoDB");
     assert.equal(table.TABLE_COLLATION, "utf8mb4_unicode_ci");
   }
+  const { up: createFollowups } = await import("../../database/migrations/0142_create_invoice_followups.js");
+  const timeout = async () => (await db.query("SELECT @@SESSION.lock_wait_timeout AS value"))[0][0].value;
+  const previous = await timeout();
+  await createFollowups(db);
+  assert.equal(await timeout(), previous);
+  for (const side of ["ap", "ar"]) {
+    const table = side + "_invoice_followups";
+    const [columns] = await db.query(`SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY, EXTRA
+      FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`, [table]);
+    assert.deepEqual(columns.map(row => Object.values(row)), [
+      ["invoice_id", "bigint unsigned", "NO", null, "PRI", ""],
+      ["notes", "varchar(2000)", "NO", "", "", ""],
+      ["version", "int unsigned", "NO", "1", "", ""],
+      ["updated_at", "bigint unsigned", "NO", null, "", ""],
+      ["updated_by", "bigint unsigned", "YES", null, "MUL", ""],
+      ["updated_by_label", "varchar(190)", "NO", null, "", ""]
+    ]);
+    const [keys] = await db.query(`SELECT REFERENCED_TABLE_NAME, DELETE_RULE, UPDATE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS
+      WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY CONSTRAINT_NAME`, [table]);
+    assert.deepEqual(keys.map(row => Object.values(row)), [[side + "_invoices", "RESTRICT", "RESTRICT"], ["users", "SET NULL", "RESTRICT"]]);
+  }
   const [grants] = await db.query(
     "SELECT p.name, r.name AS role FROM permissions p LEFT JOIN role_permissions rp ON rp.permission_id = p.id LEFT JOIN roles r ON r.id = rp.role_id WHERE p.name LIKE 'ap.%' ORDER BY p.name"
   );
   assert.deepEqual(grants, permissions.map((name) => ({ name, role: null })));
 
+  const { up } = await import("../../database/migrations/0143_unallocated_refunds.js");
+  const [[{ wait }]] = await db.query("SELECT @@SESSION.lock_wait_timeout AS wait");
+  await up(db);
+  const [[{ restored }]] = await db.query("SELECT @@SESSION.lock_wait_timeout AS restored");
+  assert.equal(restored, wait);
+  const [refundColumns] = await db.query(`SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT
+    FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND
+      ((TABLE_NAME = 'ap_payments' AND COLUMN_NAME = 'refunded_amount') OR
+       (TABLE_NAME = 'ap_supplier_refunds' AND COLUMN_NAME IN ('payment_id', 'credit_note_id'))) ORDER BY TABLE_NAME, COLUMN_NAME`);
+  assert.deepEqual(refundColumns.map(row => Object.values(row)), [
+    ["ap_payments", "refunded_amount", "decimal(19,4)", "NO", "0.0000"],
+    ["ap_supplier_refunds", "credit_note_id", "bigint unsigned", "YES", null],
+    ["ap_supplier_refunds", "payment_id", "bigint unsigned", "YES", null]
+  ]);
   const [foreignKeys] = await db.query(
     "SELECT COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ap_invoice_lines' AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY REFERENCED_TABLE_NAME, ORDINAL_POSITION"
   );
@@ -62,6 +97,27 @@ integrationTest("AP installs exactly eleven tables and registers the six permiss
     ["invoice_line_id", "ap_invoice_lines", "id"],
     ["supplier_return_line_id", "supplier_return_lines", "id"]
   ]);
+});
+
+integrationTest("0142 rejects a narrower follow-up notes column and restores the session lock timeout", async (t) => {
+  const db = await connect(t);
+  const { up: createFollowups } = await import("../../database/migrations/0142_create_invoice_followups.js");
+  await db.query("SET SESSION lock_wait_timeout = 23");
+  // Only change the metadata returned to the migration, never the installed table.
+  const drifted = {
+    async query(sql, params) {
+      const result = await db.query(sql, params);
+      if (sql.includes("information_schema.COLUMNS") && params[0] === "ar_invoice_followups") {
+        const notes = result[0].find(column => column.COLUMN_NAME === "notes");
+        assert.equal(notes.COLUMN_TYPE, "varchar(2000)");
+        notes.COLUMN_TYPE = "varchar(1000)";
+      }
+      return result;
+    }
+  };
+  await assert.rejects(createFollowups(drifted), /Unexpected invoice follow-up definition: ar_invoice_followups/u);
+  const [[{ restored }]] = await db.query("SELECT @@SESSION.lock_wait_timeout AS restored");
+  assert.equal(Number(restored), 23);
 });
 
 integrationTest("AP balances, invoice reservations, and audit immutability survive direct SQL writes", async (t) => {
@@ -98,7 +154,9 @@ integrationTest("AP balances, invoice reservations, and audit immutability survi
       "INSERT INTO ap_payments (status, supplier_id, supplier_code_snapshot, supplier_name_snapshot, currency_code, currency_decimal_places, payment_date, amount, allocated_amount, available_amount, payment_method, created_by_label, created_at, updated_at) VALUES (?, ?, 'AP-TEST', 'AP test', 'ZZZ', 2, '2026-11-24', 10, ?, ?, 'BANK_TRANSFER', 'test', 1, 1)",
       [status, supplier, allocated, available]
     );
-    await insertPayment("DRAFT", 0, 10);
+    const [draft] = await insertPayment("DRAFT", 0, 10);
+    await assert.rejects(db.execute("UPDATE ap_payments SET refunded_amount = 1, available_amount = 9 WHERE id = ?", [draft.insertId]),
+      { code: "ER_CHECK_CONSTRAINT_VIOLATED" });
     await insertPayment("VOID", 0, 0);
     await assert.rejects(insertPayment("VOID", 0, 10), { code: "ER_CHECK_CONSTRAINT_VIOLATED" });
     const result = await checker.check({ entityType: "CURRENCY", entityKey: "ZZZ" });
@@ -168,7 +226,9 @@ integrationTest("AP credit and refund tables enforce amounts and accept their se
     `, [credit.insertId, amount, method, status]);
     await assert.rejects(insertRefund("CASH", 0), invalidCheck);
     await assert.rejects(insertRefund("INVALID", 2), invalidCheck);
-    await insertRefund("CASH", 2);
+    const [linked] = await insertRefund("CASH", 2);
+    await assert.rejects(db.query("UPDATE ap_supplier_refunds SET credit_note_id = NULL WHERE id = ?", [linked.insertId]), invalidCheck);
+    await assert.rejects(db.query("UPDATE ap_supplier_refunds SET payment_id = 1 WHERE id = ?", [linked.insertId]), invalidCheck);
     await insertRefund("CASH", 2, "CONFIRMED");
     await insertCredit("DRAFT", 0, 0, 10);
     await insertCredit("CONFIRMED", 10, 0, 0);

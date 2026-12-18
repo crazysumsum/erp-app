@@ -660,3 +660,28 @@ integrationTest("AP SEC-008 rejects and audits the first update of a self-create
   assert.deepEqual(ok(await f.read(draft.id)), before);
   assert.deepEqual(await sequences(), numbers);
 });
+
+integrationTest("AP follow-up serializes first writes, preserves the original invoice and rejects edits after void", async () => {
+  const f = await fixture(), party = await f.supplier();
+  const { id } = ok(await f.post("", { supplierId: party.id, currencyCode: "HKD", invoiceDate, dueDate: "2026-11-30",
+    supplierInvoiceNumber: "follow-up", supplierTotalAmount: "12", notes: "original", noPoReason: "Service fee",
+    expenses: [{ description: "Freight", lineAmount: "12" }] }));
+  const save = (version, notes, token, eventId = randomUUID()) => f.post(`/${id}/followup`, { eventId, version, notes }, token);
+  denied(await save(0, "draft"), 409, "AP_STATE_CONFLICT");
+  ok(await f.post(`/${id}/confirm`, { version: 1 }));
+  denied(await save(0, "viewer", f.viewer), 403);
+  const before = ok(await f.read(id));
+  const keys = [randomUUID(), randomUUID()];
+  const writes = await Promise.all([save(0, "one", undefined, keys[0]), save(0, "two", f.overrider, keys[1])]);
+  assert.deepEqual(writes.map(r => r.status).sort(), [200, 409]);
+  denied(writes.find(r => r.status === 409), 409, "VERSION_CONFLICT");
+  const { followup, ...after } = ok(await f.read(id));
+  assert.equal(followup.notes, writes[0].status === 200 ? "one" : "two");
+  assert.equal(followup.version, 1);
+  const winner = writes.findIndex(r => r.status === 200);
+  denied(await save(0, followup.notes, winner === 0 ? f.overrider : undefined, keys[winner]), 409);
+  assert.deepEqual({ ...after, followup: before.followup }, before);
+  ok(await f.post(`/${id}/void`, { version: before.version, reason: "synthetic void" }));
+  denied(await save(1, "changed"), 409, "AP_STATE_CONFLICT");
+  assert.deepEqual(ok(await f.read(id)).followup, followup);
+});
