@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP B, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Item FR-025 19af7706 and FR-029 1a03742f.",
+  "decision": "PM c9a308cb, 77e86b97 and 557b000d approved the six product edits and existing Item test scope. Keep the existing suite selectors, assertions and thresholds. PM 6046c64f and 9821b945 approved the Item source. Retain existing functional discovery and the standalone Item browser entry point. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP B, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. Item FR-025 19af7706 and FR-029 1a03742f. Item bulk rollback, 2026-12-17. PM ec0d8bf7 approved three functional regressions under Sam’s CI delegation. TL c96756b3 reviewed 0c1f55e1a99f99c4f676d61cda0c6fc56511f859. Renew only the ItemAdminService support pin here. The tests are bound in item-cutover-functional.",
   "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
   "data": "Existing synthetic inventory and reference fixtures, one import template with its header, field guide and example, and existing linked audit records. No additional worker or browser suite. Fifth batch delta: Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. GCP B. Check the existing transaction for Item attribute edits and reject invalid SKU minimum life inputs.",
   "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
@@ -39,7 +39,7 @@
     {
       "path": "server/src/modules/item/ItemAdminService.js",
       "mode": "100644",
-      "blob": "96b5918c526b9ad76a72dd2b39725af04c14777f",
+      "blob": "1b954e0a67e0f41a9d0835646ec0c11d53cd5c00",
       "kind": "support"
     },
     {
