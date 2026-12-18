@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ExportInventoryStocksHandler, ExportInventoryMovementsHandler, ExportInventoryExpiryHandler } from "../src/handlers/inventory/reportHandlers.js";
+import {
+  ExportInventoryStocksHandler, ExportInventoryMovementsHandler, ExportInventoryExpiryHandler, ExportInventoryValuationHandler
+} from "../src/handlers/inventory/reportHandlers.js";
 import { InventoryAuditService } from "../src/modules/inventory/InventoryAuditService.js";
 import { inventoryError } from "../src/modules/inventory/inventoryErrors.js";
 
@@ -113,6 +115,88 @@ test("SEC-012 invalid report descriptions and generic audit filter keys are reje
   await assert.rejects(audit.recordSucceeded(tx, { actorUserId: 41, actorLabel: "verified", action: "inventory.export",
     targetType: "stocktake", targetLabel: "stocktake", beforeSummary: { hasSkuFilter: true } }), /Unsupported/);
   assert.equal(writes.length, 0);
+});
+
+function valuationFixture(summary = {}) {
+  const f = setup(ExportInventoryValuationHandler);
+  const permissions = ["inventory.view", "inventory.cost.view"];
+  f.req.auth.claims.permissions = [...permissions];
+  const query = f.tx.query;
+  f.tx.query = async (sql, params) => {
+    if (sql.includes("FROM permissions")) return [permissions.map(name => ({ name }))];
+    if (!sql.includes("WITH physical AS")) return query(sql, params);
+    f.events.push("valuation");
+    return [[{ row_type: "ON_HAND", sku_code: "private", warehouse_code: "W", lot_number: "=LOT",
+      quantity: "2", unit_cost_hkd: "1.2345", value_hkd: "2.4690", total_value_hkd: "2.4690", row_count: 1, ...summary }]];
+  };
+  return { ...f, permissions };
+}
+
+test("Valuation CSV counts TOTAL but not the header and keeps raw filters and costs out of audit", async () => {
+  const { handler, req, writes } = valuationFixture();
+  req.input.query = { skuCode: "private", warehouseCode: "W", lotNumber: "=LOT" };
+  const file = await handler.execute(req);
+  assert.match(file.buffer.toString(), /ON_HAND,private,W,'=LOT,2,1\.2345,2\.4690\r\nTOTAL,,,,,,2\.4690\r\n$/);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].slice(6, 9), ["INVENTORY_VALUATION_CSV", "SUCCEEDED", "EXPORT"]);
+  assert.deepEqual(JSON.parse(writes[0][10]), {
+    hasWarehouseFilter: true, hasSkuFilter: true, hasLotFilter: true, rowCount: 2, resultCode: "EXPORT"
+  });
+  assert.doesNotMatch(JSON.stringify(writes), /private|=LOT|1\.2345|2\.4690/);
+});
+
+test("Valuation CSV requires cost access in the read transaction and rechecks it after SELECT", async () => {
+  const { handler, req, tx, permissions, events, writes } = valuationFixture();
+  permissions.pop();
+  req.auth.claims.permissions = [...permissions];
+  await assert.rejects(handler.execute(req), { code: "PERMISSION_STALE" });
+  assert.ok(!events.includes("valuation"));
+  permissions.push("inventory.cost.view");
+  req.auth.claims.permissions = [...permissions];
+  const query = tx.query;
+  tx.query = async (sql, params) => {
+    const rows = await query(sql, params);
+    if (sql.includes("WITH physical AS")) permissions.pop();
+    return rows;
+  };
+  await assert.rejects(handler.execute(req), { code: "PERMISSION_STALE" });
+  assert.ok(events.includes("valuation"));
+  assert.deepEqual(writes, []);
+});
+
+test("Valuation CSV records overflow including TOTAL and preserves the 422", async () => {
+  const { handler, req, writes } = valuationFixture({ row_count: 5000 });
+  await assert.rejects(handler.execute(req), { statusCode: 422, code: "INVENTORY_REPORT_TOO_LARGE" });
+  assert.deepEqual(writes.map(p => p.slice(6, 9)), [["INVENTORY_VALUATION_CSV", "FAILED", "REPORT_TOO_LARGE"]]);
+  assert.equal(JSON.parse(writes[0][10]).rowCount, null);
+});
+
+test("Valuation CSV records an unbalanced warehouse query without copying the filter", async () => {
+  const { handler, req, writes } = valuationFixture({ pool_gap: 1 });
+  req.input.query = { warehouseCode: "private" };
+  await assert.rejects(handler.execute(req), { statusCode: 409, code: "INVENTORY_VALUATION_POOL_MISMATCH" });
+  assert.deepEqual(writes.map(p => p.slice(6, 9)), [["INVENTORY_VALUATION_CSV", "FAILED", "QUERY_FAILED"]]);
+  assert.deepEqual(JSON.parse(writes[0][10]), {
+    hasWarehouseFilter: true, hasSkuFilter: false, hasLotFilter: false, rowCount: null, resultCode: "QUERY_FAILED"
+  });
+  assert.doesNotMatch(JSON.stringify(writes), /private/);
+});
+
+test("Valuation CSV preserves pool mismatch when failure audit is unavailable", async () => {
+  const { handler, req, tx, logs } = valuationFixture({ pool_gap: 1 });
+  tx.execute = async () => { throw new Error("private"); };
+  await assert.rejects(handler.execute(req), { statusCode: 409, code: "INVENTORY_VALUATION_POOL_MISMATCH" });
+  assert.deepEqual(logs.map(([event]) => event), ["inventory.report.failure_audit_unavailable"]);
+  assert.doesNotMatch(JSON.stringify(logs), /private/);
+});
+
+test("Valuation CSV records rendering failure without the error text", async () => {
+  const { handler, req, writes } = valuationFixture();
+  const error = new Error("private");
+  handler.report = () => { throw error; };
+  await assert.rejects(handler.execute(req), e => e === error);
+  assert.deepEqual(writes.map(p => p.slice(6, 9)), [["INVENTORY_VALUATION_CSV", "FAILED", "RENDER_FAILED"]]);
+  assert.doesNotMatch(JSON.stringify(writes), /private/);
 });
 
 function expiryFixture(rows = []) {

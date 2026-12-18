@@ -196,26 +196,19 @@ const VALUATION_ROW = {
   valueHkd: { type: "string" }
 };
 
-class InventoryValuationHandler extends InventoryReportHandler {
-  constructor(services = {}) {
-    super(services);
-    this.database = services.require("mysqldatabase");
-  }
-
-  readValuation(req, exportCsv = false) {
-    const { signal, authorize } = this.options(req, VALUATION_PERMISSIONS);
-    return this.database.withTransaction(async tx => {
-      await authorize(tx);
-      signal?.throwIfAborted();
-      const result = await readInventoryValuation(tx, req.input.query, exportCsv);
-      await authorize(tx);
-      signal?.throwIfAborted();
-      return result;
-    }, { isolationLevel: "READ COMMITTED", signal });
-  }
+function readValuation(database, query, { signal, authorize, onValidated }, exportCsv = false) {
+  return database.withTransaction(async tx => {
+    const actor = await authorize(tx);
+    signal?.throwIfAborted();
+    onValidated?.(actor);
+    const result = await readInventoryValuation(tx, query, exportCsv);
+    await authorize(tx);
+    signal?.throwIfAborted();
+    return result;
+  }, { isolationLevel: "READ COMMITTED", signal });
 }
 
-export class ListInventoryValuationHandler extends InventoryValuationHandler {
+export class ListInventoryValuationHandler extends InventoryReportHandler {
   static handlerName = "listInventoryValuation";
   static api = {
     method: "GET", path: valuationPath, description: "按 SKU、倉庫及批號查詢庫存估值。",
@@ -236,17 +229,28 @@ export class ListInventoryValuationHandler extends InventoryValuationHandler {
     }
   };
 
-  async execute(req) { return this.response(await this.readValuation(req)); }
+  async execute(req) {
+    return this.response(await readValuation(this.mysqlDatabase, req.input.query, this.options(req, VALUATION_PERMISSIONS)));
+  }
 }
 
-export class ExportInventoryValuationHandler extends InventoryValuationHandler {
+export class ExportInventoryValuationHandler extends AuditedReportHandler {
+  static reportCode = "INVENTORY_VALUATION_CSV";
   static handlerName = "exportInventoryValuation";
   static api = reportApi(valuationPath + "/export", "匯出已篩選的庫存估值。", VALUATION_QUERY, VALUATION_POLICY);
 
-  async execute(req) {
-    const { items, totalValueHkd } = await this.readValuation(req, true);
-    const rows = items.map(row => [row.rowType, row.skuCode, row.warehouseCode, row.lotNumber, row.quantity, row.unitCostHkd, row.valueHkd]);
-    rows.push(["TOTAL", null, null, null, null, null, totalValueHkd]);
-    return this.report(rows, Object.keys(VALUATION_ROW), "inventory-valuation.csv", 4);
+  options(req) { return super.options(req, VALUATION_PERMISSIONS); }
+
+  async read(query, options) {
+    const { items, totalValueHkd } = await readValuation(this.mysqlDatabase, query, options, true);
+    // TOTAL counts towards both the CSV limit and the audited row count.
+    items.push({ rowType: "TOTAL", valueHkd: totalValueHkd });
+    return items;
+  }
+
+  render(rows) {
+    return this.report(rows.map(row => [
+      row.rowType, row.skuCode, row.warehouseCode, row.lotNumber, row.quantity, row.unitCostHkd, row.valueHkd
+    ]), Object.keys(VALUATION_ROW), "inventory-valuation.csv", 4);
   }
 }

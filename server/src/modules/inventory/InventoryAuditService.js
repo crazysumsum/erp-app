@@ -33,6 +33,12 @@ const REPORT_FIELDS = new Set([
 ]);
 
 function reportSummary(report, query, rowCount, resultCode) {
+  if (report === "INVENTORY_VALUATION_CSV") {
+    return {
+      hasWarehouseFilter: !!query.warehouseCode, hasSkuFilter: !!query.skuCode, hasLotFilter: !!query.lotNumber,
+      rowCount, resultCode
+    };
+  }
   const common = {
     hasWarehouseFilter: !!query.warehouseId, hasBinFilter: !!query.binId, hasSkuFilter: !!query.skuId,
     rowCount, resultCode
