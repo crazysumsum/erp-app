@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "decision": "GCP P5, 2026-12-18. Item FR-035 B, source 034cdb47. PM d8530148 and e1a2a11e under Sam’s functional CI delegation.",
+  "purpose": "Prevent deactivation from disclosing restricted transfers or sales documents or treating an unavailable lookup as empty.",
+  "data": "Four server unit cases with synthetic rows. Six permission combinations with and without matches, failed and incomplete probes, stale permissions and a two-target stale batch. Verify the schema limit without creating a large batch.",
+  "concurrency": "Existing serial shard per file, no additional workers.",
+  "repetitions": "Once per applicable functional run.",
+  "thresholds": "Require permission filtering before probes, read-only queries, safe unknown states, fresh POST reads and rejection of stale versions. Keep all coverage floors.",
+  "trigger": "Existing queue-head PR and daily main server checks. No capacity work or new job.",
+  "cost": "Incremental hosted time is unmeasured. No new runner.",
+  "files": [
+    {
+      "path": "client/src/components/items/DeactivationPreviewDialog.vue",
+      "mode": "100644",
+      "blob": "0de5f2db2f367db857d3c409bbdc20943ebfbef9",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/services/item.js",
+      "mode": "100644",
+      "blob": "d27a1ee8b23e41b92fd6b8727a3194177af65c83",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/handlers/item-bulk/changeItemStatusBulkHandler.js",
+      "mode": "100644",
+      "blob": "401ea4fb689e760e7a87d52869dacf88b2cc5dd9",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/itemDeactivationPreview.test.js",
+      "mode": "100644",
+      "blob": "feef000e954f020ce34386ac57c61c8f7dba1492",
+      "kind": "functional",
+      "cases": [
+        "FR-035 B: invisible segments are constant and never queried, including partial sales privileges",
+        "FR-035 B: unavailable tables, failed probes and unlinked allocations cannot produce a false negative",
+        "FR-035 B: require current item.mgmt and reject an entire stale batch before document probes",
+        "FR-035 B: require fresh POST reads without an event or idempotent replay"
+      ]
+    }
+  ]
+}
