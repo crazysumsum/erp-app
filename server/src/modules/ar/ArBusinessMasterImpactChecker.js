@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
+import { CREDIT_NOTE, INVOICE, RECEIPT, REFUND, isOpenArDocument } from "./arDocumentFlows.js";
 
-// 草稿和已確認但仍有可用金額的單據屬進行中。退款只有草稿算進行中。
-const BASE_SOURCES = [["invoice", "ar_invoices", "outstanding_amount > 0"], ["receipt", "ar_receipts", "available_amount > 0"]];
-const CREDIT_SOURCES = [["credit_note", "ar_credit_notes", "available_amount > 0"], ["refund", "ar_refunds", "0"]];
-const HISTORICAL = new Set(["CONFIRMED", "VOID", "CANCELLED"]);
+const BASE_SOURCES = [INVOICE, RECEIPT];
+const CREDIT_SOURCES = [CREDIT_NOTE, REFUND];
 
 function count(row, field) {
   const value = Number(row[field]);
@@ -46,9 +45,8 @@ export class ArBusinessMasterImpactChecker {
     let openUseCount = 0, historicalCount = 0;
     const projection = rows.map((row) => {
       const references = count(row, "reference_count"), unsettled = Number(row.unsettled) === 1;
-      if (row.status === "DRAFT" || (row.status === "CONFIRMED" && unsettled)) openUseCount += references;
-      else if (HISTORICAL.has(row.status)) historicalCount += references;
-      else throw new Error("Unclassified AR impact status");
+      if (isOpenArDocument(row.status, unsettled)) openUseCount += references;
+      else historicalCount += references;
       return [row.document_type, row.status, unsettled, references, count(row, "version_sum"), count(row, "latest_updated_at"), count(row, "max_id")];
     });
     if (!Number.isSafeInteger(openUseCount) || !Number.isSafeInteger(historicalCount)) throw new Error("AR impact count overflow");
