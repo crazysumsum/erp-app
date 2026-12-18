@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "decision": "PM 0bf56f8f approved the Customer FR-AUDIT-002 functional correction; PM 231fdd3e assigned the combined PR. Independent TL review b2fe68d9. Preserve all existing registrations and bind the approved import request ID correction. PM e0856a9a and 0dfeee45 approved the Customer functional supplement; independent TL 4a2247a7. Combine the two new transactional scenarios with the already merged request-ID assertions under the existing owner. Preservation and independent accepted result require both sets of assertions. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75.",
+  "decision": "PM 0bf56f8f approved the Customer FR-AUDIT-002 functional correction; PM 231fdd3e assigned the combined PR. Independent TL review b2fe68d9. Preserve all existing registrations and bind the approved import request ID correction. PM e0856a9a and 0dfeee45 approved the Customer functional supplement; independent TL 4a2247a7. Combine the two new transactional scenarios with the already merged request-ID assertions under the existing owner. Preservation and independent accepted result require both sets of assertions. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P3, 2026-12-18. PM 0a55c2cd under Sam’s functional CI delegation. AR 062035d3, Sales 11104969, Fulfillment 40f490a5, Returns 070da465 and Customer 72a33ff3.",
   "purpose": "Preserve a stable import job request ID across recovery, worker-run writes, activation, approval submission and invalidation; preserve the original HTTP upload request ID.",
-  "data": "Reuse the original synthetic unit fixtures and the existing real MySQL import batch. The execution and precheck tests read audit rows within those existing fixtures. Fifth batch delta: Customer withdrawal reason, access, audit, attachment and import behavior, including the four-row precheck fixture.",
+  "data": "Reuse the original synthetic unit fixtures and the existing real MySQL import batch. The execution and precheck tests read audit rows within those existing fixtures. Fifth batch delta: Customer withdrawal reason, access, audit, attachment and import behavior, including the four-row precheck fixture. P3 updates two lifecycle cases for archive with mandatory providers and customer-first locking, and adds seven cases for open documents, checker failures, lock conflicts, draft history, restrictive keys, blocker metadata and activation states.",
   "concurrency": "Existing serial functional tests per shard with unchanged transaction, lease and replay checks.",
   "repetitions": "Retain the previously registered cases. No additional execution or repetition.",
-  "thresholds": "Exact import-<jobId> attribution for background audit rows, original HTTP request ID for upload, and existing functional assertions and coverage gates.",
+  "thresholds": "Exact import-<jobId> attribution for background audit rows, original HTTP request ID for upload, and existing functional assertions and coverage gates. TC-011 and TC-032 must fail closed on missing or uncertain checks and preserve replay and error mapping.",
   "trigger": "Existing functional server discovery on admitted PRs and main functional runs.",
   "cost": "No new test file or case for Customer. Existing MySQL cases each add a single bounded audit query; incremental GitHub runner time is unmeasured. Fifth batch incremental runtime on hosted runners is unmeasured.",
   "files": [
@@ -27,11 +27,20 @@
     {
       "path": "server/test/customerLifecycle.test.js",
       "mode": "100644",
-      "blob": "1aaa42886a9f84673cbb61fd15682a12cd5f5ae5",
+      "blob": "eee9021a8f6f53a1d1a0b52bc3fce06f01ae731a",
       "kind": "functional",
       "cases": [
         "TC-060 import create applies children, credit and the confirmed approval snapshot in one transaction",
-        "TC-060 import update preserves omitted fields and uses the precheck Customer version"
+        "TC-060 import update preserves omitted fields and uses the precheck Customer version",
+        "TC-011 lifecycle only allows named transitions and archive fails closed without mandatory checkers",
+        "TC-032 archive locks the customer before checking open flows on the same transaction",
+        "TC-032 archive reports only safe open document types including outstanding AR",
+        "TC-032 missing, duplicate, incompatible or uncertain checkers cannot authorize archive",
+        "TC-032 archive maps checker and row lock conflicts without retry",
+        "TC-032 draft deletion bypasses providers but rejects activation and approval history",
+        "TC-032 draft deletion maps only the restrictive foreign key violation and preserves replay",
+        "TC-032 draft deletion checks every bank and attachment state before audit and reports only blocker types",
+        "TC-032 activation checker ignores historical decisions but rejects unknown states and invalid counts"
       ]
     },
     {

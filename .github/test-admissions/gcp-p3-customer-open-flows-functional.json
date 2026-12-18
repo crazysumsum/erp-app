@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "decision": "GCP P3, 2026-12-18. PM 0a55c2cd under Sam’s functional CI delegation. AR 062035d3, Sales 11104969, Fulfillment 40f490a5, Returns 070da465 and Customer 72a33ff3.",
+  "purpose": "Verify customer archive blockers and draft deletion safeguards across Customer, AR, Sales, Fulfillment and Returns.",
+  "data": "Fourteen unit checks with synthetic states and counts. Seven MySQL checks use isolated records for AR and Sales document locks, pending activation, restrictive quotation FK, missing providers, bank history and attachment bytes. The Returns lock check stays with its existing fixture owner.",
+  "concurrency": "Existing serial server shards. A second connection checks lock ordering where needed. No additional worker.",
+  "repetitions": "Once per functional run. No automatic retries.",
+  "thresholds": "Require caller transaction visibility, conservative status classification, propagation of lock errors, safe blocker summaries and rollback of audit and operation records. Preserve all coverage floors.",
+  "trigger": "Existing queue-head PR and daily main server checks. No capacity execution or new workflow.",
+  "cost": "No new job. Incremental hosted time is unmeasured.",
+  "files": [
+    {
+      "path": "server/src/modules/ar/ArBusinessMasterImpactChecker.js",
+      "mode": "100644",
+      "blob": "a4c9a77418b77666789b87fc40391621dd44883b",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/ar/ArCustomerOpenFlowChecker.js",
+      "mode": "100644",
+      "blob": "d560effe5072f4dbe6659dda4644ba4d438e35e9",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/ar/arDocumentFlows.js",
+      "mode": "100644",
+      "blob": "e686b1c7b63cc770f00c5519bb743677491fdb35",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/customer/customerOpenFlowCheckers.js",
+      "mode": "100644",
+      "blob": "e66740e63fccee3f3159b2270757136937a6fa26",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/customer/customerReferenceComposition.js",
+      "mode": "100644",
+      "blob": "b74342f4af8b38e893efe47cf0eb75b5cc215e8d",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/fulfillment/FulfillmentCustomerOpenFlowChecker.js",
+      "mode": "100644",
+      "blob": "f6960779a19a16aea9930707038268ad75616ffe",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/returns/ReturnsCustomerOpenFlowChecker.js",
+      "mode": "100644",
+      "blob": "01cbf05b82ce9b0a36b2d69c63b19d2adb0ab198",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/sales/SalesBusinessMasterImpactChecker.js",
+      "mode": "100644",
+      "blob": "2e9b6dbe96896874c021a0def883235c44b7a5c7",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/sales/SalesCustomerOpenFlowChecker.js",
+      "mode": "100644",
+      "blob": "86a35bfaf0e873725737982480ebab0c62bacec5",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/sales/salesDocumentStatus.js",
+      "mode": "100644",
+      "blob": "76b4b48208823aede824f91c2803878a2c04edba",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/services/customer/CustomerReferenceService.js",
+      "mode": "100644",
+      "blob": "6333b830b00545421e1ec3188e61eeb44bde8536",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/ar/arCustomerOpenFlowChecker.test.js",
+      "mode": "100644",
+      "blob": "a690239ba936fc6e212a39b1d6e7acadc998005a",
+      "kind": "functional",
+      "cases": [
+        "AR archive v2 locks all four types in order and counts only drafts and unsettled confirmed balances",
+        "AR archive fails closed on unknown status, invalid groups and count overflow",
+        "AR archive propagates lock conflicts without retrying"
+      ]
+    },
+    {
+      "path": "server/test/fulfillment/fulfillmentCustomerOpenFlowChecker.test.js",
+      "mode": "100644",
+      "blob": "c9a3795742c9de4a461c6991b9eeb8c8d95b8b70",
+      "kind": "functional",
+      "cases": [
+        "Customer archive counts only open Fulfillment and Shipment states, including pending reversal",
+        "Customer archive uses the supplied connection and locks fulfillments before shipments for one customer",
+        "Customer archive rejects unknown states, invalid counts and unsafe customer identifiers",
+        "Customer archive propagates the original lock error without retrying or returning partial counts"
+      ]
+    },
+    {
+      "path": "server/test/integration/arCustomerOpenFlowChecker.integration.test.js",
+      "mode": "100644",
+      "blob": "61b2814ef6cba0a4f19e08fbcf749fecd1100cfa",
+      "kind": "functional",
+      "cases": [
+        "AR archive reads uncommitted opening balances on its own transaction and waits for another writer"
+      ]
+    },
+    {
+      "path": "server/test/integration/customerOpenFlows.integration.test.js",
+      "mode": "100644",
+      "blob": "3889ec6b9e5971fd563f26bd3bcfd10b4113b071",
+      "kind": "functional",
+      "cases": [
+        "TC-032 pending activation blocks archive with a locking MySQL read",
+        "TC-032 MySQL restrictive quotation FK rolls back the preceding deletion audit and operation",
+        "TC-032 incomplete checker set fails closed and rolls back the MySQL operation",
+        "TC-032 MySQL draft deletion preserves inactive bank accounts",
+        "TC-032 MySQL draft deletion preserves attachment metadata and bytes until explicit attachment removal"
+      ]
+    },
+    {
+      "path": "server/test/integration/salesCustomerOpenFlow.integration.test.js",
+      "mode": "100644",
+      "blob": "cedafa5ee2eab6d56946babf450965062318af5f",
+      "kind": "functional",
+      "cases": [
+        "Sales customer v2 reads its caller's changes and waits for each document lock"
+      ]
+    },
+    {
+      "path": "server/test/returns/returnsCustomerOpenFlowChecker.test.js",
+      "mode": "100644",
+      "blob": "67054cd14173a48ac4c70599f39e97e1c4ed9620",
+      "kind": "functional",
+      "cases": [
+        "returns v2 counts only draft customer returns and reports zero for history or no rows",
+        "returns v2 rejects unclassified statuses and propagates lock errors without retry",
+        "returns v2 rejects invalid customer IDs before querying and invalid grouped counts"
+      ]
+    },
+    {
+      "path": "server/test/sales/phase1/SalesCustomerOpenFlowChecker.test.js",
+      "mode": "100644",
+      "blob": "15e90f1c8afe5dd34e3d57071a5ac149989069d2",
+      "kind": "functional",
+      "cases": [
+        "Sales customer v2 checks quotations before orders and returns both zero counts",
+        "Sales customer v2 classifies each stored status and sums only open documents",
+        "Sales customer v2 rejects unknown states, invalid customer IDs and unsafe counts",
+        "Sales customer v2 propagates database lock failures without retry"
+      ]
+    }
+  ]
+}

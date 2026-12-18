@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
-
-const OPEN = { quotation: new Set(["DRAFT", "ISSUED"]), order: new Set(["DRAFT", "CONFIRMING", "CONFIRMED", "PARTIALLY_FULFILLED"]) };
-const HISTORICAL = { quotation: new Set(["EXPIRED", "CONVERTED", "CANCELLED"]), order: new Set(["COMPLETED", "CLOSED", "CANCELLED"]) };
+import { isOpenSalesDocument } from "./salesDocumentStatus.js";
 
 function count(row, field) {
   const value = Number(row[field]);
@@ -45,9 +43,8 @@ export class SalesBusinessMasterImpactChecker {
     let openUseCount = 0, historicalCount = 0;
     const projection = rows.map(row => {
       const references = count(row, "reference_count");
-      if (OPEN[row.document_type]?.has(row.status)) openUseCount += references;
-      else if (HISTORICAL[row.document_type]?.has(row.status)) historicalCount += references;
-      else throw new Error("Unclassified Sales impact status");
+      if (isOpenSalesDocument(row.document_type, row.status)) openUseCount += references;
+      else historicalCount += references;
       return [row.document_type, row.status, references, count(row, "version_sum"), count(row, "latest_updated_at"), count(row, "max_id")];
     });
     if (!Number.isSafeInteger(openUseCount) || !Number.isSafeInteger(historicalCount)) throw new Error("Sales impact count overflow");

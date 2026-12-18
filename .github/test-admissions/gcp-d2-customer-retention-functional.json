@@ -1,37 +1,39 @@
 {
   "version": 1,
-  "decision": "GCP D2, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 3619caad.",
-  "purpose": "Three checks cover the retention deadline, ineligible files and safe metadata for expired exports. No production files or purge.",
-  "data": "Synthetic fixtures in the pinned files. Three checks cover the retention deadline, ineligible files and safe metadata for expired exports. No production files or purge.",
+  "decision": "GCP D2, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 3619caad. GCP P3, 2026-12-18. PM 0a55c2cd under Sam’s functional CI delegation. AR 062035d3, Sales 11104969, Fulfillment 40f490a5, Returns 070da465 and Customer 72a33ff3.",
+  "purpose": "Verify Customer retention deadlines, ineligible files, safe metadata and the monthly review preview.",
+  "data": "Keep the original three synthetic checks and add two for the 365-day boundary and the Hong Kong review month. Use fixed timestamps and synthetic metadata. No production files or purge.",
   "concurrency": "Existing workers and serial execution within each server shard.",
   "repetitions": "Once per applicable functional run.",
-  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
+  "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors. Never treat preview metadata as deletion authority.",
   "trigger": "Existing queue-head PR and daily main rules. No new workflow.",
   "cost": "No new worker or job. Incremental hosted time is unmeasured.",
   "files": [
     {
       "path": "server/scripts/previewCustomerFileRetention.js",
       "mode": "100644",
-      "blob": "09464dd9984ca7adcef306239b1e929d7976389b",
+      "blob": "efbb0768e89b82d5d40b5e224716e9b3855e3f9f",
       "kind": "support",
       "cases": []
     },
     {
       "path": "server/src/services/customerImport/CustomerFileRetention.js",
       "mode": "100644",
-      "blob": "09f003adbe98caa4d28523839388db569cccfcbe",
+      "blob": "c20fb1e7ee1d16505b26f941a140fde00d3d71f4",
       "kind": "support",
       "cases": []
     },
     {
       "path": "server/test/customerFileRetention.test.js",
       "mode": "100644",
-      "blob": "d6d72b03725fa477c1ee4f13d0376a8341cc84f3",
+      "blob": "27206199410b39925f3432e1ab4eb850eded01a1",
       "kind": "functional",
       "cases": [
         "Customer retention includes active import files at the configured deadline, not a millisecond before",
         "Customer retention excludes unfinished, leased, purged and unavailable import files",
-        "Customer retention lists expired exports as retained with only job ID, kind and time"
+        "Customer retention lists expired exports as retained with only job ID, kind and time",
+        "Customer retention enforces 365 days for both imports and exports even with an early expiry",
+        "Monthly Customer review binds only ordered metadata and the Hong Kong month, never a delete grant"
       ]
     }
   ]

@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "decision": "TL 13a85b3b approved the CSV-only timestamp formatting and one unit registration. PM a6c1d523 approved the two application time-zone variants under Sam's delegated functional admission. GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302.",
-  "purpose": "Verify ISO 8601 application-time-zone offsets in Customer CSV exports and preserve the existing CSV header and formula protection.",
+  "decision": "TL 13a85b3b approved the CSV-only timestamp formatting and one unit registration. PM a6c1d523 approved the two application time-zone variants under Sam's delegated functional admission. GCP C, 2026-12-16. PM 0840243c, 581ccfb2 and 03595bb2 under Sam’s functional CI delegation. TL aa380e3a and d59cf302. GCP P3, 2026-12-18. PM 0a55c2cd under Sam’s functional CI delegation. AR 062035d3, Sales 11104969, Fulfillment 40f490a5, Returns 070da465 and Customer 72a33ff3.",
+  "purpose": "Verify ISO 8601 application-time-zone offsets in Customer CSV exports and preserve the existing CSV header and formula protection. P3 renews the existing Customer design document binding.",
   "data": "One synthetic Customer row and one fixed timestamp per time zone. Existing MySQL export fixtures keep the same rows and operating bounds. GCP C. 9cadaac7. Customer FR-005 checks active bank accounts, general attachments and bank proof separately and in combination. Eight unit cases, one export authorization case, one browser case and one HTTP case with four synthetic customers, two accounts, five attachment records and seven sequential GETs.",
   "concurrency": "Use the existing server functional worker configuration and sequential execution within the case.",
   "repetitions": "One functional registration, once per existing invocation, with one UTC and one Asia/Hong_Kong variant.",
@@ -45,7 +45,7 @@
     {
       "path": "docs/customer_management/03_design_spec.md",
       "mode": "100644",
-      "blob": "f370f42362d077476d9f462f0317fef8e801d77a",
+      "blob": "8414fa19e3158b64d60fa8704e6eafff78d52bc4",
       "kind": "support"
     }
   ]
