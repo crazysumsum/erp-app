@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "decision": "P1, 2026-12-18. PM 8230d977 and abcb6690 under Sam’s functional CI delegation. Sources 332fa43f and 36d1f2f6. Table designs 5335283c and 6a2d0f44. P1R. PM f8763769, 0a55c2cd and dfb9713c replace 332fa43f with 8bbc8181 after MIG-006. TL 4949bcc0 verified the explicit parent table names and unchanged DDL. All other inputs from the original P1 scope are retained.",
+  "purpose": "Bind the remaining product and schema inputs for the AP and AR follow-up and direct refund regressions.",
+  "data": "Synthetic invoices, original receipts and payments. Seven new integration cases and two new unit cases across the existing suites. Browser case counts stay unchanged.",
+  "concurrency": "One pair of first edits and one refund versus allocation pair per side in their respective cases. Existing workers and eight shards.",
+  "repetitions": "Once per selected case. No additional retries.",
+  "thresholds": "Retain the twelve AP tables check, original balances, atomic rollback, privacy, exact browser counts and all global and per-file floors.",
+  "trigger": "Existing functional PR and daily main rules. No capacity or performance work.",
+  "cost": "No additional job or worker. Hosted time delta is unmeasured.",
+  "files": [
+    {
+      "path": "client/src/components/InvoiceFollowup.vue",
+      "mode": "100644",
+      "blob": "d63ff216a27d15dd5b59a4bc7649bf385f83dfb4",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/components/refunds/RefundDraftForm.vue",
+      "mode": "100644",
+      "blob": "fbc1053adbe86047a40696750f318d97fed16511",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/pages/ap/ApPaymentsPage.vue",
+      "mode": "100644",
+      "blob": "2e404eb398ab5a0691d20d9e7587a8a2bbe3a219",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/services/ap.js",
+      "mode": "100644",
+      "blob": "dd382c56c123401139438d5bfde88fd351456989",
+      "kind": "support"
+    },
+    {
+      "path": "client/src/services/refunds.js",
+      "mode": "100644",
+      "blob": "3e03d4349165c45ef3f8e7e3249be99e7ebcd20c",
+      "kind": "support"
+    },
+    {
+      "path": "server/database/migrations/0142_create_invoice_followups.js",
+      "mode": "100644",
+      "blob": "1d3dca82cbdb27ee4c734ecf1a6f02bedae38498",
+      "kind": "support"
+    },
+    {
+      "path": "server/database/migrations/0143_unallocated_refunds.js",
+      "mode": "100644",
+      "blob": "bfc084baa8773cdf2203f6a67d0d8267814af075",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/accounts-payable/ApPaymentService.js",
+      "mode": "100644",
+      "blob": "97ef85e71f0b30dc03d39452252bba502043339d",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/invoiceFollowup.js",
+      "mode": "100644",
+      "blob": "f0c50a8e0c3c67274069f1574789d31bb68cd7b4",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/refunds/RefundInquiryService.js",
+      "mode": "100644",
+      "blob": "49c8d61a691e70d6268ee9472201d4d7e7b666d1",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/refunds/RefundService.js",
+      "mode": "100644",
+      "blob": "2224a3be00e51dc88f26782dfec5429b81498253",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/refunds/refundBalance.js",
+      "mode": "100644",
+      "blob": "59620e3fca7fac558ed17dd5a9b769954af8d632",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/refunds/refundErrors.js",
+      "mode": "100644",
+      "blob": "730dfe5b86f0bbefaa3623f609d6421a25615ed2",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/refunds/refundTypes.js",
+      "mode": "100644",
+      "blob": "0a00a0efcf58d3445458ee9a9343f638fa964f2e",
+      "kind": "support"
+    },
+    {
+      "path": "server/src/modules/unallocatedRefundFunds.js",
+      "mode": "100644",
+      "blob": "c8eab8d993c36d5eb7ee2d0931851bc5dac30e63",
+      "kind": "support"
+    }
+  ]
+}

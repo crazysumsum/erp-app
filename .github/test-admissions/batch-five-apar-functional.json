@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation.",
-  "purpose": "AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases.",
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. P1, 2026-12-18. PM 8230d977 and abcb6690 under Sam’s functional CI delegation. Sources 332fa43f and 36d1f2f6.",
+  "purpose": "AP source links, credit and invoice filters, supplier and currency mismatches, AR balances, reversals and payment evidence. The AP and AR conditional browser suites still contain three and six named cases. P1 updates the pinned inputs for invoice follow-ups and unallocated refunds.",
   "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data. GCP D1. 8919d2f2, 0a11ad81, cc5ae305. Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration.",
   "concurrency": "Existing workers and serial execution in each server shard.",
   "repetitions": "Once through the existing functional entry points, no extra retries.",
@@ -24,13 +24,13 @@
     {
       "path": "server/src/handlers/accounts-payable/apSchemas.js",
       "mode": "100644",
-      "blob": "0dde0d4a39176d53a6096cae17a0a5d3270022c3",
+      "blob": "d2155dfdc07812312e04da0ee38690572d8aa399",
       "kind": "support"
     },
     {
       "path": "server/src/handlers/ar/arSchemas.js",
       "mode": "100644",
-      "blob": "af7e7f212dfb5e7c45160431cbb4b762855a88fb",
+      "blob": "c82c6d1abaa2e6c4fc0519a344e112dc0589afd2",
       "kind": "support"
     },
     {
@@ -42,7 +42,7 @@
     {
       "path": "server/src/modules/accounts-payable/ApInquiryService.js",
       "mode": "100644",
-      "blob": "8f500d93c7d9164a34c4c5433aa9aa00eca86904",
+      "blob": "4417ded9d86b4cc12f5305b44078211ef78be85b",
       "kind": "support"
     },
     {
@@ -54,19 +54,19 @@
     {
       "path": "server/src/modules/ar/ArInquiryService.js",
       "mode": "100644",
-      "blob": "99027b8fe8f9ba66f03f3b5fe133b237f9d91dac",
+      "blob": "c59da217d7572dc47b5606c0b088cb85cc860415",
       "kind": "support"
     },
     {
       "path": "server/src/modules/ar/ArReceiptService.js",
       "mode": "100644",
-      "blob": "6e8e993a995b9998947b16e6801f978f0b6c46b9",
+      "blob": "5848f93563cf9bf010a2857e103fe36c2614d9d8",
       "kind": "support"
     },
     {
       "path": "server/src/modules/ar/arErrors.js",
       "mode": "100644",
-      "blob": "2dcd272734970f6e6140419b10262f950f21146b",
+      "blob": "f06284075d927625d8f662698b6a55f8367d36a3",
       "kind": "support"
     }
   ]

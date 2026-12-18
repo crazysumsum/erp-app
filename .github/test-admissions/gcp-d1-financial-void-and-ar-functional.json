@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "decision": "GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 8919d2f2, 0a11ad81, cc5ae305.",
-  "purpose": "Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration.",
+  "decision": "GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 8919d2f2, 0a11ad81, cc5ae305. P1, 2026-12-18. PM 8230d977 and abcb6690 under Sam’s functional CI delegation. Sources 332fa43f and 36d1f2f6.",
+  "purpose": "Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration. P1 updates the pinned inputs for invoice follow-ups and unallocated refunds.",
   "data": "Synthetic fixtures in the pinned files. Three server cases cover active claims, draft notes and void reauthentication. One client case covers same-event retry. Extend existing browser flows using synthetic documents. No additional browser registration.",
   "concurrency": "Existing workers and serial execution within each server shard.",
   "repetitions": "Once per applicable functional run.",
@@ -19,7 +19,7 @@
     {
       "path": "client/src/components/refunds/RefundWorkspace.vue",
       "mode": "100644",
-      "blob": "d4993d4d369008a57e47e2169f2c89f15ff848b9",
+      "blob": "35448a73b74c25461ede14a49c20c7d0c3381b24",
       "kind": "support",
       "cases": []
     },
@@ -33,7 +33,7 @@
     {
       "path": "client/src/pages/ap/ApPaymentDetailPage.vue",
       "mode": "100644",
-      "blob": "b015a011a5e0d62419ecf31bb108df92350e3d0f",
+      "blob": "46245909bbdb7dae2aa4ea3d43c7a0bd96f9b8cb",
       "kind": "support",
       "cases": []
     },
@@ -47,7 +47,7 @@
     {
       "path": "client/src/services/ar.js",
       "mode": "100644",
-      "blob": "79d36aec28bf37b3b3de412b5b8dc3b583de304c",
+      "blob": "64b0bebed5fdfcee12b9b4f32669c40a3bf3db24",
       "kind": "support",
       "cases": []
     },
@@ -68,7 +68,7 @@
     {
       "path": "server/src/handlers/ar-invoices/arInvoiceHandlers.js",
       "mode": "100644",
-      "blob": "aa78b7181716685035f374d999ccec4ae00821e3",
+      "blob": "73382458534d863f7346581a02ee24769e108921",
       "kind": "support",
       "cases": []
     },
@@ -82,7 +82,7 @@
     {
       "path": "server/src/modules/ar/ArInvoiceService.js",
       "mode": "100644",
-      "blob": "43385ddc713ba10c279f70503607266d5cdd7516",
+      "blob": "57e921f326ff61c0eeb3adc3208098103ff8ff51",
       "kind": "support",
       "cases": []
     }
