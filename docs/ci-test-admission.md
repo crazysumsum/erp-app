@@ -47,7 +47,8 @@ the static gate.
    }
    ```
 
-3. The CI administrator verifies the decision against the diff
+3. The CI administrator (the “trusted approval administrator” in AGENTS.md)
+   verifies the decision against the diff
    and the scale, computes `sha256sum .github/test-admissions/<decision>.json`
    and adds that digest to the repository Actions variable
    `CI_TEST_ADMISSION_DIGESTS` (whitespace-separated). Preserve other active
