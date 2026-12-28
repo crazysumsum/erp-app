@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "decision": "The PM assigned these factual corrections on 2026-12-28 (a1c790c0). According to the PM (87f99814), Sam reviewed the diff fdd35ad8718e0b033900ffc41bc6d35cc8360518cb0282a4ab70abcd774b6aba at 2bc6f6983d46b31d948ab7481f16ee0cffa683df. The PM described option A as 「CLAUDE.md 只留一行 @AGENTS.md。規則只在 AGENTS.md 維護」 and explained that the CI administrator is the trusted approval administrator named in AGENTS.md. The PM asked 「你是否同意按做法 A 更新這四份專案文件、開 PR，CI 全綠後合併到 main，再把本機的 main 資料夾更新到最新版本？」 Sam replied in the PM conversation on 2026-12-28 at 11:38 「同意建議做法」.",
+  "purpose": "Align the project instructions with the recorded go-live, functional admission and capacity decisions. Preserve the 2026-10-30 CI test admission section verbatim.",
+  "data": "Only the two project instruction files are bound here. No test, fixture or dataset changes.",
+  "concurrency": "No change to workers or concurrency.",
+  "repetitions": "No changes to test cases or repetitions.",
+  "thresholds": "No change to assertions, coverage floors or admission checks.",
+  "trigger": "No change to workflow triggers or test selection.",
+  "cost": "No additional test workload or CI jobs.",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "mode": "100644",
+      "blob": "012df4bed7929a86698115b8a65e3c5403659cf1",
+      "kind": "support"
+    },
+    {
+      "path": "CLAUDE.md",
+      "mode": "100644",
+      "blob": "43c994c2d3617f947bcb5adf1933e21dabe46bb5",
+      "kind": "support"
+    }
+  ]
+}

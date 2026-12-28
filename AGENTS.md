@@ -72,20 +72,23 @@ Working rules, in Sam's words:
 
 ## Temporary suspension of per-case test admission — Sam's decision, 2026-11-19, extended 2026-11-24
 
-In force from 2026-11-19 until production go-live, planned for Monday
-2027-01-04. The suspension ends at production go-live. The section below then
-applies again in full unless Sam decides otherwise. On 2026-11-19 the PM asked:
+The suspension runs from 2026-11-19 until actual production go-live. The CI
+test admission section below then applies again in full unless Sam decides
+otherwise. On 2026-11-19 the PM asked:
 「是否暫停逐案測試准入 7 天，功能測試改為普通 PR 加功能 CI 加一次評審？」 Sam
 answered: 「暫停 7 天」. On 2026-11-24 the PM asked: 「逐案測試准入的暫停（11-26
 日終到期）是否延續到正式上線？」 Sam answered: 「延續到上線」. On 2026-12-11 the PM
 asked: 「備份方案 A（限辦公時間）、五個模組的七年保留、1 月 4 日上線，是否都照
-建議？」 Sam answered: 「都照建議」, which moved go-live from mid-December 2026 to
-2027-01-04.
+建議？」 Sam answered: 「都照建議」. On 2026-12-21 at 16:52 Sam withdrew the
+2027-01-04 target with 「正式上線日期不要定，看真人測試情況再定，今天先收尾」.
+The production date remains open.
 
-During this period, adding or changing functional tests (unit, integration,
-browser, regression) needs no per-case proposal to Sam and no per-case approval
-record. Merge on an ordinary PR, green functional CI and one review by someone
-other than the author.
+During this period, functional test additions and changes (unit, integration,
+browser, regression) need no individual proposal to Sam or record of his
+per-case approval. The PM decides routine functional additions. The CI
+administrator still verifies and registers the required receipts. Merge on an
+ordinary PR with green functional CI and one review by someone other than the
+author.
 
 Unchanged: performance and capacity tests still need Sam's prior approval of
 content and scale before execution or inclusion; routine CI contains no capacity
@@ -93,6 +96,15 @@ workload; do not delete or skip tests, reduce workload, or relax thresholds or
 coverage floors. Only the CI administrator changes the admission gate, its
 policy hashes or Actions variables. If the gate blocks a PR, contact the CI
 administrator; do not work around it.
+
+## Capacity hold — Sam's decision, 2026-12-16
+
+Sam said 「上線後才做」. For the capacity batch approved on 2026-12-04 and
+its four supplements, do not issue r7 or run phase 0, the preload, phase 1
+or the admin-export self-test before production go-live. The approvals remain
+on record. This batch does not resume automatically at go-live. Before it runs,
+the PM must reconfirm the revision, environment and time window with Sam and
+check the approved scope, scale and applicable CI admission requirements.
 
 ## CI test admission — Sam's instruction, 2026-10-30
 

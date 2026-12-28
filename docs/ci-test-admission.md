@@ -14,8 +14,12 @@ the static gate.
 1. List new cases or parameterized families, the business risk and existing
    coverage gap, data/fixture sizes, concurrency, repetitions, thresholds,
    trigger, time/cost estimate and alternatives. Identify the exact helper,
-   config, runner and case changes. Obtain Sam's explicit decision for this
-   scope. An existing decision for the same content and scale is reusable.
+   config, runner and case changes. Follow [AGENTS.md](../AGENTS.md) for the
+   applicable decision. Until actual production go-live, the PM decides routine
+   functional additions without individual proposals to Sam. Performance and
+   capacity work requires Sam's prior approval of content and scale, including
+   for local runs. Reuse a matching decision within its scope. The suspension
+   of per-case approval by Sam leaves receipt registration in force.
 2. Place one JSON receipt per independent workload under
    `.github/test-admissions/<decision>.json`. Each file binds the Git mode and
    Git blob from the candidate index (`git ls-files -s -- <file>`). Use null
@@ -27,7 +31,7 @@ the static gate.
    ```json
    {
      "version": 1,
-     "decision": "Sam's verifiable decision reference",
+     "decision": "Verifiable decision reference for this workload",
      "purpose": "Check a duplicate receipt rolls back the second write",
      "data": "2 receipt lines; fixture has 1 warehouse",
      "concurrency": "1 transaction",
@@ -43,7 +47,8 @@ the static gate.
    }
    ```
 
-3. The trusted approval administrator verifies the decision against the diff
+3. The CI administrator (the “trusted approval administrator” in AGENTS.md)
+   verifies the decision against the diff
    and the scale, computes `sha256sum .github/test-admissions/<decision>.json`
    and adds that digest to the repository Actions variable
    `CI_TEST_ADMISSION_DIGESTS` (whitespace-separated). Preserve other active
@@ -51,6 +56,9 @@ the static gate.
    label or change to the JSON cannot grant admission. The Actions token used
    for checking has no variables-management permission. Reserve that
    administrative credential for the approver or their authorized coordinator.
+   The verifier's `Missing Sam approval` message means the receipt's SHA-256
+   was absent from the trusted digest list. Ask the CI administrator to check
+   the exact receipt and its registration against the applicable decision.
 4. Classify the entire reviewed contents of a file as `functional`, `capacity`,
    `mixed`, `manual` or `support`. List affected exact names/families in
    `cases`, including newly added literal registrations. Dynamic registrations,
@@ -87,14 +95,21 @@ A rejected candidate needs a new push or a deliberate reopen after approval.
 
 Sam's decision, 2026-11-30: run CI once per PR, only when it is the queue
 head, and once on main at the end of each working day. `ci.yml` therefore has
-no push or schedule trigger; it runs only through `workflow_dispatch`.
+no push or schedule trigger. It runs only through `workflow_dispatch`.
+Opening, reopening or pushing a new head to a PR targeting main triggers the
+`pull_request_target` admission controller.
 
 - Queue head: open or update the PR only after its exact head is aligned with
   current main, reviewed by a non-author and its receipts are registered. The
   controller then dispatches the single admitted run. Keep earlier candidates
   on `-backup` branches, which start no CI.
-- After a merge, no main CI starts. The merge gate is the admitted run on the
-  same base and head, plus a merged tree equal to the tested merge tree.
+- Before merging, verify merge authority, independent review and successful
+  `Admitted PR CI` for the actual base and head. The merged tree must match
+  the tested merge tree. Missing, pending, failed, cancelled or stale
+  required results block the merge. The aggregate accepts skipped
+  server capacity, client capacity or related browser jobs only when their
+  respective selectors explicitly mark them inapplicable. No main CI starts
+  automatically after a merge.
 - Daily close: after the last merge, the CI administrator dispatches CI once
   on main without `admitted_pr` or `capacity_base`
   (`gh workflow run ci.yml --ref main`), records the run, SHA and result,
@@ -103,8 +118,8 @@ no push or schedule trigger; it runs only through `workflow_dispatch`.
 New features can merge after functional CI, coverage and review. Record
 non-functional validation in the relevant module's post-UAT handoff with its
 owner and unchanged workload and thresholds. Routine PR CI and the daily main
-dispatch cannot start capacity jobs. Follow the [post-UAT dispatch procedure](ci-capacity-routing.md#selection)
-for an approved manual run after the relevant UAT is complete.
+dispatch cannot start capacity jobs. The [capacity hold and post-UAT dispatch
+procedure](ci-capacity-routing.md#selection) apply even after UAT acceptance.
 
 Policy/workflow changes require the same external receipt; changes to the
 verifier additionally require a verified policy hash in the repository
@@ -113,8 +128,19 @@ and new hashes until active candidates finish. Ordinary agents must not hold
 workflow/variable administration privileges to establish a security boundary
 against independently creating workflows or changing GitHub settings.
 
+## Reruns and result reporting
+
+The PM may authorize one full rerun after a platform fault in which no test
+ran. After a functional test failure, the PM may authorize one full rerun only
+after the technical lead confirms in writing that the failure is unrelated to
+the PR. If the same case fails again, stop and investigate. Never rerun only
+the failed jobs. For a performance or capacity failure or timeout, stop the
+batch and report to Sam as specified in [AGENTS.md](../AGENTS.md).
+
 The result job validates the tag, run attempt, two-parent merge, and current open
 PR head and merge SHA before posting. A failed, skipped or cancelled aggregate
-cannot publish success. If GitHub interrupts the callback, rerun only the base
-admission controller for that event; it looks up and reuses the completed run
-on the same immutable SHA, without dispatching a duplicate test batch.
+cannot publish success. If GitHub interrupts the callback, first confirm that
+the controller can find the existing run for the same merge SHA and tag.
+Without a match, the controller can dispatch another test batch. Once the
+match is confirmed, rerun only the base admission controller for that event
+to reuse the existing run.
