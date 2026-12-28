@@ -40,7 +40,11 @@ import {
   lastActiveSku,
   lastSkuInItem,
   skuChildMismatch,
+  skuCodeInvalid,
   skuCodeTaken,
+  skuNotSellable,
+  skuPriceInvalid,
+  skuSetupInvalid,
   skuDeleteRequiresDraft,
   skuNotFound,
   skuReferenced,
@@ -57,11 +61,12 @@ import {
   versionConflict
 } from "./itemErrors.js";
 import { ITEM_LIST_SORT_FIELDS, ITEM_PRICE_CURRENCY, ITEM_PRICE_TAX_BASIS } from "./itemConstants.js";
-import { assertSkuActivatable, normalizeAndValidateSkuCode, skuShelfLifeIssues } from "./itemValidation.js";
+import { assertSkuActivatable, isPositiveDecimalString, normalizeAndValidateSkuCode, skuShelfLifeIssues } from "./itemValidation.js";
 import { normalizeBarcode, normalizeBarcodeForLookup } from "./barcodeValidation.js";
 import { sanitizeCsvCell } from "./csvSafety.js";
 import { computeVariantSignature, typedValueToCanonicalString } from "./variantSignature.js";
 import { applyItemAttributeChanges } from "./itemAttributeValues.js";
+import { ItemLookupService } from "./ItemLookupService.js";
 import { ItemAuditLogService } from "./ItemAuditLogService.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 
@@ -178,146 +183,212 @@ export class ItemAdminService {
       throw activationReasonRequired();
     }
 
-    const itemId = await this.database.withTransaction(async (connection) => {
+    const { itemId } = await this.database.withTransaction(async (connection) => {
       const actor = await assertActorFresh(connection, { actorId, claimedRoles, claimedPermissions });
-      const nowMs = this.time.nowMs();
+      return this.#createItemCore(connection, { actor, item, skus, activate, activationReason, requestId, ip });
+    });
 
-      if (item.productType === "standard" && skus.length !== 1) {
-        throw standardItemSkuLimit();
+    return this.getItem({ actorId, claimedRoles, claimedPermissions, id: itemId });
+  }
+
+  /** 背景取單專用。既有 SKU 只檢查銷售資格，不更新主檔。 */
+  async ensureHktvmallSku({
+    skuId, nameZh, nameEn, brandZh, brandEn, unitPrice, storeCode, subOrderNumber, categoryId, uomId
+  }) {
+    if (typeof skuId !== "string" || skuId !== normalizeAndValidateSkuCode(skuId) || /[\p{Cc}\p{Cf}]/u.test(skuId)) {
+      throw skuCodeInvalid("Expected an unmodified SKU code");
+    }
+
+    try {
+      return await this.database.withTransaction(async connection => {
+        const existing = await this.#existingSaleSku(connection, skuId);
+        if (existing) return existing;
+
+        if (typeof unitPrice !== "string" || !/^\d{1,15}(?:\.\d{1,4})?$/u.test(unitPrice) || !isPositiveDecimalString(unitPrice)) {
+          throw skuPriceInvalid();
+        }
+        const [whole, fraction = ""] = unitPrice.split(".");
+        const suggestedPriceAmount = `${whole}.${fraction.padEnd(4, "0")}`;
+        if (![categoryId, uomId].every(id => Number.isSafeInteger(id) && id > 0) ||
+            ![storeCode, subOrderNumber].every(code => typeof code === "string" && code.trim() && !/\p{Cc}/u.test(code)) ||
+            storeCode.length > 20 || subOrderNumber.length > 64) {
+          throw skuSetupInvalid();
+        }
+        const [[unit]] = await connection.query("SELECT code, status FROM item_uoms WHERE id = ? FOR SHARE", [uomId]);
+        if (!unit) throw uomNotFound(uomId);
+        if (unit.status !== "active") throw catalogDependencyInactive("uom", uomId);
+
+        const text = value => typeof value === "string" ? value.trim() : "";
+        const name = [...(text(nameZh) || text(nameEn) || skuId)].slice(0, 190).join("").trimEnd();
+        const description = [...[brandZh, brandEn].map(text).filter(Boolean).join("\n")].slice(0, 4000).join("");
+        const { createdSkus } = await this.#createItemCore(connection, {
+          actor: { id: null, username: "service:hktvmall" },
+          item: { productType: "standard", name, categoryId, description: description || null },
+          skus: [{
+            skuCode: skuId, skuName: name, suggestedPriceAmount,
+            uoms: [{ uomId, toBaseFactor: 1, isBase: true, isDefaultPurchase: true, isDefaultSale: true }]
+          }],
+          activate: true, activationReason: `HKTVmall 訂單自動新增 ${storeCode} ${subOrderNumber}`
+        });
+        return { skuId: createdSkus[0].id, skuCode: skuId, salesUomCode: unit.code, created: true };
+      });
+    } catch (error) {
+      if (!(error instanceof ApplicationError) || error.publicCode !== "SKU_CODE_TAKEN") throw error;
+      // 先回滾剛建立的商品，再用新交易讀取贏得唯一鍵的 SKU。
+      const existing = await this.database.withTransaction(connection => this.#existingSaleSku(connection, skuId));
+      if (!existing) throw error;
+      return existing;
+    }
+  }
+
+  async #existingSaleSku(connection, skuCode) {
+    const [[row]] = await connection.query("SELECT id FROM item_skus WHERE sku_code = ?", [skuCode]);
+    if (!row) return null;
+    const lookup = new ItemLookupService({ database: connection, logger: this.logger, time: this.time });
+    const id = Number(row.id);
+    const sku = (await lookup.findManyForSale([id])).get(id);
+    const base = sku?.uoms.find(unit => unit.isBase && unit.status === "active");
+    if (!sku?.usable || !base) throw skuNotSellable();
+    return { skuId: id, skuCode: sku.skuCode, salesUomCode: base.uomCode, created: false };
+  }
+
+  async #createItemCore(connection, { actor, item, skus, activate, activationReason, requestId, ip }) {
+    const actorId = actor.id;
+    const nowMs = this.time.nowMs();
+
+    if (item.productType === "standard" && skus.length !== 1) {
+      throw standardItemSkuLimit();
+    }
+
+    const resolvedVariants = [];
+    for (const skuInput of skus) {
+      resolvedVariants.push(
+        await this.#resolveVariantSignature(connection, {
+          productType: item.productType,
+          variantValues: skuInput.variantValues ?? []
+        })
+      );
+    }
+
+    if (item.categoryId !== null && item.categoryId !== undefined) {
+      await this.#assertCategoryExists(connection, item.categoryId);
+    }
+    if (item.brandId !== null && item.brandId !== undefined) {
+      await this.#assertBrandExists(connection, item.brandId);
+    }
+
+    const itemName = String(item.name ?? "").trim();
+    const defaultTrackingPolicy = item.defaultTrackingPolicy ?? "none";
+
+    const [itemResult] = await connection.execute(
+      `INSERT INTO items
+         (name, short_name, description, category_id, brand_id, product_type, country_of_origin,
+          manufacturer, default_tracking_policy, default_shelf_life_days, status, version,
+          created_at, updated_at, created_by, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?, ?)`,
+      [
+        itemName,
+        String(item.shortName ?? "").trim(),
+        item.description ?? null,
+        item.categoryId ?? null,
+        item.brandId ?? null,
+        item.productType,
+        item.countryOfOrigin ?? null,
+        String(item.manufacturer ?? "").trim(),
+        defaultTrackingPolicy,
+        item.defaultShelfLifeDays ?? null,
+        nowMs,
+        nowMs,
+        actorId,
+        actorId
+      ]
+    );
+    const newItemId = itemResult.insertId;
+
+    const createdSkus = [];
+    for (const [index, skuInput] of skus.entries()) {
+      const createdSku = await this.#createSkuRow(connection, {
+        itemId: newItemId,
+        sku: skuInput,
+        defaultTrackingPolicy,
+        nowMs,
+        actorId,
+        variantSignature: resolvedVariants[index].signature,
+        variantValues: resolvedVariants[index].variantValues
+      });
+      createdSkus.push(createdSku);
+    }
+
+    let activated = false;
+    if (activate) {
+      const hasActiveLeafCategory =
+        item.categoryId !== null && item.categoryId !== undefined
+          ? await this.#isActiveLeafCategory(connection, item.categoryId)
+          : false;
+
+      for (const [index, sku] of createdSkus.entries()) {
+        assertSkuActivatable({
+          item: { productType: item.productType, hasActiveLeafCategory },
+          sku: {
+            code: sku.code,
+            name: sku.name,
+            variantSignature: resolvedVariants[index].signature,
+            uoms: sku.uoms,
+            trackingPolicy: sku.trackingPolicy,
+            shelfLifeDays: sku.shelfLifeDays,
+            minReceiptLifeDays: sku.minReceiptLifeDays,
+            minSaleLifeDays: sku.minSaleLifeDays,
+            sellable: sku.sellable,
+            suggestedPriceAmount: sku.suggestedPriceAmount,
+            effectiveFrom: sku.effectiveFrom,
+            effectiveTo: sku.effectiveTo,
+            barcodes: sku.normalizedBarcodes.map((normalizedBarcode) => ({ normalizedBarcode }))
+          }
+        });
       }
 
-      const resolvedVariants = [];
-      for (const skuInput of skus) {
-        resolvedVariants.push(
-          await this.#resolveVariantSignature(connection, {
-            productType: item.productType,
-            variantValues: skuInput.variantValues ?? []
-          })
+      await connection.execute(`UPDATE items SET status = 'active', version = 2, updated_at = ? WHERE id = ?`, [
+        nowMs,
+        newItemId
+      ]);
+      for (const sku of createdSkus) {
+        await connection.execute(
+          `UPDATE item_skus SET status = 'active', version = 2, updated_at = ? WHERE id = ?`,
+          [nowMs, sku.id]
         );
       }
+      activated = true;
+    }
 
-      if (item.categoryId !== null && item.categoryId !== undefined) {
-        await this.#assertCategoryExists(connection, item.categoryId);
-      }
-      if (item.brandId !== null && item.brandId !== undefined) {
-        await this.#assertBrandExists(connection, item.brandId);
-      }
-
-      const itemName = String(item.name ?? "").trim();
-      const defaultTrackingPolicy = item.defaultTrackingPolicy ?? "none";
-
-      const [itemResult] = await connection.execute(
-        `INSERT INTO items
-           (name, short_name, description, category_id, brand_id, product_type, country_of_origin,
-            manufacturer, default_tracking_policy, default_shelf_life_days, status, version,
-            created_at, updated_at, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?, ?)`,
-        [
-          itemName,
-          String(item.shortName ?? "").trim(),
-          item.description ?? null,
-          item.categoryId ?? null,
-          item.brandId ?? null,
-          item.productType,
-          item.countryOfOrigin ?? null,
-          String(item.manufacturer ?? "").trim(),
-          defaultTrackingPolicy,
-          item.defaultShelfLifeDays ?? null,
-          nowMs,
-          nowMs,
-          actorId,
-          actorId
-        ]
-      );
-      const newItemId = itemResult.insertId;
-
-      const createdSkus = [];
-      for (const [index, skuInput] of skus.entries()) {
-        const createdSku = await this.#createSkuRow(connection, {
-          itemId: newItemId,
-          sku: skuInput,
-          defaultTrackingPolicy,
-          nowMs,
-          actorId,
-          variantSignature: resolvedVariants[index].signature,
-          variantValues: resolvedVariants[index].variantValues
-        });
-        createdSkus.push(createdSku);
-      }
-
-      let activated = false;
-      if (activate) {
-        const hasActiveLeafCategory =
-          item.categoryId !== null && item.categoryId !== undefined
-            ? await this.#isActiveLeafCategory(connection, item.categoryId)
-            : false;
-
-        for (const [index, sku] of createdSkus.entries()) {
-          assertSkuActivatable({
-            item: { productType: item.productType, hasActiveLeafCategory },
-            sku: {
-              code: sku.code,
-              name: sku.name,
-              variantSignature: resolvedVariants[index].signature,
-              uoms: sku.uoms,
-              trackingPolicy: sku.trackingPolicy,
-              shelfLifeDays: sku.shelfLifeDays,
-              minReceiptLifeDays: sku.minReceiptLifeDays,
-              minSaleLifeDays: sku.minSaleLifeDays,
-              sellable: sku.sellable,
-              suggestedPriceAmount: sku.suggestedPriceAmount,
-              effectiveFrom: sku.effectiveFrom,
-              effectiveTo: sku.effectiveTo,
-              barcodes: sku.normalizedBarcodes.map((normalizedBarcode) => ({ normalizedBarcode }))
-            }
-          });
-        }
-
-        await connection.execute(`UPDATE items SET status = 'active', version = 2, updated_at = ? WHERE id = ?`, [
-          nowMs,
-          newItemId
-        ]);
-        for (const sku of createdSkus) {
-          await connection.execute(
-            `UPDATE item_skus SET status = 'active', version = 2, updated_at = ? WHERE id = ?`,
-            [nowMs, sku.id]
-          );
-        }
-        activated = true;
-      }
-
-      const auditReason = activate ? activationReason : "";
+    const auditReason = activate ? activationReason : "";
+    await this.auditLog.record(connection, {
+      actorUserId: actorId,
+      actorUsername: actor.username,
+      action: "item.create",
+      targetType: "item",
+      targetId: newItemId,
+      targetLabel: itemName,
+      detail: { productType: item.productType, skuCodes: createdSkus.map((sku) => sku.code), activated },
+      reason: auditReason,
+      requestId,
+      ip
+    });
+    for (const sku of createdSkus) {
       await this.auditLog.record(connection, {
         actorUserId: actorId,
         actorUsername: actor.username,
-        action: "item.create",
-        targetType: "item",
-        targetId: newItemId,
-        targetLabel: itemName,
-        detail: { productType: item.productType, skuCodes: createdSkus.map((sku) => sku.code), activated },
+        action: "sku.create",
+        targetType: "sku",
+        targetId: sku.id,
+        targetLabel: sku.code,
+        detail: { itemId: newItemId, activated },
         reason: auditReason,
         requestId,
         ip
       });
-      for (const sku of createdSkus) {
-        await this.auditLog.record(connection, {
-          actorUserId: actorId,
-          actorUsername: actor.username,
-          action: "sku.create",
-          targetType: "sku",
-          targetId: sku.id,
-          targetLabel: sku.code,
-          detail: { itemId: newItemId, activated },
-          reason: auditReason,
-          requestId,
-          ip
-        });
-      }
+    }
 
-      return newItemId;
-    });
-
-    return this.getItem({ actorId, claimedRoles, claimedPermissions, id: itemId });
+    return { itemId: newItemId, createdSkus };
   }
 
   // --- SKU：為既有 Variant Item 新增 --------------------------------------

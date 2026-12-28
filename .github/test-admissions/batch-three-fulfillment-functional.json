@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "PM 71eaf3b8 and 557b000d approved the corrected Fulfillment feature candidate. Preserve every original test, and keep P2 at two named tests with seven owned setup calls rather than the prototype's nine. Default fixture create/migrate/cleanup semantics and isolation stay unchanged; the common reservation helper also supports the approved owner matrix. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Sixth batch, 2026-12-14. PM e8376cf0 under the functional CI delegation from Sam. TL 403e441a reviewed source 3691282a.",
+  "decision": "PM 71eaf3b8 and 557b000d approved the corrected Fulfillment feature candidate. Preserve every original test, and keep P2 at two named tests with seven owned setup calls rather than the prototype's nine. Default fixture create/migrate/cleanup semantics and isolation stay unchanged; the common reservation helper also supports the approved owner matrix. Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Sixth batch, 2026-12-14. PM e8376cf0 under the functional CI delegation from Sam. TL 403e441a reviewed source 3691282a. HKTVmall F2, 2026-12-28. PM 11b65f98 approved routine Fulfillment functional coverage under the existing delegation. Source ffed67785e02a323932be43a5d27a2327927aaa0. Rebind only ShipmentDetailPage.vue. Existing cases, catalog exclusions and fixtures are unchanged.",
   "purpose": "Retain the approved named functional regression and its direct support inputs at these exact versions.",
   "data": "Existing per-case Sales and Fulfillment synthetic records. P2 retains the existing two cases and their assertions while using seven isolated setup lifecycles; Customer/Inventory read-failure subchecks and the late draft/confirm subchecks reuse their approved scenario setup. The Reversal matrix uses the approved extra synthetic association; other callers keep the default isolation. Fifth batch delta: Fulfillment allocation refusals on damaged, short or stocktake-locked stock, shipment audit, recovery and invoice sources after reversal. Sixth batch: Print failure response. Extend one print rollback case to check its public error code and absence of database or stack details.",
   "concurrency": "Existing functional runner concurrency and fixtures, or one worker for the approved local-only browser reproduction.",
@@ -48,7 +48,7 @@
     {
       "path": "client/src/pages/fulfillment/ShipmentDetailPage.vue",
       "mode": "100644",
-      "blob": "ab4136d7065d578025769acc4d98760965f4825e",
+      "blob": "ab5bed94433a43f29bbf44ea2f7997123fdfe4bb",
       "kind": "support"
     },
     {

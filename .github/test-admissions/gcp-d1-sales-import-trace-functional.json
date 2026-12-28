@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 62f97d82.",
+  "decision": "GCP D1, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. Sources 62f97d82. HKTVmall S1-S3, 2026-12-28. PM 11b65f98 approved routine Sales functional cases under the existing delegation. Source 167d7f766bdd53a77f05db38ced40408002e64d3. Rebind only SalesIntakeService.js. All previous cases and exclusions are retained.",
   "purpose": "Check CSV trace propagation and queue observations using synthetic identifiers, counters and small native records. Reject missing or ambiguous attribution. Keep audit-14 classified and excluded from functional execution.",
   "data": "Synthetic fixtures in the pinned files. Check CSV trace propagation and queue observations using synthetic identifiers, counters and small native records. Reject missing or ambiguous attribution. Keep audit-14 classified and excluded from functional execution.",
   "concurrency": "Existing workers and serial execution within each server shard.",
@@ -26,7 +26,7 @@
     {
       "path": "server/src/modules/sales/SalesIntakeService.js",
       "mode": "100644",
-      "blob": "db73141e7479f83aeed77938cebbcd81d15b20ac",
+      "blob": "7d6814e197c75eafcd83e16cb8b0525086c5d829",
       "kind": "support",
       "cases": []
     },

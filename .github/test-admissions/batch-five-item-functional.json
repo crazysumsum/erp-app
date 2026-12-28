@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged.",
-  "purpose": "Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records.",
-  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion.",
-  "concurrency": "Existing workers and serial execution in each server shard.",
-  "repetitions": "Once through the existing functional entry points, no extra retries.",
-  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged. HKTVmall I1, 2026-12-28. PM 11b65f98 approved routine Item functional cases under the existing delegation. Source 69a72fb838aa6ecd58da257eb4b1116e886339ed.",
+  "purpose": "Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. I1 checks full SKU identity across stores, sellability, fallback names, decimal prices, atomic creation and activation, rollback and duplicate recovery.",
+  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion. I1 adds five in-memory cases with synthetic inputs and three MySQL cases with one synthetic catalog per case, up to two store codes and two SKUs. Cleanup is scoped to the fixture.",
+  "concurrency": "Existing workers and serial execution in each server shard. Only the I1 duplicate-creation case races two transactions for the same code once. No worker increase.",
+  "repetitions": "Once through the existing functional entry points, no extra retries. I1 runs each of the eight added cases once.",
+  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors. All eight I1 cases must pass. Failed activation leaves no item. Concurrent creation leaves one item and SKU with one pair of creation audit records.",
   "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
-  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured. The author measured about 5 ms for the five unit cases excluding startup and estimates a few seconds for the three MySQL cases.",
   "files": [
     {
       "path": "client/src/components/items/SuggestedPriceField.vue",
@@ -48,7 +48,7 @@
     {
       "path": "server/test/integration/itemCreate.integration.test.js",
       "mode": "100644",
-      "blob": "0a2da027aa3e756171eaa858710bc221a4fe21fd",
+      "blob": "61059da9609d43e5cccd2bd853138e31d7a4dd1e",
       "kind": "functional",
       "cases": [
         "建立 Standard Item＋SKU（唔啟用）：狀態係 draft，UOM／Barcode 一齊寫入，audit 記低 item.create 同 sku.create",
@@ -80,7 +80,23 @@
         "疑似重複：名稱唔同就唔會撞",
         "疑似重複：淨係提供 name，冇 category／brand 都揀得到（唔篩呢兩個）",
         "疑似重複：唔阻擋建立——確認咗有重複之後仍然可以建立新 Item",
-        "疑似重複：淨係 item.view 冇 item.mgmt：403"
+        "疑似重複：淨係 item.view 冇 item.mgmt：403",
+        "HKTVmall creates one active standard SKU, preserves the full code and never reactivates it",
+        "HKTVmall rolls back invalid catalog activation and rejects missing positive prices",
+        "HKTVmall concurrent creators read back the winning SKU with no orphan item or duplicate audit"
+      ]
+    },
+    {
+      "path": "server/test/itemHktvmallSku.test.js",
+      "mode": "100644",
+      "blob": "2a48339c341419cbef90f85f94cb849fa84bcbfa",
+      "kind": "functional",
+      "cases": [
+        "HKTVmall uses the existing sale SKU and its base unit without reapplying creation defaults",
+        "HKTVmall never reactivates an existing SKU or substitutes a non-base unit",
+        "HKTVmall rejects altered codes and invalid original prices without writing a new item",
+        "HKTVmall uses English then full code as the fallback and preserves decimal precision",
+        "HKTVmall only recovers SKU code collisions, rechecking the winning SKU in a fresh transaction"
       ]
     }
   ]
