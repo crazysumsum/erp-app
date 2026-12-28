@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
+import { ItemAdminService } from "../../src/modules/item/ItemAdminService.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
 
 const skip =
@@ -1230,4 +1231,119 @@ test("疑似重複：淨係 item.view 冇 item.mgmt：403", { skip }, async (t) 
   const result = await post(`${url}/api/v1/items/duplicates/check`, token, { name: "任何名稱" });
 
   assert.equal(result.status, 403, JSON.stringify(result.body));
+});
+
+async function hktvmallFixture(t) {
+  const app = await startApplication();
+  const db = app.services.require("mysqldatabase");
+  const catalog = await seedCatalog(db);
+  t.after(async () => {
+    try {
+      const [items] = await db.query("SELECT id FROM items WHERE category_id = ?", [catalog.categoryId]);
+      for (const item of items) await cleanupCreatedItem(db, item.id);
+      await catalog.cleanup();
+    } finally {
+      await app.shutdown("integration_test_complete");
+    }
+  });
+  const suffix = randomUUID().slice(0, 8);
+  const input = {
+    skuId: `H8888881_S_${suffix}`, unitPrice: "12.30", storeCode: "H8888881", subOrderNumber: `TEST-${suffix}`,
+    categoryId: catalog.categoryId, uomId: catalog.uomId, nameZh: "測試貨品", nameEn: "Test", brandZh: "品牌", brandEn: "Brand"
+  };
+  const service = (database = db) => new ItemAdminService({
+    database, logger: app.services.require("logging").logger, time: app.services.require("time")
+  });
+  return { db, input, service };
+}
+
+test("HKTVmall creates one active standard SKU, preserves the full code and never reactivates it", { skip }, async t => {
+  const { db, input, service } = await hktvmallFixture(t);
+  const admin = service();
+  const result = await admin.ensureHktvmallSku(input);
+  const [[row]] = await db.query(
+    `SELECT i.id, i.name, i.description, i.brand_id, i.product_type, i.status AS item_status,
+            s.sku_code, s.sku_name, s.tracking_policy, s.status, s.suggested_price_amount,
+            su.to_base_factor, su.is_base, su.is_default_purchase, su.is_default_sale, u.code
+       FROM items i JOIN item_skus s ON s.item_id = i.id
+       JOIN item_sku_uoms su ON su.sku_id = s.id JOIN item_uoms u ON u.id = su.uom_id
+      WHERE s.id = ? AND i.category_id = ? AND u.id = ?`, [result.skuId, input.categoryId, input.uomId]);
+  assert.deepEqual(result, { skuId: result.skuId, skuCode: input.skuId, salesUomCode: row.code, created: true });
+  assert.deepEqual([row.name, row.sku_name, row.sku_code, row.description, row.brand_id],
+    [input.nameZh, input.nameZh, input.skuId, "品牌\nBrand", null]);
+  assert.deepEqual([row.product_type, row.tracking_policy, row.item_status, row.status, row.suggested_price_amount],
+    ["standard", "none", "active", "active", "12.3000"]);
+  assert.deepEqual([row.to_base_factor, row.is_base, row.is_default_purchase, row.is_default_sale], [1, 1, 1, 1]);
+
+  assert.deepEqual(await admin.ensureHktvmallSku({ ...input, skuId: input.skuId.toLowerCase(), unitPrice: "0" }),
+    { ...result, created: false });
+  const otherCode = input.skuId.replace("H8888881", "H8888882");
+  const other = await admin.ensureHktvmallSku({ ...input, skuId: otherCode, storeCode: "H8888882" });
+  assert.equal(other.created, true);
+  assert.equal(other.skuCode, otherCode);
+  assert.notEqual(other.skuId, result.skuId);
+
+  await db.execute("UPDATE item_skus SET status = 'discontinued' WHERE id = ?", [result.skuId]);
+  await assert.rejects(admin.ensureHktvmallSku(input), { publicCode: "SKU_NOT_SELLABLE" });
+  const [[sku]] = await db.query("SELECT status FROM item_skus WHERE id = ?", [result.skuId]);
+  assert.equal(sku.status, "discontinued");
+  const [logs] = await db.query(
+    `SELECT action, actor_user_id, actor_username, reason, detail FROM item_audit_logs
+     WHERE (target_type='item' AND target_id=?) OR (target_type='sku' AND target_id=?) ORDER BY id`,
+    [row.id, result.skuId]);
+  assert.deepEqual(logs.map(log => log.action), ["item.create", "sku.create"]);
+  for (const log of logs) {
+    assert.equal(log.actor_user_id, null);
+    assert.equal(log.actor_username, "service:hktvmall");
+    assert.equal(log.reason, `HKTVmall 訂單自動新增 ${input.storeCode} ${input.subOrderNumber}`);
+    assert.equal(log.detail.activated, true);
+  }
+});
+
+test("HKTVmall rolls back invalid catalog activation and rejects missing positive prices", { skip }, async t => {
+  const { db, input, service } = await hktvmallFixture(t);
+  const admin = service();
+  await assert.rejects(admin.ensureHktvmallSku({ ...input, unitPrice: "0" }), { publicCode: "SKU_PRICE_INVALID" });
+  await db.execute("UPDATE item_uoms SET status = 'inactive' WHERE id = ?", [input.uomId]);
+  await assert.rejects(admin.ensureHktvmallSku(input), { publicCode: "ITEM_CATALOG_DEPENDENCY_INACTIVE" });
+  await db.execute("UPDATE item_uoms SET status = 'active' WHERE id = ?", [input.uomId]);
+  const [child] = await db.execute(
+    "INSERT INTO item_categories (parent_id, name, status, created_at, updated_at) VALUES (?, ?, 'archived', ?, ?)",
+    [input.categoryId, input.skuId, Date.now(), Date.now()]);
+  try {
+    await assert.rejects(admin.ensureHktvmallSku(input), { publicCode: "ITEM_NOT_ACTIVATABLE" });
+    const [items] = await db.query("SELECT id FROM items WHERE category_id = ?", [input.categoryId]);
+    assert.deepEqual(items, []);
+  } finally {
+    await db.execute("DELETE FROM item_categories WHERE id = ?", [child.insertId]);
+  }
+});
+
+test("HKTVmall concurrent creators read back the winning SKU with no orphan item or duplicate audit", { skip }, async t => {
+  const { db, input, service } = await hktvmallFixture(t);
+  // 兩筆交易均查無編號後才放行，實際競爭由 MySQL 唯一鍵處理。
+  const gate = Promise.withResolvers();
+  let inserts = 0;
+  const admin = service({
+    withTransaction: work => db.withTransaction(tx => work({
+      query: tx.query.bind(tx),
+      async execute(sql, args) {
+        if (sql.includes("INSERT INTO items")) {
+          if (++inserts === 2) gate.resolve();
+          await gate.promise;
+        }
+        return tx.execute(sql, args);
+      }
+    }))
+  });
+  const create = () => admin.ensureHktvmallSku({ ...input, nameZh: "", nameEn: null }).finally(gate.resolve);
+  const results = await Promise.allSettled([create(), create()]);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+  const [first, second] = results.map(result => result.value);
+  assert.equal(inserts, 2);
+  assert.deepEqual(first, { ...second, created: !second.created });
+  const [items] = await db.query("SELECT name FROM items WHERE category_id = ?", [input.categoryId]);
+  assert.deepEqual(items, [{ name: input.skuId }]);
+  const [audit] = await db.query("SELECT action FROM item_audit_logs WHERE target_label = ? ORDER BY id", [input.skuId]);
+  assert.deepEqual(audit.map(log => log.action), ["item.create", "sku.create"]);
 });
