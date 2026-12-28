@@ -108,9 +108,8 @@ check the approved scope, scale and applicable CI admission requirements.
 
 ## CI test admission — Sam's instruction, 2026-10-30
 
-Except for functional cases under the temporary suspension above, explain
-each proposed addition to routine CI to Sam and obtain his explicit approval
-before inclusion. This applies to every agent and to unit, integration,
+Before adding ANY test case to routine CI, explain the proposal to Sam and obtain
+his explicit approval. This applies to every agent and to unit, integration,
 browser, regression, performance and capacity tests. Adding a test to an existing
 file or an automatically discovered glob counts, even without a workflow change.
 New test jobs/steps and increases in data, concurrency, samples or execution
@@ -149,10 +148,9 @@ CI and review, then arrange merge. Defer all non-functional validation until
 the relevant feature has completed UAT, both locally and in CI. Record deferred
 cases, workload, thresholds and owner for the post-UAT handoff. Keep functional
 authorization, transaction integrity, idempotency and recovery checks in PRs.
-Routine PR CI and the daily main dispatch are functional only. After UAT,
-subject to the capacity hold above, run capacity only on main by explicit
-dispatch with a verified related-change baseline and an external grant for
-the accepted revision and individual cases.
+Routine PRs, main pushes and schedules are functional only. After UAT, run
+capacity only on main by explicit dispatch with a verified related-change
+baseline and an external grant for the accepted revision and individual cases.
 Unknown paths/history or unrelated grants block that post-UAT request.
 Use the single CI capacity catalog for routine exclusions and affected-case
 selection. Keep ordinary cases in mixed files and all coverage floors. This
@@ -160,9 +158,8 @@ direction does not approve other pending new workloads or dormant opt-in suites.
 
 CI enforces this policy before executing PR tests. Follow
 [the admission procedure](docs/ci-test-admission.md) for changes to tests,
-fixtures, data, workers, discovery or CI wiring. Keep the applicable verified
-decision (PM or Sam as specified above) with the exact workload and approved
-file versions. Only the CI administrator may register the receipt digest
-outside the PR. A feature agent must not approve its own receipt, add a
-test-triggering workflow, modify admission variables or dispatch around the
-controller. Reuse matching receipts.
+fixtures, data, workers, discovery or CI wiring. Keep Sam's verified decision
+with the exact workload and approved file versions. Only the trusted approval
+administrator may publish its digest outside the PR. A feature agent must not
+approve its own receipt, add a test-triggering workflow, modify admission
+variables or dispatch around the controller. Reuse matching receipts.
