@@ -717,7 +717,7 @@ function setup({ failAt = null, profile = {}, uom = {}, initialState = {}, curre
         return [{ insertId: lot.id, affectedRows: 1 }];
       }
       if (sql.includes("UPDATE inventory_stock_balances")) {
-        draft.balance.on_hand_quantity += params[0];
+        draft.balance.on_hand_quantity += params[1];
         draft.balance.version += 1;
         return [{ affectedRows: 1 }];
       }
