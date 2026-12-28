@@ -65,7 +65,7 @@ async function edit(store) {
     } else {
       form.value = { storeCode:"", storeName:"", customerId:null, warehouseId:null, autoSkuCategoryId:null,
         autoSkuUomId:null, orderPullIntervalMinutes:5, waybillPullIntervalMinutes:10,
-        waybillPaperSize:"A5", warehouseDeliveryMethods:"" };
+        waybillPaperSize:"A5" };
     }
   } catch (e) { notifyError(e.message); }
   finally { busy.value = false; }
@@ -163,7 +163,6 @@ async function showLog(id) {
           <q-input v-model.number="form.orderPullIntervalMinutes" outlined label="取單間隔（分鐘）" type="number" :rules="[interval]" />
           <q-input v-model.number="form.waybillPullIntervalMinutes" outlined label="取運單間隔（分鐘）" type="number" :rules="[interval]" />
           <q-select v-model="form.waybillPaperSize" outlined label="運單紙張" :options="paper" />
-          <q-input v-model.trim="form.warehouseDeliveryMethods" outlined label="送倉配送方式" maxlength="255" hint="以英文逗號分隔。留空時所有訂單會擱置。" />
         </div>
         <h3 class="text-subtitle1 text-weight-medium">連線憑證</h3>
         <p>兩欄可同時留空。已儲存的憑證不會顯示，更換後需重新啟用。</p>

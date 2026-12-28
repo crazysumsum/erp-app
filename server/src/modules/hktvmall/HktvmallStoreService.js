@@ -7,7 +7,7 @@ import { encryptCredentials } from "./credentials.js";
 import { customers, settingsOptions, validateReferences } from "./storeReferences.js";
 
 const columns = `id,store_code,store_name,is_enabled,customer_id,warehouse_id,auto_sku_category_id,auto_sku_uom_id,
-  order_pull_interval_minutes,waybill_pull_interval_minutes,waybill_paper_size,warehouse_delivery_methods,version,credentials_updated_at`;
+  order_pull_interval_minutes,waybill_pull_interval_minutes,waybill_paper_size,version,credentials_updated_at`;
 
 function project(row) {
   return {
@@ -22,7 +22,6 @@ function project(row) {
     orderPullIntervalMinutes: row.order_pull_interval_minutes,
     waybillPullIntervalMinutes: row.waybill_pull_interval_minutes,
     waybillPaperSize: row.waybill_paper_size,
-    warehouseDeliveryMethods: row.warehouse_delivery_methods,
     version: row.version,
     credentialsUpdatedAt: row.credentials_updated_at
   };
@@ -110,15 +109,8 @@ export class HktvmallStoreService {
   }
 
   async save(context, input) {
-    const methods = input.warehouseDeliveryMethods
-      .split(",")
-      .map((m) => m.trim())
-      .filter(Boolean);
-    if (
-      !input.storeName.trim() ||
-      methods.some((m) => !/^[\x20-\x7e]{1,40}$/.test(m) || m.toLowerCase() === "merchant-delivery")
-    ) {
-      throw new ApplicationError("請檢查店舖名稱及送倉配送方式，商戶自送不適用", {
+    if (!input.storeName.trim()) {
+      throw new ApplicationError("請輸入店舖名稱", {
         code: "HKTVMALL_INVALID_STORE",
         statusCode: 400
       });
@@ -138,12 +130,11 @@ export class HktvmallStoreService {
             input.orderPullIntervalMinutes,
             input.waybillPullIntervalMinutes,
             input.waybillPaperSize,
-            methods.join(","),
             now,
             actor.id
           ];
           const fields = `store_name=?,customer_id=?,warehouse_id=?,auto_sku_category_id=?,auto_sku_uom_id=?,
-          order_pull_interval_minutes=?,waybill_pull_interval_minutes=?,waybill_paper_size=?,warehouse_delivery_methods=?,updated_at=?,updated_by=?`;
+          order_pull_interval_minutes=?,waybill_pull_interval_minutes=?,waybill_paper_size=?,updated_at=?,updated_by=?`;
           let before,
             id = input.id;
           if (id) {

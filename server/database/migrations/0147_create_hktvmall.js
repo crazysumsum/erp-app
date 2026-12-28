@@ -22,7 +22,6 @@ export async function up(connection) {
       order_pull_interval_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 5,
       waybill_pull_interval_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 10,
       waybill_paper_size VARCHAR(30) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'A5',
-      warehouse_delivery_methods VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
       order_synced_through BIGINT UNSIGNED NULL,
       next_order_pull_at BIGINT UNSIGNED NOT NULL DEFAULT 0,
       next_waybill_pull_at BIGINT UNSIGNED NOT NULL DEFAULT 0,

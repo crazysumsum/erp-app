@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "decision": "HKTVmall M1, 2026-12-28. PM 11b65f98 approved functional cases under the existing delegation. PM 888f700c defers CI browser wiring to M4. Source 85a17bab05e844cb23bfc67b5600d06b53555fad.",
+  "decision": "HKTVmall M1, 2026-12-28. PM 11b65f98 approved functional cases under the existing delegation. PM 888f700c defers CI browser wiring to M4. Source 85a17bab05e844cb23bfc67b5600d06b53555fad. Revision of 2dae7f46. Sam removed delivery-method filtering and approved omitting only hktvmall_stores.warehouse_delivery_methods from the new table in 0147 before installation (2026-12-28, REQUIREMENT sections 10 and 12, PM 936fa794, TL e1b82053). The settings fixture omits that field. The same invalid-input request now expects HTTP 400 for a whitespace-only store name. Case count, request count, concurrency, triggers and coverage floors are unchanged.",
   "purpose": "Check store identity, credentials, request signing, permission boundaries, audit redaction and schema installation. Local browser prototypes cover store access and safe waybill printing.",
   "data": "Generated test keys and a loopback API only. One synthetic store and nine sequential HTTP calls for the API client with a 256-byte response limit. Two isolated MySQL databases, one for schema installation and one for settings with two stores, four users, one customer, warehouse, category and unit, five simulated calls and one waybill. Local store browser fixture uses one store, two users, one customer, warehouse, category and unit and two simulated calls. The print prototype uses one synthetic HTML document.",
   "concurrency": "Serial per server shard. One local Chromium worker. No additional CI worker or job.",
@@ -45,7 +45,7 @@
     {
       "path": "server/database/migrations/0147_create_hktvmall.js",
       "mode": "100644",
-      "blob": "f0f2842dd9e55e52917a48902dba622c0f744c96",
+      "blob": "5e60d89a53efbe93e18ada03486e65452c205aaa",
       "kind": "support"
     },
     {
@@ -76,7 +76,7 @@
     {
       "path": "server/test/hktvmall/fixture.js",
       "mode": "100644",
-      "blob": "a8be2b4b7dd0bf27a42537b820240ef20702ab1b",
+      "blob": "0f0b28891934ba54ab4f27f0f76087cf12ad88b4",
       "kind": "functional",
       "cases": [
         "Synthetic loopback HKTVmall API, generated credentials and store settings fixtures for the named M1 functional cases"
@@ -85,7 +85,7 @@
     {
       "path": "server/test/integration/hktvmall.integration.test.js",
       "mode": "100644",
-      "blob": "f27b53cf4ee5354846e0af569ce7c364dba8ee9a",
+      "blob": "575b7a24e0cba36d055cc149aae65bf06fb0bbb3",
       "kind": "functional",
       "cases": [
         "HKTVmall migrations create seven tables and four ungranted permissions",

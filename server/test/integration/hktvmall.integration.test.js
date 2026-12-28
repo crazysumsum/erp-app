@@ -52,7 +52,7 @@ integrationTest("HKTVmall settings authorise, audit, recheck store identity and 
     assert.equal((await call(viewer, "audit")).status, 403);
     assert.equal((await call(viewer, "stores/save", input)).status, 403);
     assert.equal((await call(admin, "stores/save", { ...input, password: "wrong" })).code, "PASSWORD_INVALID");
-    assert.equal((await call(admin, "stores/save", { ...input, warehouseDeliveryMethods: "merchant-delivery" })).status, 400);
+    assert.equal((await call(admin, "stores/save", { ...input, storeName: "   " })).status, 400);
     assert.equal(
       (await call(admin, "stores/save", { ...input, secret: { ...mall.secret, privateKey: "invalid" } })).code,
       "HKTVMALL_INVALID_SECRET"

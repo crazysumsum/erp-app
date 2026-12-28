@@ -66,7 +66,6 @@ export async function seedSettings(db) {
     autoSkuUomId: uom.insertId,
     orderPullIntervalMinutes: 5,
     waybillPullIntervalMinutes: 10,
-    waybillPaperSize: "A5",
-    warehouseDeliveryMethods: ""
+    waybillPaperSize: "A5"
   };
 }

@@ -21,8 +21,7 @@ const store = {
   autoSkuUomId: id,
   orderPullIntervalMinutes: minutes,
   waybillPullIntervalMinutes: minutes,
-  waybillPaperSize: { enum: ["A5", "LABEL_WAYBILL_ONLY", "LABEL_WITH_SKU_LIST"] },
-  warehouseDeliveryMethods: { type: "string", maxLength: 255 }
+  waybillPaperSize: { enum: ["A5", "LABEL_WAYBILL_ONLY", "LABEL_WITH_SKU_LIST"] }
 };
 const command = object({ id, version: id, password });
 const save = {
