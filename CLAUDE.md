@@ -1,6 +1,8 @@
 # Shared project instructions
 
-Read and follow the project rules in AGENTS.md, including Sam's prior-approval
-requirement for every addition to routine CI and for capacity execution.
+Follow AGENTS.md. During the suspension until actual production go-live, the
+PM decides routine functional test additions and the CI administrator registers
+receipts. Performance and capacity work still requires Sam's prior approval.
+The capacity hold in AGENTS.md also applies.
 
 @AGENTS.md

@@ -7,6 +7,12 @@ threshold, coverage gate and review. Do not add unapproved routine cases.
 
 ## Selection
 
+**Capacity hold (2026-12-16).** The December 4 batch and its four supplements
+remain on hold until actual production go-live. UAT completion alone cannot
+release the batch. After go-live the PM must first reconfirm the revision,
+environment and time window with Sam and check the original scope, scale and
+admission requirements. See [AGENTS.md](../AGENTS.md).
+
 `.github/scripts/capacity-cases.mjs` is the single catalog for routine exclusion
 and affected-case execution. Its first 32 entries correspond to the audit. The
 existing fourteen Fulfillment scenarios and two TC-042 scenarios are retained.
@@ -14,8 +20,10 @@ Parameterized names and nested child counts are explicit. No application test
 body, data size or acceptance assertion is changed. Dormant opt-in Customer,
 Item and Inventory performance suites remain disabled.
 
-The scope job combines positive workload/provider paths with actual static
-relative/alias imports, including fixtures and shared CSV/decimal helpers.
+The scope job uses `selectCapacity(files)` in
+`.github/scripts/sales-import-capacity.mjs`. It combines workload/provider
+paths with static relative and alias imports, including fixtures and shared
+CSV and decimal helpers.
 Dynamic handler/module discovery has explicit owner scopes. It reports the
 changed paths responsible for each selected case. Pure prose, unrelated UI and
 independent Purchasing math select no capacity. A shared runner/runtime change
@@ -40,7 +48,9 @@ Remove grants after the approved run. A baseline alone cannot authorize load.
 
 ## Local functional entrypoints
 
-The server and client `test` / `test:coverage` npm scripts reuse the existing
+Check the package scripts and catalog in the revision you will run. Older
+checkouts may lack these exclusions. The server and client `test` and
+`test:coverage` npm scripts reuse the existing
 `capacity-runner.mjs server-pattern` / `client-pattern` selectors. Catalog
 validation, an empty selected name set, selector failure or empty output stops
 before test discovery. Each selector runs in a separate process with
@@ -54,8 +64,9 @@ workspace entrypoints. For targeted checks, select the workspace explicitly:
 - Server `test` forwards Node test arguments; its catalog skip pattern still
   applies. Server `test:coverage` accepts no arguments and keeps the complete
   functional suite, 92/83/90 and the 39 per-file floors in the same command.
-- Client `test` accepts only positional file paths. All options are rejected,
-  including custom name filters, reporters, config files and interactive modes.
+- Client `test` accepts positional file paths and the two JUnit options
+  `--reporter=junit` and `--outputFile=<path>`. It rejects other options,
+  including custom name filters, config files and interactive modes.
 - Client `test:coverage` accepts no arguments, except the existing CI single
   `--testNamePattern=<pattern>` argument when it exactly equals the pattern
   generated from the same catalog. That argument is consumed before injecting
@@ -95,16 +106,21 @@ including required parents/setup and TC-035 children, with zero failures, skippe
 cancelled or TODO tests. Client reports must contain exactly the selected PASSes;
 other cases filtered by Vitest may be pending but cannot substitute for a selected
 case. The fixed required Test check rejects failed/cancelled/missing results and
-unexpected skips; only an explicitly unselected capacity job may be skipped.
+unexpected skips. The server capacity, client capacity and related browser jobs
+must each pass when selected and be skipped when explicitly unselected.
 
 Global server floors remain 92% lines, 83% branches, 90% functions, with all existing
 per-file floors. The raw eight-shard candidate/runtime identity checks remain.
-Dependency audit, lint, build, mocked browser tests and the real Fulfillment P1 and P2
-browser gates remain. Each browser suite must pass both flows on shard 1. No additional routine test registration is added:
-the existing six scope/gate tests are updated, and the five coverage-rule tests are
-unchanged. Further private filter probes are outside CI discovery.
+Dependency audit, lint, build and mocked browser tests remain. On shard 1,
+the Fulfillment P1, Fulfillment P2 and Purchasing approval browser reports
+must each contain exactly two JUnit test cases with no failures, errors or
+skips.
 
 ## Original routing validation record
+
+The original routing change updated six scope/gate tests, left the five
+coverage-rule tests unchanged and added no routine tests. Private filter
+probes were outside CI discovery.
 
 - Local existing CI rules: 11 passed.
 - Private zero-load native runner proof: all catalog names, parameterized/nested
