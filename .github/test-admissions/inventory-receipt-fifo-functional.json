@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "decision": "PM 8dd1f330 and e633c87f under delegated functional admission. TL 72589fe5 reviewed the three-file receipt FIFO change c18f6ef0b2cfce352d666619dd54a004c5cb1254. The CI administrator handles registration separately.",
+  "purpose": "Detect an unset FIFO date when a receipt raises an empty balance. Verify that replay, an audit rollback and a subsequent receipt preserve the first date.",
+  "data": "One disposable empty MySQL 26.7.0 schema, one synthetic actor, warehouse, bin and non-lot SKU. The existing case adds one successful retry of the rolled-back second receipt. Two receipts of 24 base units leave 48 units.",
+  "concurrency": "Serial requests using the bounded database service in one isolated schema. No extra worker or concurrent transaction.",
+  "repetitions": "One execution of the existing TASK-014 integration case when explicitly selected. No new test registration or automatic retry.",
+  "thresholds": "Require the first date 2026-12-10 at quantity 24 and version 2 and the same date at quantity 48 and version 3. Keep replay, conflict, rollback and exact row checks. Use a 90 second case limit and 5/10/20 second acquisition, query and transaction limits.",
+  "trigger": "Existing opt-in functional integration test only. Requires DB_INTEGRATION_TESTS=1 and INVENTORY_POSTING_TESTS=1. Routine CI does not set the second flag.",
+  "cost": "About 0.19 seconds locally for the case on mysql2 3.23.2, excluding MySQL startup. No routine job, schedule, capacity workload or runner increase. Hosted time unmeasured.",
+  "files": [
+    {
+      "path": "server/test/integration/inventoryPosting.integration.test.js",
+      "mode": "100644",
+      "blob": "de3a5c4617b56a0b8e07c1e13f4ba1798abd4b81",
+      "kind": "functional",
+      "cases": [
+        "TASK-014 posts, replays, conflicts and rolls back against real MySQL 26.7.0"
+      ]
+    }
+  ]
+}
