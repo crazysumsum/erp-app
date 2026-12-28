@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "decision": "The PM assigned these factual corrections on 2026-12-28 (a1c790c0). Sam's approval of the content is pending.",
+  "purpose": "Align the project instructions with the recorded go-live, functional admission and capacity decisions. Preserve the 2026-10-30 CI test admission section verbatim.",
+  "data": "Only the two project instruction files are bound here. No test, fixture or dataset changes.",
+  "concurrency": "No change to workers or concurrency.",
+  "repetitions": "No changes to test cases or repetitions.",
+  "thresholds": "No change to assertions, coverage floors or admission checks.",
+  "trigger": "No change to workflow triggers or test selection.",
+  "cost": "No additional test workload or CI jobs.",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "mode": "100644",
+      "blob": "012df4bed7929a86698115b8a65e3c5403659cf1",
+      "kind": "support"
+    },
+    {
+      "path": "CLAUDE.md",
+      "mode": "100644",
+      "blob": "e43c580271257941746f4ebe269bdebc41843843",
+      "kind": "support"
+    }
+  ]
+}

@@ -138,6 +138,8 @@ batch and report to Sam as specified in [AGENTS.md](../AGENTS.md).
 
 The result job validates the tag, run attempt, two-parent merge, and current open
 PR head and merge SHA before posting. A failed, skipped or cancelled aggregate
-cannot publish success. If GitHub interrupts the callback, rerun only the base
-admission controller for that event; it looks up and reuses the completed run
-on the same immutable SHA, without dispatching a duplicate test batch.
+cannot publish success. If GitHub interrupts the callback, first confirm that
+the controller can find the existing run for the same merge SHA and tag.
+Without a match, the controller can dispatch another test batch. Once the
+match is confirmed, rerun only the base admission controller for that event
+to reuse the existing run.
