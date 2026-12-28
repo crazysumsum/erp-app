@@ -167,3 +167,33 @@ export const RetryStoreOrders = handler("retryHktvmallStoreOrders", "orders/retr
   body: object({ storeId: id, version: id }),
   permission: "hktvmall.operation"
 });
+
+const operation = "hktvmall.operation";
+const windowFields = { storeId: id, start: id, end: id };
+export const RefetchOrder = handler("refetchHktvmallOrder", "orders/refetch", "重新取回已到期的訂單內容", "enqueue", queued, {
+  body: object({ storeId: id, orderId: id, attempt: id }),
+  permission: operation
+});
+export const PullWaybills = handler("pullHktvmallWaybills", "orders/waybills", "手動取運單", "enqueue", queued, {
+  body: object(windowFields),
+  permission: operation
+});
+export const PrintWaybills = handler("printHktvmallWaybills", "orders/print", "生成列印運單", "enqueue", queued, {
+  body: object({ ...windowFields, onlyUnprinted: { type: "boolean" } }),
+  permission: operation
+});
+export const PrintHistory = handler("listHktvmallPrintHistory", "orders/documents", "查看生成運單紀錄", "documents", items, {
+  query: object({ storeId: id, before: id, runId: id }, ["storeId"]),
+  permission: operation
+});
+export const ReadWaybill = handler(
+  "readHktvmallWaybill",
+  "orders/waybill",
+  "開啟運單",
+  "waybill",
+  object({ html: { type: "string" } }),
+  {
+    query: object({ storeId: id, id }),
+    permission: operation
+  }
+);

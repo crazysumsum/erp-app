@@ -126,6 +126,9 @@ export class HktvmallStoreService {
       `SELECT id,sub_order_number AS number,tracking_id AS trackingId,platform_order_at AS orderedAt,
       delivery_method AS deliveryMethod,platform_status AS platformStatus,platform_total_amount AS total,
       status,failure_code AS code,failure_detail AS field,attempt_no AS attempt,
+      waybill_id AS waybillId,waybill_status AS waybillStatus,waybill_tracking_id AS savedTracking,
+      waybill_fetched_at AS waybillFetchedAt,waybill_printed_at AS printedAt,
+      NOT EXISTS (SELECT 1 FROM hktvmall_order_raw r WHERE r.order_id=hktvmall_orders.id) AS missingRaw,
       sales_order_number AS salesNumber,erp_order_created_at AS completedAt,first_fetched_at AS fetchedAt
       FROM hktvmall_orders WHERE store_id=? ${pending ? "AND status<>'ORDER_CREATED'" : ""} ${
         before ? "AND id<?" : ""
@@ -134,9 +137,9 @@ export class HktvmallStoreService {
       { signal: context.signal }
     );
     const [runs] = await this.database.query(
-      `SELECT id,trigger_type AS source,range_start AS start,range_end AS end,status,found_count AS found,new_count AS added,
-      failed_count AS failed,error_code AS code,error_message AS message,created_at AS createdAt,finished_at AS finishedAt
-      FROM hktvmall_job_runs WHERE store_id=? AND job_type='ORDER_PULL' ORDER BY id DESC LIMIT 20`,
+      `SELECT id,job_type AS kind,trigger_type AS source,range_start AS start,range_end AS end,status,found_count AS found,new_count AS added,
+      succeeded_count AS succeeded,failed_count AS failed,error_code AS code,error_message AS message,created_at AS createdAt,finished_at AS finishedAt
+      FROM hktvmall_job_runs WHERE store_id=? ORDER BY id DESC LIMIT 20`,
       [storeId],
       { signal: context.signal }
     );
@@ -153,8 +156,36 @@ export class HktvmallStoreService {
     return { items };
   }
 
-  async enqueue(context, { storeId, start, end, orderId, attempt, version }, action) {
+  async documents(context, { storeId, runId, before }) {
+    await authorize(this.database, context, "hktvmall.operation");
+    const [documents] = await this.database.query(
+      `SELECT w.id,w.run_id AS runId,w.paper_size AS paperSize,w.fetched_at AS fetchedAt,w.order_count AS orderCount,
+        JSON_UNQUOTE(JSON_EXTRACT(l.request_body,'$.suborderNumbers')) AS numbers
+       FROM hktvmall_waybills w JOIN hktvmall_api_logs l ON l.id=w.api_log_id AND l.store_id=w.store_id
+       WHERE w.store_id=? AND w.source='PRINT' AND w.fetched_at>=?
+       ${runId ? "AND w.run_id=?" : ""} ${before ? "AND w.id<?" : ""} ORDER BY w.id DESC LIMIT 20`,
+      [storeId, this.time.nowMs() - 14 * 86400000, ...(runId ? [runId] : []), ...(before ? [before] : [])],
+      { signal: context.signal }
+    );
+    return { items: documents };
+  }
+
+  async waybill(context, { storeId, id }) {
+    await authorize(this.database, context, "hktvmall.operation");
+    const [[document]] = await this.database.query(
+      "SELECT html FROM hktvmall_waybills WHERE store_id=? AND id=? AND fetched_at>=?",
+      [storeId, id, this.time.nowMs() - 14 * 86400000],
+      { signal: context.signal }
+    );
+    if (!document) throw new ApplicationError("找不到運單或運單已到期", { code: "HKTVMALL_WAYBILL_MISSING", statusCode: 404 });
+    return document;
+  }
+
+  async enqueue(context, { storeId, start, end, orderId, attempt, version, onlyUnprinted = false }, action) {
     const now = this.time.nowMs();
+    const jobType = action === "print" ? "WAYBILL_PRINT" : action === "waybills" ? "WAYBILL_PULL" : "ORDER_PULL";
+    if (jobType !== "ORDER_PULL" && (end <= start || end > now))
+      throw new ApplicationError("請選擇已結束的下單時段", { code: "HKTVMALL_RANGE_INVALID", statusCode: 400 });
     if (action === "pull" && (end <= start || end > now || end - start > 7 * 86400000))
       throw new ApplicationError("請選擇不超過七日且已結束的取單時段", { code: "HKTVMALL_RANGE_INVALID", statusCode: 400 });
     if (!this.client.config.origin)
@@ -167,10 +198,10 @@ export class HktvmallStoreService {
         ]);
         if (!store?.is_enabled) throw new ApplicationError("請先啟用店舖", { code: "HKTVMALL_STORE_DISABLED", statusCode: 409 });
         const [[busy]] = await tx.query(
-          "SELECT id FROM hktvmall_job_runs WHERE store_id=? AND job_type='ORDER_PULL' AND trigger_type='MANUAL' AND status IN ('QUEUED','RUNNING') LIMIT 1 FOR UPDATE",
-          [storeId]
+          "SELECT id FROM hktvmall_job_runs WHERE store_id=? AND job_type=? AND trigger_type='MANUAL' AND status IN ('QUEUED','RUNNING') LIMIT 1 FOR UPDATE",
+          [storeId, jobType]
         );
-        if (busy) throw new ApplicationError("已有手動取單工作，請等待完成", { code: "HKTVMALL_BUSY", statusCode: 409 });
+        if (busy) throw new ApplicationError("已有同類手動工作，請等待完成", { code: "HKTVMALL_BUSY", statusCode: 409 });
         const all = action === "retry-all";
         let retried = 0;
         if (all) checkVersion(store, { version });
@@ -189,12 +220,34 @@ export class HktvmallStoreService {
               statusCode: 409
             });
         }
+        if (action === "refetch") {
+          const [updated] = await tx.execute(
+            `UPDATE hktvmall_orders SET attempt_no=attempt_no+(status='FAILED'),status='DISCOVERED',detail_attempts=0,
+             sales_intake_order_id=NULL,failure_code='',failure_detail='',updated_at=?
+             WHERE store_id=? AND id=? AND attempt_no=? AND status IN ('FAILED','DETAIL_FETCHED')
+             AND NOT EXISTS (SELECT 1 FROM hktvmall_order_raw WHERE order_id=hktvmall_orders.id)`,
+            [now, storeId, orderId, attempt]
+          );
+          if (!updated.affectedRows)
+            throw new ApplicationError("只可重新取回原始資料已到期且尚未建單的訂單", {
+              code: "HKTVMALL_REFETCH_CONFLICT",
+              statusCode: 409
+            });
+        }
         const [job] = await tx.execute(
-          "INSERT INTO hktvmall_job_runs (store_id,job_type,trigger_type,requested_by,range_start,range_end,created_at) VALUES (?,'ORDER_PULL','MANUAL',?,?,?,?)",
-          [storeId, actor.id, start ?? null, end ?? null, now]
+          "INSERT INTO hktvmall_job_runs (store_id,job_type,trigger_type,requested_by,range_start,range_end,only_unprinted,created_at) VALUES (?,?,'MANUAL',?,?,?,?,?)",
+          [storeId, jobType, actor.id, start ?? null, end ?? null, Number(onlyUnprinted), now]
         );
         const runId = job.insertId;
-        await this.record(tx, actor, context, store, "order." + action, { runId, start, end, orderId, attempt, retried });
+        await this.record(tx, actor, context, store, "order." + action, {
+          runId,
+          start,
+          end,
+          orderId,
+          attempt,
+          retried,
+          onlyUnprinted
+        });
         return { runId };
       },
       { signal: context.signal }
@@ -292,7 +345,11 @@ export class HktvmallStoreService {
       if (action === "enable") await validateReferences(this.database, project(store));
       let failure;
       try {
-        await this.client.call(store, "GET_STORE_INFO", null, { actorId: actor.id, signal: context.signal, timeoutMs: 20000 });
+        await this.client.call(store, "GET_STORE_INFO", null, {
+          actorId: actor.id,
+          signal: context.signal,
+          timeoutMs: 20000
+        });
       } catch (error) {
         failure = error;
       }
@@ -312,7 +369,10 @@ export class HktvmallStoreService {
           actor.id,
           store.id
         ]);
-        await this.record(tx, actor, context, store, "store." + action, { before: Boolean(store.is_enabled), after: enabled });
+        await this.record(tx, actor, context, store, "store." + action, {
+          before: Boolean(store.is_enabled),
+          after: enabled
+        });
         return { ok: true };
       },
       { signal: context.signal }

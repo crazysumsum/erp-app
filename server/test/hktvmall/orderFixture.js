@@ -43,5 +43,10 @@ export async function orderWorker(name, db) {
     await scheduler.execute(scheduler.jobs.get(job));
     if (scheduler.stats.get(job).failures) throw new Error(scheduler.stats.get(job).lastError);
   }
-  return { pull: () => tick("hktvmall.worker"), sales: () => tick("sales.importWorker"), close: () => app.shutdown("test") };
+  return {
+    purge: () => tick("hktvmall.purge"),
+    pull: () => tick("hktvmall.worker"),
+    sales: () => tick("sales.importWorker"),
+    close: () => app.shutdown("test")
+  };
 }

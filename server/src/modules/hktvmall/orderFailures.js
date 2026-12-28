@@ -1,6 +1,7 @@
 import { ApplicationError } from "../../framework/errors/ApplicationError.js";
 
 const reasons = {
+  AUTO_DISABLED: "自動取單及自動取運單未開啟，請核對系統設定。",
   STORE_DISABLED: "店舖已停用，請核對連線與設定後再啟用。",
   STORE_CHANGED: "店舖設定已變更，請核對設定後再取單。",
   STORE_SETUP_INVALID: "請檢查店舖的客戶和出貨倉。",
@@ -33,6 +34,8 @@ const reasons = {
   TECHNICAL_RETRY: "銷售接單暫時無法完成，系統會沿用原請求重試。",
   RESULT_UNAVAILABLE: "未能取得這間店舖的銷售結果，請管理員核對接單紀錄。",
   INTERRUPTED: "工作中斷，請重新取單。已建訂單不會重複建立。",
+  WAYBILL_INCOMPLETE: "部分訂單沒有可用運單號或平台未提供運單，請核對後再取。",
+  WAYBILL_LIMIT: "已達單次工作上限，請縮短時段後重取，或只生成尚未列印的運單。",
   PARTIAL_FAILURE: "部分訂單未完成，請查看待處理清單。",
   INTERNAL_ERROR: "處理中斷，請以工作編號聯絡管理員。"
 };

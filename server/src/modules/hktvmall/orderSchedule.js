@@ -37,3 +37,31 @@ export async function scheduleOrders(database, now, signal) {
     );
   }
 }
+
+export async function scheduleWaybills(database, now, signal) {
+  const [due] = await database.query(
+    `SELECT id FROM hktvmall_stores s WHERE is_enabled=1 AND next_waybill_pull_at<=?
+     AND EXISTS (SELECT 1 FROM hktvmall_orders WHERE store_id=s.id AND status='ORDER_CREATED'
+       AND waybill_status='NONE' AND waybill_attempts<5 AND first_fetched_at>=?) ORDER BY next_waybill_pull_at,id`,
+    [now, now - 14 * day],
+    { signal }
+  );
+  for (const { id } of due) {
+    await database.withTransaction(
+      async (tx) => {
+        const [claim] = await tx.execute(
+          "UPDATE hktvmall_stores SET next_waybill_pull_at=?+waybill_pull_interval_minutes*60000 WHERE id=? AND is_enabled=1 AND next_waybill_pull_at<=?",
+          [now, id, now]
+        );
+        if (!claim.affectedRows) return;
+        await tx.execute(
+          `INSERT INTO hktvmall_job_runs (store_id,job_type,trigger_type,created_at)
+         SELECT ?,'WAYBILL_PULL','AUTO',? FROM DUAL WHERE NOT EXISTS (
+          SELECT 1 FROM hktvmall_job_runs WHERE store_id=? AND job_type='WAYBILL_PULL' AND status IN ('QUEUED','RUNNING'))`,
+          [id, now, id]
+        );
+      },
+      { signal }
+    );
+  }
+}

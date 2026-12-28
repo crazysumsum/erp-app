@@ -6,6 +6,18 @@ function reference(value, max) {
   return typeof value === "string" && value.length <= max && /^[ -~]+$/.test(value) ? value : "";
 }
 
+export function matchedDetails(response) {
+  const { successList, failList } = response.data;
+  const failed = new Set(failList.map((item) => (typeof item === "string" ? item : item?.orderId)));
+  const matched = new Map();
+  for (const item of successList) {
+    if (matched.has(item?.orderId)) failed.add(item?.orderId);
+    matched.set(item?.orderId, item);
+  }
+  for (const number of failed) matched.delete(number);
+  return matched;
+}
+
 export class OrderPull {
   constructor({ database, time, client }, store, run, signal, cutoff) {
     Object.assign(this, { database, time, client, store, run, signal, cutoff });
@@ -15,18 +27,23 @@ export class OrderPull {
     this.failed = 0;
   }
 
-  async request(api, input) {
+  async request(api, input, document) {
     const { database, store, run, signal } = this;
     for (let attempt = 0; ; attempt++) {
       if (this.time.nowMs() >= this.cutoff) throw invalidOrder("INTERRUPTED");
-      if (++this.calls > 200) throw invalidOrder("CALL_LIMIT");
+      if (++this.calls > 200) throw invalidOrder(run.job_type === "ORDER_PULL" ? "CALL_LIMIT" : "WAYBILL_LIMIT");
       if (this.calls > 1) await delay(200, undefined, { signal });
       const [[live]] = await database.query("SELECT version,is_enabled FROM hktvmall_stores WHERE id=?", [store.id], {
         signal
       });
       if (!live?.is_enabled) throw invalidOrder("STORE_DISABLED");
       if (live.version !== store.version) throw invalidOrder("STORE_CHANGED");
-      const reply = await this.client.call(store, api, input, { runId: run.id, actorId: run.requested_by, signal });
+      const reply = await this.client.call(store, api, input, {
+        ...document,
+        runId: run.id,
+        actorId: run.requested_by,
+        signal
+      });
       if (reply.httpStatus === 401 && !attempt) {
         // JWT iat has second resolution. Mint a different signature on the single retry.
         await delay(1000, undefined, { signal });
@@ -35,6 +52,7 @@ export class OrderPull {
       const { outcome, response, httpStatus } = reply;
       if (outcome === "HTTP_ERROR") throw invalidOrder("HTTP_" + httpStatus);
       if (outcome === "SUCCESS") return reply;
+      if (api === "PRINT_WAYBILL" && httpStatus === 200 && response?.code === "fail") return reply;
       if (
         api === "GET_ORDER_DETAIL" &&
         httpStatus === 200 &&
@@ -104,19 +122,13 @@ export class OrderPull {
       const { response, logId } = await this.request("GET_ORDER_DETAIL", {
         subOrderNumbers: rows.map((row) => row.sub_order_number)
       });
-      const { successList, failList } = response.data;
-      const failed = new Set(failList.map((item) => (typeof item === "string" ? item : item?.orderId)));
-      const matched = new Map();
-      for (const item of successList) {
-        if (matched.has(item?.orderId)) failed.add(item?.orderId);
-        matched.set(item?.orderId, item);
-      }
+      const matched = matchedDetails(response);
       await database.withTransaction(
         async (tx) => {
           for (const { id, sub_order_number: number, detail_attempts: attempts } of rows) {
             const now = this.time.nowMs();
             const item = matched.get(number);
-            if (!item || failed.has(number)) {
+            if (!item) {
               const stop = attempts >= 4;
               await tx.execute(
                 "UPDATE hktvmall_orders SET detail_attempts=detail_attempts+1,status=?,failure_code=?,failure_detail='',updated_at=? WHERE id=? AND status='DISCOVERED'",

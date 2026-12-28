@@ -175,6 +175,8 @@ integrationTest(
         );
         await worker.pull();
         assert.equal((await list()).runs[0].code, "INTERRUPTED");
+        // Keep the unrelated waybill timer outside this order scheduler case.
+        await db.execute("UPDATE hktvmall_stores SET next_waybill_pull_at=? WHERE id=?", [Date.now() + 3600000, storeId]);
         process.env.HKTVMALL_AUTO_PULL_ENABLED = "true";
         const firstWorker = await orderWorker(name, db);
         const otherWorker = await orderWorker(name, db);

@@ -77,7 +77,7 @@ test("store settings require permission and persist without exposing credentials
     }
     await login(admin);
     await expect(page.getByText("尚未新增店舖")).toBeVisible();
-    await expect(page.getByText(/自動取單未開啟/)).toBeVisible();
+    await expect(page.getByText(/自動取單及自動取運單未開啟/)).toBeVisible();
     await button("新增店舖").click();
     await button("儲存").click();
     await expect(page.getByText("請輸入店舖代碼")).toBeVisible();
@@ -112,7 +112,7 @@ test("store settings require permission and persist without exposing credentials
     const viewOrders = () => page.getByRole("link", { name: "查看訂單", exact: true }).click();
     await viewOrders();
     await expect(page.getByText("沒有訂單", { exact: true })).toBeVisible();
-    await expect(page.getByText(/自動取單未開啟/)).toBeVisible();
+    await expect(page.getByText(/自動取單及自動取運單未開啟/)).toBeVisible();
     await field("開始時間").fill("2026-11-01T00:00");
     await field("結束時間").fill("2026-11-13T00:00");
     await expect(button("手動取單")).toBeDisabled();
@@ -155,6 +155,45 @@ test("store settings require permission and persist without exposing credentials
     await page.reload();
     await expect(page.getByText("已建單", { exact: true })).toBeVisible();
     await expect(page.getByText("merchant-delivery", { exact: false })).toBeVisible();
+    await field("開始時間").fill("2026-11-12T00:00");
+    await field("結束時間").fill("2026-11-13T00:00");
+    const label = (text) => ({
+      body: {
+        code: "success",
+        data: "<p>" + text + "</p><script>parent.document.title='leaked'</script><img src='/should-never-request'>"
+      }
+    });
+    const requestBills = async (name, trackingId, text) => {
+      mall.responses.push(detailReply([orderDetail(number, { trackingId })]), label(text));
+      await button(name).click();
+      await button("確認").click();
+      await expect(page.getByText(/排隊中/)).toBeVisible();
+      await worker.pull();
+      await button("重新載入").click();
+    };
+    await requestBills("手動取運單", "S1", "Synthetic single");
+    await button("查看運單").click();
+    const frame = page.frameLocator('iframe[title="HKTVmall 運單"]');
+    await expect(frame.getByText("Synthetic single")).toBeVisible();
+    await expect(frame.locator("script,img[src]")).toHaveCount(0);
+    await button("關閉").click();
+    await requestBills("生成運單", "P2", "Synthetic batch");
+    await expect(page.getByText("運單已過時", { exact: true })).toBeVisible();
+    await button("查看文件").click();
+    await expect(page.getByRole("dialog").getByText(number, { exact: true })).toBeVisible();
+    await button("開啟").click();
+    await expect(frame.getByText("Synthetic batch")).toBeVisible();
+    await page.locator('iframe[title="HKTVmall 運單"]').evaluate((frame) => {
+      frame.contentWindow.addEventListener("beforeprint", () => (frame.dataset.printed = "yes"));
+    });
+    await button("列印").click();
+    await expect(page.locator('iframe[title="HKTVmall 運單"]')).toHaveAttribute("data-printed", "yes");
+    await page.reload();
+    await button("列印紀錄").click();
+    await button("開啟").click();
+    await expect(frame.getByText("Synthetic batch")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("運單已過時", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "店舖設定", exact: true }).click();
     await button("介面日誌").click();
     await page.getByRole("button", { name: "查看", exact: true }).first().click();
@@ -169,7 +208,17 @@ test("store settings require permission and persist without exposing credentials
     for (const name of ["新增店舖", "編輯", "介面日誌", "操作紀錄", "停用"]) await expect(button(name)).toHaveCount(0);
     await viewOrders();
     await expect(page.getByText("已建單", { exact: true })).toBeVisible();
-    for (const name of ["手動取單", "重試建單", "整間店舖重試", "原始資料"]) await expect(button(name)).toHaveCount(0);
+    for (const name of [
+      "手動取單",
+      "重試建單",
+      "整間店舖重試",
+      "原始資料",
+      "生成運單",
+      "手動取運單",
+      "列印紀錄",
+      "查看運單"
+    ])
+      await expect(button(name)).toHaveCount(0);
     expect(pending).toEqual([403, 403]);
     expect(issues).toEqual([]);
   } finally {

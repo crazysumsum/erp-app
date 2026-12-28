@@ -34,7 +34,7 @@ const records = ref([]);
 const detail = ref(null);
 const paper = ["A5", "LABEL_WAYBILL_ONLY", "LABEL_WITH_SKU_LIST"];
 const actions = { save:"儲存", enable:"啟用", disable:"停用", test:"測試連線" };
-const events = { create:"新增店舖", update:"修改設定", credentials:"更換憑證", pull:"手動取單", retry:"重試建單", "retry-all":"整間店舖重試", ...actions };
+const events = { create:"新增店舖", update:"修改設定", credentials:"更換憑證", pull:"手動取單", retry:"重試建單", "retry-all":"整間店舖重試", waybills:"手動取運單", print:"生成運單", refetch:"重新取回內容", ...actions };
 const required = value => !!value || "請選擇";
 const interval = value => (Number.isInteger(value) && value >= 1 && value <= 1440) || "請輸入 1 至 1440 的整數";
 const date = ms => new Date(ms).toLocaleString("zh-HK", { timeZone:"Asia/Hong_Kong", hour12:false });
@@ -132,7 +132,7 @@ async function showLog(id) {
 
 <template>
   <div>
-    <PageHeader :subtitle="autoPullEnabled ? '管理店舖連線、自動取單和運單設定。' : '自動取單未開啟（系統設定）'">
+    <PageHeader :subtitle="autoPullEnabled ? '管理店舖連線、自動取單和運單設定。' : '自動取單及自動取運單未開啟（系統設定）'">
       <template #actions>
         <div v-if="!form && !history" class="row q-gutter-sm">
           <q-btn flat to="/system/hktvmall/orders" label="查看訂單" />
