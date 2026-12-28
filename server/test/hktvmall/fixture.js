@@ -32,6 +32,7 @@ export async function fakeMall() {
     server.listen(0, "127.0.0.1", resolve);
   });
   const env = {
+    HKTVMALL_AUTO_PULL_ENABLED: "false",
     HKTVMALL_API_BASE_URL: "http://127.0.0.1:" + server.address().port,
     HKTVMALL_CREDENTIAL_ACTIVE_KEY_ID: "test",
     HKTVMALL_CREDENTIAL_ENCRYPTION_KEYS: JSON.stringify({ test: randomBytes(32).toString("base64") })

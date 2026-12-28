@@ -34,6 +34,7 @@ export function hktvmallConfig(env = process.env) {
   }
   return {
     origin: allowedOrigin(env),
+    autoPullEnabled: env.HKTVMALL_AUTO_PULL_ENABLED === "true",
     activeKeyId,
     key(id) {
       if (!keys.has(activeKeyId) || !keys.has(id)) throw unavailableKey();

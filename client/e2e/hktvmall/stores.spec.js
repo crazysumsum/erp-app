@@ -77,6 +77,7 @@ test("store settings require permission and persist without exposing credentials
     }
     await login(admin);
     await expect(page.getByText("尚未新增店舖")).toBeVisible();
+    await expect(page.getByText(/自動取單未開啟/)).toBeVisible();
     await button("新增店舖").click();
     await button("儲存").click();
     await expect(page.getByText("請輸入店舖代碼")).toBeVisible();
@@ -111,6 +112,7 @@ test("store settings require permission and persist without exposing credentials
     const viewOrders = () => page.getByRole("link", { name: "查看訂單", exact: true }).click();
     await viewOrders();
     await expect(page.getByText("沒有訂單", { exact: true })).toBeVisible();
+    await expect(page.getByText(/自動取單未開啟/)).toBeVisible();
     await field("開始時間").fill("2026-11-01T00:00");
     await field("結束時間").fill("2026-11-13T00:00");
     await expect(button("手動取單")).toBeDisabled();
@@ -132,6 +134,13 @@ test("store settings require permission and persist without exposing credentials
     await button("原始資料").click();
     await expect(page.getByText(/H8888881_S_SYNTH/)).toBeVisible();
     await button("關閉").click();
+    await button("整間店舖重試").click();
+    await expect(page.getByText(/包括其他頁面/)).toBeVisible();
+    await button("確認").click();
+    await expect(page.getByText(/排隊中/)).toBeVisible();
+    await worker.pull();
+    await button("重新載入").click();
+    await expect(button("重試建單")).toBeEnabled();
     await db.execute("UPDATE customer_credit_profiles SET credit_status='normal' WHERE customer_id=?", [
       settings.customerId
     ]);
@@ -160,7 +169,7 @@ test("store settings require permission and persist without exposing credentials
     for (const name of ["新增店舖", "編輯", "介面日誌", "操作紀錄", "停用"]) await expect(button(name)).toHaveCount(0);
     await viewOrders();
     await expect(page.getByText("已建單", { exact: true })).toBeVisible();
-    for (const name of ["手動取單", "重試建單", "原始資料"]) await expect(button(name)).toHaveCount(0);
+    for (const name of ["手動取單", "重試建單", "整間店舖重試", "原始資料"]) await expect(button(name)).toHaveCount(0);
     expect(pending).toEqual([403, 403]);
     expect(issues).toEqual([]);
   } finally {

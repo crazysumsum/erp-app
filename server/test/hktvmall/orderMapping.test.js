@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pullWindow } from "../../src/modules/hktvmall/orderSchedule.js";
+import { hktvmallConfig } from "../../config/hktvmall.js";
 import { hongKongTime, platformTime, mergeEntries } from "../../src/modules/hktvmall/orderMapping.js";
 import { advanceOrder } from "../../src/modules/hktvmall/orderIntake.js";
 
@@ -79,4 +81,17 @@ test("HKTVmall retains the attempt and original identity for technical retries a
   await invoke();
   assert.equal(saved[3][0], "SUBMITTED");
   assert.equal(saved[3][1], "RESULT_UNAVAILABLE");
+});
+
+test("HKTVmall automatic scheduling requires exact opt-in and bounds catch-up to the lookup horizon", () => {
+  for (const flag of [undefined, "1", "TRUE", "true ", "", "false", "true"]) {
+    assert.equal(hktvmallConfig({ HKTVMALL_AUTO_PULL_ENABLED: flag }).autoPullEnabled, flag === "true");
+  }
+  const minute = 60000,
+    day = 1440 * minute,
+    now = Date.UTC(2026, 11, 29);
+  assert.deepEqual(pullWindow(now, null), { from: now - 180 * minute, to: now, clipped: false });
+  assert.equal(pullWindow(now, now - minute).from, now - 180 * minute);
+  assert.equal(pullWindow(now, now - 200 * minute).from, now - 210 * minute);
+  assert.deepEqual(pullWindow(now, now - 100 * day), { from: now - 90 * day, to: now - 89 * day, clipped: true });
 });

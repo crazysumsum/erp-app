@@ -85,8 +85,8 @@ export class OrderPull {
     }
     if (run.trigger_type === "AUTO")
       await database.execute(
-        "UPDATE hktvmall_stores SET order_synced_through=GREATEST(COALESCE(order_synced_through,0),?) WHERE id=?",
-        [run.range_end, store.id],
+        "UPDATE hktvmall_stores SET order_synced_through=GREATEST(COALESCE(order_synced_through,0),?),next_order_pull_at=IF(?,LEAST(next_order_pull_at,?),next_order_pull_at) WHERE id=?",
+        [run.range_end, run.range_end < run.created_at, run.created_at + 60000, store.id],
         { signal }
       );
   }

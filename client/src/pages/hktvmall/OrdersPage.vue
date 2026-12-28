@@ -21,6 +21,7 @@ const canOperate = computed(() => session.permissions.includes("hktvmall.operati
 const canReadRaw = computed(() => session.permissions.includes("hktvmall.log.view"));
 const stores = ref([]);
 const store = ref(null);
+const autoPullEnabled = ref(false);
 const orders = ref([]);
 const runs = ref([]);
 const busy = ref(false);
@@ -50,14 +51,16 @@ const rangeError = computed(() => {
 let timer, closed = false;
 onUnmounted(() => { closed = true; clearTimeout(timer); });
 
-async function load(cursor = before.value) {
+async function load(cursor = before.value, refreshStore = false) {
   clearTimeout(timer);
   busy.value = true;
   error.value = "";
   try {
-    if (!stores.value.length) {
-      stores.value = (await api.stores()).stores;
-      store.value = stores.value[0] ?? null;
+    if (refreshStore || !stores.value.length) {
+      const result = await api.stores();
+      stores.value = result.stores;
+      autoPullEnabled.value = result.autoPullEnabled;
+      store.value = stores.value.find(s => s.id === store.value?.id) ?? stores.value[0] ?? null;
     }
     if (!store.value) return;
     const params = {storeId:store.value.id, pending:Number(pending.value)};
@@ -77,17 +80,17 @@ async function load(cursor = before.value) {
 }
 onMounted(() => load());
 
-async function queue(order) {
-  if (!order && rangeError.value) return;
+async function queue(order, all = false) {
+  if (!order && !all && rangeError.value) return;
   const chosen = store.value;
-  const values = order ? { orderId:order.id, attempt:order.attempt } : { start:parse(start.value), end:parse(end.value) };
-  const title = order ? "重試建單" : "手動取單";
-  const subject = order ? order.number : display(values.start) + " 至 " + display(values.end) + "（香港時間）";
+  const values = all ? { version:chosen.version } : order ? { orderId:order.id, attempt:order.attempt } : { start:parse(start.value), end:parse(end.value) };
+  const title = all ? "整間店舖重試" : order ? "重試建單" : "手動取單";
+  const subject = all ? "重試這間店舖所有可重試的失敗訂單，包括其他頁面的訂單" : order ? order.number : display(values.start) + " 至 " + display(values.end) + "（香港時間）";
   if (!await confirm({title, message:chosen.storeCode + " · " + subject + "。系統會自動新增缺少的貨品，並建立及確認銷售訂單。"})) return;
   clearTimeout(timer);
   busy.value = true;
   try {
-    const {runId} = await api.queue(order ? "retry" : "pull", {storeId:chosen.id, ...values});
+    const {runId} = await api.queue(all ? "retry-all" : order ? "retry" : "pull", {storeId:chosen.id, ...values});
     notifySuccess("已排入工作 #" + runId);
   } catch (e) { notifyError(e.message); }
   finally { await load(null); }
@@ -104,10 +107,10 @@ async function showRaw(orderId) {
 
 <template>
   <div>
-    <PageHeader subtitle="全部時間以香港時間顯示。自動取單未開啟（系統設定）">
+    <PageHeader :subtitle="autoPullEnabled ? '全部時間以香港時間顯示。' : '全部時間以香港時間顯示。自動取單未開啟（系統設定）'">
       <template #actions>
         <q-btn flat to="/system/hktvmall" label="店舖設定" />
-        <q-btn flat icon="refresh" label="重新載入" :disable="busy" @click="load()" />
+        <q-btn flat icon="refresh" label="重新載入" :disable="busy" @click="load(before,true)" />
       </template>
     </PageHeader>
     <q-linear-progress v-if="busy" indeterminate />
@@ -139,6 +142,7 @@ async function showRaw(orderId) {
         </q-list>
         <div class="row items-center justify-between">
           <h2 class="text-subtitle1 text-weight-medium">訂單與建單結果</h2>
+          <q-btn v-if="canOperate && store.enabled" flat color="primary" label="整間店舖重試" :disable="busy || working" @click="queue(null,true)" />
           <q-toggle v-model="pending" label="只看待處理" :disable="busy" @update:model-value="load(null)" />
         </div>
         <q-markup-table flat bordered>

@@ -5,6 +5,7 @@ import { HktvmallClient } from "../../modules/hktvmall/HktvmallClient.js";
 import { OrderPull } from "../../modules/hktvmall/OrderPull.js";
 import { failure } from "../../modules/hktvmall/orderFailures.js";
 import { invalidOrder } from "../../modules/hktvmall/orderMapping.js";
+import { scheduleOrders } from "../../modules/hktvmall/orderSchedule.js";
 import { advanceOrder } from "../../modules/hktvmall/orderIntake.js";
 
 export class HktvmallJob extends BaseService {
@@ -51,6 +52,7 @@ export class HktvmallJob extends BaseService {
       [interrupted.code, interrupted.message, now, now - 600000],
       { signal }
     );
+    if (this.client.config.autoPullEnabled) await scheduleOrders(this.database, now, signal);
     const [runs] = await this.database.query(
       "SELECT * FROM hktvmall_job_runs WHERE job_type='ORDER_PULL' AND status='QUEUED' ORDER BY id",
       [],
@@ -106,7 +108,7 @@ export class HktvmallJob extends BaseService {
     if (!issue && failed) issue = failure(invalidOrder("PARTIAL_FAILURE"));
     await database.execute(
       "UPDATE hktvmall_job_runs SET status=?,failed_count=?,error_code=?,error_message=?,finished_at=? WHERE id=? AND status='RUNNING'",
-      [status, failed, issue?.code ?? "", issue?.message ?? "", time.nowMs(), run.id],
+      [status, failed, issue?.code ?? run.error_code, issue?.message ?? run.error_message, time.nowMs(), run.id],
       { signal }
     );
   }

@@ -52,8 +52,19 @@ export class HktvmallStoreService {
 
   async list(context) {
     await authorize(this.database, context, "hktvmall.view");
-    const [rows] = await this.database.query(`SELECT ${columns} FROM hktvmall_stores ORDER BY store_code`);
-    return { stores: rows.map(project) };
+    const [rows] = await this.database.query(
+      `SELECT ${columns},
+        (SELECT MAX(finished_at) FROM hktvmall_job_runs WHERE store_id=s.id AND job_type='ORDER_PULL' AND range_start IS NOT NULL AND status='SUCCEEDED') AS lastSuccess,
+        (SELECT COUNT(*) FROM hktvmall_job_runs r WHERE r.store_id=s.id AND r.job_type='ORDER_PULL' AND r.range_start IS NOT NULL
+          AND r.status IN ('PARTIAL','FAILED') AND r.id>COALESCE((SELECT MAX(id) FROM hktvmall_job_runs WHERE store_id=s.id AND job_type='ORDER_PULL' AND range_start IS NOT NULL AND status='SUCCEEDED'),0)) AS failures
+       FROM hktvmall_stores s ORDER BY store_code`,
+      [],
+      { signal: context.signal }
+    );
+    return {
+      stores: rows.map((row) => ({ ...project(row), lastSuccess: row.lastSuccess, failures: row.failures })),
+      autoPullEnabled: Boolean(this.client.config.origin && this.client.config.autoPullEnabled)
+    };
   }
 
   async options(context) {
@@ -142,7 +153,7 @@ export class HktvmallStoreService {
     return { items };
   }
 
-  async enqueue(context, { storeId, start, end, orderId, attempt }, action) {
+  async enqueue(context, { storeId, start, end, orderId, attempt, version }, action) {
     const now = this.time.nowMs();
     if (action === "pull" && (end <= start || end > now || end - start > 7 * 86400000))
       throw new ApplicationError("請選擇不超過七日且已結束的取單時段", { code: "HKTVMALL_RANGE_INVALID", statusCode: 400 });
@@ -151,25 +162,28 @@ export class HktvmallStoreService {
     return this.database.withTransaction(
       async (tx) => {
         const actor = await authorize(tx, context, "hktvmall.operation");
-        const [[store]] = await tx.query("SELECT id,store_code,is_enabled FROM hktvmall_stores WHERE id=? FOR UPDATE", [
+        const [[store]] = await tx.query("SELECT id,store_code,is_enabled,version FROM hktvmall_stores WHERE id=? FOR UPDATE", [
           storeId
         ]);
-        if (!store?.is_enabled)
-          throw new ApplicationError("請先啟用店舖", { code: "HKTVMALL_STORE_DISABLED", statusCode: 409 });
+        if (!store?.is_enabled) throw new ApplicationError("請先啟用店舖", { code: "HKTVMALL_STORE_DISABLED", statusCode: 409 });
         const [[busy]] = await tx.query(
           "SELECT id FROM hktvmall_job_runs WHERE store_id=? AND job_type='ORDER_PULL' AND trigger_type='MANUAL' AND status IN ('QUEUED','RUNNING') LIMIT 1 FOR UPDATE",
           [storeId]
         );
         if (busy) throw new ApplicationError("已有手動取單工作，請等待完成", { code: "HKTVMALL_BUSY", statusCode: 409 });
-        if (action === "retry") {
+        const all = action === "retry-all";
+        let retried = 0;
+        if (all) checkVersion(store, { version });
+        if (action === "retry" || all) {
           const [updated] = await tx.execute(
             `UPDATE hktvmall_orders SET status=IF(failure_code='DETAIL_REJECTED','DISCOVERED','DETAIL_FETCHED'),detail_attempts=0,attempt_no=attempt_no+1,
           sales_intake_order_id=NULL,failure_code='',failure_detail='',updated_at=?
-          WHERE store_id=? AND id=? AND attempt_no=? AND status IN ('FAILED','HELD')
+          WHERE store_id=? ${all ? "" : "AND id=? AND attempt_no=?"} AND status IN ('FAILED','HELD')
           AND (failure_code='DETAIL_REJECTED' OR EXISTS (SELECT 1 FROM hktvmall_order_raw WHERE order_id=hktvmall_orders.id))`,
-            [now, storeId, orderId, attempt]
+            all ? [now, storeId] : [now, storeId, orderId, attempt]
           );
-          if (!updated.affectedRows)
+          retried = updated.affectedRows;
+          if (!retried)
             throw new ApplicationError("訂單狀態已變更或原始資料已到期，請重新載入", {
               code: "HKTVMALL_RETRY_CONFLICT",
               statusCode: 409
@@ -180,7 +194,7 @@ export class HktvmallStoreService {
           [storeId, actor.id, start ?? null, end ?? null, now]
         );
         const runId = job.insertId;
-        await this.record(tx, actor, context, store, "order." + action, { runId, start, end, orderId, attempt });
+        await this.record(tx, actor, context, store, "order." + action, { runId, start, end, orderId, attempt, retried });
         return { runId };
       },
       { signal: context.signal }

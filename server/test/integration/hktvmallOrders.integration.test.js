@@ -157,6 +157,69 @@ integrationTest(
           assert.equal(mall.calls.length, calls + 1);
         }
       );
+      await t.test("HKTVmall fences automatic pulls across workers and advances only fully read pages", async () => {
+        const storeState = async () => (await db.query("SELECT * FROM hktvmall_stores WHERE id=?", [storeId]))[0][0];
+        assert.equal((await call(operator, "stores")).json.data.autoPullEnabled, false);
+        const action = { storeId, version: 4 };
+        assert.equal((await call(admin, "stores/enable", { id: storeId, version: 3 })).status, 200);
+        assert.equal((await call(admin, "orders/retry-all", action)).status, 403);
+        assert.equal((await call(operator, "orders/retry-all", { ...action, version: 3 })).status, 409);
+        assert.equal((await call(operator, "orders/retry-all", action)).status, 200);
+        await worker.pull();
+        assert.equal((await list()).orders.find((o) => o.number === b).attempt, 3);
+        assert.equal((await storeState()).order_synced_through, null);
+        await db.execute(
+          "INSERT INTO hktvmall_job_runs (store_id,job_type,trigger_type,status,created_at,started_at) VALUES (?,'ORDER_PULL','MANUAL','RUNNING',1,1)",
+          [storeId]
+        );
+        await worker.pull();
+        assert.equal((await list()).runs[0].code, "INTERRUPTED");
+        process.env.HKTVMALL_AUTO_PULL_ENABLED = "true";
+        const firstWorker = await orderWorker(name, db);
+        const otherWorker = await orderWorker(name, db);
+        try {
+          const count = mall.calls.length;
+          mall.responses.push(pageReply([], 1, 0));
+          await Promise.all([firstWorker.pull(), otherWorker.pull()]);
+          await otherWorker.pull();
+          assert.equal(mall.calls.length, count + 1);
+          const firstRun = (await list()).runs[0];
+          assert.equal(firstRun.source, "AUTO");
+          assert.equal(firstRun.status, "SUCCEEDED", JSON.stringify(firstRun));
+          assert.equal(firstRun.end - firstRun.start, 180 * 60000);
+          assert.equal((await storeState()).order_synced_through, firstRun.end);
+          const through = firstRun.end - 48 * 3600000;
+          await db.execute("UPDATE hktvmall_stores SET next_order_pull_at=0,order_synced_through=? WHERE id=?", [
+            through,
+            storeId
+          ]);
+          mall.responses.push(pageReply([a], 1, 2), { status: 503 });
+          await firstWorker.pull();
+          const failed = (await list()).runs[0];
+          assert.equal(failed.code, "HTTP_503");
+          assert.equal(failed.start, through - 600000);
+          assert.equal(failed.end - failed.start, 86400000);
+          assert.equal((await storeState()).order_synced_through, through);
+          const info = (await call(operator, "stores")).json.data.stores[0];
+          assert.equal(info.failures, 1);
+          assert.ok(info.lastSuccess);
+          await db.execute("UPDATE hktvmall_stores SET next_order_pull_at=0 WHERE id=?", [storeId]);
+          mall.responses.push(pageReply([a]));
+          await otherWorker.pull();
+          const advanced = await storeState();
+          assert.equal(advanced.order_synced_through, failed.end);
+          assert.equal((await call(operator, "stores")).json.data.stores[0].failures, 0);
+          assert.ok(advanced.next_order_pull_at <= Date.now() + 60000);
+          assert.equal((await call(admin, "stores/disable", { id: storeId, version: 4 })).status, 200);
+          await db.execute("UPDATE hktvmall_stores SET next_order_pull_at=0 WHERE id=?", [storeId]);
+          await firstWorker.pull();
+          assert.equal(mall.calls.length, count + 4);
+        } finally {
+          await firstWorker.close();
+          await otherWorker.close();
+          process.env.HKTVMALL_AUTO_PULL_ENABLED = "false";
+        }
+      });
       assert.ok(mall.calls.every((c) => c.valid));
     } finally {
       await worker.close();

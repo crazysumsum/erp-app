@@ -95,7 +95,17 @@ export const ListStores = handler(
   "stores",
   "查看 HKTVmall 店舖",
   "list",
-  object({ stores: { type: "array", items: summary } }),
+  object({
+    stores: {
+      type: "array",
+      items: object({
+        ...summary.properties,
+        lastSuccess: { type: ["integer", "null"] },
+        failures: { type: "integer", minimum: 0 }
+      })
+    },
+    autoPullEnabled: { type: "boolean" }
+  }),
   { permission: null }
 );
 export const StoreOptions = handler(
@@ -133,7 +143,6 @@ export const EnableStore = handler("enableHktvmallStore", "stores/enable", "核�
 });
 export const DisableStore = handler("disableHktvmallStore", "stores/disable", "停用店舖", "action", result, { body: command });
 
-
 const orderQuery = object({ storeId: id, before: id, pending: { type: "integer", enum: [0, 1] } }, ["storeId"]);
 const dashboard = object({ orders: items.properties.items, runs: items.properties.items });
 const queued = object({ runId: id });
@@ -151,5 +160,10 @@ export const PullOrders = handler("pullHktvmallOrders", "orders/pull", "手動�
 });
 export const RetryOrder = handler("retryHktvmallOrder", "orders/retry", "重試建單", "enqueue", queued, {
   body: object({ storeId: id, orderId: id, attempt: id }),
+  permission: "hktvmall.operation"
+});
+
+export const RetryStoreOrders = handler("retryHktvmallStoreOrders", "orders/retry-all", "整間店舖重試建單", "enqueue", queued, {
+  body: object({ storeId: id, version: id }),
   permission: "hktvmall.operation"
 });
