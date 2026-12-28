@@ -1,3 +1,4 @@
+import { SalesIntakeService } from "../../modules/sales/SalesIntakeService.js";
 import { SalesExportService } from "../../modules/sales/SalesExportService.js";
 import { SalesImportMetrics } from "../../modules/sales/salesImportMetrics.js";
 import {SalesImportService} from "../../modules/sales/SalesImportService.js";
@@ -54,12 +55,51 @@ export class SalesJobRuntimeService extends BaseService {
     if (result.processed) await this.logger.info("sales.export_completed", "Sales export batch completed", result);
     return result;
   }
+  #channelVerifier;
+
+  registerChannelAdapter({ code, isServiceActive } = {}) {
+    const database = this.services.require("mysqldatabase");
+    if (code !== "HKTVMALL" || typeof isServiceActive !== "function" || this.#channelVerifier ||
+        this.importScheduler?.started || this.importScheduler?.stopped || database.context.get()) {
+      throw new Error("Sales channel registration rejected");
+    }
+    const contexts = new WeakSet();
+    const valid = id => typeof id === "string" && /^hktvmall:[1-9][0-9]*$/u.test(id) &&
+      Number.isSafeInteger(Number(id.slice("hktvmall:".length)));
+    const contextFor = serviceId => {
+      if (!valid(serviceId)) throw new TypeError("Invalid channel service ID");
+      const context = Object.freeze({ code, serviceId });
+      contexts.add(context);
+      return context;
+    };
+    // Only the worker may use a persisted identity. Callers must present the original capability.
+    const verify = async (context, { purpose, signal }) => {
+      if (purpose !== "PROCESS" && !contexts.has(context)) return null;
+      if (context?.code !== code || !valid(context.serviceId)) return null;
+      signal?.throwIfAborted();
+      if (await isServiceActive(context.serviceId, { signal }) !== true) return null;
+      signal?.throwIfAborted();
+      return { active: true, code, serviceId: context.serviceId };
+    };
+    const intake = new SalesIntakeService({
+      database, time: this.services.require("time"), logger: this.logger, config: this.config?.sales,
+      channelVerifier: verify
+    });
+    this.#channelVerifier = verify;
+    return Object.freeze({
+      contextFor,
+      submit: (input, options) => intake.submit(input, options),
+      getResult: (id, options) => intake.getResult(id, options)
+    });
+  }
+
   bindImportScheduler(scheduler) {
     const job=scheduler.jobs.get("sales.importWorker");
     if(job?.serviceName!=="job.salesImport"||job.scope!=="cluster"||job.method!=="run")throw new Error("Sales Import job registration invalid");
     this.importScheduler=scheduler;this.importJob=job;
     this.importMetrics=new SalesImportMetrics(this.services.require("mysqldatabase"),this.services.require("time"),this.logger);
-    this.importer=new SalesImportService({database:this.services.require("mysqldatabase"),time:this.services.require("time"),logger:this.logger,config:this.config?.sales,authorizeSalesImport:()=>this.importPrincipal()});
+    this.importer=new SalesImportService({database:this.services.require("mysqldatabase"),time:this.services.require("time"),logger:this.logger,config:this.config?.sales,authorizeSalesImport:()=>this.importPrincipal(),
+      channelVerifier:(context,options)=>this.#channelVerifier?.(context,options)});
   }
   importPrincipal() {
     const scheduler=this.importScheduler,job=this.importJob;

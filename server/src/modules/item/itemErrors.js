@@ -67,6 +67,27 @@ export function skuCodeInvalid(reason) {
   });
 }
 
+export function skuNotSellable() {
+  return conflict("Existing SKU cannot be sold", {
+    code: "SKU_NOT_SELLABLE",
+    publicMessage: "SKU 存在但不可銷售"
+  });
+}
+
+export function skuPriceInvalid() {
+  return invalid("Invalid SKU original price", {
+    code: "SKU_PRICE_INVALID",
+    publicMessage: "原價必須大於零且最多四位小數，請人手處理"
+  });
+}
+
+export function skuSetupInvalid() {
+  return invalid("Invalid SKU creation settings", {
+    code: "SKU_SETUP_INVALID",
+    publicMessage: "請核對分類、單位、店舖代碼及子訂單號"
+  });
+}
+
 export function gtinInvalid(barcode) {
   return invalid(`Barcode "${barcode}" failed GTIN length/check-digit validation`, {
     code: "GTIN_INVALID",

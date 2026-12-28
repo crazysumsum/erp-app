@@ -64,9 +64,9 @@ integrationTest("HD-014 Customer batch precheck cannot authorize intake after Cu
 // Manual runs must not race the background tick while the scheduler starts.
 const manualWorker = f => f.registeredWorker({intervalMs:60*60*1000});
 
-async function workerFixture(t,{batchSize=2,channels=["SYNTHETIC"]}={}){
+async function workerFixture(t,{batchSize=2,channels=["SYNTHETIC"],channelRuntime=false}={}){
  const {randomUUID,createHash}=await import("node:crypto"),path=(await import("node:path")).default,{mkdtemp,writeFile,rm}=await import("node:fs/promises"),{stringify}=await import("csv-stringify/sync"),{SALES_CSV_COLUMNS}=await import("../../src/modules/sales/salesCsv.js"),{SalesImportService}=await import("../../src/modules/sales/SalesImportService.js"),{prepareDiskTempDirectory}=await import("../../src/framework/upload/normalizeUploadConfig.js"),{createApplication}=await import("../../src/framework/application/createApplication.js"),{defaultConfigurationSource}=await import("../../src/framework/configuration/applicationConfiguration.js"),{SchedulerService}=await import("../../src/services/scheduler/SchedulerService.js"),{SalesJobRuntimeService}=await import("../../src/services/salesJobs/SalesJobRuntimeService.js"),{SalesImportJob}=await import("../../src/services/salesJobs/jobs/SalesImportJob.js");
- const f=await migrationFixture(t,[]),source=defaultConfigurationSource(),config={...source,application:{...source.application,port:0},sales:{...source.sales,importChannelCodes:channels,importWorkerBatchSize:batchSize},scheduler:{...source.scheduler,jobs:{...source.scheduler.jobs,"sales.importWorker":{enabled:false}}}},app=await createApplication({configurationSource:config});t.after(()=>app.shutdown("sales_import_precheck_complete"));
+ const f=await migrationFixture(t,[]),source=defaultConfigurationSource(),config={...source,application:{...source.application,port:0},sales:{...source.sales,importChannelCodes:channels,importWorkerBatchSize:batchSize},scheduler:{...source.scheduler,jobs:{...source.scheduler.jobs,"sales.importWorker":{enabled:channelRuntime}}}},app=await createApplication({configurationSource:config,serviceOptions:channelRuntime?{scheduler:{setTimer:()=>({}),clearTimer:()=>{}}}:undefined});t.after(()=>app.shutdown("sales_import_precheck_complete"));
  const base=prepareDiskTempDirectory(`storage/test-sales-precheck-${randomUUID()}`),root=prepareDiskTempDirectory(path.join(base,"jobs")),tempRoot=prepareDiskTempDirectory(path.join(base,"temp"));t.after(()=>rm(base,{recursive:true,force:true}));
  const database=app.services.require("mysqldatabase"),restoreRequests=enterSalesFixtureRequests(database),time=app.services.require("time"),logger=app.services.require("logging").logger,label="precheck-"+randomUUID().slice(0,8),roleId=await f.insert("roles",{name:label,created_at:f.now}),userId=await f.insert("users",{username:label,password_hash:"synthetic",display_name:"Synthetic",created_at:f.now,updated_at:f.now});
  t.after(restoreRequests);
@@ -504,8 +504,8 @@ integrationTest("TC-038 actual Scheduler stop preserves the claimed remaining so
  const f=await processingFixture(t),worker=await manualWorker(f),{SalesIntakeService}=await import("../../src/modules/sales/SalesIntakeService.js"),service=new SalesIntakeService({database:f.database,time:f.time,logger:f.logger,config:f.app.configuration.sales,authorizeSalesImport:()=>worker.runtime.importPrincipal()}),entered=Promise.withResolvers();let first=true;worker.runtime.importer.workerOptions.intakeService={async process(request){const result=await service.process(request);if(first){first=false;entered.resolve();await new Promise((resolve,reject)=>{request.signal.addEventListener("abort",()=>reject(request.signal.reason),{once:true});});}return result;}};const execution=worker.run();await Promise.race([entered.promise,execution.then(()=>assert.fail("worker did not reach the committed source"))]);assert.deepEqual(await worker.scheduler.stop({timeoutMs:1000}),{stopped:true,drained:true});await execution;const stopped=await f.facts(f.job.id);assert.equal(stopped.job.status,"PROCESSING");assert.match(stopped.job.lease_owner,/^[a-f0-9-]{36}$/u);assert.deepEqual(stopped.children.map(row=>row.status),["SUCCEEDED","PROCESSING"]);assert.equal(worker.runtime.importPrincipal(),null);
  await f.db.execute("UPDATE sales_import_jobs SET lease_until=CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)-1 WHERE id=?",[f.job.id]);const next=await manualWorker(f);await next.run();await next.scheduler.stop();const final=await f.facts(f.job.id);assert.equal(final.job.status,"COMPLETED");assert.deepEqual(final.children.map(row=>row.processing_event_id),f.ready.children.map(row=>row.processing_event_id));assert.equal(final.children[0].sales_order_id,stopped.children[0].sales_order_id);assert.equal(Number(final.children[0].updated_at),Number(stopped.children[0].updated_at));assert.equal(next.scheduler.stats.get("sales.importWorker").failures,0);
 });
-async function channelFixture(t){
- const f=await workerFixture(t,{batchSize:3}),{stock}=await import("../sales/phase2/fixtures.js"),{SalesIntakeService}=await import("../../src/modules/sales/SalesIntakeService.js"),{readFile}=await import("node:fs/promises");await stock(f,4);await f.db.execute("UPDATE currencies SET status='ACTIVE' WHERE code=?",[f.currency]);const fixture=JSON.parse(await readFile(new URL("../sales/phase3/channel-v1.fixture.json",import.meta.url),"utf8")),contextA=Object.freeze({transport:"synthetic-A"}),contextB=Object.freeze({transport:"synthetic-B"}),identities=[{code:"SYNTHETIC",serviceId:"synthetic-adapter"},{code:"SYNTHETIC_ALT",serviceId:"synthetic-adapter-B"}],active=new Set(identities.map(value=>value.code)),owned=new Set();
+async function channelFixture(t,channelRuntime=false){
+ const f=await workerFixture(t,{batchSize:3,channelRuntime}),{stock}=await import("../sales/phase2/fixtures.js"),{SalesIntakeService}=await import("../../src/modules/sales/SalesIntakeService.js"),{readFile}=await import("node:fs/promises");await stock(f,4);await f.db.execute("UPDATE currencies SET status='ACTIVE' WHERE code=?",[f.currency]);const fixture=JSON.parse(await readFile(new URL("../sales/phase3/channel-v1.fixture.json",import.meta.url),"utf8")),contextA=Object.freeze({transport:"synthetic-A"}),contextB=Object.freeze({transport:"synthetic-B"}),identities=[{code:"SYNTHETIC",serviceId:"synthetic-adapter"},{code:"SYNTHETIC_ALT",serviceId:"synthetic-adapter-B"}],active=new Set(identities.map(value=>value.code)),owned=new Set();
  const channelVerifier=async(value,{purpose}={})=>{const identity=purpose==="SUBMIT"?value===contextA?identities[0]:value===contextB?identities[1]:null:purpose==="PROCESS"?identities.find(identity=>identity.code===value?.code&&identity.serviceId===value?.serviceId):null;return identity&&active.has(identity.code)?{...identity,active:true}:null;},makeService=options=>new SalesIntakeService({database:f.database,time:f.time,logger:f.logger,config:f.app.configuration.sales,channelVerifier,...options}),input=(suffix="A")=>{const body=structuredClone(fixture);body.requestId="request-"+suffix;body.idempotencyKey=f.row.externalOrderId+"-key-"+suffix;body.order={...body.order,externalOrderId:f.row.externalOrderId+"-external-"+suffix,customerId:f.customerId,fulfillmentWarehouseCode:f.row.warehouseCode,currencyCode:f.currency,lines:[{skuCode:f.row.skuCode,salesUomCode:f.row.salesUomCode,quantity:"1",unitSellingPrice:"1",lineNote:""}]};owned.add(body.order.externalOrderId);return body;};
  f.beforeParents.push(async()=>{if(!owned.size)return;const [rows]=await f.db.query(`SELECT id,processing_event_id,external_order_key_id FROM sales_intake_orders WHERE source_type='CHANNEL' AND external_order_id IN (${[...owned].map(()=>"?").join(",")})`,[...owned]);for(const row of rows){await f.db.execute("DELETE FROM sales_orders WHERE source_intake_order_id=?",[row.id]);await f.db.execute("DELETE FROM sales_operation_requests WHERE event_id=?",[row.processing_event_id]);await f.db.execute("DELETE FROM sales_intake_orders WHERE id=?",[row.id]);if(row.external_order_key_id)await f.db.execute("DELETE FROM sales_external_order_keys WHERE id=?",[row.external_order_key_id]);}});
  return {...f,contextA,contextB,identities,active,channelVerifier,makeService,input};
@@ -595,4 +595,91 @@ integrationTest("Sales CSV trace keeps legacy empty identifiers without blocking
  await worker.run();await worker.scheduler.stop();
  const rows=await csvWorkerAudits(f);
  assert.ok(rows.every(row=>row.request_id===""&&row.correlation_id===""));
+});
+
+integrationTest("GATE-03 real worker rejects unregistered channels and late registration", async t => {
+ const f = await channelFixture(t, true), runtime = f.app.services.require("salesJobs");
+ const scheduler = f.app.services.require("scheduler");
+ const adapter = { code: "HKTVMALL", isServiceActive: async () => true };
+ assert.throws(() => runtime.registerChannelAdapter({...adapter, code:"OTHER"}), /Sales channel registration/);
+ const admitted = await f.makeService().submit(f.input(), {context:f.contextA});
+ assert.equal(admitted.outcome, "ACCEPTED");
+ await scheduler.start();
+ assert.throws(() => runtime.registerChannelAdapter(adapter), /Sales channel registration/);
+ await scheduler.execute(scheduler.jobs.get("sales.importWorker"));
+ const [[row]] = await f.db.query("SELECT status,next_attempt_at,sales_order_id FROM sales_intake_orders WHERE id=?", [admitted.intakeOrderId]);
+ assert.equal(row.status, "PROCESSING");
+ assert.ok(row.next_attempt_at);
+ assert.equal(row.sales_order_id, null);
+});
+
+integrationTest("GATE-03 HKTVmall isolates stores and rechecks activation in the registered worker", async t => {
+ const f = await channelFixture(t, true), runtime = f.app.services.require("salesJobs");
+ const scheduler = f.app.services.require("scheduler"), job = scheduler.jobs.get("sales.importWorker");
+ let active = true, remainingChecks = Infinity;
+ const adapter = { code:"HKTVMALL", isServiceActive:async (id,{signal}) => {
+  signal?.throwIfAborted();
+  return active && remainingChecks-- > 0 && ["hktvmall:1","hktvmall:2"].includes(id);
+ }};
+ const api = runtime.registerChannelAdapter(adapter);
+ assert.throws(() => runtime.registerChannelAdapter(adapter), /Sales channel registration/);
+ for (const id of ["hktvmall:0","hktvmall:01","hktvmall:-1","fake:1",1]) assert.throws(() => api.contextFor(id));
+ const context = api.contextFor("hktvmall:1"), other = api.contextFor("hktvmall:2"), input = f.input();
+ assert.ok(Object.isFrozen(context));
+ const fake = JSON.parse(JSON.stringify(context));
+ assert.equal((await api.submit(input,{context:fake})).outcome, "TECHNICAL_RETRY");
+ const {outcome,intakeOrderId:id} = await api.submit(input,{context});
+ assert.equal(outcome,"ACCEPTED");
+ assert.equal((await api.getResult(id,{context})).outcome,"ACCEPTED");
+ assert.equal((await api.getResult(id,{context:fake})).outcome,"TECHNICAL_RETRY");
+ assert.equal(await api.getResult(id,{context:other}),null);
+ assert.equal(await api.getResult(Number.MAX_SAFE_INTEGER,{context}),null);
+ assert.equal((await api.submit(input,{context:other})).outcome,"TECHNICAL_RETRY");
+ const [[stored]] = await f.db.query("SELECT channel_code,processing_event_id FROM sales_intake_orders WHERE id=?", [id]);
+ assert.equal(stored.channel_code,"HKTVMALL");
+ await scheduler.start();
+ active = false;
+ await scheduler.execute(job);
+ const [[pending]] = await f.db.query("SELECT next_attempt_at,sales_order_id FROM sales_intake_orders WHERE id=?", [id]);
+ assert.ok(pending.next_attempt_at);
+ assert.equal(pending.sales_order_id,null);
+ assert.equal((await api.submit(f.input("off"),{context})).outcome,"TECHNICAL_RETRY");
+ active = true;
+ // Stop between the initial PROCESS check and the final transaction fence.
+ remainingChecks = 1;
+ await f.db.execute("UPDATE sales_intake_orders SET next_attempt_at=NULL WHERE id=?", [id]);
+ await scheduler.execute(job);
+ assert.equal(remainingChecks,-1);
+ const [[effects]] = await f.db.query("SELECT COUNT(*) AS n FROM sales_orders WHERE source_intake_order_id=?",[id]);
+ assert.equal(Number(effects.n),0);
+ remainingChecks = Infinity;
+ await f.db.execute("UPDATE sales_intake_orders SET next_attempt_at=NULL WHERE id=?", [id]);
+ await scheduler.execute(job);
+ assert.equal(scheduler.stats.get(job.name).failures,0);
+ const result = await api.getResult(id,{context});
+ assert.equal(result.outcome,"SUCCEEDED");
+ assert.equal(result.intakeOrderId,id);
+ assert.ok(result.salesOrderId && result.salesOrderNumber && result.completedAt);
+ assert.equal(result.isArchived,false);
+ const [[actor]] = await f.db.query("SELECT actor_user_id,actor_label FROM sales_operation_requests WHERE event_id=?",[stored.processing_event_id]);
+ assert.equal(actor.actor_user_id,null);
+ assert.equal(actor.actor_label,"service:hktvmall:1");
+ assert.equal(await api.getResult(id,{context:other}),null);
+ await f.db.execute("UPDATE sales_intake_orders SET safe_payload=NULL,payload_purged_at=? WHERE id=?", [f.now,id]);
+ assert.deepEqual(await api.getResult(id,{context}),result);
+ assert.equal(await api.getResult(id,{context:other}),null);
+ const replay = await api.submit(input,{context});
+ assert.equal(replay.outcome,"DUPLICATE");
+ assert.equal(replay.salesOrderId,result.salesOrderId);
+ const next = {...input,idempotencyKey:input.idempotencyKey+"-2"};
+ assert.equal((await api.submit(next,{context:other})).outcome,"TECHNICAL_RETRY");
+ const duplicate = await api.submit(next,{context});
+ assert.equal(duplicate.outcome,"DUPLICATE");
+ assert.equal((await api.getResult(duplicate.intakeOrderId,{context})).outcome,"DUPLICATE");
+ const invalid = f.input("invalid");
+ invalid.order.customerId = Number.MAX_SAFE_INTEGER;
+ const failure = await api.submit(invalid,{context});
+ assert.equal(failure.outcome,"VALIDATION_FAILED");
+ assert.deepEqual(await api.getResult(failure.intakeOrderId,{context}),failure);
+ assert.deepEqual(Object.keys(failure.errors[0]).sort(),["code","field"]);
 });
