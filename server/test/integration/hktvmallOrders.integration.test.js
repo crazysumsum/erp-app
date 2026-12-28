@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { scheduleOrders } from "../../src/modules/hktvmall/orderSchedule.js";
 import { ADMIN, scratchDatabase, runRunner } from "./supplierScratchDatabase.js";
 import { createSupplierHarness } from "./supplierHttpHarness.js";
 import { fakeMall, seedSettings } from "../hktvmall/fixture.js";
@@ -219,6 +220,62 @@ integrationTest(
           await otherWorker.close();
           process.env.HKTVMALL_AUTO_PULL_ENABLED = "false";
         }
+      });
+      await t.test("HKTVmall stops paging when a store changes or is disabled during a pull", async () => {
+        assert.equal((await call(admin, "stores/enable", { id: storeId, version: 5 })).status, 200);
+        for (const [enabled, code] of [[1, "STORE_CHANGED"], [0, "STORE_DISABLED"]]) {
+          const count = mall.calls.length;
+          mall.responses.push({
+            ...pageReply([a], 1, 2),
+            beforeReply: () =>
+              db.execute("UPDATE hktvmall_stores SET is_enabled=?,version=version+1 WHERE id=?", [enabled, storeId])
+          });
+          assert.equal((await pull()).status, 200);
+          await worker.pull();
+          const run = (await list()).runs[0];
+          assert.equal(run.status, "FAILED");
+          assert.equal(run.code, code);
+          assert.equal(mall.calls.length, count + 1);
+        }
+      });
+      await t.test("HKTVmall leaves fetched orders untouched while their store is disabled", async () => {
+        const [order] = await db.execute(
+          `INSERT INTO hktvmall_orders (store_id,sub_order_number,status,first_fetched_at,created_at,updated_at)
+           VALUES (?,'H261112009999-H8888881','DETAIL_FETCHED',1,1,1)`,
+          [storeId]
+        );
+        const count = mall.calls.length;
+        await worker.pull();
+        const [[row]] = await db.query("SELECT status,failure_code,updated_at FROM hktvmall_orders WHERE id=?", [
+          order.insertId
+        ]);
+        assert.deepEqual(row, { status: "DETAIL_FETCHED", failure_code: "", updated_at: 1 });
+        assert.equal(mall.calls.length, count);
+      });
+      await t.test("HKTVmall rejects a stale scheduler claim after the first pull finishes", async () => {
+        await db.execute(
+          "UPDATE hktvmall_stores SET is_enabled=1,next_order_pull_at=0,order_synced_through=NULL WHERE id=?",
+          [storeId]
+        );
+        const now = Date.now();
+        const signal = new AbortController().signal;
+        const delayed = {
+          async query(...args) {
+            const due = await h.db.query(...args);
+            // Complete a competing tick before this one can claim its snapshot of due stores.
+            await scheduleOrders(h.db, now, signal);
+            mall.responses.push(pageReply([], 1, 0));
+            await worker.pull();
+            return due;
+          },
+          withTransaction: h.db.withTransaction.bind(h.db)
+        };
+        await scheduleOrders(delayed, now + 1, signal);
+        const [runs] = await db.query(
+          "SELECT status FROM hktvmall_job_runs WHERE store_id=? AND trigger_type='AUTO' AND created_at>=?",
+          [storeId, now]
+        );
+        assert.deepEqual(runs, [{ status: "SUCCEEDED" }]);
       });
       assert.ok(mall.calls.every((c) => c.valid));
     } finally {

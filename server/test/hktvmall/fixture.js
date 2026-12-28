@@ -23,6 +23,7 @@ export async function fakeMall() {
       req.headers.businesstype === "eCommerce";
     calls.push({ valid, method: req.method, path: req.url, body: text && JSON.parse(text), code: req.headers.storecode });
     const reply = responses.shift();
+    await reply?.beforeReply?.();
     if (reply === "timeout") return;
     if (reply === "disconnect") return req.socket.destroy();
     res.writeHead(valid ? reply?.status ?? 200 : 401, reply?.headers);
