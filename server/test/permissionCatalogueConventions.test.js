@@ -140,7 +140,8 @@ const PERMISSION_SEED_MIGRATIONS = [
   "../database/migrations/0132_seed_returns_permissions.js",
   "../database/migrations/0134_seed_ar_credit_permissions.js",
   "../database/migrations/0136_seed_ap_credit_permissions.js",
-  "../database/migrations/0141_seed_inventory_cost_view_permission.js"
+  "../database/migrations/0141_seed_inventory_cost_view_permission.js",
+  "../database/migrations/0148_seed_hktvmall_permissions.js"
 ];
 
 test("P2 downstream permissions are catalogued and seeded in 0063", async () => {
