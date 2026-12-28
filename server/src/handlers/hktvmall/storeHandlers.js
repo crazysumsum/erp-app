@@ -58,7 +58,10 @@ function handler(
       method: post ? "POST" : "GET",
       path: "/api/v1/hktvmall/" + path,
       description,
-      ...(post && { authType: "jwt-device-password", inputCoercion: false }),
+      ...(post && {
+        authType: permission === "hktvmall.operation" ? "jwt-device" : "jwt-device-password",
+        inputCoercion: false
+      }),
       authorizationPolicies: [{ name: "hasPermission", options: { permissions } }],
       logging: { bodyCapture: "none" },
       requestSchema: { params: empty, query, body },
@@ -129,3 +132,24 @@ export const EnableStore = handler("enableHktvmallStore", "stores/enable", "核�
   body: command
 });
 export const DisableStore = handler("disableHktvmallStore", "stores/disable", "停用店舖", "action", result, { body: command });
+
+
+const orderQuery = object({ storeId: id, before: id, pending: { type: "integer", enum: [0, 1] } }, ["storeId"]);
+const dashboard = object({ orders: items.properties.items, runs: items.properties.items });
+const queued = object({ runId: id });
+export const OrderDashboard = handler("listHktvmallOrders", "orders", "查看取單紀錄及訂單", "orders", dashboard, {
+  query: orderQuery,
+  permission: null
+});
+export const OrderRaw = handler("getHktvmallOrderRaw", "orders/raw", "查看訂單原始資料", "orderRaw", items, {
+  query: object({ storeId: id, orderId: id }),
+  permission: "hktvmall.log.view"
+});
+export const PullOrders = handler("pullHktvmallOrders", "orders/pull", "手動取單", "enqueue", queued, {
+  body: object({ storeId: id, start: id, end: id }),
+  permission: "hktvmall.operation"
+});
+export const RetryOrder = handler("retryHktvmallOrder", "orders/retry", "重試建單", "enqueue", queued, {
+  body: object({ storeId: id, orderId: id, attempt: id }),
+  permission: "hktvmall.operation"
+});

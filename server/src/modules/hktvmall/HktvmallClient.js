@@ -167,6 +167,6 @@ export class HktvmallClient {
     else await finish(this.database);
     signal?.throwIfAborted();
     if (api === "GET_STORE_INFO" && outcome !== "SUCCESS") throw failure();
-    return { outcome, response, logId, waybillId };
+    return { outcome, response, logId, waybillId, httpStatus: reply?.status };
   }
 }

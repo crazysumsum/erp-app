@@ -3,6 +3,7 @@ import { ApplicationError } from "../../framework/errors/ApplicationError.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { hktvmallConfig } from "../../../config/hktvmall.js";
 import { HktvmallClient } from "./HktvmallClient.js";
+import { reasonFor } from "./orderFailures.js";
 import { encryptCredentials } from "./credentials.js";
 import { customers, settingsOptions, validateReferences } from "./storeReferences.js";
 
@@ -105,6 +106,84 @@ export class HktvmallStoreService {
         context.requestId,
         context.ip
       ]
+    );
+  }
+
+  async orders(context, { storeId, before, pending }) {
+    await authorize(this.database, context, "hktvmall.view");
+    const [orders] = await this.database.query(
+      `SELECT id,sub_order_number AS number,tracking_id AS trackingId,platform_order_at AS orderedAt,
+      delivery_method AS deliveryMethod,platform_status AS platformStatus,platform_total_amount AS total,
+      status,failure_code AS code,failure_detail AS field,attempt_no AS attempt,
+      sales_order_number AS salesNumber,erp_order_created_at AS completedAt,first_fetched_at AS fetchedAt
+      FROM hktvmall_orders WHERE store_id=? ${pending ? "AND status<>'ORDER_CREATED'" : ""} ${
+        before ? "AND id<?" : ""
+      } ORDER BY id DESC LIMIT 50`,
+      before ? [storeId, before] : [storeId],
+      { signal: context.signal }
+    );
+    const [runs] = await this.database.query(
+      `SELECT id,trigger_type AS source,range_start AS start,range_end AS end,status,found_count AS found,new_count AS added,
+      failed_count AS failed,error_code AS code,error_message AS message,created_at AS createdAt,finished_at AS finishedAt
+      FROM hktvmall_job_runs WHERE store_id=? AND job_type='ORDER_PULL' ORDER BY id DESC LIMIT 20`,
+      [storeId],
+      { signal: context.signal }
+    );
+    return { orders: orders.map((order) => ({ ...order, message: reasonFor(order.code) })), runs };
+  }
+
+  async orderRaw(context, { storeId, orderId }) {
+    await authorize(this.database, context, "hktvmall.log.view");
+    const [items] = await this.database.query(
+      "SELECT payload,fetched_at AS fetchedAt FROM hktvmall_order_raw WHERE store_id=? AND order_id=? ORDER BY id DESC LIMIT 1",
+      [storeId, orderId],
+      { signal: context.signal }
+    );
+    return { items };
+  }
+
+  async enqueue(context, { storeId, start, end, orderId, attempt }, action) {
+    const now = this.time.nowMs();
+    if (action === "pull" && (end <= start || end > now || end - start > 7 * 86400000))
+      throw new ApplicationError("請選擇不超過七日且已結束的取單時段", { code: "HKTVMALL_RANGE_INVALID", statusCode: 400 });
+    if (!this.client.config.origin)
+      throw new ApplicationError("尚未開放平台連線", { code: "HKTVMALL_DISABLED", statusCode: 503 });
+    return this.database.withTransaction(
+      async (tx) => {
+        const actor = await authorize(tx, context, "hktvmall.operation");
+        const [[store]] = await tx.query("SELECT id,store_code,is_enabled FROM hktvmall_stores WHERE id=? FOR UPDATE", [
+          storeId
+        ]);
+        if (!store?.is_enabled)
+          throw new ApplicationError("請先啟用店舖", { code: "HKTVMALL_STORE_DISABLED", statusCode: 409 });
+        const [[busy]] = await tx.query(
+          "SELECT id FROM hktvmall_job_runs WHERE store_id=? AND job_type='ORDER_PULL' AND trigger_type='MANUAL' AND status IN ('QUEUED','RUNNING') LIMIT 1 FOR UPDATE",
+          [storeId]
+        );
+        if (busy) throw new ApplicationError("已有手動取單工作，請等待完成", { code: "HKTVMALL_BUSY", statusCode: 409 });
+        if (action === "retry") {
+          const [updated] = await tx.execute(
+            `UPDATE hktvmall_orders SET status=IF(failure_code='DETAIL_REJECTED','DISCOVERED','DETAIL_FETCHED'),detail_attempts=0,attempt_no=attempt_no+1,
+          sales_intake_order_id=NULL,failure_code='',failure_detail='',updated_at=?
+          WHERE store_id=? AND id=? AND attempt_no=? AND status IN ('FAILED','HELD')
+          AND (failure_code='DETAIL_REJECTED' OR EXISTS (SELECT 1 FROM hktvmall_order_raw WHERE order_id=hktvmall_orders.id))`,
+            [now, storeId, orderId, attempt]
+          );
+          if (!updated.affectedRows)
+            throw new ApplicationError("訂單狀態已變更或原始資料已到期，請重新載入", {
+              code: "HKTVMALL_RETRY_CONFLICT",
+              statusCode: 409
+            });
+        }
+        const [job] = await tx.execute(
+          "INSERT INTO hktvmall_job_runs (store_id,job_type,trigger_type,requested_by,range_start,range_end,created_at) VALUES (?,'ORDER_PULL','MANUAL',?,?,?,?)",
+          [storeId, actor.id, start ?? null, end ?? null, now]
+        );
+        const runId = job.insertId;
+        await this.record(tx, actor, context, store, "order." + action, { runId, start, end, orderId, attempt });
+        return { runId };
+      },
+      { signal: context.signal }
     );
   }
 
