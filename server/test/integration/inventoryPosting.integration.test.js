@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import mysql from "mysql2/promise";
 
 import { up as seedInventoryPermissions } from "../../database/migrations/0055_seed_inventory_permissions.js";
 import { up as createInventoryOperations } from "../../database/migrations/0056_create_inventory_operations.js";
@@ -11,6 +10,9 @@ import { up as createInventoryMovements } from "../../database/migrations/0060_c
 import { InventoryAuditService } from "../../src/modules/inventory/InventoryAuditService.js";
 import { InventoryPostingService } from "../../src/modules/inventory/InventoryPostingService.js";
 import { inventoryCommandFixture } from "../../test-support/inventoryFixtures.js";
+import { MySqlDatabaseService } from "../../src/services/mysqldatabase/MySqlDatabaseService.js";
+import { RequestContextService } from "../../src/services/context/RequestContextService.js";
+import { createMySqlDatabasePool } from "../../src/services/mysqldatabase/connection.js";
 
 const integrationTest = process.env.DB_INTEGRATION_TESTS === "1" &&
   process.env.INVENTORY_POSTING_TESTS === "1" ? test : test.skip;
@@ -21,32 +23,20 @@ function config() {
     throw new Error("TASK-014 posting test requires a disposable erp_inventory_task014_* schema");
   }
   return {
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database,
-    connectionLimit: 4
+    host: process.env.DB_HOST, port: Number(process.env.DB_PORT), socketPath: process.env.DB_SOCKET_PATH,
+    user: process.env.DB_USER, password: process.env.DB_PASSWORD, database,
+    connectionLimit: 4, queueLimit: 10, acquireTimeoutMs: 5000,
+    queryTimeoutMs: 10000, transactionTimeoutMs: 20000,
+    connectTimeout: 10000, abandonedConnectionAction: "destroy"
   };
 }
 
-function transactionalDatabase(pool) {
+function transactionalDatabase(database, context, signal) {
   return {
-    query: pool.query.bind(pool),
-    async withTransaction(work) {
-      const connection = await pool.getConnection();
-      try {
-        await connection.beginTransaction();
-        const result = await work(connection);
-        await connection.commit();
-        return result;
-      } catch (error) {
-        await connection.rollback();
-        throw error;
-      } finally {
-        connection.release();
-      }
-    }
+    query: (sql, params = []) => database.query(sql, params, { signal }),
+    execute: (sql, params = []) => database.execute(sql, params, { signal }),
+    withTransaction: (work) => context.storage.run({ databaseTransaction: null, signal },
+      () => database.withTransaction(work, { signal }))
   };
 }
 
@@ -119,15 +109,18 @@ function itemLookup(profile = {}) {
   };
 }
 
-integrationTest("TASK-014 posts, replays, conflicts and rolls back against real MySQL 26.7.0", async (t) => {
-  const pool = mysql.createPool(config());
-  const setup = await pool.getConnection();
-  t.after(async () => {
-    setup.release();
-    await pool.end();
-  });
-  const [[version]] = await setup.query("SELECT VERSION() AS version");
+integrationTest("TASK-014 posts, replays, conflicts and rolls back against real MySQL 26.7.0", { timeout: 90000 }, async (t) => {
+  const settings = config();
+  const pool = createMySqlDatabasePool(settings);
+  const context = new RequestContextService({ services: { require: () => ({}) } });
+  const bounded = new MySqlDatabaseService({ pool, config: settings, context });
+  t.after(() => bounded.shutdown());
+  const database = transactionalDatabase(bounded, context, t.signal);
+  const setup = database;
+  const [[version]] = await setup.query("SELECT VERSION() AS version, DATABASE() AS db");
   assert.equal(version.version, "26.7.0");
+  assert.equal(version.db, settings.database);
+  assert.deepEqual((await setup.query("SHOW TABLES"))[0], []);
   await createPrerequisites(setup);
   await setup.execute("INSERT INTO users (id, username) VALUES (7, 'sam')");
   await setup.execute("INSERT INTO item_skus (id, sku_code, sku_name) VALUES (1, 'SKU-1', 'Widget')");
@@ -142,8 +135,8 @@ integrationTest("TASK-014 posts, replays, conflicts and rolls back against real 
      VALUES (1, 1, 'A-01', 'A-01', 1, 1)`
   );
 
-  const database = transactionalDatabase(pool);
-  const time = { nowMs: () => 1_797_000_000_000, fileDate: () => "2026-12-10" };
+  let day = "2026-12-10";
+  const time = { nowMs: () => Date.parse(day + "T04:00:00Z"), fileDate: () => day };
   const authorize = async () => ({ username: "sam", permissions: ["inventory.operation"] });
   const audit = new InventoryAuditService({
     database,
@@ -156,14 +149,22 @@ integrationTest("TASK-014 posts, replays, conflicts and rolls back against real 
   });
 
   const first = await service.postReceipt(command());
+  assert.equal(first.baseQuantity, 24);
+  assert.equal(first.lotId, null);
+  async function readBalance() {
+    const [[row]] = await setup.query(
+      "SELECT on_hand_quantity, version, DATE_FORMAT(fifo_anchor_date, '%Y-%m-%d') AS anchor FROM inventory_stock_balances WHERE id = ?",
+      [first.balance.id]
+    );
+    return row;
+  }
+  const balance = await readBalance();
+  assert.deepEqual([Number(balance.on_hand_quantity), Number(balance.version)], [24, 2]);
+  assert.equal(balance.anchor, "2026-12-10");
+  day = "2026-12-11";
   const replay = await service.postReceipt(command());
   assert.deepEqual(replay, first);
-  assert.equal(first.baseQuantity, 24);
-  const [[balance]] = await setup.query(
-    "SELECT on_hand_quantity, version FROM inventory_stock_balances WHERE id = ?",
-    [first.balance.id]
-  );
-  assert.deepEqual([Number(balance.on_hand_quantity), Number(balance.version)], [24, 2]);
+  assert.deepEqual(await readBalance(), balance);
   const [[counts]] = await setup.query(
     `SELECT
        (SELECT COUNT(*) FROM inventory_operation_requests) AS operations,
@@ -184,7 +185,7 @@ integrationTest("TASK-014 posts, replays, conflicts and rolls back against real 
   });
   await assert.rejects(
     () => failing.postReceipt(command({ eventId: "posted-2" })),
-    /injected audit failure/
+    (error) => error.code === "DATABASE_TRANSACTION_FAILED" && error.cause?.message === "injected audit failure"
   );
   const [[afterFailure]] = await setup.query(
     `SELECT
@@ -198,4 +199,11 @@ integrationTest("TASK-014 posts, replays, conflicts and rolls back against real 
     [Number(afterFailure.quantity), Number(afterFailure.operations), Number(afterFailure.movements), Number(afterFailure.audits)],
     [24, 1, 1, 1]
   );
+  assert.deepEqual(await readBalance(), balance);
+
+  const next = new InventoryPostingService({ database, time, authorize, audit, itemLookup: itemLookup() });
+  await next.postReceipt(command({ eventId: "posted-2" }));
+  const replenished = await readBalance();
+  assert.deepEqual([Number(replenished.on_hand_quantity), Number(replenished.version), replenished.anchor],
+    [48, 3, "2026-12-10"]);
 });
