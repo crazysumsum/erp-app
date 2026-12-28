@@ -50,7 +50,7 @@ export async function fakeMall() {
 
 export async function seedSettings(db) {
   const [customer] = await db.execute(
-    "INSERT INTO customers (customer_code,customer_code_key,legal_name,legal_name_key,status,created_at,updated_at) VALUES ('HKT','HKT','Mall Customer','MALL CUSTOMER','active',1,1)"
+    "INSERT INTO customers (customer_code,customer_code_key,legal_name,legal_name_key,status,created_at,updated_at) VALUES ('HKT','hkt','Mall Customer','mall customer','active',1,1)"
   );
   const [warehouse] = await db.execute(
     "INSERT INTO inventory_warehouses (warehouse_code,normalized_code,warehouse_name,status,created_at,updated_at) VALUES ('HKTEST','hktest','Mall Warehouse','ACTIVE',1,1)"

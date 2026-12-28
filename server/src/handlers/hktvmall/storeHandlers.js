@@ -108,7 +108,7 @@ export const StoreCustomers = handler(
   "查詢客戶和設定提示",
   "customers",
   object({ items: options, warnings }),
-  { query: object({ q: { type: "string", maxLength: 190 }, id }, []) }
+  { query: object({ q: { type: "string", maxLength: 190, pattern: "^[^\\p{Cc}]*$" }, id }, []) }
 );
 export const StoreAudit = handler("getHktvmallAudit", "audit", "查看店舖操作紀錄", "audit", items);
 export const ApiLogs = handler("getHktvmallLogs", "logs", "查看 HKTVmall 介面日誌", "logs", items, {
