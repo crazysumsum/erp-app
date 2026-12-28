@@ -154,6 +154,77 @@ describe("pages/system/RolesPage.vue", () => {
   });
 
   describe("配置權限", () => {
+    async function openStaffPermissions() {
+      const { wrapper, body } = await mountRolesPage({ permissions: PERMISSIONS.map((p) => p.name) });
+      await openRowMenu(wrapper, body, "staff");
+      await findMenuItem(body, "配置權限").trigger("click");
+      await flushPromises();
+      return { wrapper, body, search: fieldInput(body, "搜尋權限") };
+    }
+
+    it("跨搜尋勾選後提交全部權限，保留原本的 expectedPermissionIds", async () => {
+      roleService.assignPermissions.mockResolvedValue({ id: 2 });
+      const { body, search } = await openStaffPermissions();
+      await search.setValue("  USER.MgMt  ");
+      expect(body.findAll(".q-checkbox")).toHaveLength(1);
+      expect(body.get(".q-checkbox").text()).toContain("user.mgmt");
+      await body.get(".q-checkbox").trigger("click");
+
+      await search.setValue("管理角色");
+      expect(body.findAll(".q-checkbox")).toHaveLength(1);
+      expect(body.get(".q-checkbox").text()).toContain("role.mgmt");
+      await body.get(".q-checkbox").trigger("click");
+      expect(body.text()).toContain("已選 3 項");
+
+      await fieldInput(body, "原因").setValue("跨清單授權");
+      await fieldInput(body, "你的密碼").setValue("hunter2");
+      await submitDialog(body, "儲存");
+      expect(roleService.assignPermissions).toHaveBeenCalledWith(2, {
+        permissionIds: [102, 100, 101],
+        expectedPermissionIds: [102],
+        reason: "跨清單授權",
+        password: "hunter2"
+      });
+    });
+
+    it("取消勾選後搜尋無結果再清空，不會恢復已移除的權限", async () => {
+      roleService.assignPermissions.mockResolvedValue({ id: 2 });
+      const { body, search } = await openStaffPermissions();
+      await search.setValue("設備");
+      await body.get(".q-checkbox").trigger("click");
+      await search.setValue("missing.permission");
+      expect(body.findAll(".q-checkbox")).toHaveLength(0);
+      expect(body.text()).toContain("找不到符合條件的權限");
+      expect(body.text()).toContain("已選 0 項");
+
+      await search.setValue("");
+      expect(body.findAll(".q-checkbox")).toHaveLength(PERMISSIONS.length);
+      expect(body.findAll('.q-checkbox[aria-checked="true"]')).toHaveLength(0);
+      await fieldInput(body, "原因").setValue("移除設備授權");
+      await fieldInput(body, "你的密碼").setValue("hunter2");
+      await submitDialog(body, "儲存");
+      expect(roleService.assignPermissions).toHaveBeenCalledWith(2, expect.objectContaining({
+        permissionIds: [], expectedPermissionIds: [102]
+      }));
+    });
+
+    it("搜尋框按 Enter 阻止表單提交，重新開啟時清空搜尋", async () => {
+      const { wrapper, body, search } = await openStaffPermissions();
+      await search.setValue("設備");
+      const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      search.element.dispatchEvent(enter);
+      await flushPromises();
+      expect(enter.defaultPrevented).toBe(true);
+      expect(roleService.assignPermissions).not.toHaveBeenCalled();
+
+      await submitDialog(body, "取消");
+      await openRowMenu(wrapper, body, "staff");
+      await findMenuItem(body, "配置權限").trigger("click");
+      await flushPromises();
+      expect(fieldInput(body, "搜尋權限").element.value).toBe("");
+      expect(body.findAll(".q-checkbox")).toHaveLength(PERMISSIONS.length);
+    });
+
     it("開對話框：已有嘅權限預先勾好，做 expectedPermissionIds；提交帶埋佢做 compare-and-set", async () => {
       roleService.assignPermissions.mockResolvedValue({ id: 2, permissions: ["device.mgmt", "user.mgmt"] });
       const { wrapper, body } = await mountRolesPage({ permissions: ["role.mgmt", "user.mgmt", "device.mgmt"] });
@@ -208,12 +279,14 @@ describe("pages/system/RolesPage.vue", () => {
       await findMenuItem(body, "配置權限").trigger("click");
       await flushPromises();
 
+      await fieldInput(body, "搜尋權限").setValue("設備");
       await fieldInput(body, "原因").setValue("前線自助");
       await fieldInput(body, "你的密碼").setValue("hunter2");
       await submitDialog(body, "儲存");
 
       expect(roleService.list).toHaveBeenCalledTimes(2);
       expect(body.text()).toContain("其他人已變更");
+      expect(body.text()).toContain("已選 2 項");
     });
   });
 

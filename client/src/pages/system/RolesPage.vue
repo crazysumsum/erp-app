@@ -114,6 +114,7 @@ function afterEdit() {
 
 const showPermissionsDialog = ref(false);
 const permissionsDialogRole = ref(null);
+const permissionSearch = ref("");
 const selectedPermissionIds = ref([]);
 const expectedPermissionIds = ref([]);
 const permissionsReason = ref("");
@@ -125,21 +126,28 @@ function isPermissionGrantable(permission) {
   return canDelegate(session, permission.name, session.roles.includes(permissionsDialogRole.value?.name));
 }
 
-const permissionOptions = computed(() =>
-  permissions.value.map((permission) => ({
-    label: isPermissionGrantable(permission)
-      ? `${permission.name} — ${permission.description}`
-      : `${permission.name} — ${permission.description}（你沒有此權限）`,
-    value: permission.id,
-    disable: !isPermissionGrantable(permission)
-  }))
-);
+const permissionOptions = computed(() => {
+  const query = permissionSearch.value?.trim().toLowerCase();
+  return permissions.value
+    .filter(({ name, description }) =>
+      !query || name.toLowerCase().includes(query) || description?.toLowerCase().includes(query)
+    )
+    .map((permission) => {
+      const disable = !isPermissionGrantable(permission);
+      return {
+        label: `${permission.name} — ${permission.description}${disable ? "（你沒有此權限）" : ""}`,
+        value: permission.id,
+        disable
+      };
+    });
+});
 
 function permissionIdsOf(role) {
   return permissions.value.filter((p) => role.permissions.includes(p.name)).map((p) => p.id);
 }
 
 function openPermissionsDialog(role) {
+  permissionSearch.value = "";
   permissionsDialogError.value = "";
   permissionsDialogRole.value = role;
   const currentIds = permissionIdsOf(role);
@@ -329,7 +337,7 @@ async function deleteRole(role) {
 
     <!-- 配置權限 -->
     <q-dialog v-model="showPermissionsDialog" persistent>
-      <q-card style="min-width: 420px" v-if="permissionsDialogRole">
+      <q-card style="width: 560px; max-width: 95vw" v-if="permissionsDialogRole">
         <q-card-section>
           <h2 class="text-h6 q-ma-none">配置權限：{{ permissionsDialogRole.name }}</h2>
           <div class="text-caption text-grey-7">權限目錄由投產腳本維護，這裡只決定這個角色持有哪幾個。</div>
@@ -344,7 +352,29 @@ async function deleteRole(role) {
               <q-banner v-if="permissionsDialogError" class="bg-warning text-dark">
                 {{ permissionsDialogError }}
               </q-banner>
-              <q-option-group v-model="selectedPermissionIds" type="checkbox" :options="permissionOptions" />
+              <div class="row items-center no-wrap">
+                <q-input
+                  v-model="permissionSearch"
+                  class="col"
+                  label="搜尋權限代碼或說明"
+                  filled
+                  dense
+                  clearable
+                  @keydown.enter.prevent
+                >
+                  <template #prepend><q-icon name="search" /></template>
+                </q-input>
+                <span class="q-ml-md" role="status">已選 {{ selectedPermissionIds.length }} 項</span>
+              </div>
+              <div class="scroll" style="height: 35vh">
+                <q-option-group
+                  v-if="permissionOptions.length"
+                  v-model="selectedPermissionIds"
+                  type="checkbox"
+                  :options="permissionOptions"
+                />
+                <div v-else role="status" class="text-grey-8 text-center q-py-md">找不到符合條件的權限</div>
+              </div>
               <q-input
                 v-model="permissionsReason"
                 label="原因"

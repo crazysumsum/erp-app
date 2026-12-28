@@ -695,11 +695,11 @@ export class InventoryPostingService {
     const nextVersion = Number(balance.version) + 1;
     const [updated] = await transaction.execute(
       `UPDATE inventory_stock_balances
-          SET on_hand_quantity = on_hand_quantity + ?,
-              fifo_anchor_date = IF(on_hand_quantity = 0, ?, fifo_anchor_date),
+          SET fifo_anchor_date = IF(on_hand_quantity = 0, ?, fifo_anchor_date),
+              on_hand_quantity = on_hand_quantity + ?,
               version = version + 1, updated_at = ?
         WHERE id = ? AND version = ?`,
-      [baseQuantity, currentDate, postedAt, Number(balance.id), Number(balance.version)]
+      [currentDate, baseQuantity, postedAt, Number(balance.id), Number(balance.version)]
     );
     if (Number(updated.affectedRows) !== 1) throw inventoryError("CONCURRENT_OPERATION");
     checkpoint(transaction, "current_state");
