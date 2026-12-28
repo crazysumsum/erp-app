@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "decision": "PM 2026-12-28 (agentmsg 3edf4071) approved this routine functional case under the delegation during the per-case admission suspension. TL 4d7fae39 confirmed the coverage gap.",
+  "purpose": "Prevent a real earlier zero-quantity shipment line from preventing invoicing of the later shipment for that Sales order line. Exercise production Fulfillment picking, shipment confirmation, source reading and AR invoice creation.",
+  "data": "One UUID-isolated MySQL schema using the existing two-line shipment fixture, one Sales order with two lines, two shipments, and one AR draft. The fixture submits zero picks for one line and later ships that line's two units.",
+  "concurrency": "Serial. No concurrent commands or worker changes.",
+  "repetitions": "1",
+  "thresholds": "One functional case passes, confirming the earlier zero line and the exact later invoice quantity and amount. Existing coverage floors unchanged. No timing threshold.",
+  "trigger": "Existing admitted PR and routine server MySQL functional discovery only. No new job, schedule or capacity workload.",
+  "cost": "TL measured about 1.7 seconds for this case on local MySQL. CI duration not measured.",
+  "files": [
+    {
+      "path": "server/test/integration/arInvoiceAfterShortPick.integration.test.js",
+      "mode": "100644",
+      "blob": "490f8c782b491c1f97bc8254a7ba2354c4f1fe9b",
+      "kind": "functional",
+      "cases": [
+        "整行短揀後補出貨，按同一訂單行的正數出貨開票"
+      ]
+    }
+  ]
+}
