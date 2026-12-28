@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "decision": "HKTVmall F2, 2026-12-28. PM 11b65f98 approved routine Fulfillment functional coverage under the existing delegation. Source ffed67785e02a323932be43a5d27a2327927aaa0.",
+  "purpose": "Preserve the complete external order ID alongside the ERP order number in fulfillment detail, pick list, shipment list and shipment detail. Reject unauthorized access without disclosing the ID.",
+  "data": "One synthetic order with one line and one draft shipment. One 190-character ID. Each of four endpoints receives one denied and one authorized GET. Existing p1CancellationFixture and p1Fixture pins stay with their current owner.",
+  "concurrency": "Serial requests in the existing server shard. No new worker.",
+  "repetitions": "One functional case once through the existing integration entry point.",
+  "thresholds": "All four 403 responses must omit the ID. Authorized 200 responses must preserve both identifiers. Keep global coverage 92/83/90, per-file floors and all existing assertions.",
+  "trigger": "Existing functional CI only. No new job, trigger or capacity execution.",
+  "cost": "Author measured 4.749 seconds locally. Estimated 5 to 15 seconds in the selected shard. Hosted critical path impact is unmeasured.",
+  "files": [
+    {
+      "path": "server/test/integration/fulfillmentExternalOrder.integration.test.js",
+      "mode": "100644",
+      "blob": "86898fa7d96ab19bbddf6a5fbe6b23d94b5bd03d",
+      "kind": "functional",
+      "cases": [
+        "Fulfillment and shipment views retain the exact Sales external order ID alongside the ERP number"
+      ]
+    }
+  ]
+}

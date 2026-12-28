@@ -56,7 +56,7 @@ export class FulfillmentInquiryService {
     const [allocations]=await tx.query("SELECT *,DATE_FORMAT(expiry_date_snapshot,'%Y-%m-%d') AS expiry_date_snapshot FROM fulfillment_allocations WHERE fulfillment_id=? AND id>? ORDER BY id LIMIT 101",[id,allocationAfterId]);
     const [history]=await tx.query("SELECT * FROM fulfillment_status_history WHERE fulfillment_id=? AND sequence_no<? ORDER BY sequence_no DESC LIMIT 101",[id,historyBeforeSequence]);
     const [[pending]]=await tx.query("SELECT EXISTS(SELECT 1 FROM fulfillment_operation_requests WHERE target_type='FULFILLMENT' AND target_id=? AND status='IN_PROGRESS') AS active",[id]);
-    const [[order]]=await tx.query("SELECT id,status,version,line_count FROM sales_orders WHERE id=?",[header.sales_order_id]);
+    const [[order]]=await tx.query("SELECT id,status,version,line_count,external_order_id_snapshot FROM sales_orders WHERE id=?",[header.sales_order_id]);
     if(!order)throw fulfillmentError("FULFILLMENT_DEPENDENCY_UNAVAILABLE");
     const [salesLines]=await tx.query("SELECT id,reserved_outstanding_base_quantity,backordered_base_quantity,fulfilled_base_quantity,cancelled_base_quantity,ordered_base_quantity FROM sales_order_lines WHERE sales_order_id=? ORDER BY line_no",[header.sales_order_id]);
     if(salesLines.length!==Number(order.line_count)||!salesLines.length||salesLines.length>100)throw fulfillmentError("FULFILLMENT_DEPENDENCY_UNAVAILABLE");
@@ -72,7 +72,7 @@ export class FulfillmentInquiryService {
         history:{items:history.slice(0,100).map(row=>({sequence:Number(row.sequence_no),fromStatus:row.from_status,toStatus:row.to_status,action:row.action,reason:row.reason,eventId:row.event_id,versionAfter:Number(row.version_after),actorLabel:row.actor_label,occurredAt:Number(row.occurred_at)})),hasMore:history.length>100,nextCursor:history.length>100?Number(history[99].sequence_no):null},
         allowedActions:fulfillmentAllowedActions(header,actor.permissions,Boolean(pending.active))
       },
-      salesOrder:{id:identifier(order.id),status:order.status,version:Number(order.version),lines:salesLines.map(line=>({id:identifier(line.id),orderedBaseQuantity:quantity(line.ordered_base_quantity),reservedOutstandingBaseQuantity:quantity(line.reserved_outstanding_base_quantity),backorderedBaseQuantity:quantity(line.backordered_base_quantity),fulfilledBaseQuantity:quantity(line.fulfilled_base_quantity),cancelledBaseQuantity:quantity(line.cancelled_base_quantity)}))}
+      salesOrder:{id:identifier(order.id),externalOrderId:order.external_order_id_snapshot,status:order.status,version:Number(order.version),lines:salesLines.map(line=>({id:identifier(line.id),orderedBaseQuantity:quantity(line.ordered_base_quantity),reservedOutstandingBaseQuantity:quantity(line.reserved_outstanding_base_quantity),backorderedBaseQuantity:quantity(line.backordered_base_quantity),fulfilledBaseQuantity:quantity(line.fulfilled_base_quantity),cancelledBaseQuantity:quantity(line.cancelled_base_quantity)}))}
     };
   }
 }
