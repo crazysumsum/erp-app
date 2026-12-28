@@ -48,7 +48,7 @@
 |---|---|
 | GATE-01 | SO Number：`SO-YYYYMM-NNNNNN`；Quotation：`QT-YYYYMM-NNNNNN`。月份以 `Asia/Hong_Kong` 建立時間決定，每月最多 999,999 張／類型。 |
 | GATE-02 | CSV v1 採一行一個訂單明細，以 `sourceOrderKey` 分組；完整欄位見 §5.8。最大 10,000 張來源訂單、100,000 行、50 MB。現有 Upload Framework 會先把整檔載入記憶體，Phase 0 必須先加入預設關閉、向後兼容的 `storageMode:"disk"` 串流落盤模式，Sales CSV 才可啟用 50 MB 上限。 |
-| GATE-03 | 第一階段提供 versioned canonical JavaScript contract 及 contract tests；未選定服務身份認證前不註冊公共 Channel HTTP route。首個 Adapter 實作時才加入受認證 transport。 |
+| GATE-03 | 首個渠道 HKTVmall 使用程式內服務能力物件接入 canonical JavaScript contract。沒有對外傳輸，不開 Channel HTTP route，無需 JWT 或 HMAC。 |
 | GATE-04 | 新增 Inventory 專用 batch internal contract，在固定 Inventory lock order 內計算 ATP 及建立確切數量 Reservation；不逐行呼叫 generic create。 |
 | GATE-05 | Customer Credit `ON_HOLD` 阻止確認；AR 尚未提供 Exposure 前，Credit Limit 只顯示警告。 |
 | GATE-06 | 容量基線為每日 10,000 張、24 個月約 730 萬張 Active Header；平均／P95 行數須由實際數據補充，測試先採平均 5 行、P95 20 行、上限 100 行。 |
@@ -382,19 +382,15 @@ The verifier's LIVE branch requires the private bound original B attempt's actua
 
 #### Channel Adapter boundary
 
-第一階段提供 JavaScript canonical contract，不開匿名或 API-key HTTP endpoint：
+HKTVmall 是 GATE-03 的首個渠道。Adapter 在應用程式初始化時向 `salesJobs` 登記一次，取得 `contextFor`、`submit` 和 `getResult`。服務身份由程式內能力物件提供，不能透過複製物件或填寫訂單欄位取得。Sales 不依賴渠道模組的檔案，也不把渠道加入 CSV 匯入清單。
 
 ```js
-SalesChannelIntake.submit({
-  schemaVersion: "1.0",
-  channelIdentity,
-  requestId,
-  idempotencyKey,
-  order
-})
+const context = adapter.contextFor(serviceId);
+const admission = await adapter.submit(intakeV1, { context, signal });
+const result = await adapter.getResult(intakeOrderId, { context, signal });
 ```
 
-`channelIdentity` 必須由未來 transport 的已驗證身份產生，不能信任 payload 自報。首個 Adapter 另行決定 JWT service identity 或 HMAC；決定前只以 contract fake 驗證核心接入。
+提交及查詢時，模組和店舖均須啟用。背景工作在建單前及交易完成前重新檢查啟用狀態。遭停用或無法確認時，工作保留原接單紀錄，重試間隔從 2 秒逐次倍增至最多 300 秒，沒有次數上限。恢復後沿用原事件。
 
 ### 2.5 人工同步確認與 durable recovery
 
@@ -994,7 +990,7 @@ Sam 已在 Fulfillment 協調 chat 實際批准方案 A（userMessage `01a15c33-
 
 ### 4.15 `sales_intake_orders`
 
-同一模型支援 CSV source order 及未來 Channel canonical order，避免建立兩套驗證與結果狀態。
+同一模型支援 CSV source order 及 Channel canonical order，避免建立兩套驗證與結果狀態。
 
 | Column | Type | Null／Default | 說明 |
 |---|---|---|---|
@@ -1439,7 +1435,9 @@ Result 是 discriminated union：
 { outcome: "TECHNICAL_RETRY", requestId, retryAfterSeconds }
 ```
 
-- Adapter response 永遠是 accepted／duplicate／validation failed／technical retry，不暴露 SQL／stack。
+- `submit` 回傳上述四類結果，不暴露 SQL／stack。HKTVmall 的重複結果另含 `intakeOrderId`、`completedAt`，已成單的重送仍回傳 `DUPLICATE`。
+- `getResult` 只讀同渠道、同店舖的接單紀錄。不存在、其他店舖或清理後無法確認歸屬均回傳 `null`。處理中回傳 `ACCEPTED`，驗證失敗回傳 `VALIDATION_FAILED` 和欄位錯誤，暫時不可用回傳 `TECHNICAL_RETRY` 和重試秒數。查詢結果以 `intakeOrderId` 識別。
+- 成單查詢區分 `SUCCEEDED` 和 `DUPLICATE`。兩者均帶 `salesOrderId`、`salesOrderNumber`、`isArchived` 及接單完成時間 `completedAt`（epoch 毫秒）。已歸檔的訂單可以沒有 Active ID。
 - `channelIdentity.code` 由 authenticated transport context 覆蓋，不使用 payload 聲稱值。
 - 同 idempotencyKey 不同 payload 必須失敗；key retention 長於 Adapter 最大 retry／DLQ window。
 - Shipping Address 不在 intakeV1；首個平台 Adapter 需要此資料時，另建 versioned Fulfillment Instruction contract，不向 intakeV1 偷加未審批欄位。
