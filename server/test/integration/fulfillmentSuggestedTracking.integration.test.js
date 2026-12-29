@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { FulfillmentInquiryService } from "../../src/modules/fulfillment/FulfillmentInquiryService.js";
-import { p1Fixture } from "../fulfillment/p1Fixture.js";
+import { p1Fixture, startP1Http } from "../fulfillment/p1Fixture.js";
 
 const nativeTest = process.env.DB_INTEGRATION_TESTS === "1" ? test : test.skip;
 
@@ -42,4 +43,30 @@ nativeTest("Fulfillment detail keeps the order and logs a safe warning if tracki
   assert.equal(warnings.length, 1);
   assert.equal(warnings[0][0], "fulfillment.tracking_lookup_failed");
   assert.doesNotMatch(JSON.stringify(warnings), /private-provider-diagnostic|SYN-002/u);
+});
+
+nativeTest("Fulfillment GET resolves tracking through the registered handler only when the Sales order is linked", async t => {
+  const f = await p1Fixture(t);
+  const created = await f.create(f.body());
+  const externalOrderId = "H261229010001-H8888881";
+  await f.db.execute("UPDATE sales_orders SET external_order_id_snapshot=? WHERE id=?", [externalOrderId, f.s.orderId]);
+  const request = await startP1Http(t, f);
+  const read = async () => {
+    const response = await request("GET", `/api/v1/fulfillments/${created.outcome.id}`);
+    assert.equal(response.status, 200);
+    return response.body.data.salesOrder.suggestedTrackingNumber;
+  };
+  assert.equal(await read(), null);
+
+  const { insert, customerId, warehouseId, uomId, orderId, now } = f.s;
+  const storeId = await insert("hktvmall_stores", {
+    store_code: "SYN", store_name: "Synthetic store", customer_id: customerId, warehouse_id: warehouseId,
+    auto_sku_category_id: 1, auto_sku_uom_id: uomId, crypto_context: randomUUID(), created_at: now, updated_at: now
+  });
+  const tracking = "000123-SYN".padEnd(32, "X");
+  await insert("hktvmall_orders", {
+    store_id: storeId, sub_order_number: externalOrderId, sales_order_id: orderId, tracking_id: tracking,
+    status: "ORDER_CREATED", first_fetched_at: now, created_at: now, updated_at: now
+  });
+  assert.equal(await read(), tracking);
 });
