@@ -23,6 +23,7 @@ export async function fakeMall() {
       req.headers.businesstype === "eCommerce";
     calls.push({ valid, method: req.method, path: req.url, body: text && JSON.parse(text), code: req.headers.storecode });
     const reply = responses.shift();
+    await reply?.beforeReply?.();
     if (reply === "timeout") return;
     if (reply === "disconnect") return req.socket.destroy();
     res.writeHead(valid ? reply?.status ?? 200 : 401, reply?.headers);
@@ -32,6 +33,7 @@ export async function fakeMall() {
     server.listen(0, "127.0.0.1", resolve);
   });
   const env = {
+    HKTVMALL_AUTO_PULL_ENABLED: "false",
     HKTVMALL_API_BASE_URL: "http://127.0.0.1:" + server.address().port,
     HKTVMALL_CREDENTIAL_ACTIVE_KEY_ID: "test",
     HKTVMALL_CREDENTIAL_ENCRYPTION_KEYS: JSON.stringify({ test: randomBytes(32).toString("base64") })
@@ -50,7 +52,7 @@ export async function fakeMall() {
 
 export async function seedSettings(db) {
   const [customer] = await db.execute(
-    "INSERT INTO customers (customer_code,customer_code_key,legal_name,legal_name_key,status,created_at,updated_at) VALUES ('HKT','HKT','Mall Customer','MALL CUSTOMER','active',1,1)"
+    "INSERT INTO customers (customer_code,customer_code_key,legal_name,legal_name_key,status,created_at,updated_at) VALUES ('HKT','hkt','Mall Customer','mall customer','active',1,1)"
   );
   const [warehouse] = await db.execute(
     "INSERT INTO inventory_warehouses (warehouse_code,normalized_code,warehouse_name,status,created_at,updated_at) VALUES ('HKTEST','hktest','Mall Warehouse','ACTIVE',1,1)"

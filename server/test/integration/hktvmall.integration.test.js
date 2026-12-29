@@ -46,6 +46,8 @@ integrationTest("HKTVmall settings authorise, audit, recheck store identity and 
     const input = await seedSettings(db);
     const options = await call(admin, "options");
     assert.equal(options.json.data.categories[0].id, input.autoSkuCategoryId);
+    assert.equal((await call(admin, "customers?q=Mall")).json.data.items[0].id, input.customerId);
+    assert.equal((await call(admin, "customers?q=Mall%09Customer")).status, 400);
     const logsUser = await h.makeUser("logs", ["hktvmall.view", "hktvmall.log.view"]);
     assert.equal((await call(viewer, "logs")).status, 403);
     assert.equal((await call(noView, "stores")).status, 403);
@@ -94,6 +96,17 @@ integrationTest("HKTVmall settings authorise, audit, recheck store identity and 
       ["BUSINESS_FAIL", "SUCCESS", "SUCCESS"]
     );
     assert.ok(logs.every((log) => log.request_headers["x-auth-token"] === "[已遮蔽]"));
+    await t.test("HKTVmall rejects and masks a successful response echoing the credential UUID", async () => {
+      mall.responses.push({
+        body: { code: "success", data: [{ storefrontStoreCode: input.storeCode }], message: mall.secret.uuid }
+      });
+      const result = await call(admin, "stores/test", { id: row.id, version: 3 });
+      assert.equal(result.status, 422);
+      assert.equal(result.code, "HKTVMALL_CONNECTION_FAILED");
+      const [[echo]] = await db.query("SELECT outcome,response_body FROM hktvmall_api_logs ORDER BY id DESC LIMIT 1");
+      assert.equal(echo.outcome, "BUSINESS_FAIL");
+      assert.equal(echo.response_body, "[已遮蔽]");
+    });
     assert.ok(mall.calls.every((c) => c.valid && c.path === "/oapi/api/store/details" && c.body === ""));
     const { HktvmallClient } = await import("../../src/modules/hktvmall/HktvmallClient.js");
     const { hktvmallConfig } = await import("../../config/hktvmall.js");

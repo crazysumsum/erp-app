@@ -20,6 +20,7 @@ const session = useSessionStore();
 const settings = computed(() => session.permissions.includes("hktvmall.settings"));
 const logs = computed(() => session.permissions.includes("hktvmall.log.view"));
 const stores = ref([]);
+const autoPullEnabled = ref(false);
 const busy = ref(false);
 const error = ref("");
 const form = ref(null);
@@ -33,7 +34,7 @@ const records = ref([]);
 const detail = ref(null);
 const paper = ["A5", "LABEL_WAYBILL_ONLY", "LABEL_WITH_SKU_LIST"];
 const actions = { save:"儲存", enable:"啟用", disable:"停用", test:"測試連線" };
-const events = { create:"新增店舖", update:"修改設定", credentials:"更換憑證", ...actions };
+const events = { create:"新增店舖", update:"修改設定", credentials:"更換憑證", pull:"手動取單", retry:"重試建單", "retry-all":"整間店舖重試", waybills:"手動取運單", print:"生成運單", refetch:"重新取回內容", ...actions };
 const required = value => !!value || "請選擇";
 const interval = value => (Number.isInteger(value) && value >= 1 && value <= 1440) || "請輸入 1 至 1440 的整數";
 const date = ms => new Date(ms).toLocaleString("zh-HK", { timeZone:"Asia/Hong_Kong", hour12:false });
@@ -41,7 +42,11 @@ const date = ms => new Date(ms).toLocaleString("zh-HK", { timeZone:"Asia/Hong_Ko
 async function load() {
   busy.value = true;
   error.value = "";
-  try { stores.value = (await api.stores()).stores; }
+  try {
+    const result = await api.stores();
+    stores.value = result.stores;
+    autoPullEnabled.value = result.autoPullEnabled;
+  }
   catch (e) { error.value = e.message; }
   finally { busy.value = false; }
 }
@@ -59,7 +64,7 @@ async function edit(store) {
   try {
     options.value = await api.options();
     if (store) {
-      const { enabled:_enabled, credentialsUpdatedAt:_updated, ...fields } = store;
+      const { enabled:_enabled, credentialsUpdatedAt:_updated, lastSuccess:_last, failures:_failures, ...fields } = store;
       form.value = fields;
       await checkCustomer(fields.customerId);
     } else {
@@ -127,9 +132,10 @@ async function showLog(id) {
 
 <template>
   <div>
-    <PageHeader subtitle="管理店舖連線、自動取單和運單設定。">
+    <PageHeader :subtitle="autoPullEnabled ? '管理店舖連線、自動取單和運單設定。' : '自動取單及自動取運單未開啟（系統設定）'">
       <template #actions>
         <div v-if="!form && !history" class="row q-gutter-sm">
+          <q-btn flat to="/system/hktvmall/orders" label="查看訂單" />
           <q-btn v-if="logs" flat label="介面日誌" :disable="busy" @click="showHistory('logs')" />
           <q-btn v-if="settings" flat label="操作紀錄" :disable="busy" @click="showHistory('audit')" />
           <q-btn v-if="settings" unelevated color="primary" icon="add" label="新增店舖" :disable="busy" @click="edit()" />
@@ -212,7 +218,10 @@ async function showLog(id) {
           <tr v-for="store in stores" :key="store.id">
             <td><strong>{{ store.storeName }}</strong><div class="text-caption">{{ store.storeCode }}</div></td>
             <td><q-badge :color="store.enabled ? 'positive' : 'grey-7'">{{ store.enabled ? "已啟用" : "已停用" }}</q-badge></td>
-            <td>{{ store.orderPullIntervalMinutes }} ／ {{ store.waybillPullIntervalMinutes }} 分鐘</td>
+            <td>{{ store.orderPullIntervalMinutes }} ／ {{ store.waybillPullIntervalMinutes }} 分鐘
+              <div class="text-caption">最近取單成功 {{ store.lastSuccess ? date(store.lastSuccess) : '—' }}</div>
+              <div v-if="store.failures" class="text-negative">連續 {{ store.failures }} 次未完全成功</div>
+            </td>
             <td>{{ store.waybillPaperSize }}</td>
             <td>{{ store.credentialsUpdatedAt ? "已設定" : "未設定" }}<div v-if="store.credentialsUpdatedAt" class="text-caption">{{ date(store.credentialsUpdatedAt) }}</div></td>
             <td v-if="settings">

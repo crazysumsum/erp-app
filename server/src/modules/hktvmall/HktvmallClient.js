@@ -71,7 +71,7 @@ export class HktvmallClient {
     Object.assign(this, { database, time, config, limit });
   }
 
-  async call(store, api, input, { runId = null, actorId = null, signal, source, timeoutMs = 30000 } = {}) {
+  async call(store, api, input, { runId = null, actorId = null, signal, source, linkDocument, timeoutMs = 30000 } = {}) {
     if (!this.config.origin) throw new ApplicationError("尚未開放平台連線", { code: "HKTVMALL_DISABLED", statusCode: 503 });
     const [method, path] = endpoints[api];
     const secret = decryptCredentials(this.config, store);
@@ -143,6 +143,7 @@ export class HktvmallClient {
           [store.id, source, input.paperSize, input.waybill.split(",").length, html, hash, size, logId, runId, actorId, now]
         );
         waybillId = doc.insertId;
+        await linkDocument?.(tx, waybillId, now);
         text = JSON.stringify({ ...response, data: { html_sha256: hash, html_bytes: size, waybill_id: waybillId } });
       }
       await tx.execute(
@@ -163,10 +164,10 @@ export class HktvmallClient {
       );
     };
     // Keep evidence of failed and cancelled requests outside the caller's transaction.
-    if (api === "PRINT_WAYBILL" && outcome === "SUCCESS") await this.database.withTransaction(finish);
+    if (api === "PRINT_WAYBILL" && outcome === "SUCCESS") await this.database.withTransaction(finish, { signal });
     else await finish(this.database);
     signal?.throwIfAborted();
     if (api === "GET_STORE_INFO" && outcome !== "SUCCESS") throw failure();
-    return { outcome, response, logId, waybillId };
+    return { outcome, response, logId, waybillId, httpStatus: reply?.status };
   }
 }
