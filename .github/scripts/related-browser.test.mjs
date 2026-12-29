@@ -89,6 +89,42 @@ test("related application and fixture changes select all four browser suites", (
     "client/e2e/inventory-management/inventory-stocktakes.spec.js",
     "client/e2e/sales-order-management/sales-phase3.spec.js",
   ]), ["bin-move", "customer", "sales-csv"]);
+  for (const file of [
+    "client/src/pages/hktvmall/OrdersPage.vue",
+    "client/src/components/hktvmall/waybill.js",
+    "client/src/services/hktvmall.js",
+    "server/src/handlers/hktvmall/storeHandlers.js",
+    "server/src/modules/hktvmall/tracking.js",
+    "server/src/services/hktvmall/HktvmallJob.js",
+    "server/config/hktvmall.js",
+    "server/database/migrations/0147_create_hktvmall.js",
+    "server/database/migrations/0148_seed_hktvmall_permissions.js",
+    "server/test/hktvmall/fixture.js",
+    "server/test/hktvmall/orderFixture.js",
+    "server/test/integration/supplierScratchDatabase.js",
+    "server/test/integration/supplierHttpHarness.js",
+    "server/src/modules/item/ItemAdminService.js",
+    "server/src/modules/sales/SalesIntakeService.js",
+    "server/src/services/salesJobs/SalesJobRuntimeService.js",
+    "server/src/modules/authorization/permissionCatalogue.js",
+    ".github/scripts/related-browser.mjs",
+  ]) {
+    assert.deepEqual(selectSuites([file]), ["returns", "refunds", "ar", "ap", "hktvmall"], file);
+  }
+  for (const file of ["stores.spec.js", "playwright.config.js"]) {
+    assert.deepEqual(selectSuites(["client/e2e/hktvmall/" + file]), ["hktvmall"]);
+  }
+  assert.deepEqual(selectSuites([
+    "server/src/modules/hktvmall-extra/tracking.js",
+    "client/src/services/hktvmallExtra.js",
+    "server/test/hktvmall/retention.test.js",
+    "server/database/migrations/0147_create_other.js",
+  ]), ["returns", "refunds", "ar", "ap"]);
+  assert.deepEqual(selectSuites([
+    "client/e2e/hktvmall/stores.spec.js",
+    "client/src/services/hktvmall.js",
+    "client/src/services/customer.js",
+  ]), ["returns", "refunds", "ar", "ap", "customer", "hktvmall"]);
 });
 
 test("documentation and unrelated browser paths select no related suites", () => {
@@ -98,6 +134,7 @@ test("documentation and unrelated browser paths select no related suites", () =>
     "docs/returns/03_design_spec.md",
     "client/e2e/supplier-management/supplier.spec.js",
     "client/e2e/returns-experimental/return.spec.js",
+    "client/e2e/hktvmall/waybill.spec.js",
     "server/src-notes/README.md",
   ]), []);
 });

@@ -64,7 +64,32 @@ const salesCsvPaths = new Set([
   ".github/scripts/sales-csv-browser-db.mjs",
 ]);
 
+const hktvmallPaths = new Set([
+  "client/src/services/hktvmall.js",
+  "client/e2e/hktvmall/stores.spec.js",
+  "client/e2e/hktvmall/playwright.config.js",
+  "server/config/hktvmall.js",
+  "server/test/hktvmall/fixture.js",
+  "server/test/hktvmall/orderFixture.js",
+  "server/test/integration/supplierScratchDatabase.js",
+  "server/test/integration/supplierHttpHarness.js",
+  "server/src/modules/item/ItemAdminService.js",
+  "server/src/modules/sales/SalesIntakeService.js",
+  "server/src/services/salesJobs/SalesJobRuntimeService.js",
+  "server/src/modules/authorization/permissionCatalogue.js",
+  ".github/scripts/related-browser.mjs",
+]);
+const hktvmallDirectories = [
+  "client/src/pages/hktvmall/", "client/src/components/hktvmall/",
+  "server/src/handlers/hktvmall/", "server/src/modules/hktvmall/", "server/src/services/hktvmall/",
+];
+
 const suites = {
+  hktvmall: {
+    directory: "hktvmall", spec: "stores.spec.js", report: "hktvmall-browser.xml",
+    env: { HKTVMALL_TEST_CLIENT_PORT: "23022" },
+    cases: ["store settings require permission and persist without exposing credentials"],
+  },
   returns: {
     directory: "returns", spec: "return-posting.spec.js", report: "returns-browser.xml",
     cases: [
@@ -163,6 +188,10 @@ export function selectSuites(files) {
     selected.push("customer");
   }
   if (files.some(file => salesCsvPaths.has(file))) selected.push("sales-csv");
+  if (files.some(file => hktvmallPaths.has(file) || hktvmallDirectories.some(prefix => file.startsWith(prefix)) ||
+      /^server\/database\/migrations\/[^/]*hktvmall[^/]*\.js$/iu.test(file))) {
+    selected.push("hktvmall");
+  }
   return selected;
 }
 
@@ -230,7 +259,7 @@ function logBrowserSockets(id, env) {
   const values = id === "bin-move"
     ? [new URL(env.INVENTORY_STOCKTAKE_CLIENT_ORIGIN).port, new URL(env.INVENTORY_STOCKTAKE_API_ORIGIN).port]
     : [env[prefix + "_TEST_CLIENT_PORT"], env[prefix + "_TEST_API_PORT"]];
-  const ports = values.map(Number);
+  const ports = (id === "hktvmall" ? [env.HKTVMALL_TEST_CLIENT_PORT] : values).map(Number);
   if (!ports.every(port => Number.isInteger(port) && port > 0 && port <= 65535)) return;
 
   try {
