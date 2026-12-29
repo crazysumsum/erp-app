@@ -50,9 +50,9 @@ the static gate.
 3. The CI administrator (the “trusted approval administrator” in AGENTS.md)
    verifies the decision against the diff
    and the scale, computes `sha256sum .github/test-admissions/<decision>.json`
-   and adds that digest to the repository Actions variable
-   `CI_TEST_ADMISSION_DIGESTS` (whitespace-separated). Preserve other active
-   grants. The PR author supplies the proposal. A decision reference, checkbox,
+   and [registers the digest](#register-and-revoke-digests) in the repository
+   Actions variables. Preserve other active grants. The PR author supplies
+   the proposal. A decision reference, checkbox,
    label or change to the JSON cannot grant admission. The Actions token used
    for checking has no variables-management permission. Reserve that
    administrative credential for the approver or their authorized coordinator.
@@ -77,6 +77,64 @@ the static gate.
    Supplier manifest is also included. This checks tracked inputs; reviewers
    must identify computed external inputs rather than treating numeric heuristics
    as proof of workload size.
+
+## Register and revoke digests
+
+Both admission steps require `CI_TEST_ADMISSION_DIGESTS` (primary). An
+[unset](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#vars-context)
+`CI_TEST_ADMISSION_DIGESTS_2` (secondary) is empty. When present, append its
+value after one LF in the step environment. Both steps reject malformed or
+duplicate entries before the unchanged verifier checks every receipt in the
+candidate against the combined list. A missing required digest blocks CI.
+
+1. Serialize administrator updates. Read both values fresh, keep them in
+   memory and verify unique lowercase 64-hex digests across both lists.
+   Separate entries with LF. If already present once, verify without writing.
+2. After cutover append new approvals only to the secondary list. Preserve
+   the primary list for rollback. Before any write, recheck the candidate and
+   both values for drift. Update only the intended variable. Independently
+   read back both and compare exact bytes with the expected result. Stop on
+   drift or error. The API does not provide an atomic two-variable update.
+3. To revoke an authorized entry, remove it from its owning list and verify
+   its absence from **both** lists before releasing another PR. A surviving
+   copy still grants approval. If duplicates exist, freeze the queue and
+   reconcile both copies under explicit authorization. Never log the lists.
+
+### Cutover and rollback
+
+1. Keep the secondary variable unset during the migration PR. After independent
+   review and authorization, register both workflow receipts in the primary
+   list. The controller still runs the old base workflow. Retain the prior
+   workflow receipts for rollback.
+2. Merge only the reviewed, green tree. Verify both readers on main. Keep the
+   secondary unset through the next ordinary queue-head PR. Choose a PR that
+   fits in the primary list and check both admission results. The daily
+   close run can confirm the CI reader alone. It cannot exercise the PR
+   controller. Do not trigger an extra run. Stop on failure.
+3. Create the secondary variable with the first approved digest that needs
+   it. Read back both lists, verify the candidate and confirm both admission
+   results on that PR. Stop on any discrepancy.
+
+Before cutover, a reviewed revert can restore the two prior workflows and
+their matching receipts. After cutover, freeze registration and drain active
+runs. Inventory required grants for main, open candidates and permitted reruns.
+Only about four slots remain in the primary immediately after migration. If
+required grants and rollback receipts will not fit, keep both readers and
+seek separate approval for cleanup or fix forward. Otherwise retain recovery
+copies securely, remove the required grants from the secondary first, then
+restore them in the primary. Read back each change. A gap blocks affected
+runs. Preserve unrelated approvals and verify the rollback tree with the
+primary alone before the reviewed rollback PR.
+
+[GitHub](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#limits-for-configuration-variables)
+limits each variable to 48 KB and repository plus organization variables to
+256 KB per run. Check the combined budget before adding entries. Reserve at
+most 48,000 bytes per list and plan a review by 700 secondary entries.
+[Linux](https://github.com/torvalds/linux/blob/master/include/uapi/linux/binfmts.h)
+limits a single environment string to 32 pages. With
+[4 KiB pages on x86](https://github.com/torvalds/linux/blob/v6.8/arch/x86/include/asm/page_types.h),
+two budgeted lists, LF, `CI_TEST_ADMISSION_DIGESTS=` and NUL use at most
+96,028 of 131,072 bytes. Do not append a third full list.
 
 ## Execution and trust
 
