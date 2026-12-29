@@ -78,7 +78,11 @@ export const PERMISSION_CATALOGUE = Object.freeze([
   Object.freeze({ name: "ar.credit.mgmt", description: "管理應收貸項單及貸項核銷" }),
   Object.freeze({ name: "ar.refund.mgmt", description: "管理客戶退款記錄" }),
   Object.freeze({ name: "ap.credit.mgmt", description: "管理應付貸項單及核銷" }),
-  Object.freeze({ name: "ap.refund.mgmt", description: "管理供應商退款" })
+  Object.freeze({ name: "ap.refund.mgmt", description: "管理供應商退款" }),
+  Object.freeze({ name: "hktvmall.view", description: "查看 HKTVmall 店舖、訂單、執行紀錄及運單狀態" }),
+  Object.freeze({ name: "hktvmall.operation", description: "操作 HKTVmall 訂單及列印運單" }),
+  Object.freeze({ name: "hktvmall.settings", description: "管理 HKTVmall 店舖設定及憑證" }),
+  Object.freeze({ name: "hktvmall.log.view", description: "查看 HKTVmall 介面日誌及訂單原始資料" })
 ]);
 
 /** 目錄裡所有權限的名字，供比對用。 */

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "decision": "HKTVmall M1, 2026-12-28. PM 11b65f98 approved functional cases under the existing delegation. PM 888f700c defers CI browser wiring to M4. Source 85a17bab05e844cb23bfc67b5600d06b53555fad. Revision of 2dae7f46. Sam removed delivery-method filtering and approved omitting only hktvmall_stores.warehouse_delivery_methods from the new table in 0147 before installation (2026-12-28, REQUIREMENT sections 10 and 12, PM 936fa794, TL e1b82053). The settings fixture omits that field. The same invalid-input request now expects HTTP 400 for a whitespace-only store name. Case count, request count, concurrency, triggers and coverage floors are unchanged.",
+  "purpose": "Check store identity, credentials, request signing, permission boundaries, audit redaction and schema installation. Local browser prototypes cover store access and safe waybill printing.",
+  "data": "Generated test keys and a loopback API only. One synthetic store and nine sequential HTTP calls for the API client with a 256-byte response limit. Two isolated MySQL databases, one for schema installation and one for settings with two stores, four users, one customer, warehouse, category and unit, five simulated calls and one waybill. Local store browser fixture uses one store, two users, one customer, warehouse, category and unit and two simulated calls. The print prototype uses one synthetic HTML document.",
+  "concurrency": "Serial per server shard. One local Chromium worker. No additional CI worker or job.",
+  "repetitions": "Three unit and two MySQL cases once per functional run. Two local browser cases once each with zero retries.",
+  "thresholds": "All selected functional assertions must pass. Seven tables, four permissions without grants, correct store and credential isolation, no sensitive log disclosure. Preserve the global 92/83/90 and all per-file coverage floors.",
+  "trigger": "Existing functional server selection only. Both HKTVmall Playwright specs are local only in M1. No CI browser wiring, new trigger, live platform or capacity execution.",
+  "cost": "Author measured about 0.25 seconds for unit cases and 9.36 seconds for MySQL cases locally. Local Playwright took 12 seconds outside CI. Hosted runtime change including migration setup in other fixtures is unknown.",
+  "files": [
+    {
+      "path": "client/e2e/hktvmall/playwright.config.js",
+      "mode": "100644",
+      "blob": "01ed5c449bf50eb4b612d8b821ec23936be1ccf3",
+      "kind": "functional",
+      "cases": [
+        "Local M1 Chromium configuration for the store settings and waybill prototypes, one worker and no retries"
+      ]
+    },
+    {
+      "path": "client/e2e/hktvmall/stores.spec.js",
+      "mode": "100644",
+      "blob": "5c34e88e78ec2056f28baa4583292c9744ac71fd",
+      "kind": "functional",
+      "cases": [
+        "store settings require permission and persist without exposing credentials"
+      ]
+    },
+    {
+      "path": "client/e2e/hktvmall/waybill.spec.js",
+      "mode": "100644",
+      "blob": "549fb2b67130406d7ab508f1e1d470775b279951",
+      "kind": "functional",
+      "cases": [
+        "waybill prints under production CSP without active content or external requests"
+      ]
+    },
+    {
+      "path": "server/config/hktvmall.js",
+      "mode": "100644",
+      "blob": "5ecd5b555a63aee8de34c4dc1a927327a78af7d4",
+      "kind": "support"
+    },
+    {
+      "path": "server/database/migrations/0147_create_hktvmall.js",
+      "mode": "100644",
+      "blob": "5e60d89a53efbe93e18ada03486e65452c205aaa",
+      "kind": "support"
+    },
+    {
+      "path": "server/database/migrations/0148_seed_hktvmall_permissions.js",
+      "mode": "100644",
+      "blob": "2be8064156233962709d034423984216c5077f45",
+      "kind": "support"
+    },
+    {
+      "path": "server/test/hktvmall/client.test.js",
+      "mode": "100644",
+      "blob": "635b246f5161abddde146ab8491633a029e6abab",
+      "kind": "functional",
+      "cases": [
+        "HKTVmall signs GET bodies and handles partial, redirected, duplicate, capped and aborted responses"
+      ]
+    },
+    {
+      "path": "server/test/hktvmall/credentials.test.js",
+      "mode": "100644",
+      "blob": "36b77a58ae924526f335e92c9381b48a7a053b0f",
+      "kind": "functional",
+      "cases": [
+        "HKTVmall live origin requires explicit opt-in and keys must be independent",
+        "HKTVmall credentials require RSA and UUID and are bound to the store and context"
+      ]
+    },
+    {
+      "path": "server/test/hktvmall/fixture.js",
+      "mode": "100644",
+      "blob": "0f0b28891934ba54ab4f27f0f76087cf12ad88b4",
+      "kind": "functional",
+      "cases": [
+        "Synthetic loopback HKTVmall API, generated credentials and store settings fixtures for the named M1 functional cases"
+      ]
+    },
+    {
+      "path": "server/test/integration/hktvmall.integration.test.js",
+      "mode": "100644",
+      "blob": "575b7a24e0cba36d055cc149aae65bf06fb0bbb3",
+      "kind": "functional",
+      "cases": [
+        "HKTVmall migrations create seven tables and four ungranted permissions",
+        "HKTVmall settings authorise, audit, recheck store identity and protect credentials"
+      ]
+    }
+  ]
+}
