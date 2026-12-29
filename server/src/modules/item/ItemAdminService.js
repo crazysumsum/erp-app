@@ -310,6 +310,7 @@ export class ItemAdminService {
       const createdSku = await this.#createSkuRow(connection, {
         itemId: newItemId,
         sku: skuInput,
+        requireActiveUoms: activate,
         defaultTrackingPolicy,
         nowMs,
         actorId,
@@ -2195,19 +2196,24 @@ export class ItemAdminService {
     return { signature, variantValues };
   }
 
-  async #assertUomsExist(connection, uomIds) {
+  async #assertUomsExist(connection, uomIds, { requireActive = false } = {}) {
     const uniqueIds = [...new Set(uomIds)];
     if (uniqueIds.length === 0) {
       return;
     }
+    // 直接啟用要讀取最新狀態，並鎖到交易提交，避免檢查後單位被停用。
+    const lock = requireActive ? " ORDER BY id FOR SHARE" : "";
     const [rows] = await connection.query(
-      `SELECT id FROM item_uoms WHERE id IN (${uniqueIds.map(() => "?").join(",")})`,
+      `SELECT id, status FROM item_uoms WHERE id IN (${uniqueIds.map(() => "?").join(",")})${lock}`,
       uniqueIds
     );
-    const foundIds = new Set(rows.map((row) => Number(row.id)));
+    const statuses = new Map(rows.map((row) => [Number(row.id), row.status]));
     for (const id of uniqueIds) {
-      if (!foundIds.has(id)) {
+      if (!statuses.has(id)) {
         throw uomNotFound(id);
+      }
+      if (requireActive && statuses.get(id) !== "active") {
+        throw catalogDependencyInactive("uom", id);
       }
     }
   }
@@ -2270,7 +2276,7 @@ export class ItemAdminService {
    */
   async #createSkuRow(
     connection,
-    { itemId, sku, defaultTrackingPolicy, nowMs, actorId, variantSignature = null, variantValues = [] }
+    { itemId, sku, defaultTrackingPolicy, nowMs, actorId, variantSignature = null, variantValues = [], requireActiveUoms = false }
   ) {
     const skuCode = normalizeAndValidateSkuCode(sku.skuCode);
     const skuName = String(sku.skuName ?? "").trim();
@@ -2283,7 +2289,8 @@ export class ItemAdminService {
     this.#assertUomShapeValid(uomsInput);
     await this.#assertUomsExist(
       connection,
-      uomsInput.map((uom) => uom.uomId)
+      uomsInput.map((uom) => uom.uomId),
+      { requireActive: requireActiveUoms }
     );
 
     let skuId;

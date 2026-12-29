@@ -318,6 +318,43 @@ test("建立並直接 activate：Item／SKU 同交易變 active，version 變 2"
   assert.equal(body.data.skus[0].version, 2);
 });
 
+test("Direct activation rejects a deactivated UOM atomically but draft creation still accepts it", { skip }, async (t) => {
+  const application = await startApplication();
+  const { db, token, actorId } = await withManager(t, application);
+  const catalog = await seedCatalog(db);
+  t.after(async () => {
+    try {
+      const [items] = await db.query("SELECT id FROM items WHERE category_id = ?", [catalog.categoryId]);
+      for (const item of items) await cleanupCreatedItem(db, item.id);
+      await catalog.cleanup();
+    } finally {
+      await application.shutdown("integration_test_complete");
+    }
+  });
+
+  const { url } = await application.start();
+  const endpoint = `${url}/api/v1/items/create`;
+  const payload = basePayload(catalog);
+  await db.execute("UPDATE item_uoms SET status = 'inactive' WHERE id = ?", [catalog.uomId]);
+  const { status, body } = await post(endpoint, token, { ...payload, activate: true, activationReason: "建立並直接啟用" });
+  assert.equal(status, 409);
+  assert.equal(body.error.code, "ITEM_CATALOG_DEPENDENCY_INACTIVE");
+  assert.deepEqual(body.error.details, { type: "uom", id: catalog.uomId });
+  assert.match(body.error.message, /單位.*未啟用/);
+  const [items] = await db.query("SELECT id FROM items WHERE category_id = ?", [catalog.categoryId]);
+  const [skus] = await db.query("SELECT id FROM item_skus WHERE sku_code = ?", [payload.skus[0].skuCode]);
+  const [units] = await db.query("SELECT id FROM item_sku_uoms WHERE uom_id = ?", [catalog.uomId]);
+  const [audit] = await db.query("SELECT id FROM item_audit_logs WHERE actor_user_id = ?", [actorId]);
+  assert.deepEqual([items, skus, units, audit], [[], [], [], []]);
+
+  const draft = await post(endpoint, token, payload);
+  assert.equal(draft.status, 201);
+  assert.equal(draft.body.data.status, "draft");
+  assert.equal(draft.body.data.skus[0].status, "draft");
+  const [mappings] = await db.query("SELECT uom_id FROM item_sku_uoms WHERE sku_id = ?", [draft.body.data.skus[0].id]);
+  assert.deepEqual(mappings.map(row => Number(row.uom_id)), [catalog.uomId]);
+});
+
 test("activate:true 但缺 activationReason：400，完全冇碰資料庫", { skip }, async (t) => {
   const application = await startApplication();
   const { db, token } = await withManager(t, application);

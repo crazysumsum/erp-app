@@ -4,7 +4,7 @@ import FormPanel from "@/framework/ui/FormPanel.vue";
 import {confirm} from "@/framework/ui/confirm.js";
 import {useSessionStore} from "@/stores/session.js";
 import shipment,{shipmentDocumentId,shipmentFailure,shipmentReadFailure,shipmentOriginalReference,missingOriginalShipmentOperation,readPendingShipmentOperation,savePendingShipmentOperation} from "@/services/shipment.js";
-const props=defineProps({fulfillmentId:{type:String,required:true},customerId:{type:String,required:true},draft:{type:Object,default:null},disabled:Boolean}),emit=defineEmits(["saved","pending","permissionLost","dirty"]),session=useSessionStore();
+const props=defineProps({fulfillmentId:{type:String,required:true},customerId:{type:String,required:true},draft:{type:Object,default:null},suggestedTrackingNumber:{type:String,default:null},disabled:Boolean}),emit=defineEmits(["saved","pending","permissionLost","dirty"]),session=useSessionStore();
 const intent=ref(null),canResend=ref(false),existingShipment=ref(null);
 const addresses=ref([]),contacts=ref([]),loading=ref(false),busy=ref(false),error=ref(""),pending=ref(null),unreadable=ref(false),baseVersion=ref(null);
 const formFields=draft=>({address:draft?`${draft.shippingAddressId}:${draft.shippingAddressVersion}`:null,contact:draft?.shippingContactId?`${draft.shippingContactId}:${draft.shippingContactVersion}`:null,carrierName:draft?.carrierName??"",trackingNumber:draft?.trackingNumber??"",packageCount:draft?.packageCount===null||!draft?"":String(draft.packageCount),totalWeight:draft?.totalWeight??"",weightUom:draft?.weightUom??"",notes:draft?.notes??""});
@@ -26,7 +26,13 @@ async function choices(initial=false){
 function restore(){
  controller?.abort();generation++;pending.value=null;intent.value=null;canResend.value=false;unreadable.value=false;busy.value=false;loading.value=false;error.value="";addresses.value=[];contacts.value=[];const draft=props.draft;baseVersion.value=draft?.version??null;
  Object.assign(fields,formFields(draft));
- if(!operate.value)return;try{const saved=readPendingShipmentOperation(storageKey(),operation());if(saved){pending.value=saved.reference;intent.value=saved.intent;}}catch{unreadable.value=true;error.value="無法讀取原出貨操作，請保留此頁並聯絡管理員。";}choices(true);
+ if(!operate.value)return;
+ try{
+  const saved=readPendingShipmentOperation(storageKey(),operation());
+  if(saved){pending.value=saved.reference;intent.value=saved.intent;}
+  else if(!draft)fields.trackingNumber=props.suggestedTrackingNumber??"";
+ }catch{unreadable.value=true;error.value="無法讀取原出貨操作，請保留此頁並聯絡管理員。";}
+ choices(true);
 }
 watch([()=>props.fulfillmentId,()=>props.draft?.id,()=>session.user?.id,()=>session.permissions.join('|')],restore,{immediate:true});
 watch([pending,busy,unreadable],()=>emit("pending",busy.value||!!pending.value||unreadable.value),{immediate:true});

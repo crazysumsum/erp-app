@@ -1,7 +1,6 @@
 import { matchedDetails } from "./OrderPull.js";
 import { invalidOrder } from "./orderMapping.js";
-
-const validTracking = (value) => typeof value === "string" && /^[!-~]{1,32}$/.test(value) && !value.includes(",");
+import { validTracking } from "./tracking.js";
 
 async function refreshTracking(pull, orders) {
   if (!orders.length) return;
@@ -93,6 +92,11 @@ export async function pullWaybills(pull) {
     );
     const ready = [];
     for (const order of rows) {
+      // A tracking refresh can leave less than a full page of calls for this tick.
+      if (auto && pull.calls >= 200) {
+        pull.found = pull.succeeded + pull.failed;
+        break;
+      }
       if (!validTracking(order.tracking_id)) await reject(pull, order);
       else if (print) ready.push(order);
       else await generate(pull, [order], false);
@@ -104,6 +108,9 @@ export async function pullWaybills(pull) {
       { signal }
     );
     if (rows.length < 50) break;
-    if (pull.calls >= 200) throw invalidOrder("WAYBILL_LIMIT");
+    if (pull.calls >= 200) {
+      if (auto) break;
+      throw invalidOrder("WAYBILL_LIMIT");
+    }
   }
 }
