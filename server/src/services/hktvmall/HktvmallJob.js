@@ -18,7 +18,7 @@ export class HktvmallJob extends BaseService {
   });
   static jobs = Object.freeze([
     { name: "hktvmall.worker", method: "run", scope: "cluster", intervalMs: 60000, timeoutMs: 600000 },
-    { name: "hktvmall.purge", method: "purge", scope: "cluster", intervalMs: 3600000, timeoutMs: 600000, runOnStart: true }
+    { name: "hktvmall.purge", method: "purge", scope: "cluster", intervalMs: 3600000, timeoutMs: 600000, runOnStart: false }
   ]);
 
   async initialize() {
