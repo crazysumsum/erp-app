@@ -93,7 +93,10 @@ export async function pullWaybills(pull) {
     const ready = [];
     for (const order of rows) {
       // A tracking refresh can leave less than a full page of calls for this tick.
-      if (auto && pull.calls >= 200) break;
+      if (auto && pull.calls >= 200) {
+        pull.found = pull.succeeded + pull.failed;
+        break;
+      }
       if (!validTracking(order.tracking_id)) await reject(pull, order);
       else if (print) ready.push(order);
       else await generate(pull, [order], false);

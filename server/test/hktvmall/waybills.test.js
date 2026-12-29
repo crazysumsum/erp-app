@@ -26,6 +26,7 @@ test("HKTVmall stops an automatic waybill page normally at the call limit", asyn
   };
   await pullWaybills(pull);
   assert.equal(pull.calls, 200);
+  assert.equal(pull.found, 1);
   assert.equal(pull.succeeded, 1);
   assert.equal(pull.failed, 0);
 });
