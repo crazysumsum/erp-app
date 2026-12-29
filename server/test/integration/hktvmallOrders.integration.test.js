@@ -254,7 +254,13 @@ integrationTest(
         assert.deepEqual(row, { status: "DETAIL_FETCHED", failure_code: "", updated_at: 1 });
         assert.equal(mall.calls.length, count);
       });
-      await t.test("HKTVmall rejects a stale scheduler claim after the first pull finishes", async () => {
+      await t.test("HKTVmall rejects a stale scheduler claim after the first pull finishes", async (t) => {
+        process.env.HKTVMALL_AUTO_PULL_ENABLED = "true";
+        t.after(() => {
+          process.env.HKTVMALL_AUTO_PULL_ENABLED = "false";
+        });
+        const auto = await orderWorker(name, db);
+        t.after(auto.close);
         await db.execute(
           "UPDATE hktvmall_stores SET is_enabled=1,next_order_pull_at=0,order_synced_through=NULL WHERE id=?",
           [storeId]
@@ -267,7 +273,7 @@ integrationTest(
             // Complete a competing tick before this one can claim its snapshot of due stores.
             await scheduleOrders(h.db, now, signal);
             mall.responses.push(pageReply([], 1, 0));
-            await worker.pull();
+            await auto.pull();
             return due;
           },
           withTransaction: h.db.withTransaction.bind(h.db)

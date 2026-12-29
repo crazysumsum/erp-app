@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { scheduleWaybills } from "../../src/modules/hktvmall/orderSchedule.js";
 import { ADMIN, scratchDatabase, runRunner } from "./supplierScratchDatabase.js";
 import { createSupplierHarness } from "./supplierHttpHarness.js";
 import { fakeMall, seedSettings } from "../hktvmall/fixture.js";
@@ -44,6 +45,7 @@ integrationTest("HKTVmall keeps single waybills distinct from refreshed print ba
     const history = async () => (await call(operator, "orders?storeId=" + storeId)).json.data.runs;
     const refresh = (prefix) => detailReply(numbers.map((n, i) => orderDetail(n, { trackingId: prefix + i })));
     const read = (user, id) => call(user, "orders/waybill?storeId=" + storeId + "&id=" + id);
+    const refetch = (orderId) => call(operator, "orders/refetch", { storeId, orderId, attempt: 1 });
     const generate = () => call(operator, "orders/print", { ...range, onlyUnprinted: true });
     assert.equal((await call(admin, "orders/waybills", range)).status, 403);
     assert.equal((await call(operator, "orders/waybills", range)).status, 200);
@@ -125,7 +127,7 @@ integrationTest("HKTVmall keeps single waybills distinct from refreshed print ba
     });
     await t.test(
       "HKTVmall purges expired private data and run history without losing permanent order identity",
-      async () => {
+      async (t) => {
         const oldest = now - 15 * day;
         const current = (await rows())[0];
         await db.execute("UPDATE hktvmall_waybills SET fetched_at=? WHERE id=?", [oldest, current.waybill_id]);
@@ -142,6 +144,11 @@ integrationTest("HKTVmall keeps single waybills distinct from refreshed print ba
           "INSERT INTO hktvmall_order_raw (order_id,store_id,payload,payload_sha256,fetched_at) VALUES (?,?,JSON_OBJECT(),SHA2('{}',256),?)",
           [failed.insertId, storeId, oldest]
         );
+        await t.test("HKTVmall refuses to refetch a failed order while its raw data exists", async () => {
+          const result = await refetch(failed.insertId);
+          assert.equal(result.status, 409);
+          assert.equal(result.code, "HKTVMALL_REFETCH_CONFLICT");
+        });
         await worker.purge();
         assert.equal((await db.query("SELECT COUNT(*) n FROM hktvmall_job_runs WHERE id=?", [job.insertId]))[0][0].n, 0);
         assert.equal(
@@ -154,7 +161,6 @@ integrationTest("HKTVmall keeps single waybills distinct from refreshed print ba
         assert.equal(retained[0].waybill_id, null);
         assert.equal(retained[0].status, "ORDER_CREATED");
         assert.equal((await read(operator, batch.id)).status, 200);
-        const refetch = (orderId) => call(operator, "orders/refetch", { storeId, orderId, attempt: 1 });
         assert.equal((await refetch(current.id)).status, 409);
         assert.equal((await refetch(failed.insertId)).status, 200);
         assert.equal((await rows())[2].attempt_no, 2);
@@ -164,6 +170,61 @@ integrationTest("HKTVmall keeps single waybills distinct from refreshed print ba
         assert.equal((await refetch(failed.insertId)).status, 409);
       }
     );
+    // Keep only the first order in the manual selection window.
+    await db.execute("UPDATE hktvmall_orders SET platform_order_at=? WHERE id=?", [now - 2 * day, singles[1].id]);
+    await db.execute("UPDATE hktvmall_orders SET waybill_status='NONE',waybill_attempts=2 WHERE id=?", [singles[0].id]);
+    const manual = async (detail, ...replies) => {
+      const count = mall.calls.length;
+      assert.equal((await call(operator, "orders/waybills", range)).status, 200);
+      mall.responses.push(detailReply([orderDetail(numbers[0], detail)]), ...replies);
+      await worker.pull();
+      const [run] = await history();
+      assert.equal(run.failed, 1);
+      assert.equal(run.code, "WAYBILL_INCOMPLETE");
+      assert.equal(mall.calls.length, count + 1 + replies.length);
+      assert.deepEqual(mall.calls[count].body.subOrderNumbers, [numbers[0]]);
+      return (await rows())[0];
+    };
+    await t.test("HKTVmall does not count a manual waybill rejection as an automatic attempt", async () => {
+      const order = await manual({ trackingId: "MANUAL" }, { body: { code: "fail" } });
+      assert.equal(mall.calls.at(-1).body.waybill, "MANUAL");
+      assert.equal(order.waybill_attempts, 2);
+      assert.equal(order.waybill_status, "NONE");
+    });
+    await t.test("HKTVmall ignores tracking from a different consignment", async () => {
+      const previous = (await rows())[0].tracking_id;
+      const order = await manual({ consignmentCode: "654", trackingId: "OTHER" });
+      assert.equal(order.tracking_id, previous);
+    });
+    await t.test("HKTVmall does not send a tracking ID containing a comma", async () => {
+      const order = await manual({ trackingId: "ONE,TWO" });
+      assert.equal(order.tracking_id, null);
+    });
+    await t.test("HKTVmall stops queued automatic waybills when automatic pulls are switched off", async () => {
+      await db.execute("UPDATE hktvmall_stores SET next_waybill_pull_at=0 WHERE id=?", [storeId]);
+      await scheduleWaybills(h.db, Date.now(), new AbortController().signal);
+      const [queued] = await history();
+      assert.equal(queued.kind, "WAYBILL_PULL");
+      assert.equal(queued.source, "AUTO");
+      assert.equal(queued.status, "QUEUED");
+      const count = mall.calls.length;
+      await worker.pull();
+      const [stopped] = await history();
+      assert.equal(stopped.id, queued.id);
+      assert.equal(stopped.status, "FAILED");
+      assert.equal(stopped.code, "AUTO_DISABLED");
+      assert.equal(mall.calls.length, count);
+    });
+    await t.test("HKTVmall preserves the attempt when refetching a DETAIL_FETCHED order", async () => {
+      const [order] = await db.execute(
+        `INSERT INTO hktvmall_orders (store_id,sub_order_number,status,first_fetched_at,created_at,updated_at)
+         VALUES (?,'H261112010004-H8888881','DETAIL_FETCHED',?,?,?)`,
+        [storeId, now, now, now]
+      );
+      assert.equal((await refetch(order.insertId)).status, 200);
+      const [[row]] = await db.query("SELECT status,attempt_no FROM hktvmall_orders WHERE id=?", [order.insertId]);
+      assert.deepEqual(row, { status: "DISCOVERED", attempt_no: 1 });
+    });
   } finally {
     await worker.close();
     await h.stop();
