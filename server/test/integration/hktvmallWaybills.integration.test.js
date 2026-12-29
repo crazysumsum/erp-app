@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { lookupTrackingNumber } from "../../src/modules/hktvmall/tracking.js";
 import { scheduleWaybills } from "../../src/modules/hktvmall/orderSchedule.js";
 import { ADMIN, scratchDatabase, runRunner } from "./supplierScratchDatabase.js";
 import { createSupplierHarness } from "./supplierHttpHarness.js";
@@ -70,6 +71,22 @@ integrationTest("HKTVmall keeps single waybills distinct from refreshed print ba
       singles.map((o) => o.waybill_id)
     );
     assert.equal(printed[0].tracking_id, "P0");
+    await t.test("HKTVmall suggests only a unique valid current tracking number in the caller transaction", async () => {
+      await db.beginTransaction();
+      try {
+        await db.execute("UPDATE hktvmall_orders SET sales_order_id=101 WHERE id=?", [printed[0].id]);
+        await db.execute("UPDATE hktvmall_orders SET sales_order_id=102 WHERE id=?", [printed[1].id]);
+        assert.equal(await lookupTrackingNumber(db, 101), "P0");
+        assert.equal(await lookupTrackingNumber(db, 102), "P1");
+        assert.equal(await lookupTrackingNumber(db, 103), null);
+        await db.execute("UPDATE hktvmall_orders SET tracking_id='X,Y' WHERE id=?", [printed[0].id]);
+        assert.equal(await lookupTrackingNumber(db, 101), null);
+        await db.execute("UPDATE hktvmall_orders SET sales_order_id=102,tracking_id='P0' WHERE id=?", [printed[0].id]);
+        assert.equal(await lookupTrackingNumber(db, 102), null);
+      } finally {
+        await db.rollback();
+      }
+    });
     assert.ok(printed.every((o) => o.waybill_printed_at));
     const path = "orders/documents?storeId=" + storeId + "&runId=" + queued.json.data.runId;
     assert.equal((await call(admin, path)).status, 403);
