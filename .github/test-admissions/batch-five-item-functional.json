@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged. HKTVmall I1, 2026-12-28. PM 11b65f98 approved routine Item functional cases under the existing delegation. Source 69a72fb838aa6ecd58da257eb4b1116e886339ed.",
-  "purpose": "Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. I1 checks full SKU identity across stores, sellability, fallback names, decimal prices, atomic creation and activation, rollback and duplicate recovery.",
-  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion. I1 adds five in-memory cases with synthetic inputs and three MySQL cases with one synthetic catalog per case, up to two store codes and two SKUs. Cleanup is scoped to the fixture.",
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. GCP P4, 2026-12-18. PM 7c329516 and 77046dfe. Reviewed cleanup sources 514ab043, 0cead2fb, c326daaa, e19ed2a1, 4edd9d19, d0772218, 40a907e4 and 0e062eff. The two opt-in .performance.test.js files are unchanged. HKTVmall I1, 2026-12-28. PM 11b65f98 approved routine Item functional cases under the existing delegation. Source 69a72fb838aa6ecd58da257eb4b1116e886339ed. Item inactive UOM, 2026-12-28. PM references 4aef52bc and a9bc954e from Item handoff aac1abc5. Source 7534f00b2994f511cb7c9e438bff576ab03ae52f.",
+  "purpose": "Item and SKU lifecycle, price precision, audit, stale saves, expiry and import validation using synthetic records. I1 checks full SKU identity across stores, sellability, fallback names, decimal prices, atomic creation and activation, rollback and duplicate recovery. Direct activation must reject any inactive unit and roll back the entire creation. Draft creation remains allowed.",
+  "data": "Use the reviewed synthetic fixtures and exact source inputs at the listed revisions. No production data. P4. Keep the tested records in isolated databases or retain protected audit and master rows. Scope assertions to each fixture. No new case, repetition, trigger, worker or reduced assertion. I1 adds five in-memory cases with synthetic inputs and three MySQL cases with one synthetic catalog per case, up to two store codes and two SKUs. Cleanup is scoped to the fixture. One in-memory case with two units including an inactive secondary unit. One MySQL case with a synthetic manager, catalog and SKU. Submit activation and then draft creation.",
   "concurrency": "Existing workers and serial execution in each server shard. Only the I1 duplicate-creation case races two transactions for the same code once. No worker increase.",
-  "repetitions": "Once through the existing functional entry points, no extra retries. I1 runs each of the eight added cases once.",
-  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors. All eight I1 cases must pass. Failed activation leaves no item. Concurrent creation leaves one item and SKU with one pair of creation audit records.",
+  "repetitions": "Once through the existing functional entry points, no extra retries. I1 runs each of the eight added cases once. Each of the two UOM cases runs once in the existing serial functional lane.",
+  "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors. All eight I1 cases must pass. Failed activation leaves no item. Concurrent creation leaves one item and SKU with one pair of creation audit records. Expect 409 for inactive units, no residual item, SKU, unit mapping or audit row after rollback and 201 with the correct unit mapping for the draft.",
   "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
-  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured. The author measured about 5 ms for the five unit cases excluding startup and estimates a few seconds for the three MySQL cases.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured. The author measured about 5 ms for the five unit cases excluding startup and estimates a few seconds for the three MySQL cases. The author measured about 2 ms for the unit case. The MySQL and hosted runtime increments are unmeasured. No new job.",
   "files": [
     {
       "path": "client/src/components/items/SuggestedPriceField.vue",
@@ -48,7 +48,7 @@
     {
       "path": "server/test/integration/itemCreate.integration.test.js",
       "mode": "100644",
-      "blob": "61059da9609d43e5cccd2bd853138e31d7a4dd1e",
+      "blob": "eaa662a6f28ddc91dd0ddc2de093f20fe7955354",
       "kind": "functional",
       "cases": [
         "建立 Standard Item＋SKU（唔啟用）：狀態係 draft，UOM／Barcode 一齊寫入，audit 記低 item.create 同 sku.create",
@@ -83,7 +83,8 @@
         "疑似重複：淨係 item.view 冇 item.mgmt：403",
         "HKTVmall creates one active standard SKU, preserves the full code and never reactivates it",
         "HKTVmall rolls back invalid catalog activation and rejects missing positive prices",
-        "HKTVmall concurrent creators read back the winning SKU with no orphan item or duplicate audit"
+        "HKTVmall concurrent creators read back the winning SKU with no orphan item or duplicate audit",
+        "Direct activation rejects a deactivated UOM atomically but draft creation still accepts it"
       ]
     },
     {
@@ -97,6 +98,15 @@
         "HKTVmall rejects altered codes and invalid original prices without writing a new item",
         "HKTVmall uses English then full code as the fallback and preserves decimal precision",
         "HKTVmall only recovers SKU code collisions, rechecking the winning SKU in a fresh transaction"
+      ]
+    },
+    {
+      "path": "server/test/itemCreateUom.test.js",
+      "mode": "100644",
+      "blob": "d3774e8fd74771abaf4fc36913cded9f993761b1",
+      "kind": "functional",
+      "cases": [
+        "Direct activation checks every selected UOM against its current status"
       ]
     }
   ]
