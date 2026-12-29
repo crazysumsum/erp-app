@@ -9,8 +9,10 @@ import { fakeMall, seedSettings } from "../../../server/test/hktvmall/fixture.js
 import { orderWorker, orderDetail, pageReply, detailReply } from "../../../server/test/hktvmall/orderFixture.js";
 
 test("store settings require permission and persist without exposing credentials", async ({ page }) => {
+  const port = Number(process.env.HKTVMALL_TEST_CLIENT_PORT ?? 24761);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Set HKTVMALL_TEST_CLIENT_PORT to an unused loopback port");
   const mall = await fakeMall();
-  const origin = "http://127.0.0.1:24761";
+  const origin = "http://127.0.0.1:" + port;
   Object.assign(process.env, mall.env, { CLIENT_URL: origin });
   let cleanup, h, vite, worker;
   try {
@@ -35,7 +37,7 @@ test("store settings require permission and persist without exposing credentials
     vite = await createServer({
       root: fileURLToPath(new URL("../../", import.meta.url)),
       logLevel: "error",
-      server: { host: "127.0.0.1", port: 24761, strictPort: true }
+      server: { host: "127.0.0.1", port, strictPort: true }
     });
     await vite.listen();
     const issues = [],
