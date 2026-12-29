@@ -18,7 +18,7 @@ export function fulfillmentAllowedActions(header, permissions, pending) {
 const quantity = value => { const text=String(value); fulfillmentInteger(text,{positive:false}); return text; };
 const identifier = value => { const text=String(value); fulfillmentInteger(text); return text; };
 export class FulfillmentInquiryService {
-  constructor({database}) { this.database=database; }
+  constructor({database,lookupTrackingNumber,logger}) { Object.assign(this,{database,lookupTrackingNumber,logger}); }
   async #actor(tx) {
     if(this.database.context?.get()?.databaseTransaction!==tx||!["READ COMMITTED","REPEATABLE READ"].includes(getActiveTransactionIsolation(tx)))throw new TypeError("Current inquiry transaction required");
     const claims=this.database.context.get()?.auth?.claims;
@@ -40,7 +40,21 @@ export class FulfillmentInquiryService {
   detail(id, options = {}) {
     identifier(id);
     if(this.database.context?.get()?.databaseTransaction)throw new TypeError("Detail requires a fresh read transaction");
-    return this.database.withTransaction(tx=>this.detailInTransaction(tx,String(id),options),{isolationLevel:"REPEATABLE READ"});
+    return this.database.withTransaction(async tx=>{
+      const detail=await this.detailInTransaction(tx,String(id),options);
+      // Command projections reuse detail without the read-only tracking lookup.
+      if(!this.lookupTrackingNumber)return detail;
+      const {salesOrder}=detail;
+      salesOrder.suggestedTrackingNumber=null;
+      if(salesOrder.externalOrderId){
+        try{
+          salesOrder.suggestedTrackingNumber=await this.lookupTrackingNumber(tx,salesOrder.id);
+        }catch{
+          await this.logger.warn("fulfillment.tracking_lookup_failed","Could not suggest a tracking number",{fulfillmentId:detail.fulfillment.id});
+        }
+      }
+      return detail;
+    },{isolationLevel:"REPEATABLE READ"});
   }
   async detailInTransaction(tx,id,options = {}) {
     if(!options||Object.getPrototypeOf(options)!==Object.prototype||Object.keys(options).some(key=>!["allocationAfterId","historyBeforeSequence"].includes(key)))throw fulfillmentError("FULFILLMENT_INPUT_INVALID");
