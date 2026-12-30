@@ -123,7 +123,9 @@ async function fetchReservationAudit(params){
  try{return await sales.listReservationAudit(document.value.id,{...params,descending:params.sortBy?params.descending:true,signal});}
  catch(error){
   if(signal.aborted)throw error;
-  throw new Error("無法載入預留紀錄，請稍後重試。",{cause:error});
+  // HttpClient 會將此錯誤改為重新登入提示，這裡沿用訂單 API 的重新整理提示。
+  const message=error?.status===403&&error.code==="PERMISSION_STALE"?"權限已變更，請重新整理":"無法載入預留紀錄，請稍後重試。";
+  throw new Error(message,{cause:error});
  }
 }
 async function fetchAudit(params){return sales.listAudit({...params,targetType:"ORDER",targetId:document.value.id,signal:controller.signal});}
@@ -184,7 +186,7 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
   <section class="q-my-md" aria-labelledby="reservation-audit-title">
    <h2 id="reservation-audit-title" class="text-h6 q-ma-none">預留建立與釋放紀錄</h2>
    <p class="q-mb-sm">只列出預留的建立與釋放，不包括出貨耗用。可用事件編號對照上方的審計紀錄。</p>
-   <q-btn v-if="!showReservationAudit" flat label="查看預留稽核" @click="showReservationAudit=true" />
+   <q-btn v-if="!showReservationAudit" flat label="查看預留紀錄" @click="showReservationAudit=true" />
    <DataTable v-else :key="document.id" :fetch="fetchReservationAudit" :columns="reservationAuditColumns"
     :initial-pagination="{page:1,rowsPerPage:appConfig.defaultPageSize,sortBy:'occurredAt',descending:true}">
     <template #body-cell-actorLabel="{row}"><EllipsisCell :text="row.actorLabel" /></template>

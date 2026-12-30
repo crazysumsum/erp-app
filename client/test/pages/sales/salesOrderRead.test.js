@@ -139,6 +139,7 @@ describe("FR-INQ-009 reservation creation and release history",()=>{
    .mockResolvedValueOnce({rows:[{...event,id:72,action:"reservation.release",outcome:"REJECTED",quantity:null,eventId:null}],rowsNumber:21});
   await open("/sales/orders/8");
   expect(sales.listReservationAudit).not.toHaveBeenCalled();
+  expect(section().get("button").text()).toBe("查看預留紀錄");
   await section().get("button").trigger("click");
   await flushPromises();
   expect(sales.listReservationAudit).toHaveBeenCalledWith(8,expect.objectContaining({page:1,rowsPerPage:20,sortBy:"occurredAt",descending:true}));
@@ -151,13 +152,14 @@ describe("FR-INQ-009 reservation creation and release history",()=>{
  });
  it("keeps retries local and discards a pending response after changing orders",async()=>{
   let finish;
-  sales.listReservationAudit.mockRejectedValueOnce(new Error("private diagnostic"))
+  sales.listReservationAudit.mockRejectedValueOnce(Object.assign(new Error("private diagnostic"),{status:403,code:"PERMISSION_STALE"}))
    .mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
    .mockResolvedValueOnce({rows:[],rowsNumber:0});
   const router=await open("/sales/orders/8");
   await section().get("button").trigger("click");
   await flushPromises();
   expect(section().text()).not.toContain("private diagnostic");
+  expect(section().text()).toContain("權限已變更，請重新整理");
   await section().get('button[aria-label="重試"]').trigger("click");
   const signal=sales.listReservationAudit.mock.calls[1][1].signal;
   sales.getOrder.mockResolvedValueOnce({...order,id:9,number:"SO-202610-000009"});
