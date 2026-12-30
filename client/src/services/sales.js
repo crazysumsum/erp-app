@@ -40,6 +40,11 @@ export default {
   downloadOrderReport({ signal, ...params }) {
     return httpClient.getBlob(`/api/v1/sales-reports/orders/csv?${new URLSearchParams(params)}`, { signal });
   },
+  listReservationAudit(id, {page, rowsPerPage, descending, signal}) {
+    return httpClient.get(`/api/v1/sales-orders/${id}/reservation-audit-logs`, {
+      params: { page, pageSize: rowsPerPage, sortBy: "occurredAt", descending }, signal
+    }).then(({items,total}) => ({rows:items,rowsNumber:total}));
+  },
   listAudit({rowsPerPage,filter:_filter,signal,...query}={}) {
     const params=Object.fromEntries(Object.entries({...query,pageSize:rowsPerPage??query.pageSize}).filter(([,value])=>value!==undefined&&value!==null&&value!==""));
     return httpClient.get("/api/v1/sales-audit-logs",{params,signal}).then(({items,total})=>({rows:items,rowsNumber:total}));

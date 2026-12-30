@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/services/inventory.js", () => ({
   default: {
     listStockAggregates: vi.fn(), listStocks: vi.fn(), getStock: vi.fn(), getStockSummary: vi.fn(),
+    listReservations: vi.fn(), getWarehouse: vi.fn(), exportReservations: vi.fn(),
     listLots: vi.fn(), exportExpiry: vi.fn(), listMovements: vi.fn(), getMovement: vi.fn()
   },
   service: { name: "inventory" }
@@ -15,6 +16,7 @@ vi.mock("@/services/inventory.js", () => ({
 import inventoryService from "@/services/inventory.js";
 import { useSessionStore } from "@/stores/session.js";
 import ReferencePicker from "@/framework/ui/ReferencePicker.vue";
+import ReservationsPage, { page as reservationDefinition } from "@/pages/inventory/ReservationsPage.vue";
 import LotsPage, { page as lotsDefinition } from "@/pages/inventory/LotsPage.vue";
 import MovementsPage, { page as movementsDefinition } from "@/pages/inventory/MovementsPage.vue";
 import StocksPage, { page as stocksDefinition } from "@/pages/inventory/StocksPage.vue";
@@ -52,6 +54,7 @@ async function mountPage(component, definition, query = "") {
     history: createMemoryHistory(),
     routes: [
       { path: stocksDefinition.path, component: StocksPage, meta: { title: stocksDefinition.title } },
+      { path: reservationDefinition.path, component: ReservationsPage, meta: { title: reservationDefinition.title } },
       { path: lotsDefinition.path, component: LotsPage, meta: { title: lotsDefinition.title } },
       { path: movementsDefinition.path, component: MovementsPage, meta: { title: movementsDefinition.title } }
     ]
@@ -183,6 +186,49 @@ describe("TASK-017 Stock / Lot / Movement UI", () => {
     for (const label of ["在庫數量", "可用", "隔離數量", "損壞"]) {
       expect(wrapper.text()).toContain(label);
     }
+  });
+
+  async function openReservations() {
+    inventoryService.listReservations.mockResolvedValue({ rows: [], rowsNumber: 0 });
+    const { wrapper } = await mountPage(ReservationsPage, reservationDefinition,
+      "?warehouseId=2&createdFrom=2026-12-01&createdTo=2026-12-01&uncovered=true&q=SKU&page=2&sortBy=skuCode&descending=false");
+    useSessionStore(wrapper.vm.$pinia).user = { id: 1, roles: [], permissions: ["inventory.view"] };
+    await flushPromises();
+    return { wrapper, button: () => wrapper.findAll("button").find(b => b.text().includes("匯出預留 CSV")) };
+  }
+
+  it("FR-REPORT-006 exports the applied reservation search, warehouse, day boundaries and uncovered filter", async () => {
+    const { wrapper, button } = await openReservations();
+    try {
+      inventoryService.exportReservations.mockRejectedValueOnce(new Error("下載失敗"));
+      await button().trigger("click"); await flushPromises();
+      const shared = { status: "ACTIVE,PARTIALLY_CONSUMED", warehouseId: 2, uncovered: true, sortBy: "skuCode",
+        descending: false, createdFrom: Date.parse("2026-12-01T00:00:00+08:00"), createdTo: Date.parse("2026-12-01T23:59:59.999+08:00") };
+      expect(inventoryService.listReservations).toHaveBeenCalledWith(expect.objectContaining({ ...shared, page: 2, filter: "SKU" }));
+      expect(inventoryService.exportReservations).toHaveBeenCalledExactlyOnceWith({ ...shared, q: "SKU", signal: expect.any(AbortSignal) });
+    } finally { wrapper.unmount(); }
+  });
+
+  it("FR-REPORT-006 hides download while typing and rejects stale and failed reservation lists", async () => {
+    const { wrapper, button } = await openReservations();
+    try {
+      expect(button()).toBeDefined();
+      const search = wrapper.get('input[aria-label="搜尋 SKU 或來源識別"]');
+      search.element.value = "changed";
+      await search.trigger("input");
+      expect(button()).toBeUndefined();
+      search.element.value = "SKU";
+      await search.trigger("input");
+      const old = Promise.withResolvers();
+      inventoryService.listReservations.mockReturnValueOnce(old.promise).mockRejectedValueOnce(new Error("查詢失敗"));
+      const from = wrapper.findAll('input[type="date"]')[0];
+      await from.setValue("2026-11-01"); await flushPromises();
+      expect(button()).toBeUndefined();
+      await from.setValue("2026-11-02"); await flushPromises();
+      old.resolve({ rows: [], rowsNumber: 0 }); await flushPromises();
+      expect(wrapper.text()).toContain("查詢失敗");
+      expect(button()).toBeUndefined();
+    } finally { wrapper.unmount(); }
   });
 
   async function openExpiry(query) {

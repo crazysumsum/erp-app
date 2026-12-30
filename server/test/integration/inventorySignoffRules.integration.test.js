@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { up as installCost } from "../../database/migrations/0130_create_inventory_cost.js";
+import { InventoryInquiryService } from "../../src/modules/inventory/InventoryInquiryService.js";
 import { hashPassword } from "../../src/modules/user/passwordHash.js";
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { salesFulfillmentFixture } from "../sales/phase4/salesFulfillmentFixtures.js";
@@ -735,4 +736,50 @@ nativeTest("I1-13: a new reference after Bin eligibility prevents signed deletio
   const refreshed = await detail();
   assert.deepEqual([refreshed.canDelete, refreshed.version, refreshed.status], [false, eligible.version, "INACTIVE"]);
   assert.deepEqual((await db.execute("SELECT bin_id FROM inventory_stock_balances WHERE id=?", [balanceId]))[0], [{ bin_id: binId }]);
+});
+
+nativeTest("FR-INQ-009: Sales reservation history survives withdrawal and isolates order, source and permission", async t => {
+  const { db, s, run, userId, roleId, label, reservationId, mappingId, reserveEvent, database } =
+    await salesFulfillmentFixture(t, 5);
+  const service = new InventoryInquiryService({ database, time: { fileDate: () => "2026-12-30" } });
+  const claims = { sub: String(userId), roles: [label], permissions: ["sales.view"] };
+  const read = (options = {}) => run({ claims }, tx => service.listSalesReservationAuditInTransaction(tx,
+    { claims, salesOrderId: s.orderId, ...options }));
+  await db.execute("DELETE FROM role_permissions WHERE role_id=?", [roleId]);
+  await db.execute("INSERT INTO role_permissions(role_id, permission_id) SELECT ?,id FROM permissions WHERE name='sales.view'", [roleId]);
+  const other = s.orderId + 1;
+  const operation = await s.insert("inventory_operation_requests", { command_type: "SALES_LINE_RESERVE",
+    source_module: "SALES", source_document_type: "SALES_ORDER", source_document_id: String(other),
+    source_event_id: randomUUID(), request_hash: "b".repeat(64), actor_label: label, created_at: s.now });
+  const second = await s.insert("inventory_reservations", { create_operation_id: operation, warehouse_id: s.warehouseId,
+    sku_id: s.skuId, original_quantity: 5, outstanding_quantity: 5, purpose: "SALE", status: "ACTIVE",
+    created_at: s.now, updated_at: s.now });
+  const audit = (action, extra) => s.insert("inventory_audit_logs", { occurred_at: s.now, actor_label: label, action,
+    target_type: "reservation", target_id: reservationId, target_label: String(reservationId), outcome: "SUCCEEDED", ...extra });
+  const create = await audit("reservation.create", { after_summary: '{"quantity":5}', correlation_id: reserveEvent });
+  const releaseEvent = randomUUID();
+  const release = await audit("reservation.release", { before_summary: '{"quantity":3}', after_summary: '{"quantity":0}',
+    correlation_id: releaseEvent });
+  await audit("issue.post");
+  await audit("reservation.create", { target_type: "allocation" });
+  const foreign = await audit("reservation.create", { target_id: second, target_label: String(second) });
+  const [deleted] = await db.execute("DELETE FROM sales_order_line_reservations WHERE id=?", [mappingId]);
+  assert.equal(deleted.affectedRows, 1);
+
+  const expected = { occurredAt: s.now, actorLabel: label, outcome: "SUCCEEDED", reservationId };
+  assert.deepEqual(await read({ pageSize: 1 }), { total: 2, items: [
+    { ...expected, id: release, action: "reservation.release", eventId: releaseEvent, quantity: 3 }
+  ] });
+  assert.deepEqual(await read({ pageSize: 1, page: 2 }), { total: 2, items: [
+    { ...expected, id: create, action: "reservation.create", eventId: reserveEvent, quantity: 5 }
+  ] });
+  assert.deepEqual((await read({ salesOrderId: other })).items.map(item => item.id), [foreign]);
+  // Reuse the second synthetic reservation to test each source discriminator independently.
+  await db.execute("UPDATE inventory_operation_requests SET source_module='INVENTORY' WHERE id=?", [operation]);
+  assert.deepEqual(await read({ salesOrderId: other }), { items: [], total: 0 });
+  await db.execute("UPDATE inventory_operation_requests SET source_module='SALES', source_document_type='OTHER' WHERE id=?", [operation]);
+  assert.deepEqual(await read({ salesOrderId: other }), { items: [], total: 0 });
+  await db.execute("DELETE FROM role_permissions WHERE role_id=?", [roleId]);
+  await assert.rejects(read(), { code: "PERMISSION_STALE" });
+  await assert.rejects(read({ claims: { ...claims, permissions: [] } }), { code: "PERMISSION_STALE" });
 });

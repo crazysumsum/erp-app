@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ExportInventoryReservationsHandler, ExportInventoryTransfersHandler,
   ExportInventoryStocksHandler, ExportInventoryMovementsHandler, ExportInventoryExpiryHandler, ExportInventoryValuationHandler
 } from "../src/handlers/inventory/reportHandlers.js";
 import { InventoryAuditService } from "../src/modules/inventory/InventoryAuditService.js";
@@ -264,3 +265,68 @@ test("Expiry export rechecks permissions after reading lots and rejects stale ac
   assert.equal(calls.length, 1);
   assert.deepEqual(writes, []);
 });
+
+for (const [name, Handler, header] of [
+  ["reservations", ExportInventoryReservationsHandler, "reservationId,warehouseCode,skuCode,baseUomCode,status,sourceModule,sourceDocumentType,sourceDocumentId,sourceLineId,originalQuantity,consumedQuantity,releasedQuantity,outstandingQuantity,warehouseSkuUncoveredReserved,createdAt,updatedAt"],
+  ["transfers", ExportInventoryTransfersHandler, "transferNumber,status,sourceWarehouseCode,destinationWarehouseCode,lineNumber,skuCode,lotNumber,expiryDate,baseUomCode,quantity,dispatchedQuantity,inTransitQuantity,receivedQuantity,createdAt,dispatchedAt,receivedAt,updatedAt"]
+]) {
+  const reservations = name === "reservations";
+  function reportFixture(rows) {
+    const f = setup(Handler), calls = [];
+    const query = f.tx.query;
+    f.tx.query = async (sql, params) => {
+      if (!sql.includes("FROM inventory_")) return query(sql, params);
+      calls.push({ sql, params });
+      return [rows];
+    };
+    f.time.timestamp = ms => `company-${ms}`;
+    return { ...f, calls };
+  }
+
+  test(`FR-REPORT-006 ${name} stable public columns, company time and formula protection`, async () => {
+    const row = { id: 7, warehouse_code: "@WH", sku_code: "=sku", base_uom_code: "EA", status: "ACTIVE",
+      source_module: "SALES", source_document_type: "SALES_ORDER", source_document_id: "+1", source_line_id: "＝2",
+      original_quantity: 8, consumed_quantity: 1, released_quantity: 3, outstanding_quantity: 4, uncovered_reserved: 2,
+      created_at: 1, updated_at: 3, source_event_id: "secret", reason: "secret", cost: 88 };
+    if (!reservations) Object.assign(row, { transfer_number: "-T", status: "IN_TRANSIT", source_warehouse_code: "A",
+      destination_warehouse_code: "B", line_number: 2, lot_number: "@lot", expiry_date: "2027-01-01",
+      quantity: 5, in_transit_quantity: 5, dispatched_at: 2, received_at: null });
+    const { handler, req } = reportFixture([row]);
+    const file = await handler.execute(req);
+    assert.equal(file.fileName, `inventory-${name}.csv`);
+    const line = reservations ? "7,'@WH,'=sku,EA,ACTIVE,SALES,SALES_ORDER,'+1,'＝2,8,1,3,4,2,company-1,company-3" :
+      "'-T,IN_TRANSIT,A,B,2,'=sku,'@lot,2027-01-01,EA,5,5,5,0,company-1,company-2,,company-3";
+    assert.equal(file.buffer.toString(), `\uFEFF${header}\r\n${line}\r\n`);
+    row.base_uom_code = null;
+    await assert.rejects(handler.execute(req), { code: "INVENTORY_DEPENDENCY_UNAVAILABLE" });
+  });
+
+  test(`FR-REPORT-006 ${name} single sorted query, inclusive dates and no paging parameters`, async () => {
+    const { handler, req, calls } = reportFixture([]);
+    req.input.query = { createdFrom: 1, createdTo: 2, sortBy: "createdAt", descending: true,
+      ...(reservations ? { warehouseId: 5, uncovered: false, q: "%_" } : { destinationWarehouseId: 5, number: "%_" }) };
+    await handler.execute(req);
+    assert.equal(calls.length, 1);
+    const [{ sql, params }] = calls;
+    assert.match(sql, reservations ? /ORDER BY v\.created_at DESC, v\.id DESC/ :
+      /ORDER BY t\.created_at DESC, t\.id DESC, l\.line_number ASC, l\.id ASC/);
+    assert.match(sql, /created_at >= \?.*created_at <= \?/);
+    assert.ok(params.includes(5) && params.includes("%!%!_%"));
+    assert.deepEqual(params.slice(-1), [5001]);
+    const schema = Handler.api.requestSchema.query;
+    assert.equal(schema.additionalProperties, false);
+    assert.ok(!("page" in schema.properties) && !("pageSize" in schema.properties));
+  });
+
+  test(`FR-REPORT-006 ${name} accepts exactly the limit and rejects overflow before rendering`, async () => {
+    const rows = { length: 5000 };
+    const { handler, req, writes } = reportFixture(rows);
+    let renders = 0;
+    handler.render = data => { renders++; return data.length; };
+    assert.equal(await handler.execute(req), 5000);
+    rows.length++;
+    await assert.rejects(handler.execute(req), { code: "INVENTORY_REPORT_TOO_LARGE" });
+    assert.equal(renders, 1);
+    assert.deepEqual(writes.map(p => p[8]), ["EXPORT", "REPORT_TOO_LARGE"]);
+  });
+}

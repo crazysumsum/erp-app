@@ -1,3 +1,4 @@
+import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { InventoryOperationService } from "./InventoryOperationService.js";
 import { INVENTORY_RESERVATION_OPEN_FILTER, INVENTORY_RESERVATION_STATUSES, INVENTORY_TRANSFER_STATUSES } from "./inventoryConstants.js";
 import { inventoryError } from "./inventoryErrors.js";
@@ -180,6 +181,20 @@ function escapeLike(value) {
 function normalizedBarcode(value) {
   const digits = value.replace(/[ -]/gu, "");
   return /^\d+$/u.test(digits) ? digits : value;
+}
+
+function filterCreatedAt(input, column, filters, params) {
+  const from = nonNegativeInteger(input.createdFrom, "createdFrom");
+  const to = input.createdTo == null ? null : nonNegativeInteger(input.createdTo, "createdTo");
+  if (to !== null && from > to) invalid("createdFrom");
+  if (input.createdFrom !== undefined) { filters.push(`${column} >= ?`); params.push(from); }
+  if (to !== null) { filters.push(`${column} <= ?`); params.push(to); }
+}
+
+// A missing base unit must not drop the row. Multiple matches must fail instead of duplicating quantities.
+function baseUomCode(skuColumn) {
+  return `(SELECT u.code FROM item_sku_uoms su JOIN item_uoms u ON u.id = su.uom_id
+            WHERE su.sku_id = ${skuColumn} AND su.is_base = 1) AS base_uom_code`;
 }
 
 function whereClause(filters) {
@@ -591,7 +606,15 @@ export class InventoryInquiryService {
     });
   }
 
-  async listTransfers(input = {}) {
+  listTransfers(input = {}) {
+    return this.#readTransfers(this.database, input);
+  }
+
+  readTransferReport(input, options) {
+    return this.#readReport((tx, report) => this.#readTransfers(tx, input, report), options);
+  }
+
+  async #readTransfers(connection, input, report) {
     const { page, pageSize, sortColumn, direction, offset } = pageInput(input, TRANSFER_SORTS, "updatedAt");
     const filters = [], params = [];
     for (const [field, column] of [["sourceWarehouseId", "t.source_warehouse_id"], ["destinationWarehouseId", "t.destination_warehouse_id"]]) {
@@ -603,16 +626,27 @@ export class InventoryInquiryService {
     const status = input.status ?? "ALL";
     if (status !== "ALL" && !TRANSFER_STATUSES.has(status)) invalid("status");
     if (status !== "ALL") { filters.push("t.status = ?"); params.push(status); }
-    // Like Movement postedFrom/postedTo, internal time filters are epoch milliseconds.
-    // The future HTTP/UI boundary owns company-timezone calendar conversion.
-    const from = nonNegativeInteger(input.createdFrom, "createdFrom");
-    const to = input.createdTo == null ? null : nonNegativeInteger(input.createdTo, "createdTo");
-    if (to !== null && from > to) invalid("createdFrom");
-    if (input.createdFrom !== undefined) { filters.push("t.created_at >= ?"); params.push(from); }
-    if (to !== null) { filters.push("t.created_at <= ?"); params.push(to); }
+    filterCreatedAt(input, "t.created_at", filters, params);
     const clause = whereClause(filters);
-    const [[count]] = await this.database.query(`SELECT COUNT(*) AS total FROM inventory_transfers t${clause}`, params);
-    const [rows] = await this.database.query(`SELECT t.*,
+    if (report) {
+      report.validated();
+      const [rows] = await connection.query(
+        `SELECT t.transfer_number, t.status, src.warehouse_code AS source_warehouse_code,
+                dst.warehouse_code AS destination_warehouse_code, t.created_at, t.dispatched_at, t.received_at, t.updated_at,
+                l.line_number, l.sku_code_snapshot AS sku_code, l.lot_number_snapshot AS lot_number,
+                DATE_FORMAT(l.expiry_date_snapshot, '%Y-%m-%d') AS expiry_date,
+                ${baseUomCode("l.sku_id")}, l.quantity, l.in_transit_quantity
+           FROM inventory_transfers t
+           JOIN inventory_warehouses src ON src.id = t.source_warehouse_id
+           JOIN inventory_warehouses dst ON dst.id = t.destination_warehouse_id
+           JOIN inventory_transfer_lines l ON l.transfer_id = t.id${clause}
+          ORDER BY ${sortColumn} ${direction}, t.id ${direction}, l.line_number ASC, l.id ASC LIMIT ?`,
+        [...params, REPORT_ROW_LIMIT + 1]);
+      if (rows.length > REPORT_ROW_LIMIT) throw inventoryError("INVENTORY_REPORT_TOO_LARGE");
+      return rows;
+    }
+    const [[count]] = await connection.query(`SELECT COUNT(*) AS total FROM inventory_transfers t${clause}`, params);
+    const [rows] = await connection.query(`SELECT t.*,
       (SELECT COALESCE(SUM(l.in_transit_quantity), 0) FROM inventory_transfer_lines l WHERE l.transfer_id = t.id) AS in_transit_quantity
       FROM inventory_transfers t${clause} ORDER BY ${sortColumn} ${direction}, t.id ${direction} LIMIT ? OFFSET ?`,
     [...params, pageSize, offset]);
@@ -652,7 +686,59 @@ export class InventoryInquiryService {
     });
   }
 
-  async listReservations(input = {}) {
+  async listSalesReservationAuditInTransaction(tx, input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) invalid("query");
+    for (const field of Object.keys(input)) {
+      if (!["claims", "salesOrderId", "page", "pageSize", "descending"].includes(field)) invalid(field);
+    }
+    const { claims, salesOrderId, page = 1, pageSize = 20, descending = true } = input;
+    if (!Number.isSafeInteger(salesOrderId) || salesOrderId <= 0) invalid("salesOrderId");
+    if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pageSize)) invalid("page");
+    const { offset, direction } = pageInput({ page, pageSize, descending }, { occurredAt: "a.occurred_at" }, "occurredAt");
+
+    const actorId = Number(claims?.sub);
+    if (!Number.isSafeInteger(actorId) || actorId < 1 || !Array.isArray(claims.roles) || !Array.isArray(claims.permissions)) {
+      throw inventoryError("PERMISSION_STALE");
+    }
+    const actor = await assertActorFresh(tx, { actorId, claimedRoles: claims.roles, claimedPermissions: claims.permissions });
+    if (!actor.username || !actor.permissions.includes("sales.view")) throw inventoryError("PERMISSION_STALE");
+
+    // Withdrawal removes Sales line mappings. The reservation's creation request retains its original order.
+    const scope = `FROM inventory_operation_requests o
+      JOIN inventory_reservations r ON r.create_operation_id = o.id
+      JOIN inventory_audit_logs a ON a.target_type = 'reservation' AND a.target_id = r.id
+      WHERE o.source_module = 'SALES' AND o.source_document_type = 'SALES_ORDER' AND o.source_document_id = ?
+        AND a.action IN ('reservation.create', 'reservation.release')`;
+    const documentId = String(salesOrderId);
+    const [[count]] = await tx.query(`SELECT COUNT(*) AS total ${scope}`, [documentId]);
+    const [rows] = await tx.query(
+      `SELECT a.id, a.occurred_at, a.actor_label, a.action, a.outcome, r.id AS reservation_id, a.correlation_id,
+              JSON_EXTRACT(IF(a.action = 'reservation.create', a.after_summary, a.before_summary), '$.quantity') AS quantity
+       ${scope} ORDER BY a.occurred_at ${direction}, a.id ${direction} LIMIT ? OFFSET ?`,
+      [documentId, pageSize, offset]
+    );
+    return {
+      items: rows.map(row => ({
+        id: positiveId(row.id, "auditId"), occurredAt: nonNegativeInteger(row.occurred_at, "occurredAt"),
+        actorLabel: row.actor_label, action: row.action, outcome: row.outcome,
+        reservationId: positiveId(row.reservation_id, "reservationId"),
+        eventId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(row.correlation_id)
+          ? row.correlation_id : null,
+        quantity: Number.isSafeInteger(row.quantity) && row.quantity >= 0 ? row.quantity : null
+      })),
+      total: nonNegativeInteger(count.total, "total")
+    };
+  }
+
+  listReservations(input = {}) {
+    return this.#readReservations(this.database, input);
+  }
+
+  readReservationReport(input, options) {
+    return this.#readReport((tx, report) => this.#readReservations(tx, input, report), options);
+  }
+
+  async #readReservations(connection, input, report) {
     const { page, pageSize, sortColumn, direction, offset } = pageInput(input, RESERVATION_SORTS, "updatedAt");
     const filters = [];
     const params = [];
@@ -686,13 +772,28 @@ export class InventoryInquiryService {
       filters.push("(v.sku_code LIKE ? ESCAPE '!' OR v.sku_name LIKE ? ESCAPE '!' OR v.source_document_id LIKE ? ESCAPE '!')");
       params.push(...Array(3).fill(`%${escapeLike(q)}%`));
     }
+    filterCreatedAt(input, "v.created_at", filters, params);
     const clause = whereClause(filters);
     const currentDate = this.time.fileDate();
-    const [[count]] = await this.database.query(
+    if (report) {
+      report.validated();
+      const [rows] = await connection.query(
+        `${RESERVATION_VIEW}
+         SELECT v.id, v.warehouse_code, v.sku_code, ${baseUomCode("v.sku_id")}, v.status,
+                v.source_module, v.source_document_type, v.source_document_id, v.source_line_id,
+                v.original_quantity, v.consumed_quantity, v.released_quantity, v.outstanding_quantity,
+                v.uncovered_reserved, v.created_at, v.updated_at
+           FROM reservation_view v${clause}
+          ORDER BY ${sortColumn} ${direction}, v.id ${direction} LIMIT ?`,
+        [currentDate, ...params, REPORT_ROW_LIMIT + 1]);
+      if (rows.length > REPORT_ROW_LIMIT) throw inventoryError("INVENTORY_REPORT_TOO_LARGE");
+      return rows;
+    }
+    const [[count]] = await connection.query(
       `${RESERVATION_VIEW} SELECT COUNT(*) AS total FROM reservation_view v${clause}`,
       [currentDate, ...params]
     );
-    const [rows] = await this.database.query(
+    const [rows] = await connection.query(
       `${RESERVATION_VIEW} SELECT * FROM reservation_view v${clause}
         ORDER BY ${sortColumn} ${direction}, v.id ${direction} LIMIT ? OFFSET ?`,
       [currentDate, ...params, pageSize, offset]

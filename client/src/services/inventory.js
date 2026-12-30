@@ -34,6 +34,17 @@ function report(path, { signal, ...filters } = {}) {
   return httpClient.getBlob(`${path}?${query}`, { signal });
 }
 
+async function operationalReport(path, options) {
+  try {
+    return await report(path, options);
+  } catch (error) {
+    if (error.code === "INVENTORY_REPORT_TOO_LARGE") {
+      throw new Error("匯出上限為 5,000 筆，請縮短日期範圍或選擇倉庫後再試。", { cause: error });
+    }
+    throw error;
+  }
+}
+
 function stocktakeList(path, { page, rowsPerPage, signal, ...filters } = {}) {
   const params = Object.fromEntries(Object.entries({ page, pageSize: rowsPerPage, ...filters })
     .filter(([, value]) => value !== undefined && value !== null && value !== ""));
@@ -116,6 +127,8 @@ export default {
   listMovements(options) { return list("/api/v1/inventory/movements", options); },
   listValuation(options) { return stocktakeList("/api/v1/inventory/valuation", options); },
   exportValuation(options) { return report("/api/v1/inventory/valuation/export", options); },
+  exportReservations(options) { return operationalReport("/api/v1/inventory/exports/reservations", options); },
+  exportTransfers(options) { return operationalReport("/api/v1/inventory/exports/transfers", options); },
   exportExpiry(options) { return report("/api/v1/inventory/exports/expiry", options); },
   exportStocks(options) { return report("/api/v1/inventory/reports/stocks", options); },
   exportMovements(options) { return report("/api/v1/inventory/reports/movements", options); },

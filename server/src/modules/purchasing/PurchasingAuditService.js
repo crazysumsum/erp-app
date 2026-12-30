@@ -90,14 +90,36 @@ export function exportAuditFilters(query, input) {
   return filters;
 }
 
-function validateExportFilters(filters) {
+const receiptCode = limit => value => typeof value === "string" && value.length > 0 && [...value].length <= limit && !/\p{Cc}/u.test(value);
+const documentNumber = value => typeof value === "string" && /^[\x20-\x7e]{1,20}$/u.test(value);
+const RECEIPT_FILTERS = {
+  status: value => {
+    const statuses = [value].flat();
+    return statuses.length > 0 && new Set(statuses).size === statuses.length &&
+      statuses.every(status => ["DRAFT", "CONFIRMED", "PARTIALLY_REVERSED", "REVERSED", "CANCELLED"].includes(status));
+  },
+  purchaseOrderId: EXPORT_FILTERS.supplierId,
+  supplierId: EXPORT_FILTERS.supplierId,
+  grNumber: documentNumber,
+  purchaseOrderNumber: documentNumber,
+  supplierCode: receiptCode(64),
+  skuCode: receiptCode(190),
+  warehouseCode: receiptCode(50),
+  businessReceiptDateFrom: isDate,
+  businessReceiptDateTo: isDate,
+  hasOverReceipt: value => typeof value === "boolean",
+  hasExpiryOverride: value => typeof value === "boolean"
+};
+
+function validateExportFilters(filters, targetLabel) {
+  const allowed = targetLabel === "goods-receipts" ? RECEIPT_FILTERS : EXPORT_FILTERS;
   if (!filters || Object.getPrototypeOf(filters) !== Object.prototype ||
-      Object.entries(filters).some(([key, value]) => !Object.hasOwn(EXPORT_FILTERS, key) || !EXPORT_FILTERS[key](value))) {
+      Object.entries(filters).some(([key, value]) => !Object.hasOwn(allowed, key) || !allowed[key](value))) {
     throw new TypeError("Invalid Purchasing export audit filters");
   }
 }
 
-function detailFor(fields, detail) {
+function detailFor(fields, detail, targetLabel) {
   if (!detail || Object.keys(detail).sort().join(",") !== [...fields].sort().join(",")) throw new TypeError("Invalid Purchasing audit detail");
   for (const [key, value] of Object.entries(detail)) {
     if (key === "totalAmount") { if (typeof value !== "string" || !AMOUNT.test(value)) throw new TypeError("Invalid Purchasing audit amount"); }
@@ -105,7 +127,7 @@ function detailFor(fields, detail) {
     else if (key === "requirePoApproval") { if (typeof value !== "boolean") throw new TypeError("Invalid Purchasing audit flag"); }
     else if (key === "lineCount") { if (!Number.isSafeInteger(value) || value < 1 || value > 100) throw new TypeError("Invalid Purchasing audit count"); }
     else if (key === "rowCount") { if (!Number.isSafeInteger(value) || value < 0) throw new TypeError("Invalid Purchasing export row count"); }
-    else if (key === "filters") validateExportFilters(value);
+    else if (key === "filters") validateExportFilters(value, targetLabel);
     else positive(value);
   }
   return Object.fromEntries(fields.map(field => [field, detail[field]]));
@@ -180,7 +202,7 @@ export class PurchasingAuditService {
   async record(connection, { actor, action, targetId, targetLabel, detail, before, after, evidence, nowMs,
     reason = "", requestId = "", correlationId = "", ip = "" }) {
     if (!Object.hasOwn(ACTIONS, action)) throw new TypeError("Unsupported Purchasing audit action");
-    const { target, fields } = ACTIONS[action], projection = detailFor(fields, detail);
+    const { target, fields } = ACTIONS[action], projection = detailFor(fields, detail, targetLabel);
     if (before !== undefined || after !== undefined) Object.assign(projection, { before: snapshot(before), after: snapshot(after), source: SOURCES[target] });
     if (evidence !== undefined) projection.evidence = evidenceSummary(action, evidence);
     const json = JSON.stringify(projection);

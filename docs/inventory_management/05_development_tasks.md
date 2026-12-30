@@ -4001,6 +4001,8 @@ The task diff is scoped, reviewed and covered by its mandatory technical cases; 
 
 ## TASK-047 — 完成 Stock／Movement／Expiry／Reservation／Transfer 匯出 (legacy P5-T06)
 
+**範圍備註（2026-12-30）**　FR-REPORT-006 的同步小型列表見設計 §§5.9.1–5.9.3。預留與調撥超過 5,000 列整份拒絕。TASK-047 仍未交付，下列串流、100k、時間、截斷及稽核要求與原測試門檻全部保留。
+
 ### Goal
 建立與畫面 filters一致的 keyset-streaming CSV exports、100k row/time上限、截斷標示、Base UOM/公司時區及 export Audit
 

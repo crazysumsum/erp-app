@@ -23,7 +23,27 @@ const LINE_OVERDUE = `${LINE_OUTSTANDING} > 0 AND ${LINE_DELIVERY_DATE} < ?`;
 const PO_NUMBER = /^PO-\d{6}-\d{6}$/u;
 const MAX_SEARCH_IDS = 100; // 設計 §8.9：名稱搜尋最多 100 個 ID。
 const MAX_EXPORT_ROWS = 50_000;
-const EXPORT_COLUMNS = ["purchaseOrderNumber", "orderDate", "supplierCode", "supplierName", "status", "currencyCode", "totalAmount"];
+const EXPORT_COLUMNS = ["purchaseOrderNumber", "orderDate", "supplierCode", "supplierName", "status", "currencyCode", "totalAmount",
+  "purchaseUomCode", "baseUomCode"];
+
+// 每單一列，兩欄依相同的行序保留重複單位。先處理欄內分隔符，再由 CSV 編碼整格。
+function unitCode(code) {
+  return /[;"\r\n]/u.test(code) || code.trim() !== code ? `"${code.replaceAll('"', '""')}"` : code;
+}
+
+async function orderUnits(tx, orders) {
+  const units = new Map(orders.map(({ id }) => [id, { purchase: [], base: [] }]));
+  if (orders.length) {
+    const [lines] = await tx.query(`SELECT purchase_order_id, purchase_uom_code_snapshot, base_uom_code_snapshot
+      FROM purchase_order_lines WHERE purchase_order_id IN (?) ORDER BY purchase_order_id, line_number`, [orders.map(row => row.id)]);
+    for (const line of lines) {
+      const entry = units.get(line.purchase_order_id);
+      entry.purchase.push(unitCode(line.purchase_uom_code_snapshot));
+      entry.base.push(unitCode(line.base_uom_code_snapshot));
+    }
+  }
+  return units;
+}
 const date = (column) => `DATE_FORMAT(${column}, '%Y-%m-%d') AS ${column}`;
 const SUMMARY = `id, po_number, status, version, supplier_id, supplier_code_snapshot, supplier_name_snapshot, currency_code,
   currency_decimal_places_snapshot, ${date("order_date")},
@@ -242,12 +262,21 @@ export class PurchasingInquiryService {
     return this.database.withTransaction(async (tx) => {
       const actor = await this.#actor(tx, claims);
       const { where, values } = listWhere(query, query.q ? await this.#search(tx, query.q) : null);
-      const [rows] = await tx.query(`SELECT po.po_number, ${date("order_date")}, po.supplier_code_snapshot, po.supplier_name_snapshot,
+      const [rows] = await tx.query(`SELECT po.id, po.po_number, ${date("order_date")}, po.supplier_code_snapshot, po.supplier_name_snapshot,
         po.status, po.currency_code, po.currency_decimal_places_snapshot, po.total_amount
         FROM purchase_orders po${where} ORDER BY ${listOrderBy(query)} LIMIT ?`, [...values, MAX_EXPORT_ROWS + 1]);
       if (rows.length > MAX_EXPORT_ROWS) throw purchasingError("PURCHASING_EXPORT_TOO_LARGE");
-      const records = rows.map(row => [row.po_number, row.order_date, row.supplier_code_snapshot, row.supplier_name_snapshot,
-        row.status, row.currency_code, storedAmount(row.total_amount, Number(row.currency_decimal_places_snapshot))].map(guardSpreadsheetCell));
+      const records = [];
+      for (let start = 0; start < rows.length; start += 500) {
+        const batch = rows.slice(start, start + 500);
+        const units = await orderUnits(tx, batch);
+        for (const row of batch) {
+          const { purchase, base } = units.get(row.id);
+          records.push([row.po_number, row.order_date, row.supplier_code_snapshot, row.supplier_name_snapshot,
+            row.status, row.currency_code, storedAmount(row.total_amount, Number(row.currency_decimal_places_snapshot)),
+            purchase.join("; "), base.join("; ")].map(guardSpreadsheetCell));
+        }
+      }
       const csv = stringify([EXPORT_COLUMNS, ...records], { bom: true, record_delimiter: "windows" });
       await this.audit.record(tx, {
         ...context, actor, action: "purchasing.exported", targetLabel: "purchase-orders", detail: { rowCount: rows.length, filters: exportAuditFilters(query, input) },
