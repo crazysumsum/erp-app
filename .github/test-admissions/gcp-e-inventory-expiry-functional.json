@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "decision": "GCP E, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. PM 1bee9f4e records Sam’s decision to withhold downloads if audit persistence fails. Sources 7f371e79. P2, 2026-12-18. PM 2ab835b7 and e428f223 under Sam’s functional CI delegation. Sources 5878796a, 3e8ce243, 9d34aa26 and 8832b4b0.",
-  "purpose": "Inventory export audit, authorization, expiry bounds, safe CSV fields and injected failures. Fourteen unit checks, thirteen private MySQL checks and five client checks. No large export or timing gate.",
-  "data": "Synthetic fixtures in the pinned files. Inventory export audit, authorization, expiry bounds, safe CSV fields and injected failures. Fourteen unit checks, thirteen private MySQL checks and five client checks. No large export or timing gate. P2. Add six unit cases and five HTTP cases for valuation CSV authorization, commit order, redaction and errors. The 5,000 count is a single stub value. The total-only response uses an unmatched SKU filter. Fail one audit insert and lose one acknowledgement separately.",
+  "decision": "GCP E, 2026-12-16. PM 0840243c and 581ccfb2 under Sam’s functional CI delegation. PM 1bee9f4e records Sam’s decision to withhold downloads if audit persistence fails. Sources 7f371e79. P2, 2026-12-18. PM 2ab835b7 and e428f223 under Sam’s functional CI delegation. Sources 5878796a, 3e8ce243, 9d34aa26 and 8832b4b0. 2026-12-30, PM 9ab6045f and 37403543, joint functional delivery. Inventory FR-REPORT-006 (2c913b7f), PM 9a6c8d74 and ee5f59f7.",
+  "purpose": "Inventory export audit, authorization, expiry bounds, safe CSV fields and injected failures. Fourteen unit checks, thirteen private MySQL checks and five client checks. No large export or timing gate. 2026-12-30. Check filtered reservation and transfer exports, public columns, ordering, authorization, audit and failure handling.",
+  "data": "Synthetic fixtures in the pinned files. Inventory export audit, authorization, expiry bounds, safe CSV fields and injected failures. Fourteen unit checks, thirteen private MySQL checks and five client checks. No large export or timing gate. P2. Add six unit cases and five HTTP cases for valuation CSV authorization, commit order, redaction and errors. The 5,000 count is a single stub value. The total-only response uses an unmatched SKU filter. Fail one audit insert and lose one acknowledgement separately. 2026-12-30. Six unit cases (three each for reservations and transfers) and six private MySQL HTTP cases. Two warehouses, two SKUs, at most three reservations and four transfers of one or two lines each. Limit checks use length doubles, not large datasets.",
   "concurrency": "Existing workers and serial execution within each server shard.",
   "repetitions": "Once per applicable functional run.",
   "thresholds": "Keep all existing assertions, global coverage thresholds and per-file floors.",
   "trigger": "Existing queue-head PR and daily main functional checks. No capacity execution or additional job.",
-  "cost": "No new worker or job. Incremental hosted time is unmeasured. P2. No extra worker or job. Incremental hosted time is unmeasured.",
+  "cost": "No new worker or job. Incremental hosted time is unmeasured. P2. No extra worker or job. Incremental hosted time is unmeasured. 2026-12-30. Existing functional jobs and workers, one run per selected case. No new job, capacity work or threshold change. Incremental runner time not measured.",
   "files": [
     {
       "path": "server/src/modules/inventory/InventoryAuditService.js",
       "mode": "100644",
-      "blob": "cad353b7bef6d8680b2397f828831c44c5c42c97",
+      "blob": "2a6d8dc0a7c9d1e28f04fc489c3173ec49647070",
       "kind": "support",
       "cases": []
     },
     {
       "path": "server/test/integration/inventoryReportAudit.integration.test.js",
       "mode": "100644",
-      "blob": "5d656193efa7bc1561607d72a960f8c4279eb419",
+      "blob": "0bcb82b885780077b804443a243b207bc5b43dfe",
       "kind": "functional",
       "cases": [
         "denied report issues no export audit",
@@ -36,13 +36,19 @@
         "Valuation list and invalid CSV input do not write export audit",
         "Valuation CSV returns 503 without a file or compensating audit on ",
         "Valuation CSV returns 503 without a file or compensating audit on failInsert",
-        "Valuation CSV returns 503 without a file or compensating audit on loseAck"
+        "Valuation CSV returns 503 without a file or compensating audit on loseAck",
+        "reservation export applies the warehouse, HK day, uncovered and text filters together",
+        "transfer export orders multiple SKU snapshots and reconciles dispatch, transit and receipt",
+        "header-only empty export and invalid date range without export audit",
+        "entry denial and permission removal after SELECT both prevent a download",
+        "transfer audit commits the detail count and only filter flags before file headers",
+        "reservation audit insert failure returns 503 without file headers"
       ]
     },
     {
       "path": "server/test/inventoryReportAudit.test.js",
       "mode": "100644",
-      "blob": "2ad02ec056b5ba924d8d4013622d0331655699db",
+      "blob": "15c54772f42eeef53effdf0c51b128ba0feccb68",
       "kind": "functional",
       "cases": [
         "SEC-012 stocks projects only safe filters and commits after rendering before returning CSV",
@@ -62,7 +68,13 @@
         "Valuation CSV records overflow including TOTAL and preserves the 422",
         "Valuation CSV records an unbalanced warehouse query without copying the filter",
         "Valuation CSV preserves pool mismatch when failure audit is unavailable",
-        "Valuation CSV records rendering failure without the error text"
+        "Valuation CSV records rendering failure without the error text",
+        "FR-REPORT-006 reservations stable public columns, company time and formula protection",
+        "FR-REPORT-006 transfers stable public columns, company time and formula protection",
+        "FR-REPORT-006 reservations single sorted query, inclusive dates and no paging parameters",
+        "FR-REPORT-006 transfers single sorted query, inclusive dates and no paging parameters",
+        "FR-REPORT-006 reservations accepts exactly the limit and rejects overflow before rendering",
+        "FR-REPORT-006 transfers accepts exactly the limit and rejects overflow before rendering"
       ]
     }
   ]

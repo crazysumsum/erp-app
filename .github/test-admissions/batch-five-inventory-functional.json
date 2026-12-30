@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Batch eleven FR-035. PM fc6256bf and bc49df77 under the functional CI delegation. TL d4976f5e reviewed Inventory source 04bbd6f3cacc8744fe0a0bfe01a374f8a69a8d22.",
-  "purpose": "Inventory role and signature refusals, valuation, ATP, expiry, stage history, recovery and location deletion. One role-boundary case and seven signoff cases use private MySQL data. The status race issues two writes on one version and expects one success and one conflict. FR-035. Bind the transfer response schema and the 15 transfer handler unit cases. One new case checks two nullable, read-only master status fields on a synthetic detail line.",
-  "data": "One private role-boundary scenario and seven signoff scenarios, with synthetic warehouses, bins, lots, transfers, opening rows and permission grants. Preserve existing transfer and master checks.",
+  "decision": "Fifth batch, 2026-12-14. PM 07f67e5f and 2362ca0f under the functional delegation and suspension through actual go-live. TL 940370b2 reviewed source fe1d9d2a2636381a73698e7dcfcfd840a1b8ed75. Batch eleven FR-035. PM fc6256bf and bc49df77 under the functional CI delegation. TL d4976f5e reviewed Inventory source 04bbd6f3cacc8744fe0a0bfe01a374f8a69a8d22. 2026-12-30, PM 9ab6045f and 37403543, joint functional delivery. Inventory reader for FR-INQ-009 (da7b1921), PM 53422813. Inventory FR-REPORT-006 (2c913b7f), PM 9a6c8d74 and ee5f59f7.",
+  "purpose": "Inventory role and signature refusals, valuation, ATP, expiry, stage history, recovery and location deletion. One role-boundary case and seven signoff cases use private MySQL data. The status race issues two writes on one version and expects one success and one conflict. FR-035. Bind the transfer response schema and the 15 transfer handler unit cases. One new case checks two nullable, read-only master status fields on a synthetic detail line. 2026-12-30. Bind the reservation query schema and trace order history after withdrawal.",
+  "data": "One private role-boundary scenario and seven signoff scenarios, with synthetic warehouses, bins, lots, transfers, opening rows and permission grants. Preserve existing transfer and master checks. 2026-12-30. One new MySQL case checks source, order, action and permission boundaries on synthetic reservations. The query schema adds date bounds.",
   "concurrency": "Existing workers and serial execution in each server shard. One two-command version conflict on the same synthetic balance.",
   "repetitions": "Once through the existing functional entry points, no extra retries.",
   "thresholds": "Keep original assertions, browser gates, global coverage 92/83/90 and all per-file floors.",
   "trigger": "No new trigger or job. Existing functional selection only. Capacity remains excluded.",
-  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured. FR-035 adds no job, worker, trigger or retry. Incremental hosted time is unmeasured.",
+  "cost": "No additional job. Incremental runtime on hosted runners is unmeasured. FR-035 adds no job, worker, trigger or retry. Incremental hosted time is unmeasured. 2026-12-30. Existing functional jobs and workers, one run per selected case. No new job, capacity work or threshold change. Incremental runner time not measured.",
   "files": [
     {
       "path": "client/src/components/inventory/stocktakeIntent.js",
@@ -24,7 +24,7 @@
     {
       "path": "server/src/handlers/inventory/inventorySchemas.js",
       "mode": "100644",
-      "blob": "5b1691243428fb62aadb60ae11a4f4521b310510",
+      "blob": "5654294ddeeaffd7ceb4f0e7d4da8bece6d9fd65",
       "kind": "support"
     },
     {
@@ -54,7 +54,7 @@
     {
       "path": "server/test/integration/inventorySignoffRules.integration.test.js",
       "mode": "100644",
-      "blob": "2cf827559a4086cc1ba1d9326ede25ea4a4ef861",
+      "blob": "b4b7462e094f70fc7767b3573b8e7f5f5690b1c3",
       "kind": "functional",
       "cases": [
         "Inventory rules: real Item ATP, allocation eligibility, and atomic multi-line Issue",
@@ -63,7 +63,8 @@
         "Inventory status transfer: Reserved protection, expired restoration and conflicting versions",
         "Inventory opening: persisted row diagnostics, invalid confirmation, and signed confirmation boundaries",
         "FR-119: signed deletion only succeeds for unused locations and counts READY opening references",
-        "I1-13: a new reference after Bin eligibility prevents signed deletion"
+        "I1-13: a new reference after Bin eligibility prevents signed deletion",
+        "FR-INQ-009: Sales reservation history survives withdrawal and isolates order, source and permission"
       ]
     },
     {
