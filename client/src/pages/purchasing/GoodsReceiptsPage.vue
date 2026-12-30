@@ -43,13 +43,15 @@ const tableKey = computed(() => JSON.stringify(applied.value));
 const changed = computed(() => JSON.stringify(activeFilters(filters)) !== tableKey.value);
 const invalidDates = computed(() => Boolean(filters.businessReceiptDateFrom && filters.businessReceiptDateTo &&
   filters.businessReceiptDateFrom > filters.businessReceiptDateTo));
+const invalidNumber = key => (key === "grNumber" || key === "purchaseOrderNumber") && /[^\x20-\x7e]/u.test(filters[key] ?? "");
+const invalidFilters = computed(() => invalidDates.value || invalidNumber("grNumber") || invalidNumber("purchaseOrderNumber"));
 function syncFilters(query) {
   for (const key of keys) filters[key] = query[key] ?? (key === "status" ? [] : null);
   exportError.value = "";
 }
 watch(applied, syncFilters, { immediate: true });
 function apply() {
-  if (!invalidDates.value) router.replace({ query: activeFilters(filters) });
+  if (!invalidFilters.value) router.replace({ query: activeFilters(filters) });
 }
 function reset() {
   syncFilters({});
@@ -72,7 +74,7 @@ onBeforeUnmount(() => controller.abort());
 const fetchRows = ({ page, rowsPerPage }) => purchasing.listGoodsReceipts({ ...applied.value, page, rowsPerPage, signal: controller.signal });
 
 async function exportReceipts() {
-  if (exporting.value || changed.value) return;
+  if (exporting.value || changed.value || invalidFilters.value) return;
   exporting.value = true;
   exportError.value = "";
   try {
@@ -90,14 +92,15 @@ async function exportReceipts() {
   <div>
     <PageHeader subtitle="從已確認的採購單建立收貨單；確認後才會入庫。">
       <template #actions>
-        <q-btn flat icon="download" label="匯出 CSV" :disable="changed" :loading="exporting" @click="exportReceipts" />
+        <q-btn flat icon="download" label="匯出 CSV" :disable="changed || invalidFilters" :loading="exporting" @click="exportReceipts" />
         <q-btn v-if="receive" color="primary" label="新增收貨單" to="/purchasing/goods-receipts/new" />
       </template>
     </PageHeader>
     <div class="q-px-md q-pb-md">
       <form class="row q-col-gutter-md q-mb-md" @submit.prevent="apply">
         <div v-for="code in codes" :key="code.key" class="col-12 col-sm-6 col-md-3">
-          <q-input v-model="filters[code.key]" :label="code.label" :maxlength="code.limit" clearable outlined dense />
+          <q-input v-model="filters[code.key]" :label="code.label" :maxlength="code.limit" clearable outlined dense
+            :error="invalidNumber(code.key)" :error-message="`${code.label}請使用半形英數字及符號`" hide-bottom-space />
         </div>
         <div class="col-12 col-sm-6 col-md-3">
           <q-select v-model="filters.status" label="狀態" :options="statusOptions" multiple emit-value map-options clearable outlined dense />
@@ -116,9 +119,9 @@ async function exportReceipts() {
           <q-select v-model="filters.hasExpiryOverride" label="是否有效期例外" :options="yesNo" emit-value map-options clearable outlined dense />
         </div>
         <div class="col-12 col-md-6 row items-center q-gutter-x-sm">
-          <q-btn type="submit" color="primary" label="套用篩選" :disable="invalidDates" />
+          <q-btn type="submit" color="primary" label="套用篩選" :disable="invalidFilters" />
           <q-btn flat label="清除篩選" @click="reset" />
-          <span v-if="changed" class="text-caption">請先套用篩選再匯出</span>
+          <span v-if="changed && !invalidFilters" class="text-caption">請先套用篩選再匯出</span>
         </div>
       </form>
       <q-banner v-if="exportError" class="bg-negative text-white q-mb-md" role="alert">{{ exportError }}</q-banner>

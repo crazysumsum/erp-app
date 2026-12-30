@@ -1167,6 +1167,9 @@ integrationTest("收貨報表按單頭及同筆明細組合篩選，不重複計
     { businessReceiptDateFrom: ORDER_DATE, businessReceiptDateTo: ORDER_DATE }]) assert.deepEqual(await list(change), [0, []], JSON.stringify(change));
   for (const invalid of ["businessReceiptDateTo=2025-02-29", "businessReceiptDateFrom=2025-12-05&businessReceiptDateTo=2025-12-04",
     "skuCode=A&skuCode=B", "hasExpiryOverride=1", "hasOverReceipt=no"]) assert.equal((await f.read(`${base}&${invalid}`)).status, 400, invalid);
+  for (const [field, value] of [["grNumber", "貨"], ["purchaseOrderNumber", "ＰＯ"]]) {
+    assert.deepEqual(failure(await f.read(`${base}&${field}=${encodeURIComponent(value)}`)), [400, "PURCHASING_INPUT_INVALID", field]);
+  }
 });
 
 integrationTest("收貨 CSV 依清單條件匯出整單與空單，保留單位快照、防公式並記錄稽核", async () => {
@@ -1206,6 +1209,7 @@ integrationTest("收貨 CSV 依清單條件匯出整單與空單，保留單位�
   assert.deepEqual(await download("&status=CANCELLED"), [header]);
   assert.equal((await f.read(path, await f.viewer.issue([]))).status, 403);
   assert.equal((await f.read(path + "&page=1")).status, 400);
+  assert.deepEqual(failure(await f.read(path + "&grNumber=貨")), [400, "PURCHASING_INPUT_INVALID", "grNumber"]);
 });
 
 integrationTest("P1 收貨清單以供應商、採購單及狀態合併篩選，回傳採購單幣別", async () => {

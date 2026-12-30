@@ -31,6 +31,7 @@ const MAX_EXPORT_ROWS = 50_000;
 const invalid = field => purchasingError("PURCHASING_INPUT_INVALID", { field });
 
 function queryId(value, field) {
+  if (typeof value === "string" && (field === "purchaseOrderId" || field === "supplierId")) value = value.trim();
   if (typeof value !== "number" && (typeof value !== "string" || !/^\d+$/u.test(value))) throw invalid(field);
   return positiveId(Number(value), field);
 }
@@ -58,7 +59,10 @@ function receiptQuery(query) {
   for (const [key, column, limit] of [["grNumber", "gr.gr_number", 20], ["purchaseOrderNumber", "po.po_number", 20],
     ["supplierCode", "gr.supplier_code_snapshot", 64], ["skuCode", "d.sku_code_snapshot", 190], ["warehouseCode", "d.warehouse_code_snapshot", 50]]) {
     if (query[key] === undefined) continue;
-    const code = typeof query[key] === "string" ? query[key].trim() : "";
+    if (typeof query[key] !== "string") throw invalid(key);
+    // 兩個單號欄位是 ascii_bin，須在 MySQL 轉碼前拒絕不適用的字元。
+    if ((key === "grNumber" || key === "purchaseOrderNumber") && /[^\x20-\x7e]/u.test(query[key])) throw invalid(key);
+    const code = query[key].trim();
     if (!code || [...code].length > limit || /\p{Cc}/u.test(code)) throw invalid(key);
     if (key === "skuCode" || key === "warehouseCode") {
       filters[key] = code;

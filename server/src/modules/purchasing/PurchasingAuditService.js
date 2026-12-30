@@ -91,6 +91,7 @@ export function exportAuditFilters(query, input) {
 }
 
 const receiptCode = limit => value => typeof value === "string" && value.length > 0 && [...value].length <= limit && !/\p{Cc}/u.test(value);
+const documentNumber = value => typeof value === "string" && /^[\x20-\x7e]{1,20}$/u.test(value);
 const RECEIPT_FILTERS = {
   status: value => {
     const statuses = [value].flat();
@@ -99,8 +100,8 @@ const RECEIPT_FILTERS = {
   },
   purchaseOrderId: EXPORT_FILTERS.supplierId,
   supplierId: EXPORT_FILTERS.supplierId,
-  grNumber: receiptCode(20),
-  purchaseOrderNumber: receiptCode(20),
+  grNumber: documentNumber,
+  purchaseOrderNumber: documentNumber,
   supplierCode: receiptCode(64),
   skuCode: receiptCode(190),
   warehouseCode: receiptCode(50),
