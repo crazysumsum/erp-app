@@ -7,7 +7,7 @@ import { assertActorFresh } from "../../modules/authorization/directoryLookups.j
 import { InventoryInquiryService } from "../../modules/inventory/InventoryInquiryService.js";
 import { readInventoryValuation } from "../../modules/inventory/inventoryValuation.js";
 import { inventoryError } from "../../modules/inventory/inventoryErrors.js";
-import { EMPTY, EXPIRY_LIST_QUERY, MOVEMENT_LIST_QUERY, STOCK_LIST_QUERY, VIEW_POLICY } from "./inventorySchemas.js";
+import { EMPTY, EXPIRY_LIST_QUERY, MOVEMENT_LIST_QUERY, STOCK_LIST_QUERY, RESERVATION_LIST_QUERY, TRANSFER_LIST_QUERY, VIEW_POLICY } from "./inventorySchemas.js";
 
 function reportApi(path, description, schema, authorizationPolicies = VIEW_POLICY) {
   const { page: _page, pageSize: _pageSize, ...properties } = schema.properties;
@@ -145,6 +145,55 @@ export class ExportInventoryMovementsHandler extends AuditedReportHandler {
       row.stockStatus, row.direction, row.quantity, row.balanceBefore, row.balanceAfter, row.source.module,
       row.source.documentType, row.source.documentId, row.source.lineId
     ]), MOVEMENT_COLUMNS, "inventory-movements.csv");
+  }
+}
+
+function baseUnit(row) {
+  if (!row.base_uom_code) throw inventoryError("INVENTORY_DEPENDENCY_UNAVAILABLE");
+  return row.base_uom_code;
+}
+
+export class ExportInventoryReservationsHandler extends AuditedReportHandler {
+  static reportCode = "INVENTORY_RESERVATIONS_CSV";
+  static handlerName = "exportInventoryReservations";
+  static api = reportApi("/api/v1/inventory/exports/reservations", "匯出已篩選的預留明細。", RESERVATION_LIST_QUERY);
+
+  read(query, options) { return this.inventory.readReservationReport(query, options); }
+
+  render(rows) {
+    return this.report(rows.map(row => [
+      row.id, row.warehouse_code, row.sku_code, baseUnit(row), row.status, row.source_module,
+      row.source_document_type, row.source_document_id, row.source_line_id, row.original_quantity,
+      row.consumed_quantity, row.released_quantity, row.outstanding_quantity, row.uncovered_reserved,
+      this.time.timestamp(Number(row.created_at)), this.time.timestamp(Number(row.updated_at))
+    ]), [
+      "reservationId", "warehouseCode", "skuCode", "baseUomCode", "status", "sourceModule", "sourceDocumentType",
+      "sourceDocumentId", "sourceLineId", "originalQuantity", "consumedQuantity", "releasedQuantity",
+      "outstandingQuantity", "warehouseSkuUncoveredReserved", "createdAt", "updatedAt"
+    ], "inventory-reservations.csv");
+  }
+}
+
+export class ExportInventoryTransfersHandler extends AuditedReportHandler {
+  static reportCode = "INVENTORY_TRANSFERS_CSV";
+  static handlerName = "exportInventoryTransfers";
+  static api = reportApi("/api/v1/inventory/exports/transfers", "匯出已篩選的調撥明細。", TRANSFER_LIST_QUERY);
+
+  read(query, options) { return this.inventory.readTransferReport(query, options); }
+
+  render(rows) {
+    const timestamp = ms => ms == null ? "" : this.time.timestamp(Number(ms));
+    return this.report(rows.map(row => [
+      row.transfer_number, row.status, row.source_warehouse_code, row.destination_warehouse_code,
+      row.line_number, row.sku_code, row.lot_number, row.expiry_date, baseUnit(row), row.quantity,
+      row.status === "IN_TRANSIT" || row.status === "RECEIVED" ? row.quantity : 0,
+      row.in_transit_quantity, row.status === "RECEIVED" ? row.quantity : 0,
+      timestamp(row.created_at), timestamp(row.dispatched_at), timestamp(row.received_at), timestamp(row.updated_at)
+    ]), [
+      "transferNumber", "status", "sourceWarehouseCode", "destinationWarehouseCode", "lineNumber", "skuCode",
+      "lotNumber", "expiryDate", "baseUomCode", "quantity", "dispatchedQuantity", "inTransitQuantity",
+      "receivedQuantity", "createdAt", "dispatchedAt", "receivedAt", "updatedAt"
+    ], "inventory-transfers.csv");
   }
 }
 

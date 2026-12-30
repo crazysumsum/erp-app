@@ -9,6 +9,8 @@ import appConfig from "@config/app.js";
 import { can } from "@/framework/authorization/can.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
+import { dayStartMs, dayEndMs } from "@/framework/time/businessDay.js";
+import InventoryReportDownload from "@/components/inventory/InventoryReportDownload.vue";
 import EllipsisCell from "@/framework/ui/EllipsisCell.vue";
 import { promptReason } from "@/framework/ui/confirm.js";
 import TransferEditor from "@/components/inventory/TransferEditor.vue";
@@ -24,6 +26,11 @@ const statusLabels = { ALL: "全部狀態", DRAFT: "草稿", IN_TRANSIT: "在途
 const statusOptions = Object.entries(statusLabels).map(([value, label]) => ({ label, value }));
 const text = value => typeof value === "string" ? value : "";
 const number = ref(text(route.query.number)), status = ref(Object.hasOwn(statusLabels, route.query.status) ? route.query.status : "ALL");
+const numberDraft = ref(number.value);
+const createdFrom = ref(typeof route.query.createdFrom === "string" ? route.query.createdFrom : "");
+const createdTo = ref(typeof route.query.createdTo === "string" ? route.query.createdTo : "");
+const report = ref(null);
+let listController;
 const sourceWarehouseId = ref(positive(route.query.sourceWarehouseId)), destinationWarehouseId = ref(positive(route.query.destinationWarehouseId));
 const selectedId = ref(positive(route.query.id)), selected = ref(null), detailLoading = ref(false), detailError = ref("");
 const table = ref(null), editor = ref(null), receiver = ref(null), mode = ref(""), busy = ref(false), operationError = ref("");
@@ -96,11 +103,26 @@ async function loadBinCodes(detail) {
 function syncUrl() {
   router.replace({ query: { number: number.value || undefined, status: status.value === "ALL" ? undefined : status.value,
     sourceWarehouseId: sourceWarehouseId.value || undefined, destinationWarehouseId: destinationWarehouseId.value || undefined,
+    createdFrom: createdFrom.value || undefined, createdTo: createdTo.value || undefined,
     page: current.value.page, sortBy: current.value.sortBy, descending: String(current.value.descending), id: selectedId.value || undefined } });
 }
-function fetchTransfers(request) {
+async function fetchTransfers(request) {
   current.value = request; syncUrl();
-  return inventory.listTransfers({ ...request, filter: number.value, status: status.value, sourceWarehouseId: sourceWarehouseId.value, destinationWarehouseId: destinationWarehouseId.value });
+  listController?.abort();
+  listController = new AbortController();
+  const { signal } = listController;
+  report.value = null;
+  const from = dayStartMs(createdFrom.value), to = dayEndMs(createdTo.value);
+  if ((createdFrom.value && from == null) || (createdTo.value && to == null) || from > to) {
+    throw new Error("請輸入有效的建立日期範圍，開始日期不能晚於結束日期。");
+  }
+  const filters = { status: status.value, sourceWarehouseId: sourceWarehouseId.value,
+    destinationWarehouseId: destinationWarehouseId.value, createdFrom: from, createdTo: to,
+    sortBy: request.sortBy, descending: request.descending };
+  const filter = number.value || undefined;
+  const result = await inventory.listTransfers({ ...request, ...filters, filter, signal });
+  if (!signal.aborted) report.value = { ...filters, number: filter };
+  return result;
 }
 async function loadDetail(id = selectedId.value) {
   const generation = ++detailGeneration;
@@ -178,21 +200,27 @@ async function cancelDraft() {
   const reason = await promptReason({ title: "取消草稿", message: "取消整張草稿，不扣庫存。請輸入原因。" });
   if (reason !== null) { commandId.value = crypto.randomUUID(); await change("cancel", reason); }
 }
-watch([status, sourceWarehouseId, destinationWarehouseId], () => table.value?.reload());
+watch([status, sourceWarehouseId, destinationWarehouseId, createdFrom, createdTo], () => table.value?.reload({ resetPage: true }));
 onMounted(() => { loadWarehouses(); if (selectedId.value) loadDetail(); });
-onUnmounted(() => { detailGeneration++; binLookupController?.abort(); });
+onUnmounted(() => { listController?.abort(); detailGeneration++; binLookupController?.abort(); });
 </script>
 
 <template>
   <div>
     <PageHeader subtitle="整張調撥：草稿 → 在途 → 收貨；不支援部分過帳。" />
     <div class="q-px-md q-pb-md row q-col-gutter-sm items-start">
-      <q-input class="col-12 col-sm-4" v-model="number" outlined dense debounce="300" label="搜尋調撥單號" clearable />
+      <q-input class="col-12 col-sm-4" v-model="number" outlined dense debounce="300" label="搜尋調撥單號" clearable
+        @input.capture="numberDraft = $event.target.value" @clear="numberDraft = ''" />
       <q-select class="col-12 col-sm-2" v-model="status" outlined dense emit-value map-options :options="statusOptions" label="調撥狀態" />
       <q-select v-for="field in ['source', 'destination']" :key="field" class="col-12 col-sm-3" outlined dense clearable
         :model-value="field === 'source' ? sourceWarehouseId : destinationWarehouseId" :options="warehouses" option-value="id" option-label="code" emit-value map-options
         :label="field === 'source' ? '來源倉庫篩選' : '目的倉庫篩選'" :loading="warehouseLoading"
         @update:model-value="field === 'source' ? sourceWarehouseId = $event : destinationWarehouseId = $event" />
+      <q-input class="col-6 col-sm-3" type="date" dense outlined v-model="createdFrom" label="建立日期從" />
+      <q-input class="col-6 col-sm-3" type="date" dense outlined v-model="createdTo" label="建立日期至" />
+      <InventoryReportDownload v-if="report && numberDraft === (number || '') && can(session, page.requires)"
+        :key="session.user.id" label="匯出調撥 CSV" filename="inventory-transfers.csv"
+        :load="signal => inventory.exportTransfers({ ...report, signal })" />
       <div class="col-12"><q-btn v-if="canOperate" color="primary" label="新增調撥" @click="newDraft" />
         <q-btn v-if="warehouseError || warehouses.length < warehouseTotal" flat label="載入篩選倉庫" @click="loadWarehouses" /></div>
       <q-banner v-if="warehouseError" role="alert" class="bg-negative text-white">{{ warehouseError }}</q-banner>

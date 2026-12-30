@@ -16,6 +16,9 @@ import { can } from "@/framework/authorization/can.js";
 import PageHeader from "@/framework/layout/PageHeader.vue";
 import DataTable from "@/framework/ui/DataTable.vue";
 import { notifyError, notifySuccess } from "@/framework/ui/notify.js";
+import { dayStartMs, dayEndMs } from "@/framework/time/businessDay.js";
+import InventoryReportDownload from "@/components/inventory/InventoryReportDownload.vue";
+import InventoryReferenceFilter from "@/components/inventory/InventoryReferenceFilter.vue";
 import AllocationPanel from "@/components/inventory/AllocationPanel.vue";
 import inventoryService from "@/services/inventory.js";
 import sales from "@/services/sales.js";
@@ -31,6 +34,12 @@ const inProgress = "ACTIVE,PARTIALLY_CONSUMED";
 const positive = (value) => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null;
 const search = ref(typeof route.query.q === "string" ? route.query.q : "");
 const status = ref(typeof route.query.status === "string" ? route.query.status : inProgress);
+const warehouseId = ref(typeof route.query.warehouseId === "string" ? route.query.warehouseId : "");
+const searchDraft = ref(search.value);
+const createdFrom = ref(typeof route.query.createdFrom === "string" ? route.query.createdFrom : "");
+const createdTo = ref(typeof route.query.createdTo === "string" ? route.query.createdTo : "");
+const report = ref(null);
+let listController;
 const uncovered = ref(route.query.uncovered === "true");
 const table = ref(null);
 const selected = ref(null);
@@ -42,8 +51,9 @@ const salesNumbers = ref(new Map());
 const pendingSalesNumbers = new Set();
 const sourceController = new AbortController();
 const pagination = { page: positive(route.query.page) ?? 1, rowsPerPage: appConfig.defaultPageSize,
-  rowsNumber: 0, sortBy: "updatedAt", descending: true };
-const currentPage = ref(pagination.page);
+  rowsNumber: 0, sortBy: ["skuCode", "createdAt", "updatedAt", "status"].includes(route.query.sortBy) ? route.query.sortBy : "updatedAt",
+  descending: route.query.descending !== "false" };
+const current = ref({ ...pagination });
 const statuses = [
   { label: "進行中", value: inProgress },
   { label: "全部狀態", value: "ALL" }, { label: "有效", value: "ACTIVE" },
@@ -89,14 +99,29 @@ function loadSourceNumbers(rows) {
 function syncUrl(pageNumber = 1) {
   router.replace({ query: { q: search.value || undefined, status: status.value === inProgress ? undefined : status.value,
     uncovered: uncovered.value ? "true" : undefined, page: pageNumber,
-    id: selected.value?.id ?? undefined } });
+    warehouseId: warehouseId.value || undefined, createdFrom: createdFrom.value || undefined, createdTo: createdTo.value || undefined,
+    sortBy: current.value.sortBy, descending: String(current.value.descending), id: selected.value?.id ?? undefined } });
 }
 async function fetchReservations(request) {
-  currentPage.value = request.page;
+  current.value = request;
   syncUrl(request.page);
-  const result = await inventoryService.listReservations({ ...request, filter: search.value,
-    status: status.value, uncovered: uncovered.value || undefined });
-  loadSourceNumbers(result.rows);
+  listController?.abort();
+  listController = new AbortController();
+  const { signal } = listController;
+  report.value = null;
+  const from = dayStartMs(createdFrom.value), to = dayEndMs(createdTo.value);
+  if ((createdFrom.value && from == null) || (createdTo.value && to == null) || from > to) {
+    throw new Error("請輸入有效的建立日期範圍，開始日期不能晚於結束日期。");
+  }
+  if (warehouseId.value && !positive(warehouseId.value)) throw new Error("請選擇有效的倉庫。");
+  const filters = { status: status.value, warehouseId: positive(warehouseId.value) ?? undefined,
+    uncovered: uncovered.value || undefined, createdFrom: from, createdTo: to, sortBy: request.sortBy, descending: request.descending };
+  const filter = search.value || undefined;
+  const result = await inventoryService.listReservations({ ...request, ...filters, filter, signal });
+  if (!signal.aborted) {
+    report.value = { ...filters, q: filter };
+    loadSourceNumbers(result.rows);
+  }
   return result;
 }
 async function loadDetail(id) {
@@ -105,7 +130,7 @@ async function loadDetail(id) {
   try {
     selected.value = await inventoryService.getReservation(id);
     loadSourceNumbers([selected.value]);
-    syncUrl(currentPage.value);
+    syncUrl(current.value.page);
   } catch (error) {
     detailError.value = error.message || "無法載入預留詳情";
   } finally {
@@ -115,7 +140,7 @@ async function loadDetail(id) {
 function closeDetail() {
   showAllocation.value = false;
   selected.value = null;
-  syncUrl(currentPage.value);
+  syncUrl(current.value.page);
 }
 async function refreshAfterAllocation() {
   await loadDetail(selected.value.id);
@@ -129,7 +154,7 @@ async function copySource() {
     notifyError("無法複製來源識別，請手動選取文字");
   }
 }
-watch([status, uncovered], () => table.value?.reload());
+watch([status, uncovered, warehouseId, createdFrom, createdTo], () => table.value?.reload({ resetPage: true }));
 watch(() => selected.value?.allocations, async (allocations, _, onCleanup) => {
   allocationLocations.value = new Map();
   if (!allocations?.length) return;
@@ -149,16 +174,23 @@ watch(() => selected.value?.allocations, async (allocations, _, onCleanup) => {
   }
 });
 onMounted(() => { if (positive(route.query.id)) loadDetail(positive(route.query.id)); });
-onUnmounted(() => sourceController.abort());
+onUnmounted(() => { sourceController.abort(); listController?.abort(); });
 </script>
 
 <template>
   <div>
     <PageHeader subtitle="查看來源預留、數量變化及實際分配。" />
     <div class="q-px-md q-pb-md row q-col-gutter-sm items-center">
-      <q-input class="col-12 col-sm-5 col-md-3" v-model="search" dense outlined debounce="300" clearable label="搜尋 SKU 或來源識別" />
+      <q-input class="col-12 col-sm-5 col-md-3" v-model="search" dense outlined debounce="300" clearable label="搜尋 SKU 或來源識別"
+        @input.capture="searchDraft = $event.target.value" @clear="searchDraft = ''" />
       <q-select class="col-12 col-sm-4 col-md-2" v-model="status" dense outlined emit-value map-options :options="statuses" label="狀態" />
-      <q-toggle class="col-12 col-sm-3" v-model="uncovered" label="只看未覆蓋" />
+      <InventoryReferenceFilter class="col-12 col-sm-3" kind="warehouse" label="倉庫" v-model="warehouseId" />
+      <q-toggle class="col-12 col-sm-auto" v-model="uncovered" label="只看未覆蓋" />
+      <q-input class="col-6 col-sm-3" type="date" dense outlined v-model="createdFrom" label="建立日期從" />
+      <q-input class="col-6 col-sm-3" type="date" dense outlined v-model="createdTo" label="建立日期至" />
+      <InventoryReportDownload v-if="report && searchDraft === (search || '') && can(session, page.requires)"
+        :key="session.user.id" label="匯出預留 CSV" filename="inventory-reservations.csv"
+        :load="signal => inventoryService.exportReservations({ ...report, signal })" />
     </div>
     <section class="q-px-md q-pb-md" aria-labelledby="reservations-heading">
       <h2 id="reservations-heading" class="text-h6 q-mt-none">庫存預留</h2>
