@@ -22,7 +22,7 @@ import { useSessionStore } from "@/stores/session.js";
 import { useSalesCommandEvent } from "@/composables/sales/useSalesCommandEvent.js";
 import BackorderAllocationDialog from "@/components/sales/BackorderAllocationDialog.vue";
 import SalesOrderReturns from "@/components/sales/SalesOrderReturns.vue";
-const route=useRoute(),session=useSessionStore(),document=ref(null),loading=ref(false),error=ref(""),showAudit=ref(false);let controller,creditController;
+const route=useRoute(),session=useSessionStore(),document=ref(null),loading=ref(false),error=ref(""),showAudit=ref(false),showReservationAudit=ref(false);let controller,creditController;
 const canViewFulfillment = computed(() => session.permissions.includes("fulfillment.view"));
 const downstream = ref(null);
 const downstreamStatusLabels = { ...fulfillmentStatusLabels, SHIPPING:"出貨處理中", REVERSING:"沖銷處理中" };
@@ -87,7 +87,7 @@ const canConfirm = computed(() => showConfirm.value && !skuWarnings.value.size);
 const masterChanged=computed(()=>{const value=document.value;if(!value)return false;const current=value.currentMaster?.customer;
  return !current||current.customerCode!==value.customerCode||current.customerName!==value.customerName||
   value.lines.some(line=>{const sku=value.currentMaster.skus?.find(row=>row?.skuId===line.skuId);return !sku||sku.skuName!==line.skuName||sku.skuCode!==line.skuCode;});});
-async function load(){command.stop();lifecycle.stop();controller?.abort();creditController?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";showAudit.value=false;document.value=null;downstream.value=null;dialog.value=false;lifecycleDialog.value=false;allocationDialog.value=false;
+async function load(){command.stop();lifecycle.stop();controller?.abort();creditController?.abort();controller=new AbortController();const signal=controller.signal;loading.value=true;error.value="";showAudit.value=false;showReservationAudit.value=false;document.value=null;downstream.value=null;dialog.value=false;lifecycleDialog.value=false;allocationDialog.value=false;
  try{const value=await sales.getOrder(Number(route.params.id),{signal});if(!signal.aborted){document.value=value;if(canViewFulfillment.value)void loadDownstream(value.id,signal);if(session.permissions.includes("sales.mgmt")){await command.resume(value.id);if(!signal.aborted)await lifecycle.resume(value.id);}}}
  catch(e){if(!signal.aborted)error.value=e.message||"載入銷售訂單失敗";}finally{if(!signal.aborted)loading.value=false;}
  return signal.aborted?null:document.value!==null&&!error.value;
@@ -105,7 +105,27 @@ async function confirm(){if(!canConfirm.value||creditLoading.value||credit.value
 const masterStatusLabels={draft:"草稿",pending_approval:"待審批",active:"啟用中",inactive:"已停用",suspended:"已暫停",blocked:"已封鎖",discontinued:"已停產",archived:"已封存"};
 const columns=[{name:"lineNo",label:"行",field:"lineNo"},{name:"sku",label:"SKU",field:"skuName",align:"left"},{name:"quantity",label:"訂購數量／單位",field:"quantity",align:"right"},
  {name:"base",label:"數量（基本單位）",field:"orderedBaseQuantity",align:"left"},{name:"unitSellingPrice",label:"售價",field:"unitSellingPrice",format:value=>formatMoney(value, document.value?.currencyCode, 4),align:"right"},{name:"lineAmount",label:"明細總額",field:"lineAmount",format:value=>formatLineAmount(value, document.value?.currencyCode),align:"right"},{name:"lineNote",label:"備註",field:"lineNote",align:"left"}];
-const auditColumns=[{name:"occurredAt",field:"occurredAt",label:"時間",sortable:true},{name:"actorLabel",field:"actorLabel",label:"操作人",align:"left"},{name:"action",field:"action",label:"操作"},{name:"outcome",field:"outcome",label:"結果"},{name:"reason",field:"reason",label:"原因",align:"left"}];
+const eventColumn={name:"eventId",field:"eventId",label:"事件編號",align:"left",format:value=>value||"—"};
+const auditColumns=[{name:"occurredAt",field:"occurredAt",label:"時間",sortable:true},{name:"actorLabel",field:"actorLabel",label:"操作人",align:"left"},{name:"action",field:"action",label:"操作"},{name:"outcome",field:"outcome",label:"結果"},{name:"reason",field:"reason",label:"原因",align:"left"},eventColumn];
+const reservationActions={"reservation.create":"建立預留","reservation.release":"釋放預留"};
+const reservationOutcomes={SUCCEEDED:"成功",REJECTED:"已拒絕",FAILED:"失敗"};
+const reservationAuditColumns=[
+ {name:"occurredAt",field:"occurredAt",label:"時間",sortable:true,format:timestamp},
+ {name:"actorLabel",field:"actorLabel",label:"操作人",align:"left"},
+ {name:"action",field:"action",label:"操作",format:value=>reservationActions[value]},
+ {name:"outcome",field:"outcome",label:"結果",format:value=>reservationOutcomes[value]},
+ {name:"quantity",field:"quantity",label:"數量（基本單位）",format:formatQuantity},
+ {name:"reservationId",field:"reservationId",label:"預留編號"},
+ eventColumn
+];
+async function fetchReservationAudit(params){
+ const signal=controller.signal;
+ try{return await sales.listReservationAudit(document.value.id,{...params,signal});}
+ catch(error){
+  if(signal.aborted)throw error;
+  throw new Error("無法載入預留紀錄，請稍後重試。",{cause:error});
+ }
+}
 async function fetchAudit(params){return sales.listAudit({...params,targetType:"ORDER",targetId:document.value.id,signal:controller.signal});}
 function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia/Hong_Kong",dateStyle:"short",timeStyle:"short"}).format(new Date(value));}
 </script>
@@ -159,6 +179,16 @@ function timestamp(value){return new Intl.DateTimeFormat("zh-HK",{timeZone:"Asia
     <template #body-cell-actorLabel="{row}"><EllipsisCell :text="row.actorLabel" /></template>
     <template #body-cell-reason="{row}"><EllipsisCell :text="row.reason" /></template>
     <template #no-data><p role="status">沒有此訂單的審計紀錄。</p></template>
+   </DataTable>
+  </section>
+  <section class="q-my-md" aria-labelledby="reservation-audit-title">
+   <h2 id="reservation-audit-title" class="text-h6 q-ma-none">預留建立與釋放紀錄</h2>
+   <p class="q-mb-sm">只列出預留的建立與釋放，不包括出貨耗用。可用事件編號對照上方的審計紀錄。</p>
+   <q-btn v-if="!showReservationAudit" flat label="查看預留稽核" @click="showReservationAudit=true" />
+   <DataTable v-else :key="document.id" :fetch="fetchReservationAudit" :columns="reservationAuditColumns"
+    :initial-pagination="{page:1,rowsPerPage:appConfig.defaultPageSize,sortBy:'occurredAt',descending:true}">
+    <template #body-cell-actorLabel="{row}"><EllipsisCell :text="row.actorLabel" /></template>
+    <template #no-data><p role="status">沒有預留建立或釋放紀錄。</p></template>
    </DataTable>
   </section>
   <q-card flat bordered class="q-my-md"><q-card-section><h2 class="text-h6 q-ma-none q-mb-md">最新客戶及商品資料</h2><p>上方訂單資料以儲存時為準。以下為目前的客戶及商品資料。</p><p v-if="document.currentMaster?.customer" class="break-word">客戶：{{ document.currentMaster.customer.customerCode }} — {{ document.currentMaster.customer.customerName }}（{{ masterStatusLabels[document.currentMaster.customer.status] ?? document.currentMaster.customer.status }}）</p><p v-else>無法取得最新客戶資料。</p><ul><li v-for="sku in document.currentMaster?.skus" :key="sku.skuId" class="break-word">{{ sku.skuCode }} — {{ sku.skuName }}／{{ sku.itemName }}（商品規格：{{ masterStatusLabels[sku.skuStatus] ?? sku.skuStatus }}；商品：{{ masterStatusLabels[sku.itemStatus] ?? sku.itemStatus }}）</li></ul></q-card-section></q-card>

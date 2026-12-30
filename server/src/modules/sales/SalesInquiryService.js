@@ -1,6 +1,7 @@
 import { asciiPredicate } from "../../services/mysqldatabase/asciiPredicate.js";
 import { createHash } from "node:crypto";
 import { CustomerLookupService } from "../customer/CustomerLookupService.js";
+import { InventoryInquiryService } from "../inventory/InventoryInquiryService.js";
 import { ItemLookupService } from "../item/ItemLookupService.js";
 import { readSalesOrderDetail } from "./SalesOrderService.js";
 import { requireSalesActor } from "./salesAuthorization.js";
@@ -30,6 +31,13 @@ export function validateSalesAuditQuery(input={}) {
  for(const key of ["actorId","targetId","occurredFrom","occurredTo"])if(query[key]!==undefined&&(!Number.isSafeInteger(query[key])||query[key]<(key.startsWith("occurred")?0:1)))throw salesError("SALES_INPUT_INVALID",{field:key});
  if(query.targetType!==undefined&&!["ORDER","QUOTATION","IMPORT_JOB","EXPORT_JOB","ARCHIVE_BATCH"].includes(query.targetType)||query.action!==undefined&&(typeof query.action!=="string"||query.action.length>80)||query.occurredFrom!==undefined&&query.occurredTo!==undefined&&query.occurredFrom>query.occurredTo)throw salesError("SALES_INPUT_INVALID");
  return query;
+}
+export function validateReservationAuditQuery(input={}) {
+ const fields=["page","pageSize","sortBy","descending"];
+ if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(key=>!fields.includes(key)||input[key]===null)){
+  throw salesError("SALES_INPUT_INVALID");
+ }
+ return validateSalesAuditQuery(input);
 }
 export function salesOrderWhere(query){
  const clauses=[],values=[];
@@ -100,6 +108,18 @@ export class SalesInquiryService{
    return {items:await salesListRows(tx,page),total:Number(count.total),page:query.page,pageSize:query.pageSize};});
  }
  listOutstanding(request){return this.list({...request,outstanding:true});}
+ async listReservationAudit({claims,id,input={}}) {
+  if(!Number.isSafeInteger(id)||id<1)throw salesError("SALES_INPUT_INVALID",{field:"id"});
+  const {page,pageSize,descending}=validateReservationAuditQuery(input);
+  return this.database.withTransaction(async tx=>{
+   await requireSalesActor(tx,{actorId:Number(claims.sub),claimedRoles:claims.roles,claimedPermissions:claims.permissions},"sales.view");
+   const [[order]]=await tx.query("SELECT id FROM sales_orders WHERE id=?",[id]);
+   if(!order)throw salesError("SALES_ORDER_NOT_FOUND");
+   const inventory=new InventoryInquiryService({database:this.database,time:this.time});
+   const {items,total}=await inventory.listSalesReservationAuditInTransaction(tx,{claims,salesOrderId:id,page,pageSize,descending});
+   return {items,total,page,pageSize};
+  });
+ }
  async listAudit({claims,input={}}) {
   const query=validateSalesAuditQuery(input),clauses=[],values=[];
   if(query.action!==undefined){const action=asciiPredicate("action=?",query.action);clauses.push(action.sql);values.push(...action.params);}

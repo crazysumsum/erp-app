@@ -4,7 +4,7 @@ import { Quasar } from "quasar";
 import { h } from "vue";
 import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/services/sales.js",()=>({default:{listOrders:vi.fn(),getOrder:vi.fn()}}));
+vi.mock("@/services/sales.js",()=>({default:{listOrders:vi.fn(),getOrder:vi.fn(),listReservationAudit:vi.fn()}}));
 vi.mock("@/services/referenceLookups.js",()=>({searchCustomerReferences:vi.fn().mockResolvedValue([]),searchWarehouseReferences:vi.fn().mockResolvedValue([])}));
 import sales from "@/services/sales.js";
 import { httpClient } from "@/framework/http/HttpClient.js";
@@ -127,5 +127,49 @@ describe("Customer returns on the sales order detail", () => {
   await disclosure.get("button").trigger("click");
   await flushPromises();
   expect(disclosure.get('[role="status"]').text()).toBe("此訂單沒有客戶退貨。");
+ });
+});
+
+describe("FR-INQ-009 reservation creation and release history",()=>{
+ const section=()=>wrapper.get('[aria-labelledby="reservation-audit-title"]');
+ const event={id:71,reservationId:128,action:"reservation.create",outcome:"SUCCEEDED",quantity:3,
+  occurredAt:1798400000000,actorLabel:"sales.backorderAllocate",eventId:"12345678-1234-4234-8234-123456789abc"};
+ it("loads on demand for a Sales viewer and pages independently by time",async()=>{
+  sales.listReservationAudit.mockResolvedValueOnce({rows:[event],rowsNumber:21})
+   .mockResolvedValueOnce({rows:[{...event,id:72,action:"reservation.release",outcome:"REJECTED",quantity:null,eventId:null}],rowsNumber:21});
+  await open("/sales/orders/8");
+  expect(sales.listReservationAudit).not.toHaveBeenCalled();
+  await section().get("button").trigger("click");
+  await flushPromises();
+  expect(sales.listReservationAudit).toHaveBeenCalledWith(8,expect.objectContaining({page:1,rowsPerPage:20,sortBy:"occurredAt",descending:true}));
+  for(const value of ["建立預留","成功",event.actorLabel,event.eventId,"128"])expect(section().get("tbody").text()).toContain(value);
+  section().getComponent({name:"QTable"}).vm.$emit("request",{pagination:{page:2,rowsPerPage:20,sortBy:"occurredAt",descending:true}});
+  await flushPromises();
+  expect(sales.listReservationAudit).toHaveBeenLastCalledWith(8,expect.objectContaining({page:2}));
+  for(const value of ["釋放預留","已拒絕","—"])expect(section().get("tbody").text()).toContain(value);
+  expect(section().text()).not.toContain(event.eventId);
+ });
+ it("keeps retries local and discards a pending response after changing orders",async()=>{
+  let finish;
+  sales.listReservationAudit.mockRejectedValueOnce(new Error("private diagnostic"))
+   .mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
+   .mockResolvedValueOnce({rows:[],rowsNumber:0});
+  const router=await open("/sales/orders/8");
+  await section().get("button").trigger("click");
+  await flushPromises();
+  expect(section().text()).not.toContain("private diagnostic");
+  await section().get('button[aria-label="重試"]').trigger("click");
+  const signal=sales.listReservationAudit.mock.calls[1][1].signal;
+  sales.getOrder.mockResolvedValueOnce({...order,id:9,number:"SO-202610-000009"});
+  await router.push("/sales/orders/9");
+  await flushPromises();
+  expect(signal.aborted).toBe(true);
+  await section().get("button").trigger("click");
+  await flushPromises();
+  finish({rows:[event],rowsNumber:1});
+  await flushPromises();
+  expect(sales.listReservationAudit).toHaveBeenLastCalledWith(9,expect.any(Object));
+  expect(section().text()).toContain("沒有預留建立或釋放紀錄");
+  expect(section().text()).not.toContain(event.actorLabel);
  });
 });

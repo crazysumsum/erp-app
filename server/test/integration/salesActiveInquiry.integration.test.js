@@ -49,3 +49,40 @@ integrationTest("TC-044 common views filter current actor and finalized states w
  await f.db.execute("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=? AND p.name='sales.view'",[f.roleId]);
  await assert.rejects(()=>service.list({claims:f.claims,input:{...base,view:"mine"}}),{code:"PERMISSION_STALE"});
 });
+
+integrationTest("FR-INQ-009 Sales viewer can trace a withdrawn reservation without seeing another order",async t=>{
+ const f=await setup(t),id=f.request.id,releaseId=randomUUID();
+ await stock(f,11);
+ const confirmed=await f.service().confirm(f.request);
+ const {salesOrder:other}=await createOrder(f,f.database);
+ await f.service().confirm({claims:f.claims,id:other.id,input:{eventId:randomUUID(),version:1}});
+ await f.runAsFixtureRequest(f.claims,()=>new SalesOrderLifecycleService({...f,services:f.app.services}).withdrawConfirmation({
+  claims:f.claims,id,input:{eventId:releaseId,version:confirmed.data.salesOrder.version,reason:"Synthetic withdrawal"}
+ }));
+ await f.db.execute("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=? AND p.name='sales.mgmt'",[f.roleId]);
+ const request=await http(f),claims={...f.claims,claimedPermissions:["sales.view"]};
+ const path=`/api/v1/sales-orders/${id}/reservation-audit-logs`;
+ const latest=await request(path+"?pageSize=1",{claims});
+ assert.equal(latest.status,200,JSON.stringify(latest.body));
+ const {items,total,page,pageSize}=latest.body.data;
+ assert.deepEqual([items.length,total,page,pageSize],[1,2,1,1]);
+ const [release]=items;
+ assert.deepEqual(Object.keys(release).sort(),["action","actorLabel","eventId","id","occurredAt","outcome","quantity","reservationId"]);
+ assert.deepEqual([release.action,release.eventId,release.quantity,release.outcome],["reservation.release",releaseId,10,"SUCCEEDED"]);
+ const earlier=(await request(path+"?pageSize=1&page=2",{claims})).body.data.items[0];
+ assert.deepEqual([earlier.action,earlier.eventId,earlier.quantity,earlier.reservationId],["reservation.create",f.request.input.eventId,10,release.reservationId]);
+ assert.deepEqual((await request(path+"?descending=false&sortBy=occurredAt",{claims})).body.data.items,[earlier,release]);
+});
+integrationTest("FR-INQ-009 HTTP rejects untrusted scope, missing orders and stale Sales permissions",async t=>{
+ const f=await setup(t),request=await http(f);
+ const path=id=>`/api/v1/sales-orders/${id}/reservation-audit-logs`,url=path(f.request.id);
+ assert.equal((await request(url,{auth:false})).status,401);
+ for(const query of ["reservationId=1","action=reservation.create","pageSize=101","sortBy=id"])assert.equal((await request(url+"?"+query)).status,400);
+ const missing=await request(path(Number.MAX_SAFE_INTEGER));
+ assert.equal(missing.status,404);
+ assert.equal(missing.body.error.code,"SALES_ORDER_NOT_FOUND");
+ assert.deepEqual((await request(url)).body.data.items,[]);
+ await f.db.execute("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=? AND p.name='sales.view'",[f.roleId]);
+ assert.equal((await request(url)).status,403);
+ assert.equal((await request(url,{claims:{...f.claims,claimedPermissions:["sales.mgmt"]}})).status,403);
+});
