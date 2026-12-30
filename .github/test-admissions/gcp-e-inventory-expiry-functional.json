@@ -69,12 +69,9 @@
         "Valuation CSV records an unbalanced warehouse query without copying the filter",
         "Valuation CSV preserves pool mismatch when failure audit is unavailable",
         "Valuation CSV records rendering failure without the error text",
-        "FR-REPORT-006 reservations stable public columns, company time and formula protection",
-        "FR-REPORT-006 transfers stable public columns, company time and formula protection",
-        "FR-REPORT-006 reservations single sorted query, inclusive dates and no paging parameters",
-        "FR-REPORT-006 transfers single sorted query, inclusive dates and no paging parameters",
-        "FR-REPORT-006 reservations accepts exactly the limit and rejects overflow before rendering",
-        "FR-REPORT-006 transfers accepts exactly the limit and rejects overflow before rendering"
+        "FR-REPORT-006 ${name} stable public columns, company time and formula protection",
+        "FR-REPORT-006 ${name} single sorted query, inclusive dates and no paging parameters",
+        "FR-REPORT-006 ${name} accepts exactly the limit and rejects overflow before rendering"
       ]
     }
   ]
