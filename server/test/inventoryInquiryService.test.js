@@ -446,3 +446,53 @@ test("Stock reports suppress data on an abort or a permission change after readi
   await assert.rejects(service.readStockReport({}, { authorize: async () => {}, signal: controller.signal }), denied);
   assert.equal(database.calls.length, 1);
 });
+
+const salesClaims = { sub: "7", roles: ["reader"], permissions: ["sales.view"] };
+
+function salesAuditTransaction(rows) {
+  return databaseWith([[{ username: "reader" }]], [[{ name: "reader" }]], [[{ name: "sales.view" }]],
+    [[{ total: String(rows.length) }]], [rows]);
+}
+
+test("FR-INQ-009 only accepts a numeric order and bounded paging, never source overrides", async () => {
+  const db = databaseWith();
+  const service = new InventoryInquiryService({ database: db, time });
+  for (const override of [{ salesOrderId: "7" }, { salesOrderId: 0 }, { salesOrderId: 2 ** 53 },
+    { page: 0 }, { pageSize: 101 }, { pageSize: 0 }, { page: Number.MAX_SAFE_INTEGER }, { descending: "false" },
+    { action: "issue.post" }, { reservationId: 7 }, { sourceModule: "SALES" }]) {
+    await assert.rejects(service.listSalesReservationAuditInTransaction(db,
+      { claims: salesClaims, salesOrderId: 7, ...override }), { code: "INVENTORY_INPUT_INVALID" });
+  }
+  assert.equal(db.calls.length, 0);
+});
+
+test("FR-INQ-009 revalidates sales.view on the caller transaction and reads without locks", async () => {
+  const service = new InventoryInquiryService({ database: databaseWith(), time });
+  const input = { claims: salesClaims, salesOrderId: 7, page: 2, pageSize: 100, descending: false };
+  const tx = salesAuditTransaction([]);
+  assert.deepEqual(await service.listSalesReservationAuditInTransaction(tx, input), { items: [], total: 0 });
+  assert.deepEqual(tx.calls[0].params, [7]);
+  for (const { sql } of tx.calls) {
+    assert.match(sql, /^\s*SELECT\b/iu);
+    assert.doesNotMatch(sql, /FOR (SHARE|UPDATE)|LOCK IN SHARE MODE/iu);
+  }
+  assert.deepEqual(tx.calls.at(-2).params, ["7"]);
+  assert.deepEqual(tx.calls.at(-1).params, ["7", 100, 100]);
+  assert.match(tx.calls.at(-1).sql, /ORDER BY a\.occurred_at ASC, a\.id ASC/u);
+  await assert.rejects(service.listSalesReservationAuditInTransaction(databaseWith([[]]), input),
+    { code: "PERMISSION_STALE" });
+  await assert.rejects(service.listSalesReservationAuditInTransaction(databaseWith(), { ...input, claims: null }),
+    { code: "PERMISSION_STALE" });
+});
+
+test("FR-INQ-009 returns only public fields, UUID events and non-negative safe quantities", async () => {
+  const service = new InventoryInquiryService({ database: databaseWith(), time });
+  const row = { id: "8", occurred_at: "1700000000000", actor_label: "sales.importWorker", action: "reservation.release",
+    outcome: "REJECTED", reservation_id: "4", correlation_id: "private", reason_text: "private", ip: "private" };
+  const tx = salesAuditTransaction([0, -1, 1.5, "5", 2 ** 53, null].map(quantity => ({ ...row, quantity })));
+  const { items } = await service.listSalesReservationAuditInTransaction(tx, { claims: salesClaims, salesOrderId: 1 });
+  assert.deepEqual(items[0], { id: 8, occurredAt: 1700000000000, actorLabel: "sales.importWorker",
+    action: "reservation.release", outcome: "REJECTED", reservationId: 4, eventId: null, quantity: 0 });
+  assert.deepEqual(items.map(item => item.quantity), [0, null, null, null, null, null]);
+  assert.match(tx.calls.at(-1).sql, /ORDER BY a\.occurred_at DESC, a\.id DESC/u);
+});
