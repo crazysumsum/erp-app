@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 const execute = promisify(execFile);
 const hash = value => createHash("sha256").update(value).digest("hex");
 const hex = value => typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
-const coverageShards = [1, 2, 3, 4, 5, 6, 7, 8];
+const coverageShards = Array.from({ length: 12 }, (_, i) => i + 1);
 const thresholds = { lines: 92, branches: 83, functions: 90 };
 const json = value => JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
@@ -180,6 +180,7 @@ async function inputs(repo, identity, kind, container) {
   for (const name of kind === "shard" ? ["node", "npm", "git", "docker"] : ["node", "npm", "git"]) executables[name] = await executableSnapshot(name);
   const files = {};
   for (const name of ["package.json", "package-lock.json", "server/package.json", ".github/workflows/ci.yml",
+    ".github/scripts/server-shard-plan.mjs", ".github/scripts/server-shard-weights.json",
     ".github/scripts/merge-server-coverage.test.mjs", "server/scripts/checkCoverageFloors.js",
     "server/scripts/inventoryPhase005CoverageEvidence.mjs", "docs/inventory_management/00_module_manifest.json",
     "docs/inventory_management/00_project_profile.json", "docs/inventory_management/08_traceability.json"]) files[name] = await fileHash(path.join(repo, name));
@@ -229,6 +230,8 @@ export async function closeSqlMonitor(db, socket, { timeoutMs = 5000, primary } 
 
 export async function captureMergeParts(repo, identity) {
   const parts = [];
+  const names = await fs.readdir(path.join(repo, "server/coverage/shards"));
+  assert.deepEqual(names.sort(), coverageShards.map(i => `server-coverage-${i}`).sort());
   for (const shard of coverageShards) {
     const directory = path.join(repo, `server/coverage/shards/server-coverage-${shard}`);
     const text = await fs.readFile(path.join(directory, "inventory-proof/complete.json"), "utf8"), part = JSON.parse(text);

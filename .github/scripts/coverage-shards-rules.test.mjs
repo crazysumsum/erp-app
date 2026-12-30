@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
+import { discover, plan, verify } from "./server-shard-plan.mjs";
 import { recordShard, collectShards } from "./merge-server-coverage.test.mjs";
 
 const temporary = t => {
@@ -60,7 +61,35 @@ test("the merged gate retains exactly the original global coverage thresholds", 
   assert.match(scripts["test:coverage:merge"], /checkCoverageFloors\.js/u);
 });
 
-test("native sharded coverage equals the unsharded report and still rejects uncovered functions", t => {
+test("weighted planning preserves discovery, reserves browser time and verifies every argument", t => {
+  const root = temporary(t);
+  mkdirSync(path.join(root, "test"));
+  mkdirSync(path.join(root, "node_modules"));
+  const files = ["a.test.js", "b-test.cjs", "c_test.ts", "test-x.mts", "test.js", "test/helper.mjs"];
+  for (const file of [...files, "other.js", "node_modules/a.test.js"]) writeFileSync(path.join(root, file), "");
+  assert.deepEqual(discover(root).sort(), files);
+  const weights = { "c_test.ts": 4, "test.js": 3 };
+  const shards = plan(files, 2, weights, 5);
+  assert.deepEqual(shards, plan(files.toReversed(), 2, weights, 5));
+  assert.deepEqual(shards.flat().sort(), files);
+  assert.ok(shards[1].includes("c_test.ts"));
+  const manifests = shards.map((testFiles, i) => ({ testFiles, shard: i + 1, total: 2 }));
+  verify(shards, manifests);
+  for (const testFiles of [[], shards[1], [...shards[0], ...shards[1]], shards[0].slice(1)]) {
+    assert.throws(() => verify(shards, [{ ...manifests[0], testFiles }, manifests[1]]));
+  }
+  assert.throws(() => verify(shards, manifests.slice(1)));
+  assert.throws(() => verify(shards, [{ ...manifests[0], total: 1 }, manifests[1]]));
+  assert.throws(() => plan(files, 12));
+  assert.throws(() => plan([...files, files[0]], 2));
+  writeFileSync(path.join(root, "test/[glob].js"), "");
+  assert.throws(() => discover(root));
+});
+
+test("native sharded coverage equals the unsharded report and still rejects uncovered functions", t => compareCoverage(t, false));
+test("weighted file lists match unsharded coverage and still reject uncovered functions", t => compareCoverage(t, true));
+
+function compareCoverage(t, weighted) {
   const root = temporary(t), artifacts = path.join(root, "artifacts");
   const source = path.join(root, "value.mjs"), files = [];
   writeFileSync(source, "export function choose(value) {\n  if (value === 1) return 'a';\n  if (value === 2) return 'b';\n  return 'c';\n}\nexport function unused() { return 'uncovered'; }\n");
@@ -75,15 +104,19 @@ test("native sharded coverage equals the unsharded report and still rejects unco
   execFileSync(process.execPath, [...coverage, "--test-reporter=lcov", "--test-reporter-destination=baseline.lcov", ...files], { cwd: root, env: childEnv });
   const runtime = { commit: "synthetic-commit", node: process.version, cwd: root };
   const merge = fileURLToPath(new URL("./merge-server-coverage.test.mjs", import.meta.url));
+  const shards = weighted ? plan(discover(root), 2, {}, 0) : null;
   mkdirSync(artifacts);
   for (let shard = 1; shard <= 2; shard++) {
     const directory = path.join(artifacts, `server-coverage-${shard}`);
-    execFileSync(process.execPath, [...coverage, `--test-shard=${shard}/2`, ...files], {
+    const args = weighted ? shards[shard - 1] : [`--test-shard=${shard}/2`, ...files];
+    execFileSync(process.execPath, [...coverage, ...args], {
       cwd: root, env: { ...childEnv, NODE_V8_COVERAGE: path.join(root, "coverage/shard/raw") }
     });
-    execFileSync(process.execPath, [merge, "record", String(shard), "2"], { cwd: root, env: { ...childEnv, GITHUB_SHA: runtime.commit } });
+    execFileSync(process.execPath, [merge, "record", String(shard), "2", ...(weighted ? args : [])], { cwd: root, env: { ...childEnv, GITHUB_SHA: runtime.commit } });
     renameSync(path.join(root, "coverage/shard"), directory);
   }
+  if (weighted) verify(shards, shards.map((_, i) =>
+    JSON.parse(readFileSync(path.join(artifacts, `server-coverage-${i + 1}/manifest.json`), "utf8"))));
   const env = { ...childEnv, COVERAGE_SHARD_ROOT: artifacts, COVERAGE_SHARD_TOTAL: "2", GITHUB_SHA: runtime.commit };
   const command = JSON.parse(readFileSync(new URL("../../server/package.json", import.meta.url), "utf8")).scripts["test:coverage:merge"];
   const exclusions = [...command.matchAll(/--test-coverage-exclude=(?:'([^']+)'|(\S+))/gu)].map(match => match[1] ?? match[2]);
@@ -94,4 +127,4 @@ test("native sharded coverage equals the unsharded report and still rejects unco
   assert.equal(readFileSync(path.join(root, "merged.lcov"), "utf8"), readFileSync(path.join(root, "baseline.lcov"), "utf8"));
   const failed = spawnSync(process.execPath, [...mergedCoverage, "--test-coverage-functions=100", merge], { cwd: root, env, encoding: "utf8" });
   assert.notEqual(failed.status, 0, "An uncovered function must still fail the native threshold");
-});
+}

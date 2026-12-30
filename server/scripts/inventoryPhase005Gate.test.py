@@ -1465,7 +1465,7 @@ try {
         identity = {'commit': 'a' * 40, 'runId': '123', 'attempt': 1, 'job': 'regression'}
         terminal = {'connections': 0, 'transactions': 0, 'locks': 0,
                     'observerSocketClosed': True, 'containerExitCode': 0, 'forced': False}
-        for number in range(1, 9):
+        for number in range(1, 13):
             directory = root / ('server/coverage/shards/server-coverage-%d' % number)
             (directory / 'raw').mkdir(parents=True)
             (directory / 'inventory-proof').mkdir()
@@ -1475,7 +1475,7 @@ try {
                                'isBlockCoverage': True}]}]})
             (directory / raw_name).write_text(raw_text)
             manifest = {'commit': identity['commit'], 'node': 'v26.6.0', 'cwd': '/synthetic/server',
-                        'shard': number, 'total': 8, 'reports': 1}
+                        'shard': number, 'total': 12, 'reports': 1, 'testFiles': ['test/%d.js' % number]}
             manifest_text = json.dumps(manifest)
             (directory / 'manifest.json').write_text(manifest_text)
             proof = {'kind': 'CI_NATIVE_SHARD', 'identity': dict(identity, job='server-tests'),
@@ -1498,8 +1498,8 @@ try {
             'inputs': self.hd233_inputs(), 'thresholds': {'lines': 92, 'branches': 83, 'functions': 90}}
         return {'before': before, 'after': copy.deepcopy(before),
             'outcome': {'exitCode': 0, 'signal': None}, 'lcovSha256': 'b' * 64,
-            'parts': [{'shard': n, 'sha256': str(n) * 64, 'run_id': '123', 'attempt': 1,
-                       'commit': 'a' * 40} for n in range(1, 9)]}
+            'parts': [{'shard': n, 'sha256': '%064x' % n, 'run_id': '123', 'attempt': 1,
+                       'commit': 'a' * 40} for n in range(1, 13)]}
 
     def hd235_coverage(self):
         record, expected = self.hd233_coverage()
@@ -2757,7 +2757,7 @@ catch(error){console.log(JSON.stringify({accepted:false,error:error.message}));}
             payload = {'root': directory, 'identity': identity}
             initial = self.hd235_node_probe(probe, payload)
             self.assertTrue(initial['accepted'], initial)
-            self.assertEqual(len(initial['value']), 8)
+            self.assertEqual(len(initial['value']), 12)
             shard = root / 'server/coverage/shards/server-coverage-1'
             manifest = shard / 'manifest.json'
             manifest_original = manifest.read_text()
@@ -2954,6 +2954,7 @@ console.log(JSON.stringify({raceInjected:injected,rejected,foreignPreserved:true
         def digest(value): return hashlib.sha256(value).hexdigest()
         mutations = ('pr-positive', 'pr-parent', 'pr-tree', 'pr-base', 'pr-attempt', 'pr-local-tree', 'pr-base-not-integrated',
                      'positive', 'commit', 'attempt', 'job', 'step', 'artifact', 'expired', 'raw-set', 'raw-bytes',
+                     'missing-shard', 'extra-shard', 'eight-only', 'mixed-attempt',
                      'lcov', 'source', 'immutable-inputs', 'preexisting-output', 'workflow', 'publisher', 'zip-bytes', 'floor', 'origin')
         for mutation in mutations:
             with self.subTest(synthetic_native_artifact_mechanics=mutation), tempfile.TemporaryDirectory(prefix='hd235-offline-mechanics-') as temporary:
@@ -2961,7 +2962,7 @@ console.log(JSON.stringify({raceInjected:injected,rejected,foreignPreserved:true
                 base = module / self.gate.HD235_COVERAGE_ROOT
                 base.mkdir(parents=True)
                 file_hashes = {}
-                for name in self.gate.HD235_COVERAGE_FILES:
+                for name in self.gate.HD235_COVERAGE_FILES + self.gate.HD235_PLAN_FILES:
                     filename = repo / name; filename.parent.mkdir(parents=True, exist_ok=True)
                     filename.write_bytes((repo_source / name).read_bytes())
                     file_hashes[name] = digest(filename.read_bytes())
@@ -3018,12 +3019,16 @@ console.log(JSON.stringify({raceInjected:injected,rejected,foreignPreserved:true
                         'workflow_run': {'id': run_id, 'head_sha': commit}}
                     jobs.append(job); api_artifacts.append(item); bundles.append((files, job, item))
                 parts = []
-                for shard in range(1, 9):
+                total = 12
+                count = {'missing-shard': 11, 'extra-shard': 13, 'eight-only': 8}.get(mutation, total)
+                for shard in range(1, count + 1):
                     identity = {'commit': tested_commit, 'runId': str(run_id), 'attempt': attempt, 'job': 'server-tests'}
+                    if mutation == 'mixed-attempt' and shard == 12: identity['attempt'] = 1
                     before = snapshot('shard')
                     raw_name = 'raw/coverage-%d-1234567890123-0.json' % shard
                     raw = encode({'result': [{'scriptId': str(shard), 'url': 'file:///synthetic.js', 'functions': []}]})
-                    manifest = {'commit': tested_commit, 'node': before['node'], 'cwd': before['cwd'], 'shard': shard, 'total': 8, 'reports': 1}
+                    manifest = {'commit': tested_commit, 'node': before['node'], 'cwd': before['cwd'], 'shard': shard, 'total': total, 'reports': 1,
+                        'testFiles': ['test/%d.js' % shard]}
                     manifest_bytes = encode(manifest)
                     proof = {'kind': 'CI_NATIVE_SHARD', 'identity': identity, 'shard': shard,
                         'before': before, 'after': copy.deepcopy(before), 'originalOutcome': 'success',
@@ -3039,7 +3044,7 @@ console.log(JSON.stringify({raceInjected:injected,rejected,foreignPreserved:true
                         'manifest.json': manifest_bytes, raw_name: raw, 'functional-tests.xml': b'<testsuites/>'}
                     if shard == 1 and mutation == 'raw-set': files['raw/coverage-9-1234567890123-0.json'] = raw
                     if shard == 1 and mutation == 'raw-bytes': files[raw_name] = raw + b' '
-                    add_bundle('server-coverage-%d' % shard, 'Server coverage shard (%d/8)' % shard,
+                    add_bundle('server-coverage-%d' % shard, 'Server coverage shard (%d/%d)' % (shard, total),
                         'Collect native server coverage for this shard', 'Finalize Inventory native coverage ownership proof', files, shard)
                     parts.append({'shard': shard, 'sha256': digest(proof_bytes), 'run_id': str(run_id), 'attempt': attempt,
                         'commit': tested_commit, 'manifestSha256': digest(manifest_bytes), 'rawFiles': proof['rawFiles']})
@@ -3054,7 +3059,7 @@ console.log(JSON.stringify({raceInjected:injected,rejected,foreignPreserved:true
                 files = {'inventory-proof/before.json': encode(capture), 'inventory-proof/complete.json': encode(proof), 'lcov.info': lcov}
                 if mutation == 'lcov': files['lcov.info'] += b'changed'
                 add_bundle('inventory-native-merge-proof', 'Test coverage (server + client, MySQL integration)',
-                    'Merge native coverage and enforce unchanged global and per-file floors', 'Finalize Inventory native merge proof', files, 9)
+                    'Merge native coverage and enforce unchanged global and per-file floors', 'Finalize Inventory native merge proof', files, max(count, total) + 1)
                 for files, job, item in bundles:
                     stream = io.BytesIO()
                     with zipfile.ZipFile(stream, 'w', compression=zipfile.ZIP_DEFLATED) as archive:

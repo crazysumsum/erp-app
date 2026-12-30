@@ -1394,6 +1394,7 @@ def hd233_attempt_classification(ctx, core, raw, suite, source, current_map, can
 
 
 HD235_COVERAGE_ROOT = 'evidence/native-coverage-provenance/'
+HD235_PLAN_FILES = ('.github/scripts/server-shard-plan.mjs', '.github/scripts/server-shard-weights.json')
 HD235_COVERAGE_FILES = ('.github/workflows/ci.yml', 'server/package.json',
     '.github/scripts/merge-server-coverage.test.mjs', 'server/scripts/checkCoverageFloors.js',
     'server/scripts/inventoryPhase005CoverageEvidence.mjs')
@@ -1468,7 +1469,14 @@ def collect_hd235_native_coverage(ctx, core, source):
         jobs = jobs_doc['jobs']; artifacts = artifacts_doc['artifacts']
         require(len({job['id'] for job in jobs}) == len(jobs)
                 and len({item['id'] for item in artifacts}) == len(artifacts), 'Duplicate API identities')
-        current_files = {name: file_hash(core.inside(ctx.repo, name, True)) for name in HD235_COVERAGE_FILES}
+        workflow = (ctx.repo / '.github/workflows/ci.yml').read_text()
+        totals = re.findall(r'^ +COVERAGE_SHARD_TOTAL: "(4|8|12)"$', workflow, re.MULTILINE)
+        require(len(totals) == 1, 'Reviewed coverage shard total')
+        shard_total = int(totals[0])
+        # Only archived workflows without a weighted plan may use four or eight shards.
+        require(('server-shard-plan.mjs verify' in workflow) == (shard_total == 12), 'Reviewed shard planner')
+        producer_files = HD235_COVERAGE_FILES + (HD235_PLAN_FILES if shard_total == 12 else ())
+        current_files = {name: file_hash(core.inside(ctx.repo, name, True)) for name in producer_files}
         require(origin['producer_sha256'] == current_files, 'Observed producer bytes')
         package = json.loads((ctx.repo / 'server/package.json').read_text())
         merge_command = package['scripts']['test:coverage:merge']
@@ -1545,11 +1553,12 @@ def collect_hd235_native_coverage(ctx, core, source):
             return content, log
 
         parts = []
-        # Bind cardinality to the verified candidate workflow, including older four-shard runs.
-        workflow = (ctx.repo / '.github/workflows/ci.yml').read_text()
-        totals = re.findall(r'^ +COVERAGE_SHARD_TOTAL: "(4|8)"$', workflow, re.MULTILINE)
-        require(len(totals) == 1, 'Reviewed coverage shard total')
-        shard_total = int(totals[0])
+        numbers = range(1, shard_total + 1)
+        require(sorted(item['name'] for item in artifacts if item['name'].startswith('server-coverage-'))
+                == sorted('server-coverage-%d' % i for i in numbers), 'Exact shard artifact set')
+        require(sorted(job['name'] for job in jobs if job['name'].startswith('Server coverage shard ('))
+                == sorted('Server coverage shard (%d/%d)' % (i, shard_total) for i in numbers), 'Exact shard job set')
+        seen_files = set()
         junit_files = {'functional-tests.xml'} if '--test-reporter-destination=coverage/shard/functional-tests.xml' in workflow else set()
         for shard in range(1, shard_total + 1):
             files, _log = artifact('server-coverage-%d' % shard, 'Server coverage shard (%d/%d)' % (shard, shard_total),
@@ -1574,6 +1583,11 @@ def collect_hd235_native_coverage(ctx, core, source):
             require(raw_files and len({row['path'] for row in raw_files}) == len(raw_files), 'Distinct raw reports')
             require(set(files) == {'inventory-proof/complete.json', 'inventory-proof/before.json', 'manifest.json'}
                     | junit_files | {row['path'] for row in raw_files}, 'Exact native shard archive set')
+            if shard_total == 12:
+                paths = manifest.pop('testFiles')
+                require(isinstance(paths, list) and paths and all(isinstance(p, str) and p for p in paths)
+                        and len(set(paths)) == len(paths) and seen_files.isdisjoint(paths), 'Distinct shard test files')
+                seen_files.update(paths)
             require(manifest == {'commit': tested_commit, 'node': before['node'], 'cwd': before['cwd'],
                     'shard': shard, 'total': shard_total, 'reports': len(raw_files)}
                     and sha(files['manifest.json']) == proof['manifestSha256'], 'Original manifest bytes')
