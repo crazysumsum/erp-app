@@ -88,6 +88,21 @@ const orderListQuantities={anyOf:[{type:"null"},object({baseUomCode:STRING,
 export const SALES_ORDER_LIST_RESPONSE=object({items:{type:"array",maxItems:100,items:object({
  ...Object.fromEntries(summaryFields.map(field=>[field,SALES_ORDER_DETAIL.properties[field]])),quantities:orderListQuantities
 })},total:{type:"integer",minimum:0},page:ID,pageSize:{type:"integer",minimum:1,maximum:100}});
+const auditPageSize = { type: "integer", minimum: 1, maximum: 100 };
+export const SALES_RESERVATION_AUDIT_QUERY = {
+  type: "object", additionalProperties: false,
+  properties: { page: ID, pageSize: auditPageSize, sortBy: { enum: ["occurredAt"] }, descending: { type: "boolean" } }
+};
+export const SALES_RESERVATION_AUDIT_RESPONSE = object({
+  items: { type: "array", maxItems: 100, items: object({
+    id: ID, occurredAt: timestamp, actorLabel: STRING, reservationId: ID,
+    action: { enum: ["reservation.create", "reservation.release"] },
+    outcome: { enum: ["SUCCEEDED", "REJECTED", "FAILED"] },
+    eventId: { anyOf: [{ type: "string", format: "uuid" }, { type: "null" }] },
+    quantity: { anyOf: [{ type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }
+  }) },
+  total: { type: "integer", minimum: 0 }, page: ID, pageSize: auditPageSize
+});
 export const SALES_AUDIT_LIST_QUERY={type:"object",additionalProperties:false,properties:{page:ID,pageSize:{type:"integer",minimum:1,maximum:100},targetType:{enum:["ORDER","QUOTATION","IMPORT_JOB","EXPORT_JOB","ARCHIVE_BATCH"]},targetId:ID,actorId:ID,action:{type:"string",maxLength:80},occurredFrom:timestamp,occurredTo:timestamp,sortBy:{enum:["occurredAt"]},descending:{type:"boolean"}}};
 export const SALES_AUDIT_LIST_RESPONSE=object({items:{type:"array",maxItems:100,items:object({id:ID,occurredAt:timestamp,actorId:{anyOf:[ID,{type:"null"}]},actorLabel:STRING,action:STRING,targetType:STRING,targetId:{anyOf:[ID,{type:"null"}]},targetNumber:STRING,outcome:{enum:["SUCCESS","FAILED","WARNING"]},reason:STRING,eventId:STRING})},total:{type:"integer",minimum:0},page:ID,pageSize:{type:"integer",minimum:1,maximum:100}});
 export const SALES_ORDER_READ_RESPONSE=object({...SALES_ORDER_DETAIL.properties,sourceImportJobId:{anyOf:[ID,{type:"null"}]},isArchived:{const:false},allowedActions:{type:"array",uniqueItems:true,items:{enum:["edit","confirm","withdraw","cancel","closeRemaining"]}},historyTruncated:{type:"boolean"},
