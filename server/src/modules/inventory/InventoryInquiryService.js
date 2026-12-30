@@ -1,3 +1,4 @@
+import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { InventoryOperationService } from "./InventoryOperationService.js";
 import { INVENTORY_RESERVATION_OPEN_FILTER, INVENTORY_RESERVATION_STATUSES, INVENTORY_TRANSFER_STATUSES } from "./inventoryConstants.js";
 import { inventoryError } from "./inventoryErrors.js";
@@ -650,6 +651,50 @@ export class InventoryInquiryService {
         lines, movements: movements.map(projectMovement)
       };
     });
+  }
+
+  async listSalesReservationAuditInTransaction(tx, input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) invalid("query");
+    for (const field of Object.keys(input)) {
+      if (!["claims", "salesOrderId", "page", "pageSize", "descending"].includes(field)) invalid(field);
+    }
+    const { claims, salesOrderId, page = 1, pageSize = 20, descending = true } = input;
+    if (!Number.isSafeInteger(salesOrderId) || salesOrderId <= 0) invalid("salesOrderId");
+    if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pageSize)) invalid("page");
+    const { offset, direction } = pageInput({ page, pageSize, descending }, { occurredAt: "a.occurred_at" }, "occurredAt");
+
+    const actorId = Number(claims?.sub);
+    if (!Number.isSafeInteger(actorId) || actorId < 1 || !Array.isArray(claims.roles) || !Array.isArray(claims.permissions)) {
+      throw inventoryError("PERMISSION_STALE");
+    }
+    const actor = await assertActorFresh(tx, { actorId, claimedRoles: claims.roles, claimedPermissions: claims.permissions });
+    if (!actor.username || !actor.permissions.includes("sales.view")) throw inventoryError("PERMISSION_STALE");
+
+    // Withdrawal removes Sales line mappings. The reservation's creation request retains its original order.
+    const scope = `FROM inventory_operation_requests o
+      JOIN inventory_reservations r ON r.create_operation_id = o.id
+      JOIN inventory_audit_logs a ON a.target_type = 'reservation' AND a.target_id = r.id
+      WHERE o.source_module = 'SALES' AND o.source_document_type = 'SALES_ORDER' AND o.source_document_id = ?
+        AND a.action IN ('reservation.create', 'reservation.release')`;
+    const documentId = String(salesOrderId);
+    const [[count]] = await tx.query(`SELECT COUNT(*) AS total ${scope}`, [documentId]);
+    const [rows] = await tx.query(
+      `SELECT a.id, a.occurred_at, a.actor_label, a.action, a.outcome, r.id AS reservation_id, a.correlation_id,
+              JSON_EXTRACT(IF(a.action = 'reservation.create', a.after_summary, a.before_summary), '$.quantity') AS quantity
+       ${scope} ORDER BY a.occurred_at ${direction}, a.id ${direction} LIMIT ? OFFSET ?`,
+      [documentId, pageSize, offset]
+    );
+    return {
+      items: rows.map(row => ({
+        id: positiveId(row.id, "auditId"), occurredAt: nonNegativeInteger(row.occurred_at, "occurredAt"),
+        actorLabel: row.actor_label, action: row.action, outcome: row.outcome,
+        reservationId: positiveId(row.reservation_id, "reservationId"),
+        eventId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(row.correlation_id)
+          ? row.correlation_id : null,
+        quantity: Number.isSafeInteger(row.quantity) && row.quantity >= 0 ? row.quantity : null
+      })),
+      total: nonNegativeInteger(count.total, "total")
+    };
   }
 
   async listReservations(input = {}) {
