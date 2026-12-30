@@ -256,9 +256,13 @@ npm test --workspace client -- test/pages/fulfillment
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) 的 PR、main push 及排程只跑功能驗證，依賴掃描、lint、前端建置、Playwright 與 MySQL coverage 保留。容量案例、規模及斷言不變，執行留待相關功能 UAT 完成、核准 main 版本及逐案外部 grant；完整流程見 [CI capacity routing](docs/ci-capacity-routing.md)。本機功能入口不提供容量執行選項。
 
-Server 使用 Node 原生 `--test-shard=1/8` 至 `8/8`，每片獨立 MySQL、片內 `--test-concurrency=1` 串行執行。第 1 片保留 P1／P2 瀏覽器檢查，client coverage 獨立執行。全部八片成功後才合併同輪 raw V8 coverage，執行原有 92% lines／83% branches／90% functions 及 39 個逐檔門檻；缺片、報告損壞或版本不符均失敗，不平均各片百分比。
+Server 使用 [分片計劃](.github/scripts/server-shard-plan.mjs) 按 Node 26 的自動發現規則收集完整測試檔，依[固定耗時權重](.github/scripts/server-shard-weights.json)分到 12 個獨立 MySQL runner。權重取自 2026-12-28 六輪成功 CI 的中位秒數，新檔預設 1 秒。第 1 片預留 237.5 秒給 Chromium、P1／P2 和採購流程。每檔一次，片內 `--test-concurrency=1` 串行執行，容量排除沿用原目錄，client coverage 獨立執行。
 
-固定彙總檢查要求所有一般檢查成功；未獲准執行的容量 job 明確列為延後，不代表非功能驗證通過。相關變更的判斷、外部 grant、八片及 P1／P2 檢查沿用既有 CI 設定。
+每片把實際傳給 Node 的檔案清單寫入 manifest。合併 job 重新計算計劃，逐片比對清單，拒絕空片、缺漏、重複或額外檔案。全部 12 片成功後才合併同輪 raw V8 coverage，執行原有 92% lines／83% branches／90% functions 及 39 個逐檔門檻；缺片、報告損壞或版本不符均失敗，不平均各片百分比。
+
+首次切換及日後升級 CI Node 版本時，必須以相同測試樹對照原生自動發現與分片後的 server JUnit 通過、略過及失敗數。首次以 [main 52491630643](https://github.com/crazysumsum/erp-app/actions/runs/52491630643) 為準。不一致時停止合併並調查。權重不會自動更新，變更時須重新審查及綁定回執。
+
+固定彙總檢查要求所有一般檢查成功；未獲准執行的容量 job 明確列為延後，不代表非功能驗證通過。相關變更的判斷、外部 grant 及 P1／P2 檢查沿用既有 CI 設定。
 
 **CI 不是強制關卡。** 這個 repo 目前是私有的免費方案，GitHub 分支保護要求 Pro 或轉 public，兩者都還沒做，所以檢查紅了照樣 merge 得到——`main` 完全靠自律守住。Merge 前務必看 `gh pr checks` 或 PR 頁面的檢查結果，不要假設「開了 PR 就有人幫忙擋」。
 

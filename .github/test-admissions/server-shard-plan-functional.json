@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "decision": "2026-12-30. PM eb8aeec8 relayed Sam’s approval (“批准”) for 8 to 12 weighted whole-file server shards and one PR-specific CI administrator registration after independent TL review of the final head. PM 34869e3a confirmed the functional checks requested in TL design review 9cf3b9c3. This decision does not authorize an extra CI run.",
+  "purpose": "Balance native coverage work without changing application cases. Bind executed paths to each manifest and compare with the complete plan on the merge runner.",
+  "data": "Same application inputs. One committed table of 739 historical file medians in seconds. Eight new paths use one second each in the current 747-file plan. Synthetic tests cover discovery, path handling, deterministic assignment, invalid lists and four local test files for native coverage equivalence.",
+  "concurrency": "12 isolated MySQL runners instead of 8. One serial Node test worker per shard. Up to 19 parallel jobs with existing checks. No new browser worker.",
+  "repetitions": "Every discovered server file once per functional run. One P1, P2 and Purchasing flow on shard one as before. Planner contract and explicit-list equivalence each once in the existing rules step. Retain original native round-robin equivalence and failure assertions.",
+  "thresholds": "Exactly 12 nonempty disjoint manifests matching discovery and placement. On cutover compare server JUnit pass, skip and failure counts with main run 52491630643. Retain merged 92/83/90 and 39 per-file floors, unchanged browser and client checks.",
+  "trigger": "Existing functional CI only. No new dispatch, retry, or capacity execution. Keep catalog exclusions.",
+  "cost": "Estimated from 11 successful runs: 12m30s average and 14m28s maximum including admission, about 4 additional runner minutes per round, USD 0 incremental standard hosted public compute. Real queue, merge overhead and elapsed time remain to be measured.",
+  "files": [
+    {
+      "path": ".github/scripts/server-shard-plan.mjs",
+      "mode": "100644",
+      "blob": "d22d0a5bf5703b77a60e90e1e41076b4b206bf63",
+      "kind": "support"
+    },
+    {
+      "path": ".github/scripts/server-shard-weights.json",
+      "mode": "100644",
+      "blob": "eb8597b4de4c0249fe07bd7cb6b8e8bc598102b5",
+      "kind": "support"
+    },
+    {
+      "path": ".github/scripts/merge-server-coverage.test.mjs",
+      "mode": "100644",
+      "blob": "fb1026681fd30ac2cbd6e879a5d307d7d9fef40a",
+      "kind": "functional",
+      "cases": [
+        "assemble all shard reports for native Node coverage and unchanged thresholds"
+      ]
+    },
+    {
+      "path": ".github/scripts/coverage-shards-rules.test.mjs",
+      "mode": "100644",
+      "blob": "cf0668b0c73fb02d1ae5834e22aed4ecc899016a",
+      "kind": "functional",
+      "cases": [
+        "coverage assembly requires every shard and keeps colliding report names distinct",
+        "wrong shard, total, candidate, runtime or source checkout fails closed",
+        "missing, empty and malformed raw coverage cannot satisfy the gate",
+        "the merged gate retains exactly the original global coverage thresholds",
+        "weighted planning preserves discovery, reserves browser time and verifies every argument",
+        "native sharded coverage equals the unsharded report and still rejects uncovered functions",
+        "weighted file lists match unsharded coverage and still reject uncovered functions"
+      ]
+    }
+  ]
+}

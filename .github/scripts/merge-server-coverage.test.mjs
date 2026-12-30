@@ -48,7 +48,9 @@ export function collectShards(root, total, identity = runtimeIdentity()) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === "record") {
-    recordShard(path.resolve("coverage/shard"), Number(process.argv[3]), Number(process.argv[4]));
+    const testFiles = process.argv.slice(5);
+    if (Number(process.argv[4]) === 12) assert.ok(testFiles.length, "Missing executed file list");
+    recordShard(path.resolve("coverage/shard"), Number(process.argv[3]), Number(process.argv[4]), { ...runtimeIdentity(), testFiles });
   } else {
     test("assemble all shard reports for native Node coverage and unchanged thresholds", () => {
       assert.ok(process.env.NODE_V8_COVERAGE, "Run with --experimental-test-coverage");
