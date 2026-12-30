@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { after } from "node:test";
 import mysql from "mysql2/promise";
+import { parse } from "csv-parse/sync";
 
 import { createApplication } from "../../src/framework/application/createApplication.js";
 import { defaultConfigurationSource } from "../../src/framework/configuration/applicationConfiguration.js";
@@ -147,7 +148,7 @@ async function setup() {
     };
     const context = application.services.require("context");
     const transaction = (work, options) => context.storage.run({ databaseTransaction: null }, () => db.withTransaction(work, options));
-    return { application, db, cleanups, order, draft, confirm, cancel, lookup, read, send, other, person, overrider, today, skuA, header, details, progress, po, audits, stock,
+    return { application, url, db, cleanups, order, draft, confirm, cancel, lookup, read, send, other, person, overrider, today, skuA, header, details, progress, po, audits, stock,
       receiver, viewer, supplier, each, box, w1, w2, b1, b2, b3, insert, tag, transaction };
   } catch (error) {
     const cleanupErrors = await runCleanups(cleanups);
@@ -1142,6 +1143,69 @@ integrationTest("收貨單最小 list／detail GET：Draft 有編輯動作、確
   assert.equal((await f.read("/api/v1/goods-receipts?status=NOPE")).status, 400);
   assert.equal((await f.read(`/api/v1/goods-receipts/${Number.MAX_SAFE_INTEGER}`)).status, 404);
   assert.equal((await f.read(`/api/v1/goods-receipts/${id}`, f.overrider.token)).status, 200);
+});
+
+integrationTest("收貨報表按單頭及同筆明細組合篩選，不重複計單並拒絕錯誤條件", async () => {
+  const f = await fixture(), order = await f.order(), id = await f.draft(order.id);
+  const lines = twoLines(f, order, { warehouseId: f.w2, binId: f.b2 });
+  lines[0].details.push(detail(f, { binId: f.b3 }));
+  const result = await f.confirm(id, 1, lines);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const gr = (await f.read(`/api/v1/goods-receipts/${id}`)).body.data;
+  const base = `/api/v1/goods-receipts?purchaseOrderId=${order.id}`;
+  const filters = { grNumber: gr.number, purchaseOrderNumber: gr.purchaseOrderNumber, supplierCode: gr.supplierCode,
+    skuCode: `GRC-${f.tag}-a`, warehouseCode: `C${f.tag}1`, businessReceiptDateFrom: RECEIPT_DATE, businessReceiptDateTo: RECEIPT_DATE,
+    hasOverReceipt: "false", hasExpiryOverride: "false" };
+  const list = async changes => {
+    const response = await f.read(`${base}&status=DRAFT&status=CONFIRMED&${new URLSearchParams({ ...filters, ...changes })}`, f.viewer.token);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return [response.body.data.total, response.body.data.items.map(row => row.id)];
+  };
+  assert.deepEqual(await list({}), [1, [id]]);
+  for (const change of [{ warehouseCode: `C${f.tag}2` }, { skuCode: `GRC-${f.tag}-b` }, { grNumber: "GR-200001-000001" },
+    { purchaseOrderNumber: "PO-200001-000001" }, { supplierCode: "absent" }, { hasOverReceipt: "true" }, { hasExpiryOverride: "true" },
+    { businessReceiptDateFrom: ORDER_DATE, businessReceiptDateTo: ORDER_DATE }]) assert.deepEqual(await list(change), [0, []], JSON.stringify(change));
+  for (const invalid of ["businessReceiptDateTo=2025-02-29", "businessReceiptDateFrom=2025-12-05&businessReceiptDateTo=2025-12-04",
+    "skuCode=A&skuCode=B", "hasExpiryOverride=1", "hasOverReceipt=no"]) assert.equal((await f.read(`${base}&${invalid}`)).status, 400, invalid);
+});
+
+integrationTest("收貨 CSV 依清單條件匯出整單與空單，保留單位快照、防公式並記錄稽核", async () => {
+  const f = await fixture(), now = Date.now();
+  const supplierId = await f.insert("suppliers", { supplier_code: `CSV-${f.tag}`, supplier_code_key: `csv-${f.tag}`, supplier_name: "=1+1",
+    supplier_name_key: "=1+1", default_currency_code: "HKD", status: "active", created_at: now, updated_at: now });
+  const order = await f.order("CONFIRMED", { supplierId }), id = await f.draft(order.id);
+  const lines = twoLines(f, order);
+  lines[0].details = [detail(f)];
+  const result = await f.confirm(id, 1, lines);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const empty = await f.draft(order.id);
+  const gr = (await f.read(`/api/v1/goods-receipts/${id}`)).body.data;
+  const path = `/api/v1/goods-receipts/export?purchaseOrderId=${order.id}`;
+  const download = async query => {
+    const response = await fetch(f.url + path + query, { headers: { Authorization: `Bearer ${f.viewer.token}` } });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-disposition"), /goods-receipts\.csv/u);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.equal(bytes.toString("utf8").charCodeAt(0), 0xfeff);
+    return parse(bytes, { bom: true });
+  };
+  const sku = `GRC-${f.tag}-a`, each = `E${f.tag}`, warehouse = `C${f.tag}1`;
+  const [header, ...rows] = await download(`&skuCode=${sku}&hasOverReceipt=false&status=CONFIRMED&status=PARTIALLY_REVERSED`);
+  assert.deepEqual(header, ["goodsReceiptNumber", "businessReceiptDate", "purchaseOrderNumber", "supplierCode", "supplierName", "status", "currencyCode",
+    "hasOverReceipt", "hasExpiryOverride", "detailNumber", "skuCode", "warehouseCode", "receivedQuantity", "inputUomCode", "purchaseUomCode",
+    "receivedBaseQuantity", "baseUomCode", "reversedBaseQuantity"]);
+  const common = [gr.number, RECEIPT_DATE, gr.purchaseOrderNumber, gr.supplierCode, "'=1+1", "CONFIRMED", "HKD", "false", "false"];
+  assert.deepEqual(rows, [[...common, "1", sku, warehouse, "1.000000", each, `X${f.tag}`, "1", each, "0"],
+    [...common, "2", `GRC-${f.tag}-b`, warehouse, "10.000000", each, each, "10", each, "0"]]);
+  const [[audit]] = await f.db.query(`SELECT detail FROM purchasing_audit_logs WHERE action = 'purchasing.exported'
+    AND target_label = 'goods-receipts' AND actor_user_id = ? ORDER BY id DESC LIMIT 1`, [f.viewer.id]);
+  assert.deepEqual(audit.detail.filters, { purchaseOrderId: order.id, skuCode: sku, hasOverReceipt: false, status: ["CONFIRMED", "PARTIALLY_REVERSED"] });
+  assert.equal(audit.detail.rowCount, 2);
+  const draft = (await f.read(`/api/v1/goods-receipts/${empty}`)).body.data;
+  assert.deepEqual(await download("&status=DRAFT"), [header, [draft.number, ...common.slice(1, 5), "DRAFT", ...common.slice(6), ...Array(9).fill("")]]);
+  assert.deepEqual(await download("&status=CANCELLED"), [header]);
+  assert.equal((await f.read(path, await f.viewer.issue([]))).status, 403);
+  assert.equal((await f.read(path + "&page=1")).status, 400);
 });
 
 integrationTest("P1 收貨清單以供應商、採購單及狀態合併篩選，回傳採購單幣別", async () => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/framework/http/HttpClient.js", () => ({ httpClient: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("@/framework/http/HttpClient.js", () => ({ httpClient: { get: vi.fn(), post: vi.fn(), getBlob: vi.fn() } }));
 import { httpClient } from "@/framework/http/HttpClient.js";
 import { useCommandEvent } from "@/composables/purchasing/useCommandEvent.js";
 import purchasing, { service } from "@/services/purchasing.js";
@@ -196,6 +196,16 @@ describe("useCommandEvent", () => {
 
 describe("收貨 client contract（TASK-030）", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("收貨清單和下載傳相同條件，保留多狀態與否值，匯出不分頁", async () => {
+    const filters = { status: ["CONFIRMED", "PARTIALLY_REVERSED"], skuCode: "A+B & C", hasOverReceipt: "false" };
+    const signal = new AbortController().signal;
+    httpClient.get.mockResolvedValueOnce({ items: [], total: 0 });
+    await purchasing.listGoodsReceipts({ ...filters, signal, warehouseCode: null, page: 1, rowsPerPage: 20 });
+    expect(httpClient.get).toHaveBeenCalledWith("/api/v1/goods-receipts", { params: { ...filters, page: 1, pageSize: 20 }, signal });
+    await purchasing.exportGoodsReceipts({ ...filters, signal, warehouseCode: null });
+    expect(httpClient.getBlob).toHaveBeenCalledWith("/api/v1/goods-receipts/export?status=CONFIRMED&status=PARTIALLY_REVERSED&skuCode=A%2BB+%26+C&hasOverReceipt=false", { signal });
+  });
 
   it("收貨寫入用 eventId 做 Idempotency-Key；列表映射 DataTable；detail、operation lookup 及收貨選項轉發 AbortSignal", async () => {
     const payload = { eventId: "intent", version: 2, lines: [] };
