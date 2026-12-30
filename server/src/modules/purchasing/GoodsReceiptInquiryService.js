@@ -2,7 +2,9 @@ import { permissionStaleError } from "../authorization/adminGuard.js";
 import { assertActorFresh } from "../authorization/directoryLookups.js";
 import { ItemLookupService } from "../item/ItemLookupService.js";
 import { purchasingError } from "./purchasingErrors.js";
-import { positiveId } from "./purchasingValidation.js";
+import { localDate, onlyFields, positiveId } from "./purchasingValidation.js";
+import { guardSpreadsheetCell } from "../supplier/import/supplierCsvSchema.js";
+import { stringify } from "csv-stringify/sync";
 
 const STATUSES = ["DRAFT", "CONFIRMED", "PARTIALLY_REVERSED", "REVERSED", "CANCELLED"];
 const date = (column) => `DATE_FORMAT(${column}, '%Y-%m-%d') AS ${column}`;
@@ -22,43 +24,115 @@ function header(row) {
     updatedAt: Number(row.updated_at), confirmedAt: stamp(row.confirmed_at) };
 }
 
-/**
- * 收貨單最小 list／detail（設計 §5.3、§8.9 子集；PM 00108ad7：只做頁面要嘅欄位）。只讀，要 purchasing.view；
- * allowedActions 用交易內重讀嘅權限，唔信 JWT。
- */
+const EXPORT_COLUMNS = ["goodsReceiptNumber", "businessReceiptDate", "purchaseOrderNumber", "supplierCode", "supplierName", "status", "currencyCode",
+  "hasOverReceipt", "hasExpiryOverride", "detailNumber", "skuCode", "warehouseCode", "receivedQuantity", "inputUomCode", "purchaseUomCode",
+  "receivedBaseQuantity", "baseUomCode", "reversedBaseQuantity"];
+const MAX_EXPORT_ROWS = 50_000;
+const invalid = field => purchasingError("PURCHASING_INPUT_INVALID", { field });
+
+function queryId(value, field) {
+  if (typeof value === "string" && (field === "purchaseOrderId" || field === "supplierId")) value = value.trim();
+  if (typeof value !== "number" && (typeof value !== "string" || !/^\d+$/u.test(value))) throw invalid(field);
+  return positiveId(Number(value), field);
+}
+
+// 清單和匯出共用單頭篩選。明細條件必須落在同一筆，但匯出保留該單所有明細。
+function receiptQuery(query) {
+  const filters = {}, where = [], values = [], details = [], detailValues = [];
+  const add = (field, sql, value) => {
+    filters[field] = value;
+    where.push(sql);
+    values.push(value);
+  };
+  onlyFields(query, ["status", "purchaseOrderId", "supplierId", "grNumber", "purchaseOrderNumber", "supplierCode", "skuCode", "warehouseCode",
+    "businessReceiptDateFrom", "businessReceiptDateTo", "hasOverReceipt", "hasExpiryOverride"], "query");
+  if (query.status !== undefined) {
+    const statuses = [query.status].flat();
+    if (!statuses.length || statuses.length > STATUSES.length || new Set(statuses).size !== statuses.length ||
+        statuses.some(status => !STATUSES.includes(status))) throw invalid("status");
+    filters.status = query.status;
+    where.push(`gr.status IN (${statuses.map(() => "?").join(", ")})`);
+    values.push(...statuses);
+  }
+  if (query.purchaseOrderId !== undefined) add("purchaseOrderId", "gr.purchase_order_id = ?", queryId(query.purchaseOrderId, "purchaseOrderId"));
+  if (query.supplierId !== undefined) add("supplierId", "gr.supplier_id = ?", queryId(query.supplierId, "supplierId"));
+  for (const [key, column, limit] of [["grNumber", "gr.gr_number", 20], ["purchaseOrderNumber", "po.po_number", 20],
+    ["supplierCode", "gr.supplier_code_snapshot", 64], ["skuCode", "d.sku_code_snapshot", 190], ["warehouseCode", "d.warehouse_code_snapshot", 50]]) {
+    if (query[key] === undefined) continue;
+    if (typeof query[key] !== "string") throw invalid(key);
+    // 兩個單號欄位是 ascii_bin，須在 MySQL 轉碼前拒絕不適用的字元。
+    if ((key === "grNumber" || key === "purchaseOrderNumber") && /[^\x20-\x7e]/u.test(query[key])) throw invalid(key);
+    const code = query[key].trim();
+    if (!code || [...code].length > limit || /\p{Cc}/u.test(code)) throw invalid(key);
+    if (key === "skuCode" || key === "warehouseCode") {
+      filters[key] = code;
+      details.push(`${column} = ?`);
+      detailValues.push(code);
+    } else add(key, `${column} = ?`, code);
+  }
+  if (details.length) {
+    where.push(`EXISTS (SELECT 1 FROM goods_receipt_details d WHERE d.goods_receipt_id = gr.id AND ${details.join(" AND ")})`);
+    values.push(...detailValues);
+  }
+  for (const [field, operator] of [["businessReceiptDateFrom", ">="], ["businessReceiptDateTo", "<="]]) {
+    if (query[field] !== undefined) add(field, `gr.business_receipt_date ${operator} ?`, localDate(query[field], field));
+  }
+  if (filters.businessReceiptDateFrom > filters.businessReceiptDateTo) throw invalid("businessReceiptDate");
+  for (const [field, column] of [["hasOverReceipt", "has_over_receipt"], ["hasExpiryOverride", "has_expiry_override"]]) {
+    const value = query[field];
+    if (value === undefined) continue;
+    if (!["true", "false", true, false].includes(value)) throw invalid(field);
+    add(field, `gr.${column} = ?`, value === true || value === "true");
+  }
+  return { filters, clause: where.length ? ` WHERE ${where.join(" AND ")}` : "", values };
+}
+
 export class GoodsReceiptInquiryService {
-  constructor({ database, logger, time }) {
+  constructor({ database, logger, time, audit }) {
     if (!database || !logger || !time) throw new TypeError("GoodsReceiptInquiryService requires database, logger and time");
     this.database = database;
     this.logger = logger;
     this.time = time;
+    this.audit = audit;
   }
 
   list({ claims, query = {} }) {
-    const page = query.page === undefined ? 1 : positiveId(Number(query.page), "page");
-    const pageSize = query.pageSize === undefined ? 20 : positiveId(Number(query.pageSize), "pageSize");
-    if (pageSize > 100) throw purchasingError("PURCHASING_INPUT_INVALID", { field: "pageSize" });
-    const where = [], values = [];
-    if (query.status !== undefined) {
-      const statuses = [query.status].flat();
-      if (!statuses.length || statuses.length > STATUSES.length || new Set(statuses).size !== statuses.length ||
-          statuses.some((status) => !STATUSES.includes(status))) {
-        throw purchasingError("PURCHASING_INPUT_INVALID", { field: "status" });
-      }
-      where.push(`gr.status IN (${statuses.map(() => "?").join(", ")})`);
-      values.push(...statuses);
-    }
-    if (query.purchaseOrderId !== undefined) { where.push("gr.purchase_order_id = ?"); values.push(positiveId(Number(query.purchaseOrderId), "purchaseOrderId")); }
-    if (query.supplierId !== undefined) {
-      where.push("gr.supplier_id = ?");
-      values.push(positiveId(Number(query.supplierId), "supplierId"));
-    }
-    const clause = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+    const { page: pageInput = 1, pageSize: sizeInput = 20, ...input } = query;
+    const page = queryId(pageInput, "page"), pageSize = queryId(sizeInput, "pageSize");
+    if (pageSize > 100) throw invalid("pageSize");
+    const offset = (page - 1) * pageSize;
+    if (!Number.isSafeInteger(offset)) throw invalid("page");
+    const { clause, values } = receiptQuery(input);
     return this.database.withTransaction(async (tx) => {
       await this.#actor(tx, claims);
-      const [[{ total }]] = await tx.query(`SELECT COUNT(*) AS total FROM goods_receipts gr${clause}`, values);
-      const [rows] = await tx.query(`SELECT ${HEADER}, po.currency_code ${FROM}${clause} ORDER BY gr.id DESC LIMIT ? OFFSET ?`, [...values, pageSize, (page - 1) * pageSize]);
+      const [[{ total }]] = await tx.query(`SELECT COUNT(*) AS total ${FROM}${clause}`, values);
+      const [rows] = await tx.query(`SELECT ${HEADER}, po.currency_code ${FROM}${clause} ORDER BY gr.id DESC LIMIT ? OFFSET ?`, [...values, pageSize, offset]);
       return { items: rows.map(row => ({ ...header(row), currencyCode: row.currency_code })), total: Number(total), page, pageSize };
+    });
+  }
+
+  async exportGoodsReceiptsCsv({ claims, query = {}, context = {} }) {
+    const { filters, clause, values } = receiptQuery(query);
+    return this.database.withTransaction(async (tx) => {
+      const actor = await this.#actor(tx, claims);
+      const [rows] = await tx.query(`SELECT gr.gr_number, DATE_FORMAT(gr.business_receipt_date, '%Y-%m-%d') AS receipt_date,
+        po.po_number, gr.supplier_code_snapshot, gr.supplier_name_snapshot, gr.status, po.currency_code, gr.has_over_receipt, gr.has_expiry_override,
+        line.detail_number, line.sku_code_snapshot, line.warehouse_code_snapshot, line.received_quantity, line.input_uom_code_snapshot,
+        pol.purchase_uom_code_snapshot, line.received_base_quantity, pol.base_uom_code_snapshot, line.reversed_base_quantity
+        ${FROM} LEFT JOIN goods_receipt_details line ON line.goods_receipt_id = gr.id
+        LEFT JOIN purchase_order_lines pol ON pol.id = line.purchase_order_line_id${clause}
+        ORDER BY gr.id DESC, line.detail_number LIMIT ?`, [...values, MAX_EXPORT_ROWS + 1]);
+      if (rows.length > MAX_EXPORT_ROWS) throw purchasingError("GOODS_RECEIPT_EXPORT_TOO_LARGE");
+      const records = rows.map(row => [row.gr_number, row.receipt_date, row.po_number, row.supplier_code_snapshot, row.supplier_name_snapshot,
+        row.status, row.currency_code, flag(row.has_over_receipt), flag(row.has_expiry_override), row.detail_number, row.sku_code_snapshot,
+        row.warehouse_code_snapshot, row.received_quantity, row.input_uom_code_snapshot, row.purchase_uom_code_snapshot, row.received_base_quantity,
+        row.base_uom_code_snapshot, row.reversed_base_quantity].map(guardSpreadsheetCell));
+      const csv = stringify([EXPORT_COLUMNS, ...records], { bom: true, record_delimiter: "windows" });
+      await this.audit.record(tx, {
+        ...context, actor, action: "purchasing.exported", targetLabel: "goods-receipts", detail: { rowCount: rows.length, filters },
+        before: null, after: { rowCount: rows.length }, nowMs: this.time.nowMs()
+      });
+      return csv;
     });
   }
 

@@ -5,6 +5,16 @@ const write = (path, body, options = {}) => httpClient.post(path, { idempotent: 
 const receiving = (path, params, signal) => httpClient.get(`/api/v1/receiving-lookups/${path}`, { params, signal }).then(({ items }) => items);
 const lookup = (kind, { signal, ...params } = {}) => httpClient.get(`/api/v1/purchasing-lookups/${kind}`, { params, signal }).then(({ items }) => items);
 
+function exportCsv(path, { signal, ...query }) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    for (const item of [value].flat()) {
+      if (item !== undefined && item !== null && item !== "") params.append(key, item);
+    }
+  }
+  return httpClient.getBlob(`/api/v1/${path}/export?${params}`, { signal });
+}
+
 export default {
   async lookupSuppliers({ skuId, q, signal } = {}) {
     if (skuId) {
@@ -36,15 +46,8 @@ export default {
     const path = outstandingOnly ? "/api/v1/purchase-orders/outstanding" : "/api/v1/purchase-orders";
     return httpClient.get(path, { params, signal }).then(({ items, total }) => ({ rows: items, rowsNumber: total }));
   },
-  exportPurchaseOrders({ signal, ...query } = {}) {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) {
-      for (const item of [value].flat()) {
-        if (item !== undefined && item !== null && item !== "") params.append(key, item);
-      }
-    }
-    return httpClient.getBlob(`/api/v1/purchase-orders/export?${params}`, { signal });
-  },
+  exportPurchaseOrders(query = {}) { return exportCsv("purchase-orders", query); },
+  exportGoodsReceipts(query = {}) { return exportCsv("goods-receipts", query); },
   getPurchaseOrder(id, { signal } = {}) { return httpClient.get(`/api/v1/purchase-orders/${id}`, { signal }); },
   listPurchaseOrderAudit(id, { page } = {}) {
     return httpClient.get(`/api/v1/purchase-orders/${id}/audit-logs`, { params: { page } });

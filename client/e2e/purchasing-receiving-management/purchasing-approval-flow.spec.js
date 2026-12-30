@@ -882,7 +882,7 @@ test("PO approval and receipt: settings, submit, withdraw/resubmit, approve thro
     const csv = await readFile(await (await download).path(), "utf8");
     const row = csv.split(/\r?\n/u).find((line) => line.startsWith(po.A.number + ","));
     expect(row).toContain(orderDate);
-    expect(row).toMatch(/,CONFIRMED,HKD,5\.01$/u);
+    expect(row).toMatch(new RegExp(`,CONFIRMED,HKD,5\\.01,PW${run.toUpperCase()}; ${packCode},EA; EA$`, "u"));
   });
   expect(unsafeUrls).toEqual([]);
   expect(unexpectedResponses).toEqual([`409 ${confirmPath}`, `403 ${reversePath}`]);

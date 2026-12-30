@@ -3,7 +3,7 @@ import { GoodsReceiptInquiryService } from "../../modules/purchasing/GoodsReceip
 import { EMPTY, PURCHASE_ORDER_READ_POLICY } from "../purchasing/purchasingSchemas.js";
 import { GOODS_RECEIPT_LIST_RESPONSE } from "../purchasing/receivingSchemas.js";
 
-/** 收貨單列表：page、pageSize（≤100）、status、purchaseOrderId、supplierId；query 喺 service 驗。 */
+/** 收貨單列表與 CSV 共用單頭篩選，只有清單接受分頁。 */
 export class ListGoodsReceiptsHandler extends BaseRequestHandler {
   static handlerName = "listGoodsReceipts";
   static api = { method: "GET", path: "/api/v1/goods-receipts", description: "List Goods Receipts",

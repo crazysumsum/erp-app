@@ -86,11 +86,11 @@ async function masters(tx) {
       currency_decimal_places_snapshot: 2, order_date: "2099-11-01", buyer_id: manager.id, buyer_label: "Buyer", total_amount: "10.0000", subtotal_amount: "10.0000",
       created_at: now, updated_at: updatedAt, created_by: manager.id, created_by_label: "maker", updated_by: manager.id, updated_by_label: "editor", ...overrides });
     let index = 0;
-    for (const { sku: chosen, ordered = 10, net = 0, reversed = 0, closed = 0, unitPrice = "1.0000", zeroPriceReason = "", date = null } of lines) {
+    for (const { sku: chosen, ordered = 10, net = 0, reversed = 0, closed = 0, unitPrice = "1.0000", zeroPriceReason = "", date = null, purchaseCode = "EA" } of lines) {
       index += 1;
       await insert("purchase_order_lines", { purchase_order_id: id, line_number: index, sku_id: chosen.id, sku_code_snapshot: chosen.code, sku_name_snapshot: chosen.name,
         tracking_policy_snapshot: "none", inventory_tracked_snapshot: 1, base_uom_id: uom, base_uom_code_snapshot: "EA", purchase_sku_uom_id: chosen.mapping,
-        purchase_uom_code_snapshot: "EA", uom_to_base_factor_snapshot: 1, ordered_quantity: String(ordered), ordered_base_quantity: ordered, unit_price: unitPrice,
+        purchase_uom_code_snapshot: purchaseCode, uom_to_base_factor_snapshot: 1, ordered_quantity: String(ordered), ordered_base_quantity: ordered, unit_price: unitPrice,
         line_amount: "1.0000", zero_price_reason: zeroPriceReason, expected_delivery_date: date, gross_received_base_quantity: net + reversed, reversed_base_quantity: reversed,
         net_received_base_quantity: net, closed_remaining_base_quantity: closed, created_at: now, updated_at: now });
     }
@@ -113,20 +113,23 @@ integrationTest("採購報表 CSV 沿用列表篩選及排序、輸出交易快�
     const f = await masters(tx), inquiry = service(tx);
     await f.order({ order_date: "2099-10-31" });
     const first = await f.order({ order_date: "2099-11-01", supplier_reference: "CSV-AUDIT", supplier_name_snapshot: '=SUM(1,2)' });
-    const last = await f.order({ order_date: "2099-11-30", supplier_reference: "CSV-AUDIT", status: "CONFIRMED" });
+    const last = await f.order({ order_date: "2099-11-30", supplier_reference: "CSV-AUDIT", status: "CONFIRMED",
+      lines: [{ sku: f.skuA, purchaseCode: "BOX" }, { sku: f.skuB, purchaseCode: 'EA;"B"' }] });
     await f.order({ supplierId: f.supplierB });
     const input = { supplierId: f.supplierA, orderDateFrom: "2099-11-01", orderDateTo: "2099-11-30", sortBy: "orderDate", descending: false, q: "　ＣＳＶ－ＡＵＤＩＴ　" };
     const claims = f.viewer.claims;
     const list = await inquiry.list({ claims, input });
+    // 正常列表要求至少一行。只在這個回滾交易內模擬匯出時缺少行快照的草稿。
+    await tx.query("DELETE FROM purchase_order_lines WHERE purchase_order_id = ?", [first.id]);
     const csv = await inquiry.exportPurchaseOrdersCsv({ claims, input });
     assert.equal(csv.charCodeAt(0), 0xfeff);
     const records = parse(csv, { bom: true });
-    const headers = ["purchaseOrderNumber", "orderDate", "supplierCode", "supplierName", "status", "currencyCode", "totalAmount"];
+    const headers = ["purchaseOrderNumber", "orderDate", "supplierCode", "supplierName", "status", "currencyCode", "totalAmount", "purchaseUomCode", "baseUomCode"];
     assert.deepEqual(records[0], headers);
     assert.deepEqual(records.slice(1).map(([number]) => number), list.items.map(({ number }) => number));
     assert.deepEqual(records.slice(1), [
-      [first.number, "2099-11-01", `INQ-${f.tag}-a`, "'=SUM(1,2)", "DRAFT", "HKD", "10.00"],
-      [last.number, "2099-11-30", `INQ-${f.tag}-a`, `Name${f.tag} a`, "CONFIRMED", "HKD", "10.00"]
+      [first.number, "2099-11-01", `INQ-${f.tag}-a`, "'=SUM(1,2)", "DRAFT", "HKD", "10.00", "", ""],
+      [last.number, "2099-11-30", `INQ-${f.tag}-a`, `Name${f.tag} a`, "CONFIRMED", "HKD", "10.00", 'BOX; "EA;""B"""', "EA; EA"]
     ]);
     assert.deepEqual(parse(await inquiry.exportPurchaseOrdersCsv({ claims, input: { ...input, status: "CANCELLED" } }), { bom: true }), [headers]);
     await assert.rejects(inquiry.exportPurchaseOrdersCsv({ claims, input: { ...input, orderDateTo: "2099-10-31" } }), coded("PURCHASING_INPUT_INVALID", "orderDate"));

@@ -15,10 +15,11 @@ vi.mock("@/components/purchasing/GoodsReceiptConfirmDialog.vue", () => ({
 }));
 vi.mock("@/framework/ui/notify.js", () => ({ notifySuccess: vi.fn(), notifyError: vi.fn() }));
 vi.mock("@/services/purchasing.js", () => ({ default: Object.fromEntries(["getGoodsReceipt", "getPurchaseOrder", "lookupReceivingWarehouses", "lookupReceivingBins",
-  "updateGoodsReceipt", "confirmGoodsReceipt", "listGoodsReceipts"].map((name) => [name, vi.fn()])) }));
+  "updateGoodsReceipt", "confirmGoodsReceipt", "listGoodsReceipts", "exportGoodsReceipts"].map((name) => [name, vi.fn()])) }));
 import purchasing from "@/services/purchasing.js";
 import { useSessionStore } from "@/stores/session.js";
 import EditPage from "@/pages/purchasing/GoodsReceiptEditPage.vue";
+import ListPage from "@/pages/purchasing/GoodsReceiptsPage.vue";
 
 const draft = { id: 8, number: "GR-202611-000008", status: "DRAFT", version: 2, purchaseOrderId: 5, businessReceiptDate: "2026-11-20", supplierDeliveryNote: "", notes: "",
   supplierExceptionReason: "", allowedActions: ["update", "cancel", "confirm"], lines: [{ purchaseOrderLineId: 11, overReceiptReason: "", skuExceptionReason: "",
@@ -36,6 +37,38 @@ async function mountEdit() {
   await flushPromises();
 }
 const button = (label) => wrapper.findAll("button").find((b) => b.text().includes(label));
+
+it("收貨單列表套用及清除篩選，匯出使用已套用條件並顯示超限提示", async () => {
+  setActivePinia(createPinia());
+  useSessionStore().user = { id: 7, permissions: ["purchasing.view"], roles: [] };
+  purchasing.listGoodsReceipts.mockResolvedValue({ rows: [], rowsNumber: 0 });
+  purchasing.exportGoodsReceipts.mockRejectedValueOnce(new Error("一次最多匯出 50,000 列收貨資料，請縮小篩選範圍"));
+  const path = "/purchasing/goods-receipts";
+  router = createRouter({ history: createMemoryHistory(), routes: [{ path, component: ListPage }] });
+  await router.push({ path, query: { hasExpiryOverride: "false" } });
+  wrapper = mount(ListPage, { global: { plugins: [Quasar, router] } });
+  try {
+    await flushPromises();
+    expect(button("新增收貨單")).toBeUndefined();
+    await wrapper.get('input[aria-label="SKU 代碼"]').setValue(" BOX-A ");
+    expect(button("匯出 CSV").attributes("disabled")).toBeDefined();
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    const filters = { skuCode: "BOX-A", hasExpiryOverride: "false" };
+    expect(router.currentRoute.value.query).toEqual(filters);
+    expect(purchasing.listGoodsReceipts).toHaveBeenLastCalledWith(expect.objectContaining({ ...filters, page: 1 }));
+    await button("匯出 CSV").trigger("click");
+    await flushPromises();
+    expect(purchasing.exportGoodsReceipts).toHaveBeenCalledWith({ ...filters, signal: expect.any(AbortSignal) });
+    expect(wrapper.get('[role="alert"]').text()).toContain("請縮小篩選範圍");
+    await button("清除篩選").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(wrapper.text()).not.toContain("請縮小篩選範圍");
+  } finally {
+    wrapper.unmount();
+  }
+});
 
 describe("收貨單編輯頁（TASK-031；TL 558fb167 R1）", () => {
   beforeEach(() => {
