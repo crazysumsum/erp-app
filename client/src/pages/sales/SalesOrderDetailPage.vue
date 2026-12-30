@@ -110,17 +110,17 @@ const auditColumns=[{name:"occurredAt",field:"occurredAt",label:"時間",sortabl
 const reservationActions={"reservation.create":"建立預留","reservation.release":"釋放預留"};
 const reservationOutcomes={SUCCEEDED:"成功",REJECTED:"已拒絕",FAILED:"失敗"};
 const reservationAuditColumns=[
- {name:"occurredAt",field:"occurredAt",label:"時間",sortable:true,format:timestamp},
- {name:"actorLabel",field:"actorLabel",label:"操作人",align:"left"},
+ {name:"occurredAt",field:"occurredAt",label:"時間",sortable:true,sortOrder:"da",format:timestamp},
  {name:"action",field:"action",label:"操作",format:value=>reservationActions[value]},
  {name:"outcome",field:"outcome",label:"結果",format:value=>reservationOutcomes[value]},
  {name:"quantity",field:"quantity",label:"數量（基本單位）",format:formatQuantity},
+ {name:"actorLabel",field:"actorLabel",label:"操作人",align:"left"},
  {name:"reservationId",field:"reservationId",label:"預留編號"},
  eventColumn
 ];
 async function fetchReservationAudit(params){
  const signal=controller.signal;
- try{return await sales.listReservationAudit(document.value.id,{...params,signal});}
+ try{return await sales.listReservationAudit(document.value.id,{...params,descending:params.sortBy?params.descending:true,signal});}
  catch(error){
   if(signal.aborted)throw error;
   throw new Error("無法載入預留紀錄，請稍後重試。",{cause:error});
