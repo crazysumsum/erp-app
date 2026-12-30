@@ -29,6 +29,7 @@ const REPORT_FIELDS = new Set([
   "postedFromMs", "postedToMs", "hasWarehouseFilter", "hasBinFilter", "hasSkuFilter", "hasLotFilter",
   "hasSearchFilter", "hasExpiryFilter", "hasStatusFilter", "hasAvailabilityFilter", "hasActorFilter",
   "hasMovementTypeFilter", "hasSourceModuleFilter", "hasSourceDocumentTypeFilter", "hasSourceDocumentIdFilter",
+  "hasCreatedFilter", "hasUncoveredFilter", "hasSourceWarehouseFilter", "hasDestinationWarehouseFilter",
   "rowCount", "resultCode"
 ]);
 
@@ -52,6 +53,21 @@ function reportSummary(report, query, rowCount, resultCode) {
   }
   if (report === "INVENTORY_EXPIRY_CSV") {
     return { ...common, hasLotFilter: !!query.lot, hasExpiryFilter: true, hasStatusFilter: (query.status ?? "ALL") !== "ALL" };
+  }
+  if (report === "INVENTORY_RESERVATIONS_CSV") {
+    return {
+      ...common, hasCreatedFilter: query.createdFrom != null || query.createdTo != null,
+      hasSearchFilter: !!query.q, hasStatusFilter: query.status !== "ALL", hasUncoveredFilter: query.uncovered != null,
+      hasSourceModuleFilter: !!query.sourceModule, hasSourceDocumentTypeFilter: !!query.sourceDocumentType,
+      hasSourceDocumentIdFilter: !!query.sourceDocumentId
+    };
+  }
+  if (report === "INVENTORY_TRANSFERS_CSV") {
+    return {
+      rowCount, resultCode, hasCreatedFilter: query.createdFrom != null || query.createdTo != null,
+      hasSearchFilter: !!query.number, hasStatusFilter: (query.status ?? "ALL") !== "ALL",
+      hasSourceWarehouseFilter: !!query.sourceWarehouseId, hasDestinationWarehouseFilter: !!query.destinationWarehouseId
+    };
   }
   if (report === "INVENTORY_MOVEMENTS_CSV") {
     const { postedFrom, postedTo } = query;

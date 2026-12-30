@@ -1241,7 +1241,7 @@ Precheck只寫job／row validation資料，不寫Lot、Balance、Movement或Audi
 | `GET /api/v1/inventory/exports/reservations` | `inventory.view` | Active／uncovered及來源最小資訊。 |
 | `GET /api/v1/inventory/exports/transfers` | `inventory.view` | In Transit及收發對賬。 |
 
-其餘兩項預留及調撥匯出的設計如下。匯出以keyset pagination分批讀取並stream response，不把全部2M Movement載入記憶體。單次最大row數及執行時間由config限制；截斷時response header及最後summary row明確指出，不靜默少資料。每次匯出寫`inventory.export` Audit，保存filter hash及row count，不保存整份檔案。
+目前五份小型清單報表適用 §§5.9.1–5.9.3。另保留 TASK-047 未交付的串流設計。匯出以keyset pagination分批讀取並stream response，不把全部2M Movement載入記憶體。單次最大row數及執行時間由config限制；截斷時response header及最後summary row明確指出，不靜默少資料。每次匯出寫`inventory.export` Audit，保存filter hash及row count，不保存整份檔案。
 
 #### 5.9.1 結存及異動報表稽核（SEC-012，上線後候選）
 
@@ -1263,6 +1263,17 @@ Precheck只寫job／row validation資料，不寫Lot、Balance、Movement或Audi
 `GET /api/v1/inventory/exports/expiry` 沿用 `/expiry` 的篩選和排序，不接受分頁參數。依應用程式的當地日期判斷。預設 EXPIRED 只包含今天之前到期的批次，WITHIN_DAYS 包含今天至指定天數的末日（預設 30，0 只含今天），兩者均排除無效期批次。日期範圍、SKU、批號、倉庫與庫存狀態條件取交集。每個批次一列，依指定次序及批次 ID 排序。數量只彙總符合條件的結存。
 
 `inventory-expiry.csv` 僅含 skuCode、lotNumber、expiryDate、baseUomCode、totalOnHand、availableOnHand、quarantined、damaged。數量以基本單位表示，無成本或金額。文字欄沿用公式防護。空結果保留標題。沿用 §5.9.1 的 5,000 筆上限、雙次驗權、失敗分類及獨立稽核交易，`target_label=INVENTORY_EXPIRY_CSV`。摘要僅含篩選啟用旗標、明細筆數與結果碼，不含原始條件。
+
+#### 5.9.3 預留與調撥小型清單 CSV（FR-REPORT-006）
+
+依 PM 9a6c8d74、ee5f59f7 及 TL d633ef81，兩個 GET 均要求 `inventory.view`，沿用 §5.9.1 的查詢前後重驗、交檔前稽核提交及錯誤處理。在同一快照單次查至多 5,001 列，空結果只交標題。超過 5,000 列回 422 `INVENTORY_REPORT_TOO_LARGE`，整份拒絕並提示縮短日期範圍或選擇倉庫。查詢逾時也不交半份檔案。調撥上限按明細計，不能輸出半張單。
+
+沿用列表的篩選、排序及預設值，不接受 page 或 pageSize。同值按主表 ID 同向排序。兩份清單及下載均用 createdFrom、createdTo 毫秒，包含首末值。使用者選擇的日期由 businessDay 按公司時區轉換，起訖相反回 400。CSV 採 UTF-8 BOM、CRLF、標準跳脫及 safeCell 防公式。時間用公司時區 ISO 毫秒及 offset，未發生留空。數量用唯一 Base UOM，缺失時整份失敗。不含成本、客戶、備註或事件 ID。
+
+- `inventory-reservations.csv` 逐筆預留，預設進行中，支援倉庫、狀態、未覆蓋及來源搜尋。warehouseSkuUncoveredReserved 依該行最低剩餘效期及倉庫／SKU 計算，不可跨行加總。欄序為 `reservationId,warehouseCode,skuCode,baseUomCode,status,sourceModule,sourceDocumentType,sourceDocumentId,sourceLineId,originalQuantity,consumedQuantity,releasedQuantity,outstandingQuantity,warehouseSkuUncoveredReserved,createdAt,updatedAt`。
+- `inventory-transfers.csv` 依單號、來源及目的倉庫和狀態篩選，每單內按行號、行 ID 升序。SKU、批號、到期日取調撥快照，逐行核對已發、在途及已收數量。欄序為 `transferNumber,status,sourceWarehouseCode,destinationWarehouseCode,lineNumber,skuCode,lotNumber,expiryDate,baseUomCode,quantity,dispatchedQuantity,inTransitQuantity,receivedQuantity,createdAt,dispatchedAt,receivedAt,updatedAt`。
+
+稽核用 `INVENTORY_RESERVATIONS_CSV` 及 `INVENTORY_TRANSFERS_CSV` 標籤，只記篩選旗標、結果及實際列數，不記搜尋原文。此同步小型列表合約不實作 TASK-047 的 keyset 串流、100k、截斷摘要或篩選雜湊。
 
 ### 5.10 穩定公開錯誤碼
 

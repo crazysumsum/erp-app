@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/services/inventory.js", () => ({ default: {
   lookupSku: vi.fn(), listLots: vi.fn(), listWarehouses: vi.fn(), listBins: vi.fn(), createTransfer: vi.fn(), updateTransfer: vi.fn(), receiveTransfer: vi.fn(),
-  listTransfers: vi.fn(), getTransfer: vi.fn(), getStockSummary: vi.fn(), dispatchTransfer: vi.fn(), cancelTransfer: vi.fn()
+  exportTransfers: vi.fn(), listTransfers: vi.fn(), getTransfer: vi.fn(), getStockSummary: vi.fn(), dispatchTransfer: vi.fn(), cancelTransfer: vi.fn()
 } }));
 import inventory from "@/services/inventory.js";
 import TransferSkuField from "@/components/inventory/TransferSkuField.vue";
@@ -71,13 +71,47 @@ describe("TASK-029 Transfer page boundaries", () => {
     inventory.getStockSummary.mockResolvedValue({ eligibleOnHand: 100, reserved: 8, atp: 92 });
     inventory.listWarehouses.mockResolvedValue({ rows: [], rowsNumber: 0 });
   });
-  async function page(permissions, status = "IN_TRANSIT", lines = DETAIL.lines) {
+  async function page(permissions, status = "IN_TRANSIT", lines = DETAIL.lines, query = "") {
     inventory.getTransfer.mockResolvedValue({ ...DETAIL, status, lines, inTransitQuantity: 5, movements: [] });
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: definition.path, component: TransfersPage, meta: { title: definition.title } }] });
-    await router.push(`${definition.path}?id=7`); await router.isReady();
+    await router.push(`${definition.path}?id=7${query}`); await router.isReady();
     useSessionStore().user = { id: 1, roles: [], permissions };
     const wrapper = mount(TransfersPage, { global: { plugins: [Quasar, router] }, attachTo: document.body }); await flushPromises(); return wrapper;
   }
+  it("FR-REPORT-006 transfer download preserves order, warehouse filters and Hong Kong dates", async () => {
+    const wrapper = await page(["inventory.view"], "IN_TRANSIT", DETAIL.lines,
+      "&number=T5&sourceWarehouseId=2&destinationWarehouseId=3&sortBy=number&descending=false&createdFrom=2026-12-01&createdTo=2026-12-02");
+    try {
+      inventory.exportTransfers.mockRejectedValueOnce(new Error("下載失敗"));
+      await wrapper.findAll("button").find(b => b.text().includes("匯出調撥 CSV")).trigger("click"); await flushPromises();
+      const shared = { status: "ALL", sourceWarehouseId: 2, destinationWarehouseId: 3, sortBy: "number", descending: false,
+        createdFrom: Date.parse("2026-12-01T00:00:00+08:00"), createdTo: Date.parse("2026-12-02T23:59:59.999+08:00") };
+      expect(inventory.listTransfers).toHaveBeenCalledWith(expect.objectContaining({ ...shared, filter: "T5" }));
+      expect(inventory.exportTransfers).toHaveBeenCalledExactlyOnceWith({ ...shared, number: "T5", signal: expect.any(AbortSignal) });
+    } finally { wrapper.unmount(); }
+  });
+
+  it("FR-REPORT-006 explains a 422 and aborts in-flight transfer export on lost access", async () => {
+    const wrapper = await page(["inventory.view"]);
+    const download = () => wrapper.findAll("button").find(b => b.text().includes("匯出調撥 CSV"));
+    const pending = Promise.withResolvers();
+    try {
+      const { httpClient } = await import("@/framework/http/HttpClient.js");
+      const { default: real } = await vi.importActual("@/services/inventory.js");
+      vi.spyOn(httpClient, "getBlob").mockRejectedValueOnce(Object.assign(new Error("超限"), { code: "INVENTORY_REPORT_TOO_LARGE", status: 422 }));
+      inventory.exportTransfers.mockImplementationOnce(real.exportTransfers);
+      await download().trigger("click"); await flushPromises();
+      expect(wrapper.text()).toContain("縮短日期範圍或選擇倉庫");
+      inventory.exportTransfers.mockReturnValueOnce(pending.promise);
+      await download().trigger("click"); await flushPromises();
+      const { signal } = inventory.exportTransfers.mock.lastCall[0];
+      useSessionStore().user.permissions = [];
+      await flushPromises();
+      expect(signal.aborted).toBe(true);
+      expect(download()).toBeUndefined();
+    } finally { vi.restoreAllMocks(); pending.resolve({}); wrapper.unmount(); }
+  });
+
   it("uses the existing Inventory menu and view-only read route without exposing writes", async () => {
     expect(definition.requires.permissions).toEqual(["inventory.view"]); expect(definition.menu.group).toBe("inventory");
     const wrapper = await page(["inventory.view"]);

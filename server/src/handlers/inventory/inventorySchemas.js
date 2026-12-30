@@ -481,7 +481,7 @@ export const RESERVATION_LIST_QUERY = Object.freeze({
     page: { type: "integer", minimum: 1, default: 1 },
     pageSize: { type: "integer", minimum: 1, maximum: 100, default: 20 },
     q: { type: "string", trim: true, maxLength: 190, default: "" },
-    warehouseId: ID, skuId: ID,
+    warehouseId: ID, skuId: ID, createdFrom: TIMESTAMP, createdTo: TIMESTAMP,
     sourceModule: { type: "string", minLength: 1, maxLength: 40 },
     sourceDocumentType: { type: "string", minLength: 1, maxLength: 50 },
     sourceDocumentId: { type: "string", minLength: 1, maxLength: 100 },
